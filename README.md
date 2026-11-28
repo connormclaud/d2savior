@@ -120,11 +120,11 @@ Usage examples:
 d2savior optimize
 
 # Optimize a specific Sorceress build preset
-# Sorceress presets: base, mf, mf-speed, mf-pure, tz, power, max-res, all (default)
+# Sorceress presets: base, mf, mf-speed, mf-pure, tz, power, max-res, glass, all (default)
 d2savior optimize sork -b tz
 
 # Optimize a leveling Paladin (auto-detects highest damage skill, evaluates set bonuses)
-# Paladin presets: leveling, max-res, all (default)
+# Paladin presets: leveling, max-res, glass, all (default)
 d2savior optimize smite -b leveling
 
 # Keep currently equipped active gear and optimize inventory charms only

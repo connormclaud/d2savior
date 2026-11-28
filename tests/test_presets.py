@@ -40,6 +40,34 @@ def test_builtin_sorc_and_paladin_presets(tmp_path: Path) -> None:
     assert len(power) == 1
     assert (power[0].mode, power[0].min_fcr, power[0].min_fhr) == ("power", 105, 86)
 
+    pal_glass = resolve_build_expr("glass", CharClass.PALADIN, user_dir=tmp_path)
+    assert len(pal_glass) == 1
+    assert (
+        pal_glass[0].mode,
+        pal_glass[0].strategy,
+        pal_glass[0].min_fhr,
+        pal_glass[0].min_fr,
+        pal_glass[0].min_lr,
+        pal_glass[0].min_cr,
+        pal_glass[0].min_pr,
+    ) == ("leveling", None, 0, 0, 0, 0, 0)
+
+    sorc_glass = resolve_build_expr("glass", CharClass.SORCERESS, user_dir=tmp_path)
+    assert len(sorc_glass) == 1
+    assert (
+        sorc_glass[0].mode,
+        sorc_glass[0].min_fcr,
+        sorc_glass[0].min_fhr,
+        sorc_glass[0].min_fr,
+        sorc_glass[0].min_lr,
+        sorc_glass[0].min_cr,
+        sorc_glass[0].min_pr,
+    ) == ("power", 0, 0, 0, 0, 0, 0)
+    assert allowed_classes_for_expr("glass", user_dir=tmp_path) == (
+        CharClass.SORCERESS,
+        CharClass.PALADIN,
+    )
+
 
 def test_user_presets_extends_and_merge_syntax(tmp_path: Path) -> None:
     (tmp_path / "fast.toml").write_text(

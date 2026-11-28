@@ -735,5 +735,5 @@ class TestSmokeCLI:
             check=True,
             cwd=REPO_ROOT,
         )
-        for name in ("base", "tz", "mf", "mf-speed", "mf-pure", "max-res", "leveling"):
+        for name in ("base", "tz", "mf", "mf-speed", "mf-pure", "max-res", "leveling", "glass"):
             assert name in res.stdout, f"preset '{name}' missing from --list-builds output"

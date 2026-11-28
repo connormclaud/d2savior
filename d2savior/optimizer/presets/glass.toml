@@ -1,0 +1,8 @@
+allow_mf = true
+
+[paladin]
+mode = "leveling"
+
+[sorceress]
+title = "Glass Cannon (Max DPS)"
+mode = "power"
