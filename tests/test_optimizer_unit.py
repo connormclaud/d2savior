@@ -285,6 +285,7 @@ def _patch_fake_constraints(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("d2savior.optimizer.sorc.CasterSkillModel", _FakeCasterSkillModel)
     monkeypatch.setattr("d2savior.optimizer.paladin.CharacterStats", _FakeCharacterStats)
     monkeypatch.setattr("d2savior.optimizer.paladin.TargetProfile", _FakeTargetProfile)
+    monkeypatch.setattr("d2savior.optimizer.paladin.CasterSkillModel", _FakeCasterSkillModel)
     monkeypatch.setattr("d2savior.optimizer.paladin.MeleeSkillModel", _FakeMeleeSkillModel)
 
 
@@ -2488,10 +2489,10 @@ def test_defense_block_and_cold_armor_extraction(
     # while +Combat Skills still credits def_skill when 0 not in pal_tabs.
     acc_hf = _PropAcc()
     _apply_paladin_prop(
-        acc_hf, 188, 2, [0, 3, 2], d2r, 85, "holy-fire", 102, frozenset({1}), pal_offense="caster"
+        acc_hf, 188, 2, [0, 3, 2], d2r, 85, "holy-fire", 102, frozenset({1}), pal_offense=""
     )
     _apply_paladin_prop(
-        acc_hf, 126, 3, [1, 3], d2r, 85, "holy-fire", 102, frozenset({1}), pal_offense="caster"
+        acc_hf, 126, 3, [1, 3], d2r, 85, "holy-fire", 102, frozenset({1}), pal_offense=""
     )
     assert (acc_hf.class_skills, acc_hf.def_skill) == (3, -1)
 
@@ -2506,7 +2507,7 @@ def test_defense_block_and_cold_armor_extraction(
         "leveling",
         None,
         frozenset({0, 1}),
-        pal_offense="caster",
+        pal_offense="",
     )
     assert (acc_lvl.class_skills, acc_lvl.def_skill) == (1, -1)
 

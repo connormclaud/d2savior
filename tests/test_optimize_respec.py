@@ -318,3 +318,117 @@ def test_cli_optimize_respec_pre_respec_smiter_to_hammerdin(
     assert "Stats (" in out
     assert "Block: 75% (" in out
     assert "w/ HS)" in out
+    assert "(Blessed Hammer)" in out
+    assert "DPS: " in out
+    assert "Crushing Blow" not in out
+
+
+def test_build_paladin_caster_dps_tables_hammer_holy_bolt_and_foh() -> None:
+    from d2savior.optimizer.skill_tables import build_paladin_caster_dps_tables
+
+    pal = _make_char(
+        CharClass.PALADIN,
+        level=56,
+        strength=25,
+        dexterity=20,
+        vitality=25,
+        energy=15,
+        statpts=285,
+        max_life=165,
+        max_mana=97,
+    )
+    pal.player_stats.stat_values[5] = 61  # skill_points_remaining
+    # Hammerdin: Blessed Hammer 20, Concentration 20, Vigor 12, Blessed Aim 1
+    plan = plan_respec_skills(pal, "hammer")
+    hammer_pal = apply_skill_plan(pal, plan)
+    tbl = build_paladin_caster_dps_tables(hammer_pal, "hammer", max_bonus=10)
+    assert tbl.spell_is_aoe is True
+    assert tbl.spell_cooldown_frames == 0
+    assert len(tbl.spell_dmg) == 11
+    assert len(tbl.spell_aura_mult) == 11
+    # Concentration lvl 20 ED% = 60 + 19*15 = 345% -> 50% share = 172% -> 2.72x
+    assert tbl.spell_aura_mult[0] == pytest.approx(2.72)
+    # Concentration lvl 26 (+6 skills) ED% = 60 + 25*15 = 435% -> 50% share = 217% -> 3.17x
+    assert tbl.spell_aura_mult[6] == pytest.approx(3.17)
+    assert tbl.spell_dmg[6] > tbl.spell_dmg[0] > 0.0
+
+    # Explicitly disabling right-hand aura suppresses Concentration multiplier.
+    tbl_no_aura = build_paladin_caster_dps_tables(hammer_pal, "hammer", right_skill=-1, max_bonus=5)
+    assert tbl_no_aura.spell_aura_mult == ()
+
+    # FoH has a 10-frame cooldown and non-empty lightning damage table.
+    foh_plan = plan_respec_skills(pal, "foh")
+    foh_pal = apply_skill_plan(pal, foh_plan)
+    foh_tbl = build_paladin_caster_dps_tables(foh_pal, "foh", max_bonus=5)
+    assert foh_tbl.spell_cooldown_frames == 10
+    assert foh_tbl.spell_is_aoe is False
+    assert foh_tbl.spell_dmg[5] > foh_tbl.spell_dmg[0] > 0.0
+
+
+def test_paladin_caster_skill_prop_routing_splits_combat_and_offensive_tabs() -> None:
+    from d2savior.core.enums import SkillId, StatId
+    from d2savior.optimizer.extract_props import _apply_paladin_skill_prop, _PropAcc
+    from d2savior.optimizer.skill_tables import resolve_paladin_aura_id
+
+    pal = _make_char(
+        CharClass.PALADIN,
+        level=56,
+        strength=25,
+        dexterity=20,
+        vitality=25,
+        energy=15,
+        statpts=285,
+        max_life=165,
+        max_mana=97,
+    )
+    pal.player_stats.stat_values[5] = 61
+    hammer_pal = apply_skill_plan(pal, plan_respec_skills(pal, "hammer"))
+    assert resolve_paladin_aura_id(hammer_pal, "hammer") == SkillId.CONCENTRATION
+    assert resolve_paladin_aura_id(hammer_pal, "hammer", right_skill=-1) is None
+
+    acc = _PropAcc()
+    pal_id = int(CharClass.PALADIN)
+    # +2 Combat Skills (tab 0) -> action_skill_bonus & def_skill (NOT class_skills)
+    _apply_paladin_skill_prop(
+        acc,
+        StatId.SKILL_TAB,
+        [0, pal_id, 2],
+        "hammer",
+        SkillId.BLESSED_HAMMER,
+        frozenset({0}),
+        "caster",
+    )
+    # +1 Offensive Auras (tab 1) -> aura_skill_bonus
+    _apply_paladin_skill_prop(
+        acc,
+        StatId.SKILL_TAB,
+        [1, pal_id, 1],
+        "hammer",
+        SkillId.BLESSED_HAMMER,
+        frozenset({0}),
+        "caster",
+    )
+    # +3 Blessed Hammer staffmod -> action_skill_bonus
+    _apply_paladin_skill_prop(
+        acc,
+        StatId.SINGLE_SKILL,
+        [SkillId.BLESSED_HAMMER, 3],
+        "hammer",
+        SkillId.BLESSED_HAMMER,
+        frozenset({0}),
+        "caster",
+    )
+    # +2 Concentration staffmod -> aura_skill_bonus
+    _apply_paladin_skill_prop(
+        acc,
+        StatId.SINGLE_SKILL,
+        [SkillId.CONCENTRATION, 2],
+        "hammer",
+        SkillId.BLESSED_HAMMER,
+        frozenset({0}),
+        "caster",
+    )
+    assert acc.class_skills == 0
+    assert acc.action_skill_bonus == 5
+    assert acc.def_skill == 2
+    assert acc.aura_skill_bonus == 3

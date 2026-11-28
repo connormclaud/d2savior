@@ -30,6 +30,7 @@ _ELEMENTAL_AURA_SPECS: frozenset[str] = frozenset({"holy-fire", "holy-freeze", "
 _MELEE_ACTION_SPECS: frozenset[str] = frozenset({"sacrifice", "charge", "vengeance"})
 _SUPPORT_AURA_IDS: frozendict[str, int] = frozendict(
     {
+        "hammer": SkillId.CONCENTRATION,
         "smite": SkillId.FANATICISM,
         "zeal": SkillId.FANATICISM,
         "sacrifice": SkillId.FANATICISM,
@@ -434,6 +435,7 @@ def _apply_paladin_staffmod(
             and pal_spec in _MELEE_ACTION_SPECS
             and params[0] == pal_primary_id
         )
+        or (pal_offense == "caster" and pal_primary_id is not None and params[0] == pal_primary_id)
     )
     if is_action:
         acc.action_skill_bonus += params[1]
@@ -452,7 +454,7 @@ def _apply_paladin_skill_prop(
     pal_aura_id: int | None = -1,
 ) -> bool:
     pal_id = int(CharClass.PALADIN)
-    split_skills = pal_offense in ("zeal", "melee", "smite")
+    split_skills = pal_offense in ("zeal", "melee", "smite", "caster")
     if pid == StatId.CLASS_SKILLS and len(params) >= 2 and params[0] == pal_id:
         acc.class_skills += params[1]
         return True

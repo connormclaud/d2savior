@@ -120,13 +120,17 @@ def _load_skill_formulas() -> tuple[dict[int, _SkillFormula], dict[str, int]]:
         SkillId.FROZEN_ORB,
         SkillId.SACRIFICE,
         SkillId.SMITE,
+        SkillId.HOLY_BOLT,
         SkillId.HOLY_FIRE,
         SkillId.ZEAL,
         SkillId.CHARGE,
         SkillId.BLESSED_AIM,
         SkillId.VENGEANCE,
+        SkillId.BLESSED_HAMMER,
+        SkillId.CONCENTRATION,
         SkillId.HOLY_FREEZE,
         SkillId.HOLY_SHOCK,
+        SkillId.FIST_OF_THE_HEAVENS,
         SkillId.FANATICISM,
         SkillId.CONVICTION,
         SkillId.VENOM,
@@ -235,6 +239,12 @@ def resolve_paladin_aura_id(
     if aura_id is not None:
         return aura_id if _pal_hard_pts(skill_levels, aura_id) > 0 else None
     if right_skill == -1:
+        return None
+    if spec == "hammer":
+        if right_skill in (None, SkillId.CONCENTRATION) and (
+            _pal_hard_pts(skill_levels, SkillId.CONCENTRATION) > 0
+        ):
+            return SkillId.CONCENTRATION
         return None
     eff_right = right_skill if right_skill is not None else active_skill_bindings(char_data)[1]
     if eff_right in (SkillId.FANATICISM, SkillId.BLESSED_AIM, SkillId.CONVICTION) and (
@@ -544,6 +554,78 @@ def _eval_skill_dmg_table(
         d_max = _piecewise_linear(sf.emax, sf.emax_lev, slvl) * scale * syn_mult
         out.append((d_min + d_max) / 2.0)
     return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
+class PaladinCasterDpsTables:
+    """1D Paladin caster skill tables indexed by bonus skill level (0..=max_bonus)."""
+
+    spell_dmg: tuple[float, ...]
+    spell_aura_mult: tuple[float, ...]
+    spell_is_aoe: bool = False
+    spell_cooldown_frames: int = 0
+
+
+_PALADIN_CASTER_SPEC_CONFIG: frozendict[str, tuple[int, bool, int]] = frozendict(
+    {
+        # spec -> (skill_id, is_aoe, cooldown_frames)
+        "hammer": (SkillId.BLESSED_HAMMER, True, 0),
+        "holy-bolt": (SkillId.HOLY_BOLT, False, 0),
+        "foh": (SkillId.FIST_OF_THE_HEAVENS, False, 10),
+    }
+)
+
+
+def build_paladin_caster_dps_tables(
+    char_data: D2SStruct,
+    spec: str,
+    *,
+    right_skill: int | None = None,
+    max_bonus: int = DEFAULT_MAX_SKILL_BONUS,
+) -> PaladinCasterDpsTables:
+    """Build 1D Paladin caster spell damage and aura multiplier tables from skills.txt."""
+    cfg = _PALADIN_CASTER_SPEC_CONFIG.get(spec)
+    if cfg is None:
+        return PaladinCasterDpsTables((), ())
+    skill_id, is_aoe, cooldown_frames = cfg
+    formulas, name_to_id = _load_skill_formulas()
+    sf = formulas.get(skill_id)
+    if sf is None:
+        return PaladinCasterDpsTables((), ())
+    skill_levels = char_data.skills.skill_levels if char_data.skills else ()
+    base_lvl = _pal_hard_pts(skill_levels, skill_id)
+    if base_lvl <= 0:
+        return PaladinCasterDpsTables((), ())
+
+    syn_pct = sum(
+        _pal_hard_pts(skill_levels, name_to_id[sname]) * pct
+        for sname, pct in sf.synergies
+        if sname in name_to_id
+    )
+    spell_dmg = _eval_skill_dmg_table(sf, base_lvl, 1.0 + syn_pct / 100.0, max_bonus)
+
+    spell_aura_mult: tuple[float, ...] = ()
+    if spec == "hammer" and right_skill in (None, SkillId.CONCENTRATION):
+        conc_base = _pal_hard_pts(skill_levels, SkillId.CONCENTRATION)
+        conc_sf = formulas.get(SkillId.CONCENTRATION)
+        if conc_base > 0 and conc_sf is not None:
+            conc_share_eighths = sf.params.get(1, 4)
+            ed_base = conc_sf.params.get(3, 60)
+            ed_per_lvl = conc_sf.params.get(4, 15)
+            mults: list[float] = []
+            for b in range(max_bonus + 1):
+                slvl = conc_base + b
+                conc_ed = ed_base + (slvl - 1) * ed_per_lvl
+                hammer_ed = (conc_ed * conc_share_eighths) // 8
+                mults.append(1.0 + hammer_ed / 100.0)
+            spell_aura_mult = tuple(mults)
+
+    return PaladinCasterDpsTables(
+        spell_dmg=spell_dmg,
+        spell_aura_mult=spell_aura_mult,
+        spell_is_aoe=is_aoe,
+        spell_cooldown_frames=cooldown_frames,
+    )
 
 
 def build_sorc_dps_tables(

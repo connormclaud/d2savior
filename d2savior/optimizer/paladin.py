@@ -51,11 +51,13 @@ from d2savior.optimizer.native import (
     HAS_NATIVE,
     BuildConstraints,
     BuildResult,
+    CasterSkillModel,
     CharacterStats,
     CharmSpec,
     ItemSpec,
     MeleeSkillModel,
     OffenseProfileStr,
+    SkillModel,
     TargetProfile,
     TargetTypeStr,
     class_breakpoints,
@@ -63,7 +65,10 @@ from d2savior.optimizer.native import (
 )
 from d2savior.optimizer.presets import ConstraintOverrides, ResolvedPreset
 from d2savior.optimizer.respec import RespecBudget
-from d2savior.optimizer.skill_tables import build_paladin_dps_tables
+from d2savior.optimizer.skill_tables import (
+    build_paladin_caster_dps_tables,
+    build_paladin_dps_tables,
+)
 
 PALADIN_BUILD_CHOICES: tuple[str, ...] = ("leveling",)
 
@@ -325,39 +330,47 @@ def build_paladin_baseline(
     offense = paladin_offense_profile(
         resolved_spec, char_data, left_skill=left_skill, right_skill=right_skill
     )
+    pal_skills = char_data.skills.skill_levels if char_data.skills else ()
+    holy_shield_base_lvl = pal_skills[_PAL_HOLY_SHIELD] if len(pal_skills) > _PAL_HOLY_SHIELD else 0
+    defiance_base_lvl = pal_skills[_PAL_DEFIANCE] if len(pal_skills) > _PAL_DEFIANCE else 0
+    skill_model: SkillModel
     if offense in ("zeal", "melee", "smite"):
         dps_tables = build_paladin_dps_tables(
             char_data, resolved_spec, offense, right_skill=right_skill
         )
-        aura_hit_dmg = dps_tables.aura_hit_dmg
-        aura_pulse_dps = dps_tables.aura_pulse_dps
-        action_ed = dps_tables.action_ed
-        action_hits = dps_tables.action_hits
-        has_aura = dps_tables.has_aura
-        aura_is_fire = dps_tables.aura_is_fire
-        action_ar_pct = dps_tables.action_ar_pct
-        aura_ar_pct = dps_tables.aura_ar_pct
-        aura_target_def_pct = dps_tables.aura_target_def_pct
-        aura_ed = dps_tables.aura_ed
-        aura_ias = dps_tables.aura_ias
+        skill_model = MeleeSkillModel(
+            aura_hit_dmg=dps_tables.aura_hit_dmg,
+            aura_pulse_dps=dps_tables.aura_pulse_dps,
+            action_ed=dps_tables.action_ed,
+            action_hits=dps_tables.action_hits,
+            has_aura=dps_tables.has_aura,
+            aura_is_fire=dps_tables.aura_is_fire,
+            action_ar_pct=dps_tables.action_ar_pct,
+            aura_ar_pct=dps_tables.aura_ar_pct,
+            aura_target_def_pct=dps_tables.aura_target_def_pct,
+            holy_shield_base_lvl=holy_shield_base_lvl,
+            defiance_base_lvl=defiance_base_lvl,
+            aura_ed=dps_tables.aura_ed,
+            aura_ias=dps_tables.aura_ias,
+        )
     else:
-        aura_hit_dmg = ()
-        aura_pulse_dps = ()
-        action_ed = ()
-        action_hits = ()
-        has_aura = False
-        aura_is_fire = False
-        action_ar_pct = ()
-        aura_ar_pct = ()
-        aura_target_def_pct = ()
-        aura_ed = ()
-        aura_ias = ()
+        caster_tables = build_paladin_caster_dps_tables(
+            char_data, resolved_spec, right_skill=right_skill
+        )
+        skill_model = CasterSkillModel(
+            blizz_base_lvl=0,
+            blizz_syn_pts=0,
+            cm_base_lvl=0,
+            holy_shield_base_lvl=holy_shield_base_lvl,
+            defiance_base_lvl=defiance_base_lvl,
+            spell_dmg=caster_tables.spell_dmg,
+            spell_aura_mult=caster_tables.spell_aura_mult,
+            spell_is_aoe=caster_tables.spell_is_aoe,
+            spell_cooldown_frames=caster_tables.spell_cooldown_frames,
+        )
     target_def, target_ar, target_lvl, target_hp = synthesize_monster_stats(
         diff_idx, resolved_target_type, char_level
     )
-    pal_skills = char_data.skills.skill_levels if char_data.skills else ()
-    holy_shield_base_lvl = pal_skills[_PAL_HOLY_SHIELD] if len(pal_skills) > _PAL_HOLY_SHIELD else 0
-    defiance_base_lvl = pal_skills[_PAL_DEFIANCE] if len(pal_skills) > _PAL_DEFIANCE else 0
     fixed_all, fixed_slots = resolve_fixed_gear(keep_equipped)
     baseline = CharacterBaseline(
         character=CharacterStats(
@@ -392,21 +405,7 @@ def build_paladin_baseline(
             target_lvl=target_lvl,
             target_hp=target_hp,
         ),
-        skills=MeleeSkillModel(
-            aura_hit_dmg=aura_hit_dmg,
-            aura_pulse_dps=aura_pulse_dps,
-            action_ed=action_ed,
-            action_hits=action_hits,
-            has_aura=has_aura,
-            aura_is_fire=aura_is_fire,
-            action_ar_pct=action_ar_pct,
-            aura_ar_pct=aura_ar_pct,
-            aura_target_def_pct=aura_target_def_pct,
-            holy_shield_base_lvl=holy_shield_base_lvl,
-            defiance_base_lvl=defiance_base_lvl,
-            aura_ed=aura_ed,
-            aura_ias=aura_ias,
-        ),
+        skills=skill_model,
         max_charm_slots=max_charm_slots,
         fixed_gear=fixed_all,
         fixed_slots=fixed_slots,

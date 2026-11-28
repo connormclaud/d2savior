@@ -184,7 +184,16 @@ def _format_paladin_option_lines(
             if getattr(res, "used_zeal", False)
             else (
                 primary_skill_name
-                if primary_skill_name in ("Sacrifice", "Charge", "Vengeance", "Smite")
+                if primary_skill_name
+                in (
+                    "Sacrifice",
+                    "Charge",
+                    "Vengeance",
+                    "Smite",
+                    "Blessed Hammer",
+                    "Fist of the Heavens",
+                    "Holy Bolt",
+                )
                 else ("Smite" if cth_val == 0 else "Attack")
             )
         )
