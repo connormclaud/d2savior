@@ -155,7 +155,7 @@ impl Stats {
         let offense = c.offense;
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);
         let caster_dps = offense.uses_caster_dps(c);
-        let need_caster_dps = (mode == SearchMode::Power || c.min_dps > 0) && caster_dps;
+        let need_caster_dps = (mode == SearchMode::Power || is_leveling || c.min_dps > 0) && caster_dps;
         let need_melee_dps = (is_leveling || c.min_dps > 0) && offense.uses_dps_tables(c);
         if !(c.min_fcr > 0
             || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps)))
@@ -165,7 +165,7 @@ impl Stats {
         if mode == SearchMode::Power && c.min_fhr <= 0 {
             self.fhr = 0;
         }
-        if !need_caster_dps {
+        if !(need_caster_dps && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())) {
             self.cold_dmg_pct = 0;
         }
         if !(mode == SearchMode::Power && offense == OffenseProfile::Caster) {
@@ -173,13 +173,18 @@ impl Stats {
         }
         let need_hs_block =
             c.min_block > 0 && c.class == CharClass::Paladin && c.skills.holy_shield_base_lvl() > 0;
-        if !(offense.is_melee_dps()
-            || need_hs_block
-            || (need_caster_dps && c.skills.caster().is_some_and(|m| !m.filler_dmg.is_empty())))
-        {
+        let need_caster_action = need_caster_dps
+            && c.skills
+                .caster()
+                .is_some_and(|m| !m.filler_dmg.is_empty() || !m.spell_dmg.is_empty());
+        let need_caster_aura = need_caster_dps
+            && c.skills
+                .caster()
+                .is_some_and(|m| !m.spell_aura_mult.is_empty());
+        if !(offense.is_melee_dps() || need_hs_block || need_caster_action) {
             self.action_skill_bonus = 0;
         }
-        if !offense.is_melee_dps() {
+        if !(offense.is_melee_dps() || need_caster_aura) {
             self.aura_skill_bonus = 0;
         }
         if !need_melee_dps {

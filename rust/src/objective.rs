@@ -121,7 +121,7 @@ impl SearchMode {
         };
         let res_sum = sum.fr + sum.lr + sum.cr + sum.pr;
         let res_base = res_base_sum(sum.fr, sum.lr, sum.cr, sum.pr, c);
-        let off = if offense.uses_dps_tables(c) {
+        let off = if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
             OffenseProfile::dps_bucket(sum.dps)
         } else {
             offense.score(eff_primary, sum.ias_bp, sum.cb)
@@ -245,6 +245,8 @@ impl SearchMode {
                     Some(hw) => OffenseProfile::dps_bucket(offense.compute_dps(hw, ub_ch, c).0),
                     None => max_hand_ub_dps,
                 }
+            } else if offense.uses_caster_dps(c) {
+                OffenseProfile::dps_bucket(offense.compute_caster_dps(ub_ch, c))
             } else {
                 let ub_ias = match hand {
                     Some(hw) => offense.attack_speed(hw.wclass, hw.wsm, ub_ch.ias).0,
@@ -304,7 +306,11 @@ impl SearchMode {
             SearchMode::Mf => (cut_primary - leaf.mf).max(0),
             SearchMode::Power => {
                 if offense.uses_caster_dps(c) {
-                    let max_k = (ch.all_skills + ch.action_skill_bonus + ch.aura_skill_bonus).max(0);
+                    let max_k = (ch.all_skills
+                        + ch.class_skills
+                        + ch.action_skill_bonus
+                        + ch.aura_skill_bonus)
+                        .max(0);
                     (0..=max_k)
                         .find(|&k| {
                             let s = Stats {

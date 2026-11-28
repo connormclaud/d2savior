@@ -149,7 +149,10 @@ impl OffenseProfile {
     }
 
     pub(crate) fn uses_caster_dps(self, c: &BuildConstraints) -> bool {
-        self == Self::Caster && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())
+        self == Self::Caster
+            && c.skills
+                .caster()
+                .is_some_and(|m| !m.blizz_dmg.is_empty() || !m.spell_dmg.is_empty())
     }
 
     /// Return `(cast_frames, action_frame)` for Sorceress standard cast (`SC`, FPD=14, AF=7).
@@ -171,14 +174,55 @@ impl OffenseProfile {
         }
     }
 
+    /// Return `(cast_frames, action_frame)` for Paladin standard cast (`SC`, FPD=15, AF=8).
+    pub(crate) fn paladin_cast_and_action_frames(fcr: i32) -> (i32, i32) {
+        if fcr >= 125 {
+            (9, 6)
+        } else if fcr >= 75 {
+            (10, 7)
+        } else if fcr >= 48 {
+            (11, 7)
+        } else if fcr >= 30 {
+            (12, 8)
+        } else if fcr >= 18 {
+            (13, 8)
+        } else if fcr >= 9 {
+            (14, 9)
+        } else {
+            (15, 9)
+        }
+    }
+
     pub(crate) fn compute_caster_dps(self, s: Stats, c: &BuildConstraints) -> f64 {
         let Some(caster) = c.skills.caster() else {
             return 0.0;
         };
+        let targets = c.target.targets.max(1) as f64;
+        if !caster.spell_dmg.is_empty() {
+            let eff_spell = (s.all_skills + s.class_skills + s.action_skill_bonus).max(0) as usize;
+            let base_dmg = caster.spell_dmg[eff_spell.min(caster.spell_dmg.len() - 1)];
+            let aura_mult = if caster.spell_aura_mult.is_empty() {
+                1.0
+            } else {
+                let eff_aura = (s.all_skills + s.class_skills + s.aura_skill_bonus).max(0) as usize;
+                caster.spell_aura_mult[eff_aura.min(caster.spell_aura_mult.len() - 1)]
+            };
+            let target_mult = if caster.spell_is_aoe { targets } else { 1.0 };
+            let (cast_f, action_f) = if c.character.char_class == CharClass::PALADIN_ID {
+                Self::paladin_cast_and_action_frames(s.fcr)
+            } else {
+                Self::sorc_cast_and_action_frames(s.fcr)
+            };
+            let cycle_f = if caster.spell_cooldown_frames > 0 {
+                cast_f.max(action_f + caster.spell_cooldown_frames)
+            } else {
+                cast_f
+            };
+            return base_dmg * aura_mult * target_mult * (25.0 / cycle_f as f64);
+        }
         if caster.blizz_dmg.is_empty() {
             return 0.0;
         }
-        let targets = c.target.targets.max(1) as f64;
         let cold_mult = 1.0 + s.cold_dmg_pct.max(0) as f64 / 100.0;
         let eff_blizz = (s.all_skills + s.class_skills + s.blizz_skills).max(0) as usize;
         let blizz_per_cast = caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)]

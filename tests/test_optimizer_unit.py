@@ -220,6 +220,10 @@ class _FakeCasterSkillModel:
     cold_armor_base_lvl: int = 0
     holy_shield_base_lvl: int = 0
     defiance_base_lvl: int = 0
+    spell_dmg: Sequence[float] = ()
+    spell_aura_mult: Sequence[float] = ()
+    spell_is_aoe: bool = False
+    spell_cooldown_frames: int = 0
 
 
 @dataclass(frozen=True)

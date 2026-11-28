@@ -811,6 +811,10 @@ pub struct CasterSkillModel {
     pub cold_armor_base_lvl: i32,
     pub holy_shield_base_lvl: i32,
     pub defiance_base_lvl: i32,
+    pub spell_dmg: Vec<f64>,
+    pub spell_aura_mult: Vec<f64>,
+    pub spell_is_aoe: bool,
+    pub spell_cooldown_frames: i32,
 }
 
 impl Default for CasterSkillModel {
@@ -826,6 +830,10 @@ impl Default for CasterSkillModel {
             cold_armor_base_lvl: 0,
             holy_shield_base_lvl: 0,
             defiance_base_lvl: 0,
+            spell_dmg: Vec::new(),
+            spell_aura_mult: Vec::new(),
+            spell_is_aoe: false,
+            spell_cooldown_frames: 0,
         }
     }
 }
@@ -845,6 +853,10 @@ impl CasterSkillModel {
         cold_armor_base_lvl = 0,
         holy_shield_base_lvl = 0,
         defiance_base_lvl = 0,
+        spell_dmg = Vec::new(),
+        spell_aura_mult = Vec::new(),
+        spell_is_aoe = false,
+        spell_cooldown_frames = 0,
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -858,6 +870,10 @@ impl CasterSkillModel {
         cold_armor_base_lvl: i32,
         holy_shield_base_lvl: i32,
         defiance_base_lvl: i32,
+        spell_dmg: Vec<f64>,
+        spell_aura_mult: Vec<f64>,
+        spell_is_aoe: bool,
+        spell_cooldown_frames: i32,
     ) -> Self {
         Self {
             blizz_base_lvl,
@@ -870,6 +886,10 @@ impl CasterSkillModel {
             cold_armor_base_lvl,
             holy_shield_base_lvl,
             defiance_base_lvl,
+            spell_dmg,
+            spell_aura_mult,
+            spell_is_aoe,
+            spell_cooldown_frames,
         }
     }
 }

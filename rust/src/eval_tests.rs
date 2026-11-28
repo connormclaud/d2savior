@@ -1014,3 +1014,86 @@ fn test_smite_dps_and_crushing_blow() {
     let expected_trash = (492.5 * 6.27 * 1.5 + 625.0) * eff_rate + ow_trash;
     assert!((res_trash.dps - expected_trash).abs() < 1e-6);
 }
+
+#[test]
+fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
+    let weapon = ItemSpec {
+        name: "Spirit Sword".into(),
+        slot: "weapon".into(),
+        all_skills: 2,
+        fcr: 35,
+        ..Default::default()
+    };
+    let shield = ItemSpec {
+        name: "Spirit ST".into(),
+        slot: "shield".into(),
+        all_skills: 2,
+        fcr: 35,
+        block_pct: 60,
+        defense: 150,
+        ..Default::default()
+    };
+    let ammy = ItemSpec {
+        name: "FCR Ammy".into(),
+        slot: "amulet".into(),
+        fcr: 55, // total 125 FCR -> 9f cast, 6f action
+        ..Default::default()
+    };
+    let combat_gc = CharmSpec {
+        name: "Combat GC".into(),
+        size: 3,
+        action_skills: 1,
+        ..Default::default()
+    };
+    let off_gc = CharmSpec {
+        name: "Offensive GC".into(),
+        size: 3,
+        aura_skills: 1,
+        ..Default::default()
+    };
+    let c = BuildConstraints {
+        mode: "leveling".into(),
+        offense: "caster".into(),
+        character: CharacterStats {
+            char_class: CharClass::PALADIN_ID,
+            char_level: 75,
+            base_dex: 150,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 2,
+            ..Default::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            holy_shield_base_lvl: 1,
+            defiance_base_lvl: 1,
+            // Indexed by all_skills + class_skills + action_skill_bonus (0..=6)
+            spell_dmg: vec![100.0, 110.0, 120.0, 130.0, 140.0, 150.0, 160.0],
+            // Indexed by all_skills + class_skills + aura_skill_bonus (0..=6)
+            spell_aura_mult: vec![2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6],
+            spell_is_aoe: true,
+            spell_cooldown_frames: 0,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    // all_skills = 4, action_skills = 1 -> eff_spell = 5 (150.0)
+    // all_skills = 4, aura_skills = 1 -> eff_aura = 5 (2.5)
+    // 125 FCR -> 9f, 2 targets -> 150 * 2.5 * 2 * (25/9)
+    let res = eval_build_core(&[&weapon, &shield, &ammy], &[&combat_gc, &off_gc], &c, 1);
+    let expected_dps = 150.0 * 2.5 * 2.0 * (25.0 / 9.0);
+    assert!((res.dps - expected_dps).abs() < 1e-6);
+    assert!(res.hs_active);
+    assert_eq!(res.fbr_frames, 2);
+
+    // Cooldown spell (e.g. FoH: 10f cooldown -> cycle = max(9, 6 + 10) = 16f)
+    let mut c_cd = c.clone();
+    if let SkillModel::Caster(ref mut m) = c_cd.skills {
+        m.spell_cooldown_frames = 10;
+        m.spell_aura_mult.clear();
+        m.spell_is_aoe = false;
+    }
+    let res_cd = eval_build_core(&[&weapon, &shield, &ammy], &[&combat_gc, &off_gc], &c_cd, 1);
+    let expected_cd_dps = 150.0 * 1.0 * 1.0 * (25.0 / 16.0);
+    assert!((res_cd.dps - expected_cd_dps).abs() < 1e-6);
+}

@@ -5087,3 +5087,93 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
     assert_eq!(split_rescued[0].alloc_str, 71);
     assert_eq!(split_rescued[0].alloc_dex, 82);
 }
+
+#[test]
+fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
+    let mut c = test_constraints();
+    c.mode = "leveling".into();
+    c.offense = "caster".into();
+    c.min_fcr = 0;
+    c.min_fhr = 0;
+    c.min_fr = 0;
+    c.min_lr = 0;
+    c.min_cr = 0;
+    c.min_pr = 0;
+    c.min_block = 75;
+    c.max_charm_slots = 6;
+    c.character = CharacterStats {
+        char_class: CharClass::PALADIN_ID,
+        char_level: 60,
+        base_life: 200,
+        base_mana: 100,
+        base_str: 25,
+        base_dex: 20,
+        base_hell_res: 0,
+        respec_stat_budget: 250,
+        start_str: 25,
+        start_dex: 20,
+        start_vit: 25,
+        start_ene: 15,
+        zero_vit_life: 170,
+        ..Default::default()
+    };
+    c.skills = SkillModel::Caster(CasterSkillModel {
+        holy_shield_base_lvl: 1,
+        defiance_base_lvl: 1,
+        spell_dmg: vec![500.0, 625.0, 750.0, 875.0, 1000.0, 1125.0, 1250.0],
+        spell_aura_mult: vec![2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6],
+        spell_is_aoe: true,
+        spell_cooldown_frames: 0,
+        ..Default::default()
+    });
+
+    let wep_fcr = mk_item("Fast Wand", "weapon", 50, 0, 0, 0, 0);
+    let wep_sk = mk_item("Skill Wand", "weapon", 0, 0, 1, 0, 0);
+    let mut shield = mk_item("Spirit ST", "shield", 75, 0, 2, 0, 0);
+    shield.block_pct = 60;
+    let combat_gc = CharmSpec {
+        name: "Combat GC".into(),
+        size: 3,
+        action_skills: 1,
+        ..Default::default()
+    };
+    let off_gc = CharmSpec {
+        name: "Offensive GC".into(),
+        size: 3,
+        aura_skills: 1,
+        ..Default::default()
+    };
+    let life_gc = CharmSpec {
+        name: "Life GC".into(),
+        size: 3,
+        life: 40,
+        ..Default::default()
+    };
+
+    let items = vec![wep_fcr, wep_sk, shield];
+    let charms = vec![combat_gc, off_gc, life_gc];
+    let results = optimize_builds_core(&items, &charms, &c).unwrap();
+    assert!(!results.is_empty());
+    let best = &results[0];
+    assert!(best.hs_active);
+    assert_eq!(best.block_pct, 75);
+    assert!(best.dps > 0.0);
+    // Should pick both skillers (Combat GC + Offensive GC) over Life GC to maximize caster DPS.
+    let charm_names: Vec<&str> = best.charms.iter().map(|ch| ch.name.as_str()).collect();
+    assert!(charm_names.contains(&"Combat GC"));
+    assert!(charm_names.contains(&"Offensive GC"));
+    assert!(!charm_names.contains(&"Life GC"));
+
+    // In Power mode with only 3 charm slots, Combat GC (+25% dmg) must beat Offensive GC (+5% mult)
+    // even when Offensive GC has more life (testing improve_for_dps in SearchMode::Power).
+    let mut c_pow = c.clone();
+    c_pow.mode = "power".into();
+    c_pow.max_charm_slots = 3;
+    let mut off_gc_life = charms[1].clone();
+    off_gc_life.life = 45;
+    let pow_res =
+        optimize_builds_core(&items, &[off_gc_life, charms[0].clone()], &c_pow).unwrap();
+    assert!(!pow_res.is_empty());
+    assert_eq!(pow_res[0].charms.len(), 1);
+    assert_eq!(pow_res[0].charms[0].name, "Combat GC");
+}

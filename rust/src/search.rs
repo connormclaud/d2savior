@@ -1260,7 +1260,10 @@ impl<'a> SearchState<'a> {
                 matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
                     || (self.c.min_dps > 0 && sum.dps < min_dps_f)
             } else if offense.uses_caster_dps(&self.c) {
-                self.c.min_dps > 0 && mode != SearchMode::Power && sum.dps < min_dps_f
+                matches!(
+                    mode,
+                    SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Power
+                ) || (self.c.min_dps > 0 && sum.dps < min_dps_f)
             } else {
                 false
             };

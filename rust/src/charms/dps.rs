@@ -665,6 +665,7 @@ impl<'a> CharmSolver<'a> {
                     all_skills: cur.all_skills + rem_all_sk,
                     class_skills: cur.class_skills + rem_cls_sk,
                     action_skills: cur.action_skills + rem_act_sk,
+                    aura_skills: cur.aura_skills + rem_aura_sk,
                     ..Default::default()
                 }
                 .add_to_stats(leaf);

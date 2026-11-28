@@ -68,7 +68,11 @@ impl<'a> CharmSolver<'a> {
         let need_dps_refiner = ((matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
             || c.min_dps > 0)
             && c.offense.uses_dps_tables(&c))
-            || (c.min_dps > 0 && mode != SearchMode::Power && c.offense.uses_caster_dps(&c));
+            || ((matches!(
+                mode,
+                SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Power
+            ) || c.min_dps > 0)
+                && c.offense.uses_caster_dps(&c));
         let dps = if build_dps_refiner_flag && need_dps_refiner {
             Some(Box::new(build_dps_refiner(&pool, c, max_slots)))
         } else {
@@ -753,8 +757,11 @@ fn build_dps_refiner<'a>(
     let order_fhr = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.fhr);
     let order_frw = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.frw);
     let order_mf = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.mf);
-    let non_dps_solver =
-        CharmSolver::new_inner(&non_dps_pool, c.with_mode(SearchMode::LevelingRes), false);
+    let non_dps_mode = match c.mode {
+        SearchMode::Leveling | SearchMode::LevelingRes => SearchMode::LevelingRes,
+        other => other,
+    };
+    let non_dps_solver = CharmSolver::new_inner(&non_dps_pool, c.with_mode(non_dps_mode), false);
     let slots_len = (max_slots.max(0) as usize) + 1;
     let nd_res_at: Vec<[i32; 4]> = (0..slots_len)
         .map(|s| {

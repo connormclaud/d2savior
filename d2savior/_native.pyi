@@ -312,6 +312,10 @@ class CasterSkillModel:
     cold_armor_base_lvl: int
     holy_shield_base_lvl: int
     defiance_base_lvl: int
+    spell_dmg: list[float]
+    spell_aura_mult: list[float]
+    spell_is_aoe: bool
+    spell_cooldown_frames: int
 
     def __init__(
         self,
@@ -325,6 +329,10 @@ class CasterSkillModel:
         cold_armor_base_lvl: int = 0,
         holy_shield_base_lvl: int = 0,
         defiance_base_lvl: int = 0,
+        spell_dmg: Sequence[float] = (),
+        spell_aura_mult: Sequence[float] = (),
+        spell_is_aoe: bool = False,
+        spell_cooldown_frames: int = 0,
     ) -> None: ...
     def __eq__(self, other: object) -> bool: ...
 
