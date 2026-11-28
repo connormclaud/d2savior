@@ -391,7 +391,7 @@ impl OffenseProfile {
         let aura_ed_tbl = melee.map_or(&[][..], |m| m.aura_ed.as_slice());
         let aura_ias_tbl = melee.map_or(&[][..], |m| m.aura_ias.as_slice());
         let aura_is_fire = !is_smite && melee.is_some_and(|m| m.aura_is_fire);
-        let holy_shield_base_lvl = melee.map_or(0, |m| m.holy_shield_base_lvl);
+        let holy_shield_base_lvl = c.skills.holy_shield_base_lvl();
 
         let eff_action = (leaf.all_skills + leaf.class_skills + leaf.action_skill_bonus).max(0) as usize;
         let eff_aura = (leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus).max(0) as usize;

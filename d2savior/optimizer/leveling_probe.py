@@ -82,6 +82,7 @@ def _describe_lower_fhr_tradeoff(
     fhr_frames: Mapping[int, int],
     sk_diff: int,
     res_diff: int,
+    is_caster: bool = False,
 ) -> str:
     # Tradeoff labels compare CTH-adjusted effective DPS (`res.dps`) used by ranking/dedup,
     # whereas report lines display sheet `raw_dps` + `AR (CTH%)`.
@@ -89,7 +90,7 @@ def _describe_lower_fhr_tradeoff(
     frames = fhr_frames.get(res.fhr_bp, base_frames)
     prefix = f"Lower FHR BP ({res.fhr_bp}%, {frames}f)"
     dps_label = _dps_gain_label(opt1, res)
-    gained_ias = res.ias_bp > opt1.ias_bp
+    gained_ias = (not is_caster) and res.ias_bp > opt1.ias_bp
     if dps_label and res_diff > 0:
         return f"{prefix} — {dps_label} & Resists"
     if dps_label:
@@ -108,7 +109,7 @@ def _describe_lower_fhr_tradeoff(
         return f"{prefix} — Higher IAS"
     if sk_diff > 0:
         return f"{prefix} — Higher Skills"
-    if res.cb > opt1.cb:
+    if (not is_caster) and res.cb > opt1.cb:
         return f"{prefix} — Higher Crushing Blow"
     if res.cbf and not opt1.cbf:
         return f"{prefix} — Cannot Be Frozen"
@@ -134,7 +135,12 @@ def describe_leveling_tradeoff(
     # Compare effective DPS (`res.dps`), matching ranking/dedup (see `_dps_gain_label`).
     if res.fhr_bp < opt1.fhr_bp:
         return _describe_lower_fhr_tradeoff(
-            opt1, res, fhr_frames=fhr_frames, sk_diff=sk_diff, res_diff=res_diff
+            opt1,
+            res,
+            fhr_frames=fhr_frames,
+            sk_diff=sk_diff,
+            res_diff=res_diff,
+            is_caster=is_caster,
         )
     if is_caster and res.fcr_bp < opt1.fcr_bp:
         base_fcr_f = fcr_frames.get(0, 15)
@@ -150,7 +156,7 @@ def describe_leveling_tradeoff(
         return "Max Smite Offense (CB/IAS)"
     if dps_label := _dps_gain_label(opt1, res):
         return dps_label
-    if res.ias_bp > opt1.ias_bp:
+    if (not is_caster) and res.ias_bp > opt1.ias_bp:
         return "Higher IAS"
     if sk_diff > 0:
         return "Max Skill Damage"

@@ -797,7 +797,7 @@ impl TargetProfile {
     }
 }
 
-/// Sorceress / caster skill progression tables and cold-armor baseline.
+/// Sorceress / caster skill progression tables and cold-armor / Holy Shield baseline.
 #[cfg_attr(feature = "python", pyclass(get_all, eq, frozen))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CasterSkillModel {
@@ -809,6 +809,8 @@ pub struct CasterSkillModel {
     pub filler_is_aoe: bool,
     pub cold_armor_kind: u8,
     pub cold_armor_base_lvl: i32,
+    pub holy_shield_base_lvl: i32,
+    pub defiance_base_lvl: i32,
 }
 
 impl Default for CasterSkillModel {
@@ -822,6 +824,8 @@ impl Default for CasterSkillModel {
             filler_is_aoe: false,
             cold_armor_kind: 0,
             cold_armor_base_lvl: 0,
+            holy_shield_base_lvl: 0,
+            defiance_base_lvl: 0,
         }
     }
 }
@@ -839,6 +843,8 @@ impl CasterSkillModel {
         filler_is_aoe = false,
         cold_armor_kind = 0,
         cold_armor_base_lvl = 0,
+        holy_shield_base_lvl = 0,
+        defiance_base_lvl = 0,
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -850,6 +856,8 @@ impl CasterSkillModel {
         filler_is_aoe: bool,
         cold_armor_kind: u8,
         cold_armor_base_lvl: i32,
+        holy_shield_base_lvl: i32,
+        defiance_base_lvl: i32,
     ) -> Self {
         Self {
             blizz_base_lvl,
@@ -860,6 +868,8 @@ impl CasterSkillModel {
             filler_is_aoe,
             cold_armor_kind,
             cold_armor_base_lvl,
+            holy_shield_base_lvl,
+            defiance_base_lvl,
         }
     }
 }
@@ -967,6 +977,20 @@ impl SkillModel {
 
     pub fn has_aura(&self) -> bool {
         self.melee().is_some_and(|m| m.has_aura)
+    }
+
+    pub fn holy_shield_base_lvl(&self) -> i32 {
+        match self {
+            Self::Caster(m) => m.holy_shield_base_lvl,
+            Self::Melee(m) => m.holy_shield_base_lvl,
+        }
+    }
+
+    pub fn defiance_base_lvl(&self) -> i32 {
+        match self {
+            Self::Caster(m) => m.defiance_base_lvl,
+            Self::Melee(m) => m.defiance_base_lvl,
+        }
     }
 }
 

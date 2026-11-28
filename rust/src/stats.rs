@@ -171,9 +171,8 @@ impl Stats {
         if !(mode == SearchMode::Power && offense == OffenseProfile::Caster) {
             self.cm_skills = 0;
         }
-        let need_hs_block = c.min_block > 0
-            && c.class == CharClass::Paladin
-            && c.skills.melee().is_some_and(|m| m.holy_shield_base_lvl > 0);
+        let need_hs_block =
+            c.min_block > 0 && c.class == CharClass::Paladin && c.skills.holy_shield_base_lvl() > 0;
         if !(offense.is_melee_dps()
             || need_hs_block
             || (need_caster_dps && c.skills.caster().is_some_and(|m| !m.filler_dmg.is_empty())))
@@ -277,7 +276,7 @@ impl Stats {
         self.fbr = 0;
         if !((is_leveling || c.min_dps > 0)
             && offense == OffenseProfile::Smite
-            && c.skills.melee().is_some_and(|m| m.holy_shield_base_lvl > 0))
+            && c.skills.holy_shield_base_lvl() > 0)
             && !need_hs_block
         {
             self.def_skill = 0;

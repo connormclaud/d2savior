@@ -529,9 +529,15 @@ def _describe_lower_fhr_tradeoff(
     *,
     sk_diff: int,
     res_diff: int,
+    is_caster: bool = False,
 ) -> str:
     return _generic_describe_lower_fhr_tradeoff(
-        opt1, res, fhr_frames=PALADIN_FHR_FRAMES, sk_diff=sk_diff, res_diff=res_diff
+        opt1,
+        res,
+        fhr_frames=PALADIN_FHR_FRAMES,
+        sk_diff=sk_diff,
+        res_diff=res_diff,
+        is_caster=is_caster,
     )
 
 

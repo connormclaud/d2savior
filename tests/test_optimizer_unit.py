@@ -218,6 +218,8 @@ class _FakeCasterSkillModel:
     filler_is_aoe: bool = False
     cold_armor_kind: int = 0
     cold_armor_base_lvl: int = 0
+    holy_shield_base_lvl: int = 0
+    defiance_base_lvl: int = 0
 
 
 @dataclass(frozen=True)
@@ -631,6 +633,20 @@ def test_paladin_pure_helpers_and_tradeoff_descriptions(
     )
     assert "Higher Crushing Blow" in _describe_lower_fhr_tradeoff(
         base, _as_result(_FakeBuildResult(fhr_bp=27, cb=35)), sk_diff=0, res_diff=0
+    )
+    assert "Crushing Blow" not in _describe_lower_fhr_tradeoff(
+        base,
+        _as_result(_FakeBuildResult(fhr_bp=27, cb=35, ias_bp=30, life_bo=600)),
+        sk_diff=0,
+        res_diff=0,
+        is_caster=True,
+    )
+    assert "More Life / FRW" in _describe_lower_fhr_tradeoff(
+        base,
+        _as_result(_FakeBuildResult(fhr_bp=27, cb=35, ias_bp=30, life_bo=600)),
+        sk_diff=0,
+        res_diff=0,
+        is_caster=True,
     )
     assert "Cannot Be Frozen" in _describe_lower_fhr_tradeoff(
         base, _as_result(_FakeBuildResult(fhr_bp=27, cbf=True)), sk_diff=0, res_diff=0

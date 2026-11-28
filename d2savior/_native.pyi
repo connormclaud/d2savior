@@ -310,6 +310,8 @@ class CasterSkillModel:
     filler_is_aoe: bool
     cold_armor_kind: int
     cold_armor_base_lvl: int
+    holy_shield_base_lvl: int
+    defiance_base_lvl: int
 
     def __init__(
         self,
@@ -321,6 +323,8 @@ class CasterSkillModel:
         filler_is_aoe: bool = False,
         cold_armor_kind: int = 0,
         cold_armor_base_lvl: int = 0,
+        holy_shield_base_lvl: int = 0,
+        defiance_base_lvl: int = 0,
     ) -> None: ...
     def __eq__(self, other: object) -> bool: ...
 

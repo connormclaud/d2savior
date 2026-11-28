@@ -974,11 +974,10 @@ impl<'a> SearchState<'a> {
             let min_inv_str = (reqs.0 - ub_ch.str_bonus).max(0);
             let mut min_inv_dex = (reqs.1 - ub_ch.dex_bonus).max(0);
             if self.c.min_block > 0 {
-                let (hs_base, def_base) = self
-                    .c
-                    .skills
-                    .melee()
-                    .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+                let (hs_base, def_base) = (
+                    self.c.skills.holy_shield_base_lvl(),
+                    self.c.skills.defiance_base_lvl(),
+                );
                 let hs_bonus_ub = ub_ch.total_skills()
                     + ub_ch.def_skill
                     + if self.c.class == CharClass::Paladin {
@@ -1009,11 +1008,10 @@ impl<'a> SearchState<'a> {
                 return true;
             }
             if self.c.min_block > 0 {
-                let (hs_base, def_base) = self
-                    .c
-                    .skills
-                    .melee()
-                    .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+                let (hs_base, def_base) = (
+                    self.c.skills.holy_shield_base_lvl(),
+                    self.c.skills.defiance_base_lvl(),
+                );
                 let hs_bonus_ub = ub_ch.total_skills()
                     + ub_ch.def_skill
                     + if self.c.class == CharClass::Paladin {

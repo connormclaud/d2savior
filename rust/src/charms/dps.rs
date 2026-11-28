@@ -38,11 +38,10 @@ impl<'a> CharmSolver<'a> {
             && self.c.min_block > 0
             && has_shield
         {
-            let (hs_base, def_base) = self
-                .c
-                .skills
-                .melee()
-                .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+            let (hs_base, def_base) = (
+                self.c.skills.holy_shield_base_lvl(),
+                self.c.skills.defiance_base_lvl(),
+            );
             let (_, _, hs_block_min) = compute_holy_shield(
                 self.c.class,
                 true,

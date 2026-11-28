@@ -402,10 +402,10 @@ pub(crate) fn eval_build_summary_with_reqs(
             ),
             None => (0, 0, 0, 0, 0),
         };
-    let (holy_shield_base_lvl, defiance_base_lvl) = match c.skills.melee() {
-        Some(melee) => (melee.holy_shield_base_lvl, melee.defiance_base_lvl),
-        None => (0, 0),
-    };
+    let (holy_shield_base_lvl, defiance_base_lvl) = (
+        c.skills.holy_shield_base_lvl(),
+        c.skills.defiance_base_lvl(),
+    );
 
     let hs_bonus = skills
         + gear.def_skill
