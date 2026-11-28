@@ -16,14 +16,18 @@ lazy from d2savior.optimizer import (
     SUPPORTED_OPTIMIZER_CLASSES,
     ConstraintOverrides,
     allowed_classes_for_expr,
+    apply_skill_plan,
     compute_respec_budget,
     extract_pool,
+    format_skill_plan,
     format_socket_report,
     get_class_profile,
     list_presets,
     optimize_socket_quests,
     parse_keep_gear,
+    plan_respec_skills,
     resolve_build_expr,
+    resolve_respec_skill_spec,
     supported_classes_label,
     validate_supported_class,
 )
@@ -553,8 +557,18 @@ def cmd_optimize_respec(argv: list[str]) -> int:
     primary_inv_loc = f"{primary.get_char_name()} Inv"
     try:
         respec = compute_respec_budget(primary, target_level=args.level)
+        eff_primary = primary
+        if left_skill is not None or right_skill is not None:
+            skill_spec = resolve_respec_skill_spec(
+                primary.char_class, left_skill=left_skill, right_skill=right_skill
+            )
+            if skill_spec is not None:
+                skill_plan = plan_respec_skills(primary, skill_spec, target_level=respec.char_level)
+                eff_primary = apply_skill_plan(primary, skill_plan)
+                print(format_skill_plan(skill_plan))
+                print()
         items, charms = extract_pool(
-            primary,
+            eff_primary,
             extra_chars=extras,
             stashes=stashes,
             resolver=resolver,
@@ -564,9 +578,9 @@ def cmd_optimize_respec(argv: list[str]) -> int:
             targets=args.targets,
             char_level_override=respec.char_level,
         )
-        profile = get_class_profile(primary.char_class)
+        profile = get_class_profile(eff_primary.char_class)
         profile.run_cli_optimize(
-            primary,
+            eff_primary,
             extras,
             stashes,
             items,

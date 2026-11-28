@@ -6,10 +6,19 @@ from typing import cast
 import pytest
 
 from d2savior.cli_optimize import cmd_optimize
-from d2savior.core.d2s_struct import D2SStruct
+from d2savior.core.d2s_struct import CharSkills, D2SStruct
 from d2savior.core.enums import CharClass
 from d2savior.core.io import load_d2s
-from d2savior.optimizer import HAS_NATIVE, BuildResult, compute_respec_budget, format_build_report
+from d2savior.optimizer import (
+    HAS_NATIVE,
+    BuildResult,
+    apply_skill_plan,
+    compute_respec_budget,
+    format_build_report,
+    format_skill_plan,
+    plan_respec_skills,
+    resolve_respec_skill_spec,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -221,3 +230,91 @@ def test_cli_optimize_respec_runs_on_sorc_fixture(capsys: pytest.CaptureFixture[
     assert "Dex " in out
     assert "Vit " in out
     assert "Ene 35 (+0)" in out
+
+
+def test_plan_respec_skills_hammerdin_61_pts_and_clvl_cap() -> None:
+    pal = _make_char(
+        CharClass.PALADIN,
+        level=58,
+        strength=25,
+        dexterity=20,
+        vitality=25,
+        energy=15,
+        statpts=285,
+        max_life=169,
+        max_mana=100,
+    )
+    pal.player_stats.stat_values[5] = 61  # 57 lvl-up + 4 quest skill points
+    assert resolve_respec_skill_spec(CharClass.PALADIN, left_skill=112) == "hammer"
+    # Elemental aura on right_skill takes precedence over zeal/smite on left_skill.
+    assert (
+        resolve_respec_skill_spec(CharClass.PALADIN, left_skill=106, right_skill=102) == "holy-fire"
+    )
+
+    plan = plan_respec_skills(pal, "hammer")
+    assert plan.total_points == 61
+    assert plan.spent_points == 61
+    assert plan.unspent_points == 0
+    assert dict(plan.core_allocations) == {
+        "Blessed Hammer": 20,
+        "Concentration": 20,
+        "Vigor": 12,
+        "Blessed Aim": 1,
+        "Holy Shield": 1,
+    }
+    assert sum(pts for _, pts in plan.prereq_allocations) == 7
+    assert sum(plan.skill_levels) == 61
+
+    sim = apply_skill_plan(pal, plan)
+    assert sim.skills.skill_levels[16] == 20  # Blessed Hammer
+    assert sim.skills.skill_levels[21] == 1  # Holy Shield
+    # Original character skills must not be mutated.
+    assert pal.skills.skill_levels != sim.skills.skill_levels
+
+    formatted = format_skill_plan(plan)
+    assert "=== Respec Skill Plan — Hammer (61 pts) ===" in formatted
+    assert (
+        "Blessed Hammer 20, Concentration 20, Vigor 12, Blessed Aim 1, Holy Shield 1" in formatted
+    )
+    assert "(7 pts)" in formatted
+
+    # Level 25 clvl cap: Blessed Hammer capped at 25 - 18 + 1 = 8, Holy Shield = 1.
+    low_plan = plan_respec_skills(pal, "hammer", target_level=25)
+    assert dict(low_plan.core_allocations)["Blessed Hammer"] == 8
+    assert dict(low_plan.core_allocations)["Holy Shield"] == 1
+
+    # apply_skill_plan works defensively when char_data.skills is None.
+    pal.skills = cast(CharSkills, None)
+    sim_none = apply_skill_plan(pal, plan)
+    assert sim_none.skills.skill_levels[16] == 20
+
+
+@pytest.mark.skipif(not HAS_NATIVE, reason="d2savior._native Rust extension not built")
+def test_cli_optimize_respec_pre_respec_smiter_to_hammerdin(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    smite_path = FIXTURES / "paladin_snapshot" / "smite.d2s"
+    stash_path = FIXTURES / "ModernSharedStashSoftCoreV2.d2i"
+    rc = cmd_optimize(
+        [
+            "respec",
+            "--left-skill",
+            "blessed-hammer",
+            "--max-block",
+            "--level",
+            "58",
+            "--limit",
+            "1",
+            str(smite_path),
+            str(stash_path),
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "=== Respec Skill Plan — Hammer (" in out
+    assert "Blessed Hammer 20" in out
+    assert "Holy Shield 1" in out
+    assert "Paladin Leveling — Blessed Hammer (lvl 58" in out
+    assert "Stats (" in out
+    assert "Block: 75% (" in out
+    assert "w/ HS)" in out

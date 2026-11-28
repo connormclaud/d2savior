@@ -53,7 +53,16 @@ from d2savior.optimizer.presets import (
 )
 from d2savior.optimizer.profiles import CLASS_PROFILES, ClassProfile, get_class_profile
 from d2savior.optimizer.report import format_build_report, format_paladin_leveling_report
-from d2savior.optimizer.respec import RespecBudget, compute_respec_budget
+from d2savior.optimizer.respec import (
+    RespecBudget,
+    SkillPlan,
+    apply_skill_plan,
+    compute_respec_budget,
+    compute_skill_point_budget,
+    format_skill_plan,
+    plan_respec_skills,
+    resolve_respec_skill_spec,
+)
 from d2savior.optimizer.socket_candidates import (
     SocketableOption,
     extract_socketables,
@@ -105,17 +114,20 @@ __all__ = [
     "MeleeSkillModel",
     "PresetSocketReport",
     "RespecBudget",
+    "SkillPlan",
     "SocketCandidateVariant",
     "SocketQuestReport",
     "SocketUpgradeResult",
     "SocketableOption",
     "TargetProfile",
     "allowed_classes_for_expr",
+    "apply_skill_plan",
     "blizzard_damage",
     "blizzard_damage_with_base",
     "build_paladin_preset_constraints",
     "class_breakpoints",
     "compute_respec_budget",
+    "compute_skill_point_budget",
     "detect_cta_bo_bonus",
     "detect_paladin_spec",
     "evaluate_build",
@@ -124,6 +136,7 @@ __all__ = [
     "find_unclaimed_socket_quests",
     "format_build_report",
     "format_paladin_leveling_report",
+    "format_skill_plan",
     "format_socket_report",
     "get_class_profile",
     "get_larzuk_socket_range",
@@ -136,8 +149,10 @@ __all__ = [
     "paladin_offense_profile",
     "paladin_primary_skill_info",
     "parse_keep_gear",
+    "plan_respec_skills",
     "resolve_build_expr",
     "resolve_extraction_context",
+    "resolve_respec_skill_spec",
     "score_of_result",
     "select_paladin_max_res_preset",
     "select_sorc_presets",
