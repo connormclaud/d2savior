@@ -1148,6 +1148,7 @@ pub struct BuildResult {
     pub fbr_bp: i32,
     pub fbr_frames: i32,
     pub has_shield: bool,
+    pub hs_active: bool,
     pub items: Vec<ItemSpec>,
     pub charms: Vec<CharmSpec>,
     pub evaluated_candidates: usize,

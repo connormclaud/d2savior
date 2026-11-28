@@ -43,7 +43,8 @@ def _format_def_line(res: BuildResult) -> str | None:
     block_pct = getattr(res, "block_pct", 0)
     fbr = getattr(res, "fbr", 0)
     fbr_frames = getattr(res, "fbr_frames", 0)
-    return f"  {def_part} | Block: {block_pct}% (FBR {fbr}%, {fbr_frames}f)"
+    hs_suffix = " w/ HS" if getattr(res, "hs_active", False) else ""
+    return f"  {def_part} | Block: {block_pct}% (FBR {fbr}%, {fbr_frames}f{hs_suffix})"
 
 
 def _is_inv_loc(loc: str) -> bool:

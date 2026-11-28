@@ -326,6 +326,7 @@ class _FakeBuildResult:
     fbr_bp: int = 0
     fbr_frames: int = 0
     has_shield: bool = False
+    hs_active: bool = False
 
 
 def _as_result(res: _FakeBuildResult) -> BuildResult:
@@ -1163,6 +1164,21 @@ def test_report_formatting_sorc_paladin_and_charms() -> None:
     )
     shielded_report = format_build_report("Shielded", [shielded_res], diff_name="Hell")
     assert "  Def: 4280 (38% hit) | Block: 75% (FBR 32%, 3f)" in shielded_report
+
+    hs_res = _as_result(
+        _FakeBuildResult(
+            defense=2450,
+            enemy_cth=42,
+            block_pct=75,
+            fbr=0,
+            fbr_bp=0,
+            fbr_frames=2,
+            has_shield=True,
+            hs_active=True,
+        )
+    )
+    hs_report = format_build_report("Holy Shield", [hs_res], diff_name="Hell")
+    assert "  Def: 2450 (42% hit) | Block: 75% (FBR 0%, 2f w/ HS)" in hs_report
 
     bow_res = _as_result(
         _FakeBuildResult(

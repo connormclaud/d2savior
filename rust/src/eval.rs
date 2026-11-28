@@ -149,6 +149,7 @@ pub(crate) struct EvalSummary {
     pub fbr_bp: i32,
     pub fbr_frames: i32,
     pub has_shield: bool,
+    pub hs_active: bool,
     pub belt_slots: i32,
     pub ar: i32,
     pub cth: i32,
@@ -213,10 +214,92 @@ impl EvalSummary {
             fbr_bp: self.fbr_bp,
             fbr_frames: self.fbr_frames,
             has_shield: self.has_shield,
+            hs_active: self.hs_active,
             items: items.iter().map(|i| (*i).clone()).collect(),
             charms: charms.iter().map(|c| (*c).clone()).collect(),
             evaluated_candidates,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ShieldBlockInfo {
+    pub(crate) hs_slvl: i32,
+    pub(crate) hs_def_pct: i32,
+    pub(crate) hs_block: i32,
+    pub(crate) shield_block: i32,
+    pub(crate) block_pct: i32,
+    pub(crate) fbr: i32,
+    pub(crate) fbr_bp: i32,
+    pub(crate) fbr_frames: i32,
+}
+
+/// Compute Holy Shield effective level, defense ED%, and flat block % bonus.
+#[inline]
+pub(crate) fn compute_holy_shield(
+    class: CharClass,
+    has_shield: bool,
+    holy_shield_base_lvl: i32,
+    defiance_base_lvl: i32,
+    hs_bonus: i32,
+) -> (i32, i32, i32) {
+    if class == CharClass::Paladin && has_shield && holy_shield_base_lvl > 0 {
+        let hs_slvl = (holy_shield_base_lvl + hs_bonus).max(1);
+        let hs_def_pct = 25 + 15 * (hs_slvl - 1) + 15 * defiance_base_lvl.max(0);
+        let hs_block = 10 + (30 * ((110 * hs_slvl) / (hs_slvl + 6))) / 100;
+        (hs_slvl, hs_def_pct, hs_block)
+    } else {
+        (0, 0, 0)
+    }
+}
+
+/// Compute total shield block % (base + class + Holy Shield) and effective chance to block [0, 75].
+#[inline]
+pub(crate) fn compute_block_pct(shield_block: i32, total_dex: i32, char_level: i32) -> i32 {
+    if shield_block <= 0 {
+        return 0;
+    }
+    let eff_dex = (total_dex - 15).max(0);
+    let clvl = char_level.max(1);
+    ((shield_block * eff_dex) / (2 * clvl)).clamp(0, 75)
+}
+
+/// Compute shield block, Holy Shield, and FBR metrics for a loadout.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn compute_shield_block_info(
+    class: CharClass,
+    has_shield: bool,
+    gear_block_pct: i32,
+    gear_fbr: i32,
+    total_dex: i32,
+    char_level: i32,
+    holy_shield_base_lvl: i32,
+    defiance_base_lvl: i32,
+    hs_bonus: i32,
+) -> ShieldBlockInfo {
+    if !has_shield {
+        return ShieldBlockInfo::default();
+    }
+    let (hs_slvl, hs_def_pct, hs_block) = compute_holy_shield(
+        class,
+        has_shield,
+        holy_shield_base_lvl,
+        defiance_base_lvl,
+        hs_bonus,
+    );
+    let shield_block = (gear_block_pct + class.class_block_bonus() + hs_block).max(0);
+    let block_pct = compute_block_pct(shield_block, total_dex, char_level);
+    let fbr = gear_fbr.max(0);
+    let (fbr_bp, fbr_frames) = class.fbr_bp_and_frames(fbr, hs_slvl > 0);
+    ShieldBlockInfo {
+        hs_slvl,
+        hs_def_pct,
+        hs_block,
+        shield_block,
+        block_pct,
+        fbr,
+        fbr_bp,
+        fbr_frames,
     }
 }
 
@@ -382,29 +465,36 @@ pub(crate) fn eval_build_summary(
 
     let total_dex = c.character.base_dex + gear.dex_bonus + charm_dex;
     let base_def = (gear.defense + total_dex.max(0) / 4).max(0);
-    let hs_bonus =
-        skills + gear.def_skill + if offense.is_melee_dps() { charm_action_skills } else { 0 };
-    let hs_slvl = if class == CharClass::Paladin && has_shield && holy_shield_base_lvl > 0 {
-        (holy_shield_base_lvl + hs_bonus).max(1)
-    } else {
-        0
-    };
-    let (skill_def_pct, hs_block) = match class {
-        CharClass::Paladin if hs_slvl > 0 => (
-            25 + 15 * (hs_slvl - 1) + 15 * defiance_base_lvl.max(0),
-            10 + (30 * ((110 * hs_slvl) / (hs_slvl + 6))) / 100,
-        ),
+    let hs_bonus = skills
+        + gear.def_skill
+        + if class == CharClass::Paladin {
+            charm_action_skills
+        } else {
+            0
+        };
+    let shield_info = compute_shield_block_info(
+        class,
+        has_shield,
+        gear.block_pct,
+        gear.fbr,
+        total_dex,
+        c.character.char_level,
+        holy_shield_base_lvl,
+        defiance_base_lvl,
+        hs_bonus,
+    );
+    let skill_def_pct = match class {
+        CharClass::Paladin if shield_info.hs_slvl > 0 => shield_info.hs_def_pct,
         CharClass::Sorceress if cold_armor_base_lvl > 0 || gear.def_skill > 0 => {
             let ca_slvl = (cold_armor_base_lvl + skills + gear.def_skill).max(1);
-            let ed = match cold_armor_kind {
+            match cold_armor_kind {
                 1 => 30 + 5 * (ca_slvl - 1),
                 2 => 45 + 6 * (ca_slvl - 1),
                 3 => 60 + 9 * (ca_slvl - 1),
                 _ => 0,
-            };
-            (ed, 0)
+            }
         }
-        _ => (0, 0),
+        _ => 0,
     };
     let defense = ((base_def as i64 * (100 + skill_def_pct as i64)) / 100) as i32;
     let enemy_cth = if c.target.target_ar > 0 {
@@ -417,17 +507,13 @@ pub(crate) fn eval_build_summary(
     } else {
         0
     };
-    let (block_pct, fbr, fbr_bp, fbr_frames) = if has_shield {
-        let shield_block = (gear.block_pct + class.class_block_bonus() + hs_block).max(0);
-        let eff_dex = (total_dex - 15).max(0);
-        let clvl = c.character.char_level.max(1);
-        let block = ((shield_block * eff_dex) / (2 * clvl)).clamp(0, 75);
-        let total_fbr = gear.fbr.max(0);
-        let (bp, frames) = class.fbr_bp_and_frames(total_fbr, hs_slvl > 0);
-        (block, total_fbr, bp, frames)
-    } else {
-        (0, 0, 0, 0)
-    };
+    let hs_active = shield_info.hs_slvl > 0;
+    let (block_pct, fbr, fbr_bp, fbr_frames) = (
+        shield_info.block_pct,
+        shield_info.fbr,
+        shield_info.fbr_bp,
+        shield_info.fbr_frames,
+    );
 
     EvalSummary {
         skills,
@@ -479,6 +565,7 @@ pub(crate) fn eval_build_summary(
         fbr_bp,
         fbr_frames,
         has_shield,
+        hs_active,
         belt_slots: gear.belt_slots,
         ar,
         cth,

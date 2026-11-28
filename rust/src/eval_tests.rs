@@ -754,6 +754,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     };
     let res_pal = eval_build_core(&[&hoz, &armor], &[&combat_gc], &c_pal, 1);
     assert!(res_pal.has_shield);
+    assert!(res_pal.hs_active);
     // hs_slvl = 1 (base) + 3 (all/pal) + 2 (def_skill) + 1 (charm action) = 7
     // skill_def_pct = 25 + 15*6 + 15*2 = 145%
     // base_def = 500 + 300 + 115/4 = 828 -> 828 * 245 / 100 = 2028
@@ -763,6 +764,15 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     assert_eq!(res_pal.block_pct, 64);
     assert_eq!(res_pal.fbr, 90);
     assert_eq!((res_pal.fbr_bp, res_pal.fbr_frames), (86, 1));
+    // Caster Paladin (e.g. Hammerdin) also receives +Combat charm bonus to Holy Shield.
+    let c_pal_caster = BuildConstraints {
+        offense: String::from("caster"),
+        ..c_pal.clone()
+    };
+    let res_pal_caster = eval_build_core(&[&hoz, &armor], &[&combat_gc], &c_pal_caster, 1);
+    assert!(res_pal_caster.hs_active);
+    assert_eq!(res_pal_caster.defense, res_pal.defense);
+    assert_eq!(res_pal_caster.block_pct, res_pal.block_pct);
     // CTH: 2 * (6630 / (6630 + 2028)) * (87 / 172) = 0.7747 -> 77%
     assert_eq!(res_pal.enemy_cth, 77);
 
@@ -779,6 +789,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
         ..c_pal.clone()
     };
     let res_no_hs = eval_build_core(&[&hoz, &armor], &[], &c_no_hs, 1);
+    assert!(!res_no_hs.hs_active);
     // Total fbr = 90 -> standard Paladin BP 86, 2f; with Armor excluded (fbr=30): BP 13, 4f
     assert_eq!((res_no_hs.fbr_bp, res_no_hs.fbr_frames), (86, 2));
     assert_eq!(res_no_hs.defense, 500 + 300 + 200 / 4);
@@ -788,6 +799,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     let bow = mk_test_item("Kuko", "weapon2h", 0, 0, 0, 0, 0);
     let res_bow = eval_build_core(&[&bow, &armor], &[], &c_pal, 1);
     assert!(!res_bow.has_shield);
+    assert!(!res_bow.hs_active);
     assert_eq!(res_bow.defense, 300 + 115 / 4);
     assert_eq!((res_bow.block_pct, res_bow.fbr, res_bow.fbr_bp, res_bow.fbr_frames), (0, 0, 0, 0));
 

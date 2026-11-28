@@ -651,29 +651,11 @@ def optimize_paladin_leveling(
         return eff_title, [], resolved_spec, diff_name
 
     # Build extra floor kwargs from overrides (excludes mode — handled by probe itself).
-    extra_kwargs: dict[str, Any] = {}
-    if overrides is not None:
-        for key in (
-            "allow_mf",
-            "require_cbf",
-            "min_frw",
-            "min_ias",
-            "min_cb",
-            "min_ll",
-            "min_pdr",
-            "min_mf",
-            "min_dps",
-            "min_fcr",
-            "min_fhr",
-            "min_fr",
-            "min_lr",
-            "min_cr",
-            "min_pr",
-            "ignore_pr",
-        ):
-            val = getattr(overrides, key)
-            if val is not None:
-                extra_kwargs[key] = val
+    extra_kwargs: dict[str, Any] = (
+        {k: v for k, v in overrides.as_kwargs().items() if k != "mode"}
+        if overrides is not None
+        else {}
+    )
 
     items_list = list(items)
     charms_list = list(charms)
