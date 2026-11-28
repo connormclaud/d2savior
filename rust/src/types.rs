@@ -610,6 +610,38 @@ pub struct CharacterStats {
     pub base_max_pr: i32,
     pub bo_base_bonus: i32,
     pub use_bo: bool,
+    /// Total allocatable stat points for respec mode (`< 0` disables respec allocation).
+    pub respec_stat_budget: i32,
+    pub start_str: i32,
+    pub start_dex: i32,
+    pub start_vit: i32,
+    pub start_ene: i32,
+    pub zero_vit_life: i32,
+}
+
+impl CharacterStats {
+    #[inline]
+    pub(crate) fn is_respec(&self) -> bool {
+        self.respec_stat_budget >= 0
+    }
+
+    #[inline]
+    pub(crate) fn eff_init_str(&self) -> i32 {
+        if self.is_respec() {
+            self.start_str
+        } else {
+            self.base_str
+        }
+    }
+
+    #[inline]
+    pub(crate) fn eff_init_dex(&self) -> i32 {
+        if self.is_respec() {
+            self.start_dex
+        } else {
+            self.base_dex
+        }
+    }
 }
 
 impl Default for CharacterStats {
@@ -628,6 +660,12 @@ impl Default for CharacterStats {
             base_max_pr: 0,
             bo_base_bonus: 4,
             use_bo: true,
+            respec_stat_budget: -1,
+            start_str: 0,
+            start_dex: 0,
+            start_vit: 0,
+            start_ene: 0,
+            zero_vit_life: 0,
         }
     }
 }
@@ -650,6 +688,12 @@ impl CharacterStats {
         base_max_pr = 0,
         bo_base_bonus = 4,
         use_bo = true,
+        respec_stat_budget = -1,
+        start_str = 0,
+        start_dex = 0,
+        start_vit = 0,
+        start_ene = 0,
+        zero_vit_life = 0,
     ))]
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -666,6 +710,12 @@ impl CharacterStats {
         base_max_pr: i32,
         bo_base_bonus: i32,
         use_bo: bool,
+        respec_stat_budget: i32,
+        start_str: i32,
+        start_dex: i32,
+        start_vit: i32,
+        start_ene: i32,
+        zero_vit_life: i32,
     ) -> Self {
         Self {
             char_class,
@@ -681,6 +731,12 @@ impl CharacterStats {
             base_max_pr,
             bo_base_bonus,
             use_bo,
+            respec_stat_budget,
+            start_str,
+            start_dex,
+            start_vit,
+            start_ene,
+            zero_vit_life,
         }
     }
 }
@@ -1154,6 +1210,11 @@ pub struct BuildResult {
     pub fbr_frames: i32,
     pub has_shield: bool,
     pub hs_active: bool,
+    pub alloc_str: i32,
+    pub alloc_dex: i32,
+    pub alloc_vit: i32,
+    pub alloc_ene: i32,
+    pub respec_stat_budget: i32,
     pub items: Vec<ItemSpec>,
     pub charms: Vec<CharmSpec>,
     pub evaluated_candidates: usize,

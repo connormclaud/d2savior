@@ -251,6 +251,12 @@ class CharacterStats:
     base_max_pr: int
     bo_base_bonus: int
     use_bo: bool
+    respec_stat_budget: int
+    start_str: int
+    start_dex: int
+    start_vit: int
+    start_ene: int
+    zero_vit_life: int
 
     def __init__(
         self,
@@ -267,6 +273,12 @@ class CharacterStats:
         base_max_pr: int = 0,
         bo_base_bonus: int = 4,
         use_bo: bool = True,
+        respec_stat_budget: int = -1,
+        start_str: int = 0,
+        start_dex: int = 0,
+        start_vit: int = 0,
+        start_ene: int = 0,
+        zero_vit_life: int = 0,
     ) -> None: ...
     def __eq__(self, other: object) -> bool: ...
 
@@ -509,6 +521,16 @@ class BuildResult:
     def has_shield(self) -> bool: ...
     @property
     def hs_active(self) -> bool: ...
+    @property
+    def alloc_str(self) -> int: ...
+    @property
+    def alloc_dex(self) -> int: ...
+    @property
+    def alloc_vit(self) -> int: ...
+    @property
+    def alloc_ene(self) -> int: ...
+    @property
+    def respec_stat_budget(self) -> int: ...
     @property
     def items(self) -> list[ItemSpec]: ...
     @property

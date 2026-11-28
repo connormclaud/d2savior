@@ -4955,3 +4955,135 @@ fn test_min_block_filters_gear_preserves_block_stats_and_uses_dex_charms() {
     c.min_block = 76;
     assert!(optimize_builds_core(&items, &[], &c).unwrap().is_empty());
 }
+
+#[test]
+fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
+    // Spirit Broad Sword (req_str=48, +2 skills) + two Spirit shields (+2 skills each):
+    //   - Sacred Targe (req_str=86, block=60)
+    //   - Monarch (req_str=156, block=42)
+    // Plus a +10 Str ring to verify gear +Str reduces invested Str and increases Vitality/Life.
+    let mut sword = crate::types::mk_test_item("Spirit Broad Sword", "weapon", 35, 55, 2, 0, 0);
+    sword.req_str = 48;
+    let mut st = crate::types::mk_test_item("Spirit Sacred Targe", "shield", 35, 55, 2, 35, 0);
+    st.req_str = 86;
+    st.block_pct = 60;
+    let mut monarch = crate::types::mk_test_item("Spirit Monarch", "shield", 35, 55, 2, 35, 0);
+    monarch.req_str = 156;
+    monarch.block_pct = 42;
+    let mut str_ring = crate::types::mk_test_item("Str Ring", "ring", 10, 0, 0, 0, 0);
+    str_ring.str_bonus = 10;
+
+    // Level 55 Paladin: start stats 25/20/25/15, 270 stat points (54*5), zero_vit_life = 55 + 54*2 = 163.
+    let mut c = BuildConstraints {
+        mode: String::from("power"),
+        offense: String::from("caster"),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        min_block: 75,
+        max_charm_slots: 3,
+        limit: 2,
+        character: CharacterStats {
+            char_class: CharClass::PALADIN_ID,
+            char_level: 55,
+            base_life: 163,
+            base_mana: 96,
+            base_str: 25,
+            base_dex: 20,
+            base_hell_res: 0,
+            use_bo: false,
+            respec_stat_budget: 270,
+            start_str: 25,
+            start_dex: 20,
+            start_vit: 25,
+            start_ene: 15,
+            zero_vit_life: 163,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            holy_shield_base_lvl: 1,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let items = vec![
+        sword.clone(),
+        st.clone(),
+        monarch.clone(),
+        str_ring.clone(),
+    ];
+    let res = optimize_builds_core(&items, &[], &c).unwrap();
+    assert_eq!(res.len(), 2);
+    let best = &res[0];
+    let second = &res[1];
+    // Sacred Targe beats Monarch on life_bo because it needs far less Str and Dex.
+    assert!(best.items.iter().any(|it| it.name == "Spirit Sacred Targe"));
+    assert!(second.items.iter().any(|it| it.name == "Spirit Monarch"));
+    assert_eq!(best.block_pct, 75);
+    assert!(best.hs_active);
+    assert!(best.life_no_bo > second.life_no_bo);
+    // Str Ring gives +10 Str -> need base_str = 86 - 10 = 76 (51 invested).
+    assert_eq!(best.alloc_str, 76);
+    // HS lvl = 1 + 4 = 5 -> hs_block(5) = 10 + 30*(550/11)/100 = 25; shield_block = 60 + 30 + 25 = 115.
+    // min_dex_for_block(75, 115, 55) = ceil(75*110/115) + 15 = ceil(8250/115) + 15 = 72 + 15 = 87.
+    assert_eq!(best.alloc_dex, 87);
+    let inv_str = best.alloc_str - 25;
+    let inv_dex = best.alloc_dex - 20;
+    let inv_vit = best.alloc_vit - 25;
+    assert_eq!(inv_str + inv_dex + inv_vit, 270);
+    assert_eq!(best.alloc_ene, 15);
+    assert_eq!(best.respec_stat_budget, 270);
+    assert_eq!(best.life_no_bo, 163 + inv_vit * 3);
+
+    // Tight budget: inv_str (51) + inv_dex (67) = 118. With budget 110, infeasible without charms,
+    // but a +10 Str charm rescues the build!
+    c.character.respec_stat_budget = 110;
+    c.limit = 1;
+    assert!(optimize_builds_core(&[sword.clone(), st.clone(), str_ring.clone()], &[], &c)
+        .unwrap()
+        .is_empty());
+    let str_charm = CharmSpec {
+        name: "Large Charm of Strength".to_string(),
+        size: 2,
+        str_bonus: 10,
+        loc: "inv".to_string(),
+        ..Default::default()
+    };
+    let rescued =
+        optimize_builds_core(&[sword.clone(), st.clone(), str_ring.clone()], &[str_charm], &c)
+            .unwrap();
+    assert_eq!(rescued.len(), 1);
+    assert_eq!(rescued[0].block_pct, 75);
+    assert_eq!(rescued[0].alloc_str, 66); // 86 - 10 (ring) - 10 (charm)
+    assert_eq!(rescued[0].alloc_dex, 87);
+    assert_eq!(
+        (rescued[0].alloc_str - 25) + (rescued[0].alloc_dex - 20) + (rescued[0].alloc_vit - 25),
+        110
+    );
+
+    // Split Str+Dex rescue: over=8, neither +5 Str nor +5 Dex alone suffices, together they rescue.
+    let split_str = CharmSpec {
+        name: "Str SC".to_string(),
+        size: 1,
+        str_bonus: 5,
+        loc: "inv".to_string(),
+        ..Default::default()
+    };
+    let split_dex = CharmSpec {
+        name: "Dex SC".to_string(),
+        size: 1,
+        dex_bonus: 5,
+        loc: "inv".to_string(),
+        ..Default::default()
+    };
+    let split_rescued =
+        optimize_builds_core(&[sword, st, str_ring], &[split_str, split_dex], &c).unwrap();
+    assert_eq!(split_rescued.len(), 1);
+    assert_eq!(split_rescued[0].block_pct, 75);
+    assert_eq!(split_rescued[0].alloc_str, 71);
+    assert_eq!(split_rescued[0].alloc_dex, 82);
+}

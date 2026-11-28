@@ -190,6 +190,12 @@ class _FakeCharacterStats:
     base_max_pr: int = 0
     bo_base_bonus: int = 4
     use_bo: bool = True
+    respec_stat_budget: int = -1
+    start_str: int = 0
+    start_dex: int = 0
+    start_vit: int = 0
+    start_ene: int = 0
+    zero_vit_life: int = 0
 
 
 @dataclass(frozen=True)
@@ -328,6 +334,11 @@ class _FakeBuildResult:
     fbr_frames: int = 0
     has_shield: bool = False
     hs_active: bool = False
+    alloc_str: int = 0
+    alloc_dex: int = 0
+    alloc_vit: int = 0
+    alloc_ene: int = 0
+    respec_stat_budget: int = -1
 
 
 def _as_result(res: _FakeBuildResult) -> BuildResult:

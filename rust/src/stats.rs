@@ -396,6 +396,7 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(items: &[&ItemSpec]) -> (Sta
     (gear, all_sk_non_wep, (req_str, req_dex))
 }
 
+#[cfg(test)]
 pub(crate) fn compute_effective_gear_stats(items: &[&ItemSpec]) -> (Stats, i32) {
     let (gear, all_sk_non_wep, _) = compute_effective_gear_stats_and_reqs(items);
     (gear, all_sk_non_wep)

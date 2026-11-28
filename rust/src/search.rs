@@ -8,13 +8,15 @@ use pyo3::prelude::*;
 
 use crate::charms::CharmSolver;
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
+#[cfg(test)]
+use crate::eval::eval_build_summary;
 use crate::eval::{
-    compute_block_pct, compute_holy_shield, eval_build_summary, min_dex_for_block, res_caps,
+    compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs, min_dex_for_block,
+    res_caps,
 };
 use crate::objective::{score_eval_summary, BuildScore, ScoreTuple};
 use crate::stats::{
-    compute_effective_gear_stats, compute_effective_gear_stats_and_reqs, eff_req,
-    equipped_hand_weapon, SetBonusSig, Stats,
+    compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon, SetBonusSig, Stats,
 };
 use crate::types::{
     BuildConstraints, BuildResult, CharClass, CharmSpec, ItemSpec, ResolvedConstraints, SearchMode,
@@ -310,12 +312,19 @@ fn item_sort_key(
     }
 }
 
+fn is_respec_melee_dps(c: &ResolvedConstraints<'_>) -> bool {
+    c.character.is_respec()
+        && (matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) || c.min_dps > 0)
+        && c.offense.uses_dps_tables(c)
+}
+
 fn prune_candidates<T, S: Eq + std::hash::Hash + Clone>(
     items: Vec<T>,
     limit: usize,
     is_ring: bool,
     base_str: i32,
     base_dex: i32,
+    req_eq_only: bool,
     meta: impl Fn(&T) -> (&str, Stats, (i32, i32), S),
 ) -> Vec<T> {
     if limit == 0 {
@@ -367,11 +376,12 @@ fn prune_candidates<T, S: Eq + std::hash::Hash + Clone>(
     let dominates = |a: usize, b: usize| {
         let (_, sa, ra, ref sig_a) = metas[a];
         let (_, sb, rb, ref sig_b) = metas[b];
-        sig_a == sig_b
-            && sa.dominates(sb)
-            && ra.0 <= rb.0
-            && ra.1 <= rb.1
-            && (sa != sb || ra != rb)
+        let reqs_ok = if req_eq_only {
+            ra == rb
+        } else {
+            ra.0 <= rb.0 && ra.1 <= rb.1
+        };
+        sig_a == sig_b && sa.dominates(sb) && reqs_ok && (sa != sb || ra != rb)
     };
 
     deduped
@@ -409,8 +419,9 @@ fn prune_slot_items(
         items,
         c.limit,
         is_ring,
-        c.character.base_str,
-        c.character.base_dex,
+        c.character.eff_init_str(),
+        c.character.eff_init_dex(),
+        is_respec_melee_dps(c),
         |it| {
             (
                 &it.name,
@@ -431,7 +442,7 @@ fn empty_dominators(items: &[ItemSpec], c: &ResolvedConstraints<'_>) -> usize {
                 && it.wsm == 0
                 && dominates_empty(
                     it.stats().for_mode(c),
-                    item_prune_reqs(it, c.character.base_str, c.character.base_dex),
+                    item_prune_reqs(it, c.character.eff_init_str(), c.character.eff_init_dex()),
                 )
         })
         .count()
@@ -534,12 +545,14 @@ fn build_hands(
         }
         s
     };
+    let req_eq_only = is_respec_melee_dps(c);
     let weapons_1h = prune_candidates(
         weapons_1h,
         c.limit,
         false,
-        c.character.base_str,
-        c.character.base_dex,
+        c.character.eff_init_str(),
+        c.character.eff_init_dex(),
+        req_eq_only,
         |it| {
             (
                 &it.name,
@@ -557,8 +570,9 @@ fn build_hands(
         weapons_2h,
         c.limit,
         false,
-        c.character.base_str,
-        c.character.base_dex,
+        c.character.eff_init_str(),
+        c.character.eff_init_dex(),
+        req_eq_only,
         |it| {
             (
                 &it.name,
@@ -599,7 +613,11 @@ fn build_hands(
                     && offense.weapon_anim_key(mode, c.min_dps, h.first.hand_weapon()) == empty_anim
                     && dominates_empty(
                         wep_prune_stats(&h.combined),
-                        normalize_reqs(h.reqs, c.character.base_str, c.character.base_dex),
+                        normalize_reqs(
+                            h.reqs,
+                            c.character.eff_init_str(),
+                            c.character.eff_init_dex(),
+                        ),
                     )
             });
             if !has_empty_dom {
@@ -625,8 +643,9 @@ fn build_hands(
         hands,
         c.limit,
         false,
-        c.character.base_str,
-        c.character.base_dex,
+        c.character.eff_init_str(),
+        c.character.eff_init_dex(),
+        req_eq_only,
         |h| {
             (
                 &h.combined.name,
@@ -950,49 +969,89 @@ impl<'a> SearchState<'a> {
         {
             return true;
         }
-        if ub_ch.str_bonus < reqs.0 || ub_ch.dex_bonus < reqs.1 {
-            return true;
-        }
-        if self.c.min_block > 0 {
-            let (hs_base, def_base) = self
-                .c
-                .skills
-                .melee()
-                .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
-            let hs_bonus_ub = ub_ch.total_skills()
-                + ub_ch.def_skill
-                + if self.c.class == CharClass::Paladin {
-                    ub_ch.action_skill_bonus
-                } else {
-                    0
+        let mut ub_ch_score = ub_ch;
+        if self.c.character.is_respec() {
+            let min_inv_str = (reqs.0 - ub_ch.str_bonus).max(0);
+            let mut min_inv_dex = (reqs.1 - ub_ch.dex_bonus).max(0);
+            if self.c.min_block > 0 {
+                let (hs_base, def_base) = self
+                    .c
+                    .skills
+                    .melee()
+                    .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+                let hs_bonus_ub = ub_ch.total_skills()
+                    + ub_ch.def_skill
+                    + if self.c.class == CharClass::Paladin {
+                        ub_ch.action_skill_bonus
+                    } else {
+                        0
+                    };
+                let (_, _, hs_block_ub) =
+                    compute_holy_shield(self.c.class, true, hs_base, def_base, hs_bonus_ub);
+                let shield_block_ub =
+                    (ub_ch.block_pct + self.c.class.class_block_bonus() + hs_block_ub).max(0);
+                let Some(min_tdex_ub) = min_dex_for_block(
+                    self.c.min_block,
+                    shield_block_ub,
+                    self.c.character.char_level,
+                ) else {
+                    return true;
                 };
-            let (_, _, hs_block_ub) =
-                compute_holy_shield(self.c.class, true, hs_base, def_base, hs_bonus_ub);
-            let shield_block_ub =
-                (ub_ch.block_pct + self.c.class.class_block_bonus() + hs_block_ub).max(0);
-            let block_ub =
-                compute_block_pct(shield_block_ub, ub_ch.dex_bonus, self.c.character.char_level);
-            if block_ub < self.c.min_block {
+                min_inv_dex = min_inv_dex.max((min_tdex_ub - ub_ch.dex_bonus).max(0));
+            }
+            if min_inv_str + min_inv_dex > self.c.character.respec_stat_budget {
                 return true;
+            }
+            ub_ch_score.str_bonus += self.c.character.respec_stat_budget;
+            ub_ch_score.dex_bonus += self.c.character.respec_stat_budget;
+        } else {
+            if ub_ch.str_bonus < reqs.0 || ub_ch.dex_bonus < reqs.1 {
+                return true;
+            }
+            if self.c.min_block > 0 {
+                let (hs_base, def_base) = self
+                    .c
+                    .skills
+                    .melee()
+                    .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+                let hs_bonus_ub = ub_ch.total_skills()
+                    + ub_ch.def_skill
+                    + if self.c.class == CharClass::Paladin {
+                        ub_ch.action_skill_bonus
+                    } else {
+                        0
+                    };
+                let (_, _, hs_block_ub) =
+                    compute_holy_shield(self.c.class, true, hs_base, def_base, hs_bonus_ub);
+                let shield_block_ub =
+                    (ub_ch.block_pct + self.c.class.class_block_bonus() + hs_block_ub).max(0);
+                let block_ub = compute_block_pct(
+                    shield_block_ub,
+                    ub_ch.dex_bonus,
+                    self.c.character.char_level,
+                );
+                if block_ub < self.c.min_block {
+                    return true;
+                }
             }
         }
         if self.c.min_dps > 0 {
             let min_dps_f = self.c.min_dps as f64 - 1e-6;
             if self.c.offense.uses_dps_tables(&self.c) {
                 if let Some(hw) = hand
-                    && self.c.offense.compute_eff_dps(hw, ub_ch, &self.c) < min_dps_f
+                    && self.c.offense.compute_eff_dps(hw, ub_ch_score, &self.c) < min_dps_f
                 {
                     return true;
                 }
             } else if self.c.offense.uses_caster_dps(&self.c) {
-                if self.c.offense.compute_caster_dps(ub_ch, &self.c) < min_dps_f {
+                if self.c.offense.compute_caster_dps(ub_ch_score, &self.c) < min_dps_f {
                     return true;
                 }
             } else {
                 return true;
             }
         }
-        self.can_prune_by_score(ub_ch, hand, caps_ub)
+        self.can_prune_by_score(ub_ch_score, hand, caps_ub)
     }
 
     fn eval_ring_pairs(&mut self, cur: DfsNode) {
@@ -1026,8 +1085,8 @@ impl<'a> SearchState<'a> {
                         lr: gear.lr + self.c.character.base_hell_res,
                         cr: gear.cr + self.c.character.base_hell_res,
                         pr: gear.pr + self.c.character.base_hell_res,
-                        str_bonus: gear.str_bonus + self.c.character.base_str,
-                        dex_bonus: gear.dex_bonus + self.c.character.base_dex,
+                        str_bonus: gear.str_bonus + self.c.character.eff_init_str(),
+                        dex_bonus: gear.dex_bonus + self.c.character.eff_init_dex(),
                         ..gear
                     };
                     (Some(items_ref), gear, leaf, all_sk_non_wep, reqs_exact)
@@ -1039,8 +1098,8 @@ impl<'a> SearchState<'a> {
                         lr: leaf.lr - self.c.character.base_hell_res,
                         cr: leaf.cr - self.c.character.base_hell_res,
                         pr: leaf.pr - self.c.character.base_hell_res,
-                        str_bonus: leaf.str_bonus - self.c.character.base_str,
-                        dex_bonus: leaf.dex_bonus - self.c.character.base_dex,
+                        str_bonus: leaf.str_bonus - self.c.character.eff_init_str(),
+                        dex_bonus: leaf.dex_bonus - self.c.character.eff_init_dex(),
                         ..leaf
                     };
                     (
@@ -1064,18 +1123,85 @@ impl<'a> SearchState<'a> {
             let min_main_needed = self.top_results.kth_cutoff().map_or(0, |cut| {
                 mode.min_charm_main_needed(leaf, self.ch, cut.primary, &self.c)
             });
-            let Some(mut charms_sel) = self.charm_solver.solve_with_min_main(
-                leaf,
-                (final_req_str, final_req_dex),
-                min_main_needed,
-            ) else {
+            let is_respec = self.c.character.is_respec();
+            let charm_reqs = if is_respec {
+                (0, 0)
+            } else {
+                (final_req_str, final_req_dex)
+            };
+            let Some(mut charms_sel) =
+                self.charm_solver
+                    .solve_with_min_main(leaf, charm_reqs, min_main_needed)
+            else {
                 continue;
             };
             let has_shield = hand.second.slot == "shield" && hand.second.name != "(empty)";
-            let mut sum =
-                eval_build_summary(gear, all_sk_non_wep, hw, has_shield, &charms_sel, &self.c);
+            let mut sum = eval_build_summary_with_reqs(
+                gear,
+                all_sk_non_wep,
+                hw,
+                has_shield,
+                &charms_sel,
+                (final_req_str, final_req_dex),
+                &self.c,
+            );
             let mut eff_req_dex = final_req_dex;
-            if self.c.min_block > 0 && sum.block_pct < self.c.min_block {
+            if is_respec {
+                if !sum.respec_feasible {
+                    let block_dex_target = if self.c.min_block > 0 && has_shield {
+                        min_dex_for_block(
+                            self.c.min_block,
+                            sum.shield_block,
+                            self.c.character.char_level,
+                        )
+                        .unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    let base_inv_str = (final_req_str - leaf.str_bonus).max(0);
+                    let base_inv_dex = (final_req_dex.max(block_dex_target) - leaf.dex_bonus).max(0);
+                    let over = base_inv_str + base_inv_dex - self.c.character.respec_stat_budget;
+                    let max_c_str = self.ch.str_bonus.min(base_inv_str);
+                    let max_c_dex = self.ch.dex_bonus.min(base_inv_dex);
+                    if over > 0 && max_c_str + max_c_dex >= over {
+                        let s_first = over.min(max_c_str);
+                        let d_after_s = (over - s_first).min(max_c_dex);
+                        let d_first = over.min(max_c_dex);
+                        let s_after_d = (over - d_first).min(max_c_str);
+                        let attempts = [
+                            (leaf.str_bonus + s_first, leaf.dex_bonus + d_after_s),
+                            (leaf.str_bonus + s_after_d, leaf.dex_bonus + d_first),
+                        ];
+                        for retry_reqs in attempts {
+                            if let Some(retry_charms) = self.charm_solver.solve_with_min_main(
+                                leaf,
+                                retry_reqs,
+                                min_main_needed,
+                            ) {
+                                let retry_sum = eval_build_summary_with_reqs(
+                                    gear,
+                                    all_sk_non_wep,
+                                    hw,
+                                    has_shield,
+                                    &retry_charms,
+                                    (final_req_str, final_req_dex),
+                                    &self.c,
+                                );
+                                if retry_sum.respec_feasible
+                                    && retry_sum.block_pct >= self.c.min_block
+                                {
+                                    charms_sel = retry_charms;
+                                    sum = retry_sum;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if !sum.respec_feasible || sum.block_pct < self.c.min_block {
+                    continue;
+                }
+            } else if self.c.min_block > 0 && sum.block_pct < self.c.min_block {
                 let Some(block_dex) = min_dex_for_block(
                     self.c.min_block,
                     sum.shield_block,
@@ -1093,12 +1219,13 @@ impl<'a> SearchState<'a> {
                         continue;
                     };
                     charms_sel = retry_charms;
-                    sum = eval_build_summary(
+                    sum = eval_build_summary_with_reqs(
                         gear,
                         all_sk_non_wep,
                         hw,
                         has_shield,
                         &charms_sel,
+                        (final_req_str, final_req_dex),
                         &self.c,
                     );
                 }
@@ -1161,7 +1288,10 @@ impl<'a> SearchState<'a> {
                     &mut score,
                 );
             }
-            if (self.c.min_dps > 0 && sum.dps < min_dps_f) || sum.block_pct < self.c.min_block {
+            if !sum.respec_feasible
+                || (self.c.min_dps > 0 && sum.dps < min_dps_f)
+                || sum.block_pct < self.c.min_block
+            {
                 continue;
             }
             if !self.top_results.would_accept(score) {
@@ -1235,12 +1365,12 @@ impl<'a> SearchState<'a> {
 fn build_score_of_result(res: &BuildResult, c: &ResolvedConstraints<'_>) -> BuildScore {
     let item_refs: Vec<&ItemSpec> = res.items.iter().collect();
     let charm_refs: Vec<&CharmSpec> = res.charms.iter().collect();
-    let (gear, all_sk_non_wep) = compute_effective_gear_stats(&item_refs);
+    let (gear, all_sk_non_wep, reqs) = compute_effective_gear_stats_and_reqs(&item_refs);
     let hw = equipped_hand_weapon(&item_refs);
     let has_shield = item_refs
         .iter()
         .any(|it| it.slot == "shield" && it.name != "(empty)");
-    let sum = eval_build_summary(gear, all_sk_non_wep, hw, has_shield, &charm_refs, c);
+    let sum = eval_build_summary_with_reqs(gear, all_sk_non_wep, hw, has_shield, &charm_refs, reqs, c);
     let mut score = score_eval_summary(&sum, c);
     score.locality = item_refs
         .iter()
@@ -1269,14 +1399,18 @@ fn run_search_pass(
         lr: c.character.base_hell_res,
         cr: c.character.base_hell_res,
         pr: c.character.base_hell_res,
-        str_bonus: c.character.base_str,
-        dex_bonus: c.character.base_dex,
+        str_bonus: c.character.eff_init_str(),
+        dex_bonus: c.character.eff_init_dex(),
         ..Default::default()
     };
 
     let mut hand_order: Vec<usize> = (0..pool.hands.len()).collect();
     let max_hand_ub_dps = if c.offense.uses_dps_tables(&c) {
-        let tail_ub = init_acc.add(pool.suf[1]).add(ch);
+        let mut tail_ub = init_acc.add(pool.suf[1]).add(ch);
+        if c.character.is_respec() {
+            tail_ub.str_bonus += c.character.respec_stat_budget;
+            tail_ub.dex_bonus += c.character.respec_stat_budget;
+        }
         let hand_ubs: Vec<i32> = pool
             .hands
             .iter()

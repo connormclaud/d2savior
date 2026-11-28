@@ -4,7 +4,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
-use crate::stats::{compute_effective_gear_stats, equipped_hand_weapon, Stats};
+use crate::stats::{compute_effective_gear_stats_and_reqs, equipped_hand_weapon, Stats};
 use crate::types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
     ItemSpec, ResolvedConstraints, SkillModel, BASE_MAX_RES, HARD_MAX_PDR_PCT, HARD_MAX_RES,
@@ -151,6 +151,12 @@ pub(crate) struct EvalSummary {
     pub fbr_frames: i32,
     pub has_shield: bool,
     pub hs_active: bool,
+    pub respec_feasible: bool,
+    pub alloc_str: i32,
+    pub alloc_dex: i32,
+    pub alloc_vit: i32,
+    pub alloc_ene: i32,
+    pub respec_stat_budget: i32,
     pub belt_slots: i32,
     pub ar: i32,
     pub cth: i32,
@@ -216,6 +222,11 @@ impl EvalSummary {
             fbr_frames: self.fbr_frames,
             has_shield: self.has_shield,
             hs_active: self.hs_active,
+            alloc_str: self.alloc_str,
+            alloc_dex: self.alloc_dex,
+            alloc_vit: self.alloc_vit,
+            alloc_ene: self.alloc_ene,
+            respec_stat_budget: self.respec_stat_budget,
             items: items.iter().map(|i| (*i).clone()).collect(),
             charms: charms.iter().map(|c| (*c).clone()).collect(),
             evaluated_candidates,
@@ -323,12 +334,25 @@ pub(crate) fn compute_shield_block_info(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn eval_build_summary(
     gear: Stats,
     all_sk_non_wep: i32,
     hand: HandWeapon,
     has_shield: bool,
     charms: &[&CharmSpec],
+    c: &ResolvedConstraints<'_>,
+) -> EvalSummary {
+    eval_build_summary_with_reqs(gear, all_sk_non_wep, hand, has_shield, charms, (0, 0), c)
+}
+
+pub(crate) fn eval_build_summary_with_reqs(
+    gear: Stats,
+    all_sk_non_wep: i32,
+    hand: HandWeapon,
+    has_shield: bool,
+    charms: &[&CharmSpec],
+    reqs: (i32, i32),
     c: &ResolvedConstraints<'_>,
 ) -> EvalSummary {
     let charm_all_skills: i32 = charms.iter().map(|ch| ch.all_skills).sum();
@@ -367,10 +391,88 @@ pub(crate) fn eval_build_summary(
     let pr_raw = c.character.base_hell_res + gear.pr + charm_pr;
 
     let class = c.class;
+    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl, cold_armor_kind, cold_armor_base_lvl) =
+        match c.skills.caster() {
+            Some(caster) => (
+                caster.blizz_base_lvl,
+                caster.blizz_syn_pts,
+                caster.cm_base_lvl,
+                caster.cold_armor_kind,
+                caster.cold_armor_base_lvl,
+            ),
+            None => (0, 0, 0, 0, 0),
+        };
+    let (holy_shield_base_lvl, defiance_base_lvl) = match c.skills.melee() {
+        Some(melee) => (melee.holy_shield_base_lvl, melee.defiance_base_lvl),
+        None => (0, 0),
+    };
+
+    let hs_bonus = skills
+        + gear.def_skill
+        + if class == CharClass::Paladin {
+            charm_action_skills
+        } else {
+            0
+        };
+    let (_, _, pre_hs_block) = compute_holy_shield(
+        class,
+        has_shield,
+        holy_shield_base_lvl,
+        defiance_base_lvl,
+        hs_bonus,
+    );
+    let pre_shield_block = if has_shield {
+        (gear.block_pct + class.class_block_bonus() + pre_hs_block).max(0)
+    } else {
+        0
+    };
+
+    let (eff_base_str, eff_base_dex, eff_base_life, respec_feasible, alloc_vit, alloc_ene) =
+        if c.character.is_respec() {
+            let bonus_str = gear.str_bonus + charm_str;
+            let bonus_dex = gear.dex_bonus + charm_dex;
+            let inv_str = (reqs.0 - (c.character.start_str + bonus_str)).max(0);
+            let inv_dex_gear = (reqs.1 - (c.character.start_dex + bonus_dex)).max(0);
+            let (block_ok, inv_dex_block) = if c.min_block > 0 {
+                if !has_shield {
+                    (false, 0)
+                } else if let Some(min_tdex) =
+                    min_dex_for_block(c.min_block, pre_shield_block, c.character.char_level)
+                {
+                    (true, (min_tdex - (c.character.start_dex + bonus_dex)).max(0))
+                } else {
+                    (false, 0)
+                }
+            } else {
+                (true, 0)
+            };
+            let inv_dex = inv_dex_gear.max(inv_dex_block);
+            let remaining = c.character.respec_stat_budget - inv_str - inv_dex;
+            let feasible = block_ok && remaining >= 0;
+            let inv_vit = remaining.max(0);
+            (
+                c.character.start_str + inv_str,
+                c.character.start_dex + inv_dex,
+                c.character.zero_vit_life + class.life_per_vit(inv_vit),
+                feasible,
+                c.character.start_vit + inv_vit,
+                c.character.start_ene,
+            )
+        } else {
+            (
+                c.character.base_str,
+                c.character.base_dex,
+                c.character.base_life,
+                true,
+                0,
+                0,
+            )
+        };
+
     let vit_life = class.life_per_vit(gear.vit + charm_vit);
     let ene_mana = class.mana_per_ene(gear.ene + charm_ene);
 
-    let bo_able_life = c.character.base_life + gear.life + charm_life;
+    let bo_able_life = eff_base_life + gear.life + charm_life;
     let bo_able_mana = c.character.base_mana + gear.mana + charm_mana;
     let life_no_bo = (bo_able_life as f64 * (1.0 + gear.pct_life as f64 / 100.0)) as i32
         + vit_life
@@ -394,22 +496,6 @@ pub(crate) fn eval_build_summary(
         (0, life_no_bo, mana_no_bo)
     };
 
-    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl, cold_armor_kind, cold_armor_base_lvl) =
-        match c.skills.caster() {
-            Some(caster) => (
-                caster.blizz_base_lvl,
-                caster.blizz_syn_pts,
-                caster.cm_base_lvl,
-                caster.cold_armor_kind,
-                caster.cold_armor_base_lvl,
-            ),
-            None => (0, 0, 0, 0, 0),
-        };
-    let (holy_shield_base_lvl, defiance_base_lvl) = match c.skills.melee() {
-        Some(melee) => (melee.holy_shield_base_lvl, melee.defiance_base_lvl),
-        None => (0, 0),
-    };
-
     let (_, blizz_avg_base, cm_pierce) = if class.has_blizzard_calc() {
         let blizz_eff = if blizz_base_lvl > 0 || gear.blizz_skills > 0 {
             skills + gear.blizz_skills
@@ -430,6 +516,7 @@ pub(crate) fn eval_build_summary(
     let offense = c.offense;
     let action_skill_bonus = gear.action_skill_bonus + charm_action_skills;
     let aura_skill_bonus = gear.aura_skill_bonus + charm_aura_skills;
+    let total_dex = eff_base_dex + gear.dex_bonus + charm_dex;
     let combined_ar_stats = Stats {
         all_skills: gear.all_skills + charm_all_skills,
         class_skills: gear.class_skills + charm_class_skills,
@@ -441,8 +528,8 @@ pub(crate) fn eval_build_summary(
             } else {
                 0
             },
-        str_bonus: c.character.base_str + gear.str_bonus + charm_str,
-        dex_bonus: c.character.base_dex + gear.dex_bonus + charm_dex,
+        str_bonus: eff_base_str + gear.str_bonus + charm_str,
+        dex_bonus: total_dex,
         ar: gear.ar + charm_ar,
         flat_phys_2x: if offense == OffenseProfile::Smite {
             gear.flat_phys_2x
@@ -483,15 +570,7 @@ pub(crate) fn eval_build_summary(
         }
     };
 
-    let total_dex = c.character.base_dex + gear.dex_bonus + charm_dex;
     let base_def = (gear.defense + total_dex.max(0) / 4).max(0);
-    let hs_bonus = skills
-        + gear.def_skill
-        + if class == CharClass::Paladin {
-            charm_action_skills
-        } else {
-            0
-        };
     let shield_info = compute_shield_block_info(
         class,
         has_shield,
@@ -587,6 +666,12 @@ pub(crate) fn eval_build_summary(
         fbr_frames,
         has_shield,
         hs_active,
+        respec_feasible,
+        alloc_str: eff_base_str,
+        alloc_dex: eff_base_dex,
+        alloc_vit,
+        alloc_ene,
+        respec_stat_budget: c.character.respec_stat_budget,
         belt_slots: gear.belt_slots,
         ar,
         cth,
@@ -600,16 +685,13 @@ pub(crate) fn eval_build_core(
     c: &ResolvedConstraints<'_>,
     evaluated_candidates: usize,
 ) -> BuildResult {
-    let (gear, all_sk_non_wep) = compute_effective_gear_stats(items);
+    let (gear, all_sk_non_wep, reqs) = compute_effective_gear_stats_and_reqs(items);
     let hand = equipped_hand_weapon(items);
     let has_shield = items
         .iter()
         .any(|it| it.slot == "shield" && it.name != "(empty)");
-    eval_build_summary(gear, all_sk_non_wep, hand, has_shield, charms, c).into_result(
-        items,
-        charms,
-        evaluated_candidates,
-    )
+    eval_build_summary_with_reqs(gear, all_sk_non_wep, hand, has_shield, charms, reqs, c)
+        .into_result(items, charms, evaluated_candidates)
 }
 
 #[allow(clippy::too_many_arguments)]

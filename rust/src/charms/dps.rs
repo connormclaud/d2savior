@@ -3,7 +3,10 @@ use super::dp::{
 };
 use super::solver::{CharmSolver, DpsIndex};
 use crate::dps::{CthEval, FastLeafDps, HandWeapon, OffenseProfile};
-use crate::eval::{EvalSummary, base_res_caps, eval_build_summary, res_caps};
+use crate::eval::{
+    EvalSummary, base_res_caps, compute_holy_shield, eval_build_summary_with_reqs,
+    min_dex_for_block, res_caps,
+};
 use crate::objective::{score_eval_summary, BuildScore};
 use crate::stats::Stats;
 use crate::types::{CharClass, CharmSpec, ResolvedConstraints, SearchMode};
@@ -31,17 +34,55 @@ impl<'a> CharmSolver<'a> {
         let caster_mode = offense.uses_caster_dps(&self.c);
         let min_dps_f = self.c.min_dps as f64;
         let min_dps_ub_f = min_dps_f - 1e-6;
+        let respec_max_min_tdex = if self.c.character.is_respec()
+            && self.c.min_block > 0
+            && has_shield
+        {
+            let (hs_base, def_base) = self
+                .c
+                .skills
+                .melee()
+                .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+            let (_, _, hs_block_min) = compute_holy_shield(
+                self.c.class,
+                true,
+                hs_base,
+                def_base,
+                gear.total_skills() + gear.def_skill,
+            );
+            let shield_block_min =
+                (gear.block_pct + self.c.class.class_block_bonus() + hs_block_min).max(0);
+            min_dex_for_block(self.c.min_block, shield_block_min, self.c.character.char_level)
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let dps_leaf = if self.c.character.is_respec() {
+            Stats {
+                str_bonus: leaf.str_bonus.max(reqs.0),
+                dex_bonus: leaf.dex_bonus.max(reqs.1).max(respec_max_min_tdex),
+                ..leaf
+            }
+        } else {
+            leaf
+        };
         let base_fast = if caster_mode {
             FastLeafDps::default()
         } else {
-            offense.fast_leaf_dps(hw, leaf, &self.c)
+            offense.fast_leaf_dps(hw, dps_leaf, &self.c)
         };
         let gear_bucket = if caster_mode {
             0
+        } else if self.c.character.is_respec() {
+            OffenseProfile::dps_bucket(best_sum.dps)
         } else {
             OffenseProfile::dps_bucket(base_fast.eval_eff_dps())
         };
-        let ub_leaf = leaf.add(self.charm_ub_stats());
+        let mut ub_leaf = leaf.add(self.charm_ub_stats());
+        if self.c.character.is_respec() {
+            ub_leaf.str_bonus += self.c.character.respec_stat_budget;
+            ub_leaf.dex_bonus += self.c.character.respec_stat_budget;
+        }
         let global_ub_dps = if caster_mode {
             offense.compute_caster_dps(ub_leaf, &self.c)
         } else {
@@ -113,6 +154,8 @@ impl<'a> CharmSolver<'a> {
             hw: HandWeapon,
             has_shield: bool,
             leaf: Stats,
+            dps_leaf: Stats,
+            respec_max_min_tdex: i32,
             reqs: (i32, i32),
             cutoff: Option<(i32, i32, i32)>,
             cbf_val: i32,
@@ -216,7 +259,15 @@ impl<'a> CharmSolver<'a> {
             } else {
                 0
             };
-            if leaf.str_bonus + cur.str_bonus + rem_str_all + st.non_dps_str_ub < st.reqs.0
+            if st.c.character.is_respec() {
+                let max_str = leaf.str_bonus + cur.str_bonus + rem_str_all + st.non_dps_str_ub;
+                let max_dex = leaf.dex_bonus + cur.dex_bonus + rem_dex_all + st.non_dps_dex_ub;
+                let min_inv_str = (st.reqs.0 - max_str).max(0);
+                let min_inv_dex = (st.reqs.1 - max_dex).max(0);
+                if min_inv_str + min_inv_dex > st.c.character.respec_stat_budget {
+                    return;
+                }
+            } else if leaf.str_bonus + cur.str_bonus + rem_str_all + st.non_dps_str_ub < st.reqs.0
                 || leaf.dex_bonus + cur.dex_bonus + rem_dex_all + st.non_dps_dex_ub < st.reqs.1
             {
                 return;
@@ -357,10 +408,15 @@ impl<'a> CharmSolver<'a> {
                     if st.c.min_dps > 0 && cand_dps < st.min_dps_ub_f {
                         return;
                     }
+                    let charm_reqs = if st.c.character.is_respec() {
+                        (0, 0)
+                    } else {
+                        st.reqs
+                    };
                     let Some(mut cand_charms) =
                         mut_ctx
                             .non_dps_solver
-                            .solve_with_budget(leaf_d, st.reqs, rem_slots, 0)
+                            .solve_with_budget(leaf_d, charm_reqs, rem_slots, 0)
                     else {
                         return;
                     };
@@ -370,15 +426,17 @@ impl<'a> CharmSolver<'a> {
                     for &idx in &mut_ctx.cur_indices {
                         cand_charms.push(st.pool[idx]);
                     }
-                    let cand_sum = eval_build_summary(
+                    let cand_sum = eval_build_summary_with_reqs(
                         st.gear,
                         st.all_sk_non_wep,
                         st.hw,
                         st.has_shield,
                         &cand_charms,
+                        st.reqs,
                         &st.c,
                     );
-                    if (!st.c.allow_mf && cand_sum.mf > 0)
+                    if !cand_sum.respec_feasible
+                        || (!st.c.allow_mf && cand_sum.mf > 0)
                         || cand_sum.fhr < st.c.min_fhr
                         || cand_sum.frw < st.c.min_frw
                         || cand_sum.mf < st.c.min_mf
@@ -415,7 +473,16 @@ impl<'a> CharmSolver<'a> {
                         cur.psn_dps_2x,
                     )
                 } else {
-                    st.c.offense.fast_leaf_dps(st.hw, leaf_d, &st.c)
+                    let eff_leaf_d = if st.c.character.is_respec() {
+                        Stats {
+                            str_bonus: leaf_d.str_bonus.max(st.reqs.0),
+                            dex_bonus: leaf_d.dex_bonus.max(st.reqs.1).max(st.respec_max_min_tdex),
+                            ..leaf_d
+                        }
+                    } else {
+                        leaf_d
+                    };
+                    st.c.offense.fast_leaf_dps(st.hw, eff_leaf_d, &st.c)
                 };
                 let max_pure_s = (dps_rem_slots.max(0) as usize).min(st.max_slots.max(0) as usize);
                 let leaf_d_res = [leaf_d.fr, leaf_d.lr, leaf_d.cr, leaf_d.pr];
@@ -536,15 +603,17 @@ impl<'a> CharmSolver<'a> {
                         cand_charms.push(st.pool[dps.pure_dps.item_indices[b]]);
                         mask &= mask - 1;
                     }
-                    let cand_sum = eval_build_summary(
+                    let cand_sum = eval_build_summary_with_reqs(
                         st.gear,
                         st.all_sk_non_wep,
                         st.hw,
                         st.has_shield,
                         &cand_charms,
+                        st.reqs,
                         &st.c,
                     );
-                    if (!st.c.allow_mf && cand_sum.mf > 0)
+                    if !cand_sum.respec_feasible
+                        || (!st.c.allow_mf && cand_sum.mf > 0)
                         || cand_sum.fhr < st.c.min_fhr
                         || cand_sum.frw < st.c.min_frw
                         || cand_sum.mf < st.c.min_mf
@@ -632,7 +701,7 @@ impl<'a> CharmSolver<'a> {
                     psn_dps_2x: cur.psn_dps_2x + rem_psn,
                     ..Default::default()
                 }
-                .add_to_stats(leaf);
+                .add_to_stats(st.dps_leaf);
                 st.c.offense.compute_eff_dps(st.hw, ub_dps_stats, &st.c)
             };
             if st.c.min_dps > 0 && ub_dps < st.min_dps_ub_f {
@@ -750,6 +819,8 @@ impl<'a> CharmSolver<'a> {
                 hw,
                 has_shield,
                 leaf,
+                dps_leaf,
+                respec_max_min_tdex,
                 reqs,
                 cutoff,
                 cbf_val,
@@ -787,6 +858,8 @@ impl<'a> CharmSolver<'a> {
                     hw,
                     has_shield,
                     leaf: leaf.add(sunder.to_stats()),
+                    dps_leaf: dps_leaf.add(sunder.to_stats()),
+                    respec_max_min_tdex,
                     reqs,
                     cutoff,
                     cbf_val,

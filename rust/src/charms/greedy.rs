@@ -528,8 +528,8 @@ pub(super) fn greedy_charms_pass<'a>(
         lr: gear.lr + c.character.base_hell_res,
         cr: gear.cr + c.character.base_hell_res,
         pr: gear.pr + c.character.base_hell_res,
-        str_bonus: gear.str_bonus + c.character.base_str,
-        dex_bonus: gear.dex_bonus + c.character.base_dex,
+        str_bonus: gear.str_bonus + c.character.eff_init_str(),
+        dex_bonus: gear.dex_bonus + c.character.eff_init_dex(),
         ..gear
     };
     let rc = ResolvedConstraints::resolve(c)
