@@ -4887,3 +4887,71 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     assert!(sorc_min[0].dps >= sorc_c.min_dps as f64);
     assert!(sorc_min[0].charms.iter().any(|ch| ch.name == "Chilling GC"));
 }
+
+#[test]
+fn test_min_block_filters_gear_preserves_block_stats_and_uses_dex_charms() {
+    let staff_2h = crate::types::mk_test_item("Big Staff", "weapon2h", 0, 0, 4, 0, 0);
+    let wand = crate::types::mk_test_item("Caster Sword", "weapon", 0, 0, 2, 0, 0);
+    let mut low_block_shield =
+        crate::types::mk_test_item("Low Block Spirit", "shield", 0, 0, 2, 0, 0);
+    low_block_shield.block_pct = 20; // +30 Pal +14 HS(1) = 64 -> at clvl 50, dex 100: 64*85/100 = 54%
+    let mut high_block_shield =
+        crate::types::mk_test_item("Sacred Targe Spirit", "shield", 0, 0, 1, 0, 0);
+    high_block_shield.block_pct = 60; // +30 Pal +23 HS(4) = 113 -> at clvl 50, dex 80: 113*65/100 = 73%; +5 dex -> 75%
+    let mut dex_sc = CharmSpec {
+        name: "Dex SC".to_string(),
+        size: 1,
+        dex_bonus: 5,
+        ..Default::default()
+    };
+    dex_sc.loc = "inv".to_string();
+
+    let mut c = BuildConstraints {
+        mode: String::from("power"),
+        offense: String::from("caster"),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        min_block: 75,
+        max_charm_slots: 3,
+        limit: 1,
+        character: CharacterStats {
+            char_class: CharClass::PALADIN_ID,
+            char_level: 50,
+            base_str: 100,
+            base_dex: 80,
+            base_hell_res: 0,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            holy_shield_base_lvl: 1,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    // Without dex charm, max block is unreachable with clvl 50 & base_dex 85 (72% < 75%).
+    let items = vec![
+        staff_2h.clone(),
+        wand.clone(),
+        low_block_shield.clone(),
+        high_block_shield.clone(),
+    ];
+    let no_charms = optimize_builds_core(&items, &[], &c).unwrap();
+    assert!(no_charms.is_empty());
+
+    // With +5 dex charm, Sacred Targe reaches 75% block while 2H staff & low-block shield are rejected.
+    let with_dex = optimize_builds_core(&items, &[dex_sc], &c).unwrap();
+    assert_eq!(with_dex.len(), 1);
+    assert_eq!(with_dex[0].block_pct, 75);
+    assert!(with_dex[0].hs_active);
+    assert!(with_dex[0].items.iter().any(|it| it.name == "Sacred Targe Spirit"));
+    assert!(with_dex[0].charms.iter().any(|ch| ch.name == "Dex SC"));
+
+    // Impossible min_block > 75 yields empty result.
+    c.min_block = 76;
+    assert!(optimize_builds_core(&items, &[], &c).unwrap().is_empty());
+}

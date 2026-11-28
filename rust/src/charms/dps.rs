@@ -386,6 +386,7 @@ impl<'a> CharmSolver<'a> {
                         || cand_sum.lr < st.c.min_lr
                         || cand_sum.cr < st.c.min_cr
                         || cand_sum.pr < st.c.min_pr
+                        || cand_sum.block_pct < st.c.min_block
                         || (st.c.min_dps > 0 && cand_sum.dps < st.min_dps_f)
                     {
                         return;
@@ -551,6 +552,7 @@ impl<'a> CharmSolver<'a> {
                         || cand_sum.lr < st.c.min_lr
                         || cand_sum.cr < st.c.min_cr
                         || cand_sum.pr < st.c.min_pr
+                        || cand_sum.block_pct < st.c.min_block
                         || (st.c.min_dps > 0 && cand_sum.dps < st.min_dps_f)
                     {
                         continue;

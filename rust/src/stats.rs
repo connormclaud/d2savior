@@ -1,5 +1,5 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::types::{ItemSpec, ResolvedConstraints, SearchMode, TargetType};
+use crate::types::{CharClass, ItemSpec, ResolvedConstraints, SearchMode, TargetType};
 
 macro_rules! with_stat_fields {
     ($mac:ident) => {
@@ -171,7 +171,11 @@ impl Stats {
         if !(mode == SearchMode::Power && offense == OffenseProfile::Caster) {
             self.cm_skills = 0;
         }
+        let need_hs_block = c.min_block > 0
+            && c.class == CharClass::Paladin
+            && c.skills.melee().is_some_and(|m| m.holy_shield_base_lvl > 0);
         if !(offense.is_melee_dps()
+            || need_hs_block
             || (need_caster_dps && c.skills.caster().is_some_and(|m| !m.filler_dmg.is_empty())))
         {
             self.action_skill_bonus = 0;
@@ -267,11 +271,14 @@ impl Stats {
         self.dr_flat = 0;
         self.fire_abs_pct = 0;
         self.defense = 0;
-        self.block_pct = 0;
+        if c.min_block <= 0 {
+            self.block_pct = 0;
+        }
         self.fbr = 0;
         if !((is_leveling || c.min_dps > 0)
             && offense == OffenseProfile::Smite
             && c.skills.melee().is_some_and(|m| m.holy_shield_base_lvl > 0))
+            && !need_hs_block
         {
             self.def_skill = 0;
         }

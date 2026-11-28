@@ -144,6 +144,7 @@ pub(crate) struct EvalSummary {
     pub gear_defense: i32,
     pub defense: i32,
     pub enemy_cth: i32,
+    pub shield_block: i32,
     pub block_pct: i32,
     pub fbr: i32,
     pub fbr_bp: i32,
@@ -253,7 +254,7 @@ pub(crate) fn compute_holy_shield(
     }
 }
 
-/// Compute total shield block % (base + class + Holy Shield) and effective chance to block [0, 75].
+/// Compute effective chance to block [0, 75] from total `shield_block` (base + class + Holy Shield).
 #[inline]
 pub(crate) fn compute_block_pct(shield_block: i32, total_dex: i32, char_level: i32) -> i32 {
     if shield_block <= 0 {
@@ -262,6 +263,25 @@ pub(crate) fn compute_block_pct(shield_block: i32, total_dex: i32, char_level: i
     let eff_dex = (total_dex - 15).max(0);
     let clvl = char_level.max(1);
     ((shield_block * eff_dex) / (2 * clvl)).clamp(0, 75)
+}
+
+/// Compute the minimum total Dexterity required to reach `target_block`% (1..=75), or `None` if impossible.
+#[inline]
+pub(crate) fn min_dex_for_block(
+    target_block: i32,
+    shield_block: i32,
+    char_level: i32,
+) -> Option<i32> {
+    if target_block <= 0 {
+        return Some(0);
+    }
+    if target_block > 75 || shield_block <= 0 {
+        return None;
+    }
+    let clvl = char_level.max(1);
+    let numerator = target_block * 2 * clvl;
+    let eff_dex = (numerator + shield_block - 1) / shield_block;
+    Some(eff_dex + 15)
 }
 
 /// Compute shield block, Holy Shield, and FBR metrics for a loadout.
@@ -560,6 +580,7 @@ pub(crate) fn eval_build_summary(
         gear_defense: gear.defense,
         defense,
         enemy_cth,
+        shield_block: shield_info.shield_block,
         block_pct,
         fbr,
         fbr_bp,

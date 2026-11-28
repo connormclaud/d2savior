@@ -131,6 +131,7 @@ _OPTIMIZE_VALUE_OPTS: frozenset[str] = COMMON_VALUE_OPTS | frozenset(
         "--min-pdr",
         "--min-mf",
         "--min-dps",
+        "--min-block",
     }
 )
 
@@ -365,6 +366,18 @@ def _build_optimize_parser(
     parser.add_argument(
         "--min-dps", type=int, default=None, metavar="N", help="Minimum effective DPS floor"
     )
+    parser.add_argument(
+        "--min-block",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Minimum block chance %% floor (0-75)",
+    )
+    parser.add_argument(
+        "--max-block",
+        action="store_true",
+        help="Require maximum block chance (shorthand for --min-block 75)",
+    )
     if include_socket_flags:
         parser.add_argument(
             "--theoretical",
@@ -415,6 +428,10 @@ def _prepare_optimize_run(
     if args.targets < 1:
         parser.error("--targets must be >= 1")
 
+    if args.min_block is not None and not (0 <= args.min_block <= 75):
+        parser.error("--min-block must be between 0 and 75")
+    eff_min_block = 75 if args.max_block else args.min_block
+
     try:
         parse_keep_gear(args.keep_gear)
     except ValueError as exc:
@@ -439,6 +456,7 @@ def _prepare_optimize_run(
         min_pdr=args.min_pdr,
         min_mf=args.min_mf,
         min_dps=args.min_dps,
+        min_block=eff_min_block,
     )
     active_overrides = overrides if overrides.as_kwargs() else None
 

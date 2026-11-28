@@ -8,14 +8,16 @@ use pyo3::prelude::*;
 
 use crate::charms::CharmSolver;
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
-use crate::eval::{eval_build_summary, res_caps};
+use crate::eval::{
+    compute_block_pct, compute_holy_shield, eval_build_summary, min_dex_for_block, res_caps,
+};
 use crate::objective::{score_eval_summary, BuildScore, ScoreTuple};
 use crate::stats::{
     compute_effective_gear_stats, compute_effective_gear_stats_and_reqs, eff_req,
     equipped_hand_weapon, SetBonusSig, Stats,
 };
 use crate::types::{
-    BuildConstraints, BuildResult, CharmSpec, ItemSpec, ResolvedConstraints, SearchMode,
+    BuildConstraints, BuildResult, CharClass, CharmSpec, ItemSpec, ResolvedConstraints, SearchMode,
     HARD_MAX_PDR_PCT,
 };
 
@@ -442,7 +444,7 @@ fn build_hands(
 ) -> Vec<ItemPair> {
     let mode = c.mode;
     let offense = c.offense;
-    let require_shield = offense.requires_shield();
+    let require_shield = offense.requires_shield() || c.min_block > 0;
     let weapon_fixed = c.is_weapon_fixed();
     let shield_fixed = c.is_shield_fixed();
     let require_melee = offense.requires_melee() && !weapon_fixed;
@@ -951,6 +953,29 @@ impl<'a> SearchState<'a> {
         if ub_ch.str_bonus < reqs.0 || ub_ch.dex_bonus < reqs.1 {
             return true;
         }
+        if self.c.min_block > 0 {
+            let (hs_base, def_base) = self
+                .c
+                .skills
+                .melee()
+                .map_or((0, 0), |m| (m.holy_shield_base_lvl, m.defiance_base_lvl));
+            let hs_bonus_ub = ub_ch.total_skills()
+                + ub_ch.def_skill
+                + if self.c.class == CharClass::Paladin {
+                    ub_ch.action_skill_bonus
+                } else {
+                    0
+                };
+            let (_, _, hs_block_ub) =
+                compute_holy_shield(self.c.class, true, hs_base, def_base, hs_bonus_ub);
+            let shield_block_ub =
+                (ub_ch.block_pct + self.c.class.class_block_bonus() + hs_block_ub).max(0);
+            let block_ub =
+                compute_block_pct(shield_block_ub, ub_ch.dex_bonus, self.c.character.char_level);
+            if block_ub < self.c.min_block {
+                return true;
+            }
+        }
         if self.c.min_dps > 0 {
             let min_dps_f = self.c.min_dps as f64 - 1e-6;
             if self.c.offense.uses_dps_tables(&self.c) {
@@ -1049,6 +1074,38 @@ impl<'a> SearchState<'a> {
             let has_shield = hand.second.slot == "shield" && hand.second.name != "(empty)";
             let mut sum =
                 eval_build_summary(gear, all_sk_non_wep, hw, has_shield, &charms_sel, &self.c);
+            let mut eff_req_dex = final_req_dex;
+            if self.c.min_block > 0 && sum.block_pct < self.c.min_block {
+                let Some(block_dex) = min_dex_for_block(
+                    self.c.min_block,
+                    sum.shield_block,
+                    self.c.character.char_level,
+                ) else {
+                    continue;
+                };
+                if block_dex > eff_req_dex {
+                    eff_req_dex = block_dex;
+                    let Some(retry_charms) = self.charm_solver.solve_with_min_main(
+                        leaf,
+                        (final_req_str, eff_req_dex),
+                        min_main_needed,
+                    ) else {
+                        continue;
+                    };
+                    charms_sel = retry_charms;
+                    sum = eval_build_summary(
+                        gear,
+                        all_sk_non_wep,
+                        hw,
+                        has_shield,
+                        &charms_sel,
+                        &self.c,
+                    );
+                }
+                if sum.block_pct < self.c.min_block {
+                    continue;
+                }
+            }
             if (!self.c.allow_mf && sum.mf > 0)
                 || sum.fcr < self.c.min_fcr
                 || sum.fhr < self.c.min_fhr
@@ -1086,20 +1143,25 @@ impl<'a> SearchState<'a> {
                 if self.c.min_dps > 0 && sum.dps < min_dps_f {
                     score = BuildScore::min_sentinel(score.locality);
                 }
+                let dps_req_dex = if !sum.hs_active && self.c.min_block > 0 {
+                    eff_req_dex
+                } else {
+                    final_req_dex
+                };
                 self.charm_solver.improve_for_dps(
                     gear,
                     all_sk_non_wep,
                     hw,
                     has_shield,
                     leaf,
-                    (final_req_str, final_req_dex),
+                    (final_req_str, dps_req_dex),
                     self.top_results.kth_cutoff().map(BuildScore::top3),
                     &mut charms_sel,
                     &mut sum,
                     &mut score,
                 );
             }
-            if self.c.min_dps > 0 && sum.dps < min_dps_f {
+            if (self.c.min_dps > 0 && sum.dps < min_dps_f) || sum.block_pct < self.c.min_block {
                 continue;
             }
             if !self.top_results.would_accept(score) {
@@ -1425,7 +1487,11 @@ pub fn optimize_builds_with_baseline(
         raw_pool: &raw_pool,
     };
     let strict_floor = baseline
-        .filter(|b| b.cr >= rc.min_cr && (rc.min_dps <= 0 || b.dps >= rc.min_dps as f64))
+        .filter(|b| {
+            b.cr >= rc.min_cr
+                && b.block_pct >= rc.min_block
+                && (rc.min_dps <= 0 || b.dps >= rc.min_dps as f64)
+        })
         .map(|b| build_score_of_result(b, &rc));
     let (results, has_cold_sunder) = run_search_pass(&pool, rc, strict_floor);
     if results.is_empty()

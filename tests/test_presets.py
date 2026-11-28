@@ -216,3 +216,30 @@ def test_multiclass_preset_and_profile_lookup(tmp_path: Path) -> None:
         supported_classes_label((CharClass.SORCERESS, CharClass.PALADIN, CharClass.AMAZON))
         == "Sorceress, Paladin, or Amazon"
     )
+
+
+def test_min_block_preset_override_and_cli_flags(tmp_path: Path) -> None:
+    from d2savior.cli_optimize import _build_optimize_parser
+
+    ov = ConstraintOverrides(min_block=75)
+    assert ov.summary_tags() == ["Block>=75"]
+    assert ov.as_kwargs() == {"min_block": 75}
+
+    resolved = resolve_build_expr("leveling", CharClass.PALADIN, overrides=ov, user_dir=tmp_path)[0]
+    assert resolved.min_block == 75
+    assert resolved.constraint_kwargs()["min_block"] == 75
+    assert resolved.to_overrides().min_block == 75
+
+    (tmp_path / "maxblock.toml").write_text(
+        'class = "paladin"\nmode = "leveling"\nmin_block = 75\n', encoding="utf-8"
+    )
+    from_toml = resolve_build_expr("maxblock", CharClass.PALADIN, user_dir=tmp_path)[0]
+    assert from_toml.min_block == 75
+
+    parser = _build_optimize_parser()
+    args = parser.parse_args(["--min-block", "60"])
+    assert args.min_block == 60
+    assert args.max_block is False
+
+    args_max = parser.parse_args(["--max-block"])
+    assert args_max.max_block is True

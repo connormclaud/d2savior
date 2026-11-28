@@ -34,6 +34,7 @@ _INT_CONSTRAINT_KEYS: tuple[str, ...] = (
     "min_pdr",
     "min_mf",
     "min_dps",
+    "min_block",
 )
 _BOOL_CONSTRAINT_KEYS: tuple[str, ...] = ("allow_mf", "require_cbf", "ignore_pr")
 _META_KEYS: frozenset[str] = frozenset({"title", "class", "strategy", "extends", "presets", "mode"})
@@ -63,6 +64,7 @@ class ConstraintOverrides:
     min_pdr: int | None = None
     min_mf: int | None = None
     min_dps: int | None = None
+    min_block: int | None = None
 
     def summary_tags(self) -> list[str]:
         """Return short human-readable tags for active overrides (for report titles)."""
@@ -91,6 +93,7 @@ class ConstraintOverrides:
             ("min_pdr", "PDR"),
             ("min_mf", "MF"),
             ("min_dps", "DPS"),
+            ("min_block", "Block"),
         ):
             val = getattr(self, key)
             if val is not None:
@@ -132,6 +135,7 @@ class ResolvedPreset:
     min_pdr: int = 0
     min_mf: int = 0
     min_dps: int = 0
+    min_block: int = 0
 
     def apply_overrides(self, overrides: ConstraintOverrides | None) -> ResolvedPreset:
         """Return a copy with any non-None override fields applied."""
@@ -173,6 +177,7 @@ class ResolvedPreset:
             min_pdr=self.min_pdr,
             min_mf=self.min_mf,
             min_dps=self.min_dps,
+            min_block=self.min_block,
         )
 
     def constraint_kwargs(self) -> dict[str, Any]:
@@ -195,6 +200,7 @@ class ResolvedPreset:
             "min_pdr": self.min_pdr,
             "min_mf": self.min_mf,
             "min_dps": self.min_dps,
+            "min_block": self.min_block,
         }
 
 
@@ -421,6 +427,7 @@ def _dict_to_resolved(name: str, doc: dict[str, Any], class_name: str) -> Resolv
         min_pdr=int(doc.get("min_pdr", 0)),
         min_mf=int(doc.get("min_mf", 0)),
         min_dps=int(doc.get("min_dps", 0)),
+        min_block=int(doc.get("min_block", 0)),
     )
 
 
