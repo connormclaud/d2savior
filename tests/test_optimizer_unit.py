@@ -2621,7 +2621,10 @@ def test_optimize_value_opts_in_sync_with_parser() -> None:
     from d2savior.cli_optimize import _OPTIMIZE_VALUE_OPTS, _build_optimize_parser
 
     parser = _build_optimize_parser(
-        prog="d2savior optimize", description="", include_socket_flags=True
+        prog="d2savior optimize",
+        description="",
+        include_socket_flags=True,
+        include_respec_flags=True,
     )
     parser_value_opts = {
         opt

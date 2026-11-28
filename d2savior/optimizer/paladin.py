@@ -62,6 +62,7 @@ from d2savior.optimizer.native import (
     optimize_builds,
 )
 from d2savior.optimizer.presets import ConstraintOverrides, ResolvedPreset
+from d2savior.optimizer.respec import RespecBudget
 from d2savior.optimizer.skill_tables import build_paladin_dps_tables
 
 PALADIN_BUILD_CHOICES: tuple[str, ...] = ("leveling",)
@@ -288,6 +289,7 @@ def build_paladin_baseline(
     left_skill: int | None = None,
     right_skill: int | None = None,
     char_level_override: int | None = None,
+    respec: RespecBudget | None = None,
 ) -> tuple[CharacterBaseline, int, str, str]:
     validate_paladin(char_data)
     resolved_target_type = _normalize_target_type(target_type)
@@ -299,9 +301,14 @@ def build_paladin_baseline(
     if resolved_spec not in PALADIN_SPEC_INFO:
         valid = ", ".join(PALADIN_SPEC_INFO)
         raise ValueError(f"Unknown Paladin spec '{resolved_spec}'; expected one of: {valid}")
+    eff_level_override = (
+        respec.char_level
+        if respec is not None and char_level_override is None
+        else char_level_override
+    )
     char_level = (
-        char_level_override
-        if char_level_override is not None
+        eff_level_override
+        if eff_level_override is not None
         else max(1, char_data.player_stats.level or char_data.char_level)
     )
     diff_idx = get_current_difficulty(char_data)
@@ -356,16 +363,26 @@ def build_paladin_baseline(
         character=CharacterStats(
             char_class=int(CharClass.PALADIN),
             char_level=char_level,
-            base_life=char_data.player_stats.max_life,
-            base_mana=char_data.player_stats.max_mana,
-            base_str=char_data.player_stats.strength,
-            base_dex=char_data.player_stats.dexterity,
+            base_life=respec.zero_vit_life
+            if respec is not None
+            else char_data.player_stats.max_life,
+            base_mana=respec.zero_ene_mana
+            if respec is not None
+            else char_data.player_stats.max_mana,
+            base_str=respec.start_str if respec is not None else char_data.player_stats.strength,
+            base_dex=respec.start_dex if respec is not None else char_data.player_stats.dexterity,
             base_hell_res=base_res,
             base_max_fr=base_max_fr,
             base_max_lr=base_max_lr,
             base_max_cr=base_max_cr,
             bo_base_bonus=bo_base_bonus,
             use_bo=bo_base_bonus > 0,
+            respec_stat_budget=respec.stat_budget if respec is not None else -1,
+            start_str=respec.start_str if respec is not None else 0,
+            start_dex=respec.start_dex if respec is not None else 0,
+            start_vit=respec.start_vit if respec is not None else 0,
+            start_ene=respec.start_ene if respec is not None else 0,
+            zero_vit_life=respec.zero_vit_life if respec is not None else 0,
         ),
         target=TargetProfile(
             targets=max(1, targets),
@@ -457,6 +474,7 @@ def build_paladin_preset_constraints(
     left_skill: int | None = None,
     right_skill: int | None = None,
     char_level_override: int | None = None,
+    respec: RespecBudget | None = None,
 ) -> tuple[str, BuildConstraints, str, str]:
     """Build a `BuildConstraints` profile from a resolved TOML preset for a Paladin."""
     eff_targets = max(1, targets)
@@ -475,6 +493,7 @@ def build_paladin_preset_constraints(
         left_skill=left_skill,
         right_skill=right_skill,
         char_level_override=char_level_override,
+        respec=respec,
     )
     offense = paladin_offense_profile(
         resolved_spec, char_data, left_skill=left_skill, right_skill=right_skill
@@ -610,6 +629,7 @@ def optimize_paladin_leveling(
     right_skill: int | None = None,
     overrides: ConstraintOverrides | None = None,
     title: str | None = None,
+    respec: RespecBudget | None = None,
 ) -> tuple[str, list[tuple[str, BuildResult]], str, str]:
     """Optimize Paladin leveling gear and inventory charms across breakpoint/resist trade-offs."""
     eff_targets = max(1, targets)
@@ -627,6 +647,7 @@ def optimize_paladin_leveling(
         target_type=resolved_target_type,
         left_skill=left_skill,
         right_skill=right_skill,
+        respec=respec,
     )
     offense = paladin_offense_profile(
         resolved_spec, char_data, left_skill=left_skill, right_skill=right_skill

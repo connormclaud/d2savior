@@ -1,0 +1,223 @@
+"""Unit and CLI tests for `d2savior optimize respec`."""
+
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from d2savior.cli_optimize import cmd_optimize
+from d2savior.core.d2s_struct import D2SStruct
+from d2savior.core.enums import CharClass
+from d2savior.core.io import load_d2s
+from d2savior.optimizer import HAS_NATIVE, BuildResult, compute_respec_budget, format_build_report
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def _make_char(
+    char_class: CharClass,
+    *,
+    level: int,
+    strength: int,
+    dexterity: int,
+    vitality: int,
+    energy: int,
+    statpts: int,
+    max_life: int,
+    max_mana: int,
+) -> D2SStruct:
+    ch = D2SStruct()
+    ch.char_class = int(char_class)
+    ch.char_level = level
+    ps = ch.player_stats
+    ps.stat_values[0] = strength
+    ps.stat_values[1] = energy
+    ps.stat_values[2] = dexterity
+    ps.stat_values[3] = vitality
+    ps.stat_values[4] = statpts
+    ps.stat_values[7] = max_life << 8
+    ps.stat_values[9] = max_mana << 8
+    ps.stat_values[0xC] = level
+    return ch
+
+
+def test_compute_respec_budget_paladin_pre_and_post_respec_parity() -> None:
+    # Level 55 Paladin with 1x Lam Esen (+5 stats -> 275 total) and 1x Golden Bird (+20 life).
+    # Base zero-vit life = 55 + 54*2 + 20 = 183. Base zero-ene mana = 15 + 54*1.5 = 96.
+    invested = _make_char(
+        CharClass.PALADIN,
+        level=55,
+        strength=100,  # +75
+        dexterity=95,  # +75
+        vitality=140,  # +115 -> +345 life
+        energy=25,  # +10 -> +15 mana
+        statpts=0,
+        max_life=183 + 345,
+        max_mana=96 + 15,
+    )
+    fresh_reset = _make_char(
+        CharClass.PALADIN,
+        level=55,
+        strength=25,
+        dexterity=20,
+        vitality=25,
+        energy=15,
+        statpts=275,
+        max_life=183,
+        max_mana=96,
+    )
+
+    b_pre = compute_respec_budget(invested)
+    b_post = compute_respec_budget(fresh_reset)
+    assert b_pre == b_post
+    assert b_pre.char_level == 55
+    assert b_pre.stat_budget == 275
+    assert b_pre.start_str == 25
+    assert b_pre.start_dex == 20
+    assert b_pre.start_vit == 25
+    assert b_pre.start_ene == 15
+    assert b_pre.zero_vit_life == 183
+    assert b_pre.zero_ene_mana == 96
+
+    # Scaling to level 75 (+20 levels -> +100 stats, +40 life, +30 mana).
+    b_75 = compute_respec_budget(invested, target_level=75)
+    assert b_75.char_level == 75
+    assert b_75.stat_budget == 375
+    assert b_75.zero_vit_life == 223
+    assert b_75.zero_ene_mana == 126
+
+    # Fractional Paladin mana (1.5/lvl): lvl 30 Paladin has 15 + 29*1.5 = 58.5 mana (14976/256).
+    frac_pal = _make_char(
+        CharClass.PALADIN,
+        level=30,
+        strength=25,
+        dexterity=20,
+        vitality=25,
+        energy=15,
+        statpts=145,
+        max_life=113,
+        max_mana=58,
+    )
+    frac_pal.player_stats.stat_values[9] = 14976  # 58.5 * 256
+    assert compute_respec_budget(frac_pal, target_level=30).zero_ene_mana == 58
+    assert compute_respec_budget(frac_pal, target_level=31).zero_ene_mana == 60
+    assert compute_respec_budget(frac_pal, target_level=29).zero_ene_mana == 57
+
+    with pytest.raises(ValueError, match="between 1 and 99"):
+        compute_respec_budget(invested, target_level=100)
+
+
+def test_compute_respec_budget_sorceress_and_report_line() -> None:
+    sorc = _make_char(
+        CharClass.SORCERESS,
+        level=80,
+        strength=156,  # +146
+        dexterity=25,  # +0
+        vitality=259,  # +249 -> +498 life
+        energy=35,  # +0
+        statpts=0,
+        max_life=40 + 79 + 498,
+        max_mana=35 + 158,
+    )
+    b = compute_respec_budget(sorc)
+    assert b.stat_budget == 395
+    assert b.zero_vit_life == 119
+    assert b.zero_ene_mana == 193
+
+    class _FakeRes:
+        skills = 10
+        primary_skill_bonus = 0
+        action_skill_bonus = 0
+        aura_skill_bonus = 0
+        dps = 0.0
+        used_zeal = False
+        blizz_avg = 0.0
+        cm_pierce = 0
+        fcr = 105
+        fcr_bp = 105
+        fhr = 86
+        fhr_bp = 86
+        frw = 0
+        ias = 0
+        ias_bp = 0
+        ias_frames = 0
+        ias_last_frames = 0
+        cb = 0
+        cbf = False
+        pdr_pct = 0
+        life_leech = 0
+        mf = 0
+        fr = 75
+        fr_raw = 75
+        max_fr = 75
+        lr = 75
+        lr_raw = 75
+        max_lr = 75
+        cr = 75
+        cr_raw = 75
+        max_cr = 75
+        pr = 0
+        pr_raw = 0
+        max_pr = 75
+        life_no_bo = 900
+        life_bo = 900
+        mana_bo = 300
+        bo_lvl = 0
+        charm_slots = 0
+        gear_defense = 500
+        defense = 500
+        enemy_cth = 50
+        block_pct = 75
+        fbr = 0
+        fbr_bp = 0
+        fbr_frames = 2
+        has_shield = True
+        hs_active = True
+        alloc_str = 86
+        alloc_dex = 100
+        alloc_vit = 159
+        alloc_ene = 15
+        respec_stat_budget = 275
+        items: tuple[object, ...] = ()
+        charms: tuple[object, ...] = ()
+        evaluated_candidates = 1
+
+    report = format_build_report(
+        "Respec Test",
+        [cast(BuildResult, _FakeRes())],
+        char_class=int(CharClass.PALADIN),
+        diff_name="Nightmare",
+    )
+    assert (
+        "  Stats (275 pts): Str 86 (+61) | Dex 100 (+80) | Vit 159 (+134) | Ene 15 (+0)" in report
+    )
+    assert "Block: 75% (FBR 0%, 2f w/ HS)" in report
+
+
+@pytest.mark.skipif(not HAS_NATIVE, reason="d2savior._native Rust extension not built")
+def test_cli_optimize_respec_runs_on_sorc_fixture(capsys: pytest.CaptureFixture[str]) -> None:
+    sorc_path = FIXTURES / "sork.d2s"
+    stash_path = FIXTURES / "ModernSharedStashSoftCoreV2.d2i"
+    char_data, _ = load_d2s(str(sorc_path))
+    expected_budget = compute_respec_budget(char_data, target_level=85).stat_budget
+
+    rc = cmd_optimize(
+        [
+            "respec",
+            "-b",
+            "max-res",
+            "--limit",
+            "1",
+            "--level",
+            "85",
+            str(sorc_path),
+            str(stash_path),
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert f"Stats ({expected_budget} pts):" in out
+    assert "Str " in out
+    assert "Dex " in out
+    assert "Vit " in out
+    assert "Ene 35 (+0)" in out

@@ -7,6 +7,7 @@ from d2savior.core.constants import DIFFICULTY_NAMES, DIFFICULTY_RESIST_PENALTIE
 from d2savior.core.enums import CharClass
 from d2savior.optimizer.native import BuildResult, CharmSpec
 from d2savior.optimizer.paladin import PALADIN_FCR_FRAMES, PALADIN_FHR_FRAMES
+from d2savior.optimizer.respec import CLASS_STAT_GROWTH
 from d2savior.optimizer.sorc import SORCERESS_FCR_FRAMES, SORCERESS_FHR_FRAMES
 
 _DEFAULT_DIFFICULTY_PENALTIES: frozendict[str, int] = frozendict(
@@ -27,6 +28,29 @@ def _format_res_line(diff_name: str, res: BuildResult, resist_penalty: int | Non
         f"L:{res.lr}%({res.lr_raw - penalty}) "
         f"C:{res.cr}%({res.cr_raw - penalty}) "
         f"P:{res.pr}%({res.pr_raw - penalty})"
+    )
+
+
+def _format_respec_stats_line(res: BuildResult, char_class: int) -> str | None:
+    """Format respec stat allocation (`Str / Dex / Vit / Ene` with invested deltas) when active."""
+    budget = getattr(res, "respec_stat_budget", -1)
+    if budget < 0:
+        return None
+    growth = CLASS_STAT_GROWTH.get(CharClass(char_class))
+    if growth is None:
+        return None
+    alloc_str = getattr(res, "alloc_str", growth.start_str)
+    alloc_dex = getattr(res, "alloc_dex", growth.start_dex)
+    alloc_vit = getattr(res, "alloc_vit", growth.start_vit)
+    alloc_ene = getattr(res, "alloc_ene", growth.start_ene)
+    inv_str = alloc_str - growth.start_str
+    inv_dex = alloc_dex - growth.start_dex
+    inv_vit = alloc_vit - growth.start_vit
+    inv_ene = alloc_ene - growth.start_ene
+    return (
+        f"  Stats ({budget} pts): "
+        f"Str {alloc_str} (+{inv_str}) | Dex {alloc_dex} (+{inv_dex}) | "
+        f"Vit {alloc_vit} (+{inv_vit}) | Ene {alloc_ene} (+{inv_ene})"
     )
 
 
@@ -98,12 +122,15 @@ def _format_common_option_body(
     res: BuildResult,
     charms: Sequence[CharmSpec],
     *,
+    char_class: int,
     diff_name: str,
     resist_penalty: int | None,
     primary_inv_loc: str | None,
 ) -> list[str]:
-    """Format shared resistance, defense, life/mana/BO, gear, and charm-diff lines."""
+    """Format shared resistance, respec stats, defense, life/mana/BO, gear, and charm-diff lines."""
     lines = [_format_res_line(diff_name, res, resist_penalty)]
+    if stats_line := _format_respec_stats_line(res, char_class):
+        lines.append(stats_line)
     if def_line := _format_def_line(res):
         lines.append(def_line)
     if res.bo_lvl > 0:
@@ -182,6 +209,7 @@ def _format_paladin_option_lines(
         _format_common_option_body(
             res,
             charms,
+            char_class=int(CharClass.PALADIN),
             diff_name=diff_name,
             resist_penalty=resist_penalty,
             primary_inv_loc=primary_inv_loc,
@@ -222,6 +250,7 @@ def _format_sorc_option_lines(
         _format_common_option_body(
             res,
             charms,
+            char_class=int(CharClass.SORCERESS),
             diff_name=diff_name,
             resist_penalty=resist_penalty,
             primary_inv_loc=primary_inv_loc,

@@ -53,6 +53,7 @@ from d2savior.optimizer.presets import (
 )
 from d2savior.optimizer.profiles import CLASS_PROFILES, ClassProfile, get_class_profile
 from d2savior.optimizer.report import format_build_report, format_paladin_leveling_report
+from d2savior.optimizer.respec import RespecBudget, compute_respec_budget
 from d2savior.optimizer.socket_candidates import (
     SocketableOption,
     extract_socketables,
@@ -103,6 +104,7 @@ __all__ = [
     "ItemSpec",
     "MeleeSkillModel",
     "PresetSocketReport",
+    "RespecBudget",
     "SocketCandidateVariant",
     "SocketQuestReport",
     "SocketUpgradeResult",
@@ -113,6 +115,7 @@ __all__ = [
     "blizzard_damage_with_base",
     "build_paladin_preset_constraints",
     "class_breakpoints",
+    "compute_respec_budget",
     "detect_cta_bo_bonus",
     "detect_paladin_spec",
     "evaluate_build",

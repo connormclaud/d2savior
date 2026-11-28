@@ -28,6 +28,7 @@ from d2savior.optimizer.native import (
     TargetTypeStr,
 )
 from d2savior.optimizer.presets import ConstraintOverrides, resolve_build_expr
+from d2savior.optimizer.respec import RespecBudget
 from d2savior.optimizer.skill_tables import build_sorc_dps_tables, resolve_sorc_cold_armor
 
 _BLIZZ_SYNERGY_SKILLS: tuple[int, ...] = (
@@ -87,6 +88,7 @@ def select_sorc_presets(
     right_skill: int | None = None,
     overrides: ConstraintOverrides | None = None,
     char_level_override: int | None = None,
+    respec: RespecBudget | None = None,
 ) -> list[tuple[str, BuildConstraints]]:
     """Select one or more Sorceress build preset profiles by name."""
     validate_sorceress(char_data)
@@ -100,9 +102,14 @@ def select_sorc_presets(
         # Re-raise with the legacy error message format expected by existing tests.
         valid = ", ".join((*BUILD_PRESET_ALIASES.keys(), "leveling"))
         raise ValueError(f"Unknown build preset '{build}'; expected one of: {valid}") from None
+    eff_level_override = (
+        respec.char_level
+        if respec is not None and char_level_override is None
+        else char_level_override
+    )
     char_level = (
-        char_level_override
-        if char_level_override is not None
+        eff_level_override
+        if eff_level_override is not None
         else max(1, char_data.player_stats.level or char_data.char_level)
     )
     diff_idx = get_current_difficulty(char_data)
@@ -132,13 +139,23 @@ def select_sorc_presets(
         character=CharacterStats(
             char_class=int(CharClass.SORCERESS),
             char_level=char_level,
-            base_life=char_data.player_stats.max_life,
-            base_mana=char_data.player_stats.max_mana,
-            base_str=char_data.player_stats.strength,
-            base_dex=char_data.player_stats.dexterity,
+            base_life=respec.zero_vit_life
+            if respec is not None
+            else char_data.player_stats.max_life,
+            base_mana=respec.zero_ene_mana
+            if respec is not None
+            else char_data.player_stats.max_mana,
+            base_str=respec.start_str if respec is not None else char_data.player_stats.strength,
+            base_dex=respec.start_dex if respec is not None else char_data.player_stats.dexterity,
             base_hell_res=base_res,
             bo_base_bonus=bo_base_bonus,
             use_bo=bo_base_bonus > 0,
+            respec_stat_budget=respec.stat_budget if respec is not None else -1,
+            start_str=respec.start_str if respec is not None else 0,
+            start_dex=respec.start_dex if respec is not None else 0,
+            start_vit=respec.start_vit if respec is not None else 0,
+            start_ene=respec.start_ene if respec is not None else 0,
+            zero_vit_life=respec.zero_vit_life if respec is not None else 0,
         ),
         target=TargetProfile(
             targets=eff_targets,

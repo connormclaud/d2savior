@@ -16,6 +16,7 @@ lazy from d2savior.optimizer import (
     SUPPORTED_OPTIMIZER_CLASSES,
     ConstraintOverrides,
     allowed_classes_for_expr,
+    compute_respec_budget,
     extract_pool,
     format_socket_report,
     get_class_profile,
@@ -132,6 +133,7 @@ _OPTIMIZE_VALUE_OPTS: frozenset[str] = COMMON_VALUE_OPTS | frozenset(
         "--min-mf",
         "--min-dps",
         "--min-block",
+        "--level",
     }
 )
 
@@ -212,10 +214,11 @@ def _build_optimize_parser(
     prog: str = "d2savior optimize",
     description: str = (
         "Optimize Sorceress or Paladin leveling builds across characters and shared stash "
-        "(use 'optimize socket' to find the best item for Larzuk's Socket Quest)"
+        "(use 'optimize socket' for Larzuk's Socket Quest or 'optimize respec' for stat allocation)"
     ),
     default_limit: int = 3,
     include_socket_flags: bool = False,
+    include_respec_flags: bool = False,
 ) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog,
@@ -392,6 +395,14 @@ def _build_optimize_parser(
             action="store_true",
             help="Evaluate only existing open sockets on already-socketed items without using Larzuk's Socket Quest",
         )
+    if include_respec_flags:
+        parser.add_argument(
+            "--level",
+            type=int,
+            default=None,
+            metavar="N",
+            help="Target character level (1-99) to plan respec stat allocation for (default: current level)",
+        )
     return parser
 
 
@@ -430,6 +441,8 @@ def _prepare_optimize_run(
 
     if args.min_block is not None and not (0 <= args.min_block <= 75):
         parser.error("--min-block must be between 0 and 75")
+    if getattr(args, "level", None) is not None and not (1 <= args.level <= 99):
+        parser.error("--level must be between 1 and 99")
     eff_min_block = 75 if args.max_block else args.min_block
 
     try:
@@ -523,9 +536,60 @@ def cmd_optimize_socket(argv: list[str]) -> int:
     return 0
 
 
+def cmd_optimize_respec(argv: list[str]) -> int:
+    """Run the respec gear + stat-allocation optimizer (`d2savior optimize respec`)."""
+    parser = _build_optimize_parser(
+        prog="d2savior optimize respec",
+        description=(
+            "Jointly optimize gear, charms, and Str/Dex/Vit stat allocation for a character respec"
+        ),
+        include_respec_flags=True,
+    )
+    prepared = _prepare_optimize_run(argv, parser)
+    if isinstance(prepared, int):
+        return prepared
+    args, active_overrides, left_skill, right_skill, primary, extras, stashes, resolver = prepared
+
+    primary_inv_loc = f"{primary.get_char_name()} Inv"
+    try:
+        respec = compute_respec_budget(primary, target_level=args.level)
+        items, charms = extract_pool(
+            primary,
+            extra_chars=extras,
+            stashes=stashes,
+            resolver=resolver,
+            keep_equipped=args.keep_gear,
+            left_skill=left_skill,
+            right_skill=right_skill,
+            targets=args.targets,
+            char_level_override=respec.char_level,
+        )
+        profile = get_class_profile(primary.char_class)
+        profile.run_cli_optimize(
+            primary,
+            extras,
+            stashes,
+            items,
+            charms,
+            resolver,
+            args,
+            primary_inv_loc,
+            left_skill=left_skill,
+            right_skill=right_skill,
+            overrides=active_overrides,
+            respec=respec,
+        )
+    except (RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_optimize(argv: list[str]) -> int:
     if argv and argv[0] == "socket":
         return cmd_optimize_socket(argv[1:])
+    if argv and argv[0] == "respec":
+        return cmd_optimize_respec(argv[1:])
 
     parser = _build_optimize_parser()
     prepared = _prepare_optimize_run(argv, parser)

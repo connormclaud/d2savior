@@ -33,6 +33,7 @@ from d2savior.optimizer.paladin import (
 )
 from d2savior.optimizer.presets import ConstraintOverrides, resolve_build_expr
 from d2savior.optimizer.report import format_build_report, format_paladin_leveling_report
+from d2savior.optimizer.respec import RespecBudget
 from d2savior.optimizer.skill_tables import build_sorc_dps_tables
 from d2savior.optimizer.sorc import select_sorc_presets
 
@@ -50,6 +51,7 @@ def _run_sorc_cli_optimize(
     left_skill: int | None = None,
     right_skill: int | None = None,
     overrides: ConstraintOverrides | None = None,
+    respec: RespecBudget | None = None,
 ) -> None:
     filler_name = build_sorc_dps_tables(
         primary, left_skill=left_skill, right_skill=right_skill, targets=args.targets
@@ -71,6 +73,7 @@ def _run_sorc_cli_optimize(
         left_skill=left_skill,
         right_skill=right_skill,
         overrides=overrides,
+        respec=respec,
     ):
         results = optimize_builds(items, charms, constraints)
         print(
@@ -100,6 +103,7 @@ def _run_paladin_cli_optimize(
     left_skill: int | None = None,
     right_skill: int | None = None,
     overrides: ConstraintOverrides | None = None,
+    respec: RespecBudget | None = None,
 ) -> None:
     resolved_presets = resolve_build_expr(
         args.build,
@@ -126,6 +130,7 @@ def _run_paladin_cli_optimize(
                 right_skill=right_skill,
                 overrides=preset.to_overrides(),
                 title=preset.title,
+                respec=respec,
             )
             skill_name, base_skill_lvl = paladin_primary_skill_info(primary, resolved_spec)
             report = format_paladin_leveling_report(
@@ -152,6 +157,7 @@ def _run_paladin_cli_optimize(
                 target_type=args.target_type,
                 left_skill=left_skill,
                 right_skill=right_skill,
+                respec=respec,
             )
             skill_name, base_skill_lvl = paladin_primary_skill_info(primary, resolved_spec)
             report = format_build_report(
@@ -312,6 +318,7 @@ class CliOptimizeRunner(Protocol):
         left_skill: int | None = None,
         right_skill: int | None = None,
         overrides: ConstraintOverrides | None = None,
+        respec: RespecBudget | None = None,
     ) -> None: ...
 
 
