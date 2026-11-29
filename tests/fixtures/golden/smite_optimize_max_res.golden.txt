@@ -18,7 +18,7 @@ Option #1 (evaluated 22400 pruned sets):
     - Charms  :
       - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Lapis Small Charm, Russet Grand Charm, Bronze Small Charm of Balance, Grand Charm of Balance
       - keep  : Ocher Small Charm of Sustenance, Shimmering Large Charm, Shimmering Large Charm, Sapphire Grand Charm, Lapis Small Charm
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Grand Charm of Thunder [Stash Tab 5], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Sapphire Large Charm [Stash Tab 5], Large Charm of Dexterity [smite Stash]
+      - add   : Large Charm of Dexterity [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5]
 Option #2 (evaluated 22400 pruned sets):
   DPS: 1210 (Attack) | AR: 375 (68%) | Skills: +1 (Holy Fire lvl 28) | CBF: No | IAS: 0% (BP 0%, 17f) | CB: 0%
   FHR: 44% (BP 27%, 6f) | FCR: 20% (BP 18%, 13f) | FRW: 40% | MF: 0%
@@ -38,7 +38,7 @@ Option #2 (evaluated 22400 pruned sets):
     - Charms  :
       - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Lapis Small Charm, Russet Grand Charm, Bronze Small Charm of Balance, Grand Charm of Balance
       - keep  : Ocher Small Charm of Sustenance, Shimmering Large Charm, Shimmering Large Charm, Sapphire Grand Charm, Lapis Small Charm
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Grand Charm of Thunder [Stash Tab 5], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Sapphire Large Charm [Stash Tab 5], Large Charm of Dexterity [smite Stash]
+      - add   : Large Charm of Dexterity [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5]
 Option #3 (evaluated 22400 pruned sets):
   DPS: 1210 (Attack) | AR: 423 (70%) | Skills: +1 (Holy Fire lvl 28) | CBF: No | IAS: 0% (BP 0%, 17f) | CB: 0%
   FHR: 44% (BP 27%, 6f) | FCR: 40% (BP 30%, 12f) | FRW: 40% | MF: 0%
@@ -58,5 +58,5 @@ Option #3 (evaluated 22400 pruned sets):
     - Charms  :
       - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Lapis Small Charm, Russet Grand Charm, Bronze Small Charm of Balance, Grand Charm of Balance
       - keep  : Ocher Small Charm of Sustenance, Shimmering Large Charm, Shimmering Large Charm, Sapphire Grand Charm, Lapis Small Charm
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Grand Charm of Thunder [Stash Tab 5], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Sapphire Large Charm [Stash Tab 5], Large Charm of Dexterity [smite Stash]
+      - add   : Large Charm of Dexterity [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Jade Small Charm [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5]
 

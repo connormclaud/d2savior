@@ -130,7 +130,16 @@ def _format_charm_diff_lines(
         if inv_loc is not None and c.loc == inv_loc and kept_counts[c] > 0:
             kept_counts[c] -= 1
             keep.append(c)
-    add = [c for c in res_charms if c.loc != inv_loc]
+    add_counts = Counter(c for c in res_charms if c.loc != inv_loc)
+    add: list[CharmSpec] = []
+    for c in pool_charms:
+        if c.loc != inv_loc and add_counts[c] > 0:
+            add_counts[c] -= 1
+            add.append(c)
+    for c in res_charms:
+        if c.loc != inv_loc and add_counts[c] > 0:
+            add_counts[c] -= 1
+            add.append(c)
     remove_str = ", ".join(c.name for c in remove) if remove else "none"
     keep_str = ", ".join(c.name for c in keep) if keep else "none"
     add_str = ", ".join(f"{c.name} [{c.loc}]" if c.loc else c.name for c in add) if add else "none"

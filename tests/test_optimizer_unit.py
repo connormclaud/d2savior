@@ -973,7 +973,11 @@ def test_report_formatting_sorc_paladin_and_charms() -> None:
     c_inv1 = _as_charm(_FakeCharmSpec("Vita SC", 1, "sork Inv", life=20))
     c_inv2 = _as_charm(_FakeCharmSpec("Vita SC", 1, "sork Inv", life=20))
     c_drop = _as_charm(_FakeCharmSpec("Drop GC", 3, "sork Inv", cr=10))
+    c_add_stash = _as_charm(_FakeCharmSpec("Stash SC", 1, "sork Stash", fr=10))
+    c_add_tab1 = _as_charm(_FakeCharmSpec("Tab1 SC", 1, "Stash Tab 1", lr=10))
     c_add = _as_charm(_FakeCharmSpec("Luck SC", 1, "Stash Tab 2", mf=7))
+    c_add_dup = _as_charm(_FakeCharmSpec("Luck SC", 1, "Stash Tab 2", mf=7))
+    c_add_mule = _as_charm(_FakeCharmSpec("Mule SC", 1, "mule Inv", life=15))
     c_noloc = _as_charm(_FakeCharmSpec("Plain SC", 1, ""))
     c_plain_inv = _as_charm(_FakeCharmSpec("Plain Inv SC", 1, "inv"))
     assert c_inv1 == c_inv2
@@ -982,15 +986,26 @@ def test_report_formatting_sorc_paladin_and_charms() -> None:
     empty_diff_report = format_build_report("Empty Diff", [_as_result(_FakeBuildResult())], [])
     assert "- Charms  :" not in empty_diff_report
 
+    # Selected add charms in scrambled order are emitted in pool_charms (locality + grid) order,
+    # with non-pool charms appended last.
     diff_report = format_build_report(
         "Diff Test",
-        [_as_result(_FakeBuildResult(charms=[c_inv1, c_add, c_noloc]))],
-        [c_inv1, c_inv2, c_drop, c_add],
+        [
+            _as_result(
+                _FakeBuildResult(
+                    charms=[c_inv1, c_add_mule, c_add, c_noloc, c_add_stash, c_add_dup, c_add_tab1]
+                )
+            )
+        ],
+        [c_inv1, c_inv2, c_drop, c_add_stash, c_add_tab1, c_add, c_add_dup, c_add_mule],
         primary_inv_loc="sork Inv",
     )
     assert "      - remove: Vita SC, Drop GC" in diff_report
     assert "      - keep  : Vita SC" in diff_report
-    assert "      - add   : Luck SC [Stash Tab 2], Plain SC" in diff_report
+    assert (
+        "      - add   : Stash SC [sork Stash], Tab1 SC [Stash Tab 1], "
+        "Luck SC [Stash Tab 2], Luck SC [Stash Tab 2], Mule SC [mule Inv], Plain SC" in diff_report
+    )
 
     # Fallback when pool_charms is empty: inventory charm still shows up in keep
     fallback_report = format_build_report(

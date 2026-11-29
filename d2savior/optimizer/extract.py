@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 
 from d2savior.core.d2s_struct import D2SStruct
-from d2savior.core.enums import CharClass, ItemLocation, StatId, StoredIn
+from d2savior.core.enums import CharClass, ItemLocation, StatId
 from d2savior.core.item import D2Item
 from d2savior.core.item_formatter import get_item_display_name
 from d2savior.core.property import adjust_property_values
@@ -677,12 +677,8 @@ def resolve_extraction_context(
     )
 
 
-def _charm_sort_key(
-    item: D2Item, source_idx: int, *, is_stash: bool
-) -> tuple[int, tuple[int, int, int]]:
-    if not is_stash and getattr(item, "stored_in", None) == StoredIn.INVENTORY:
-        return (source_idx, (0, getattr(item, "column", 0), getattr(item, "row", 0)))
-    return (source_idx, (1, 0, 0))
+def _charm_sort_key(item: D2Item, source_idx: int, locality_rank: int) -> tuple[int, int, int, int]:
+    return (source_idx, locality_rank, getattr(item, "column", 0), getattr(item, "row", 0))
 
 
 def extract_pool_with_context(
@@ -727,7 +723,7 @@ def extract_pool_with_context(
     set_group_ids: dict[str, int] = {}
     global_set_cache: dict[tuple[str, int], list[tuple[int, ItemSpec]]] = {}
     items_ranked: list[tuple[tuple[int, int], ItemSpec]] = []
-    charms_ranked: list[tuple[tuple[int, tuple[int, int, int]], CharmSpec]] = []
+    charms_ranked: list[tuple[tuple[int, int, int, int], CharmSpec]] = []
 
     for entry in iter_pool_items(
         primary_char,
@@ -758,7 +754,7 @@ def extract_pool_with_context(
             items_ranked.append(((entry.source_idx, entry.locality_rank), spec))
         elif isinstance(spec, CharmSpec):
             charms_ranked.append(
-                (_charm_sort_key(entry.item, entry.source_idx, is_stash=entry.is_stash), spec)
+                (_charm_sort_key(entry.item, entry.source_idx, entry.locality_rank), spec)
             )
 
     items_ranked.sort(key=lambda pair: pair[0])

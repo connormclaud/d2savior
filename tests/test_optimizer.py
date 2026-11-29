@@ -1023,6 +1023,9 @@ def test_cold_sunder_charm_extraction_and_optimizer_fallback(
 @requires_native
 def test_format_build_report_charm_diff_and_inventory_order(
     parsed_sork: D2SStruct,
+    parsed_paladin_smite: D2SStruct,
+    parsed_paladin_stash: SharedStash,
+    parsed_paladin_extra_chars: list[D2SStruct],
     game_data_resolver: GameDataResolver,
 ) -> None:
     inv_vita_1 = CharmSpec("Small Charm of Vita", 1, "sork Inv", life=20)
@@ -1063,6 +1066,35 @@ def test_format_build_report_charm_diff_and_inventory_order(
         "Serpent's Large Charm of Inertia",
         "Ocher Large Charm of Life",
         "Crimson Grand Charm",
+    ]
+
+    # extract_pool groups charms by locality (primary Inv -> primary Stash -> Stash Tabs ->
+    # extra Inv -> extra Stash) and orders stash/shared-stash charms by (column, row) too.
+    _, pal_charms = extract_pool(
+        parsed_paladin_smite,
+        extra_chars=parsed_paladin_extra_chars,
+        stashes=[parsed_paladin_stash],
+        resolver=resolver,
+    )
+    seen_locs: list[str] = []
+    for c in pal_charms:
+        if not seen_locs or seen_locs[-1] != c.loc:
+            seen_locs.append(c.loc)
+    # No locality is split across non-adjacent groups
+    assert len(seen_locs) == len(set(seen_locs))
+    assert seen_locs.index("smite Inv") < seen_locs.index("smite Stash")
+    assert seen_locs.index("smite Stash") < seen_locs.index("Stash Tab 5")
+    assert seen_locs.index("Stash Tab 5") < seen_locs.index("mule_charms Inv")
+    assert seen_locs.index("mule_charms Inv") < seen_locs.index("mule_charms Stash")
+
+    # Within smite Stash, equippable charms follow (column, row) grid order:
+    # (7, 0), (7, 8), (7, 9), (8, 0), ...
+    smite_stash_names = [c.name for c in pal_charms if c.loc == "smite Stash"]
+    assert smite_stash_names[:4] == [
+        "Large Charm of Dexterity",
+        "Crimson Small Charm of Greed",
+        "Jade Small Charm",
+        "Beryl Grand Charm of Dexterity",
     ]
 
 

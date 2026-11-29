@@ -21,7 +21,7 @@ Option #1 (evaluated 48 pruned sets):
     - Charms  :
       - remove: none
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
 Option #2 (evaluated 48 pruned sets):
   DPS: 3725 (Blizz + Glacial Spike) | Skills: +1 | Blizz Avg: 1760 | CM: -120%
   FCR: 105% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 50% | MF: 77%
@@ -41,7 +41,7 @@ Option #2 (evaluated 48 pruned sets):
     - Charms  :
       - remove: none
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
 Option #3 (evaluated 48 pruned sets):
   DPS: 3725 (Blizz + Glacial Spike) | Skills: +1 | Blizz Avg: 1760 | CM: -120%
   FCR: 105% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 50% | MF: 77%
@@ -61,7 +61,7 @@ Option #3 (evaluated 48 pruned sets):
     - Charms  :
       - remove: none
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
 
 === 2B. Max MF & Boss Farm — Pure MF (63% FCR, 60% FHR, 75% F/L/C) ===
 Option #1 (evaluated 24 pruned sets):
@@ -83,7 +83,7 @@ Option #1 (evaluated 24 pruned sets):
     - Charms  :
       - remove: Russet Grand Charm, Jade Small Charm, Crimson Grand Charm
       - keep  : Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
-      - add   : Burly Small Charm of Strength [Stash Tab 5], Bronze Small Charm of Balance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5]
 Option #2 (evaluated 24 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 65% (BP 63%, 9f) | FHR: 65% (BP 60%, 8f) | FRW: 30% | MF: 158%
@@ -103,7 +103,7 @@ Option #2 (evaluated 24 pruned sets):
     - Charms  :
       - remove: Jade Small Charm, Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
-      - add   : Burly Small Charm of Strength [Stash Tab 5], Bronze Small Charm of Balance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5]
 Option #3 (evaluated 24 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 65% (BP 63%, 9f) | FHR: 65% (BP 60%, 8f) | FRW: 50% | MF: 158%
@@ -123,7 +123,7 @@ Option #3 (evaluated 24 pruned sets):
     - Charms  :
       - remove: Russet Grand Charm, Jade Small Charm, Azure Grand Charm, Crimson Grand Charm
       - keep  : Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
-      - add   : Burly Small Charm of Strength [Stash Tab 5], Bronze Small Charm of Balance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5]
 
 === 3. Max Power & Terror Zones (105% FCR, 86% FHR, 75% All Res) ===
   No loadout found matching all constraints.
@@ -148,7 +148,7 @@ Option #1 (evaluated 963 pruned sets):
     - Charms  :
       - remove: Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5]
 Option #2 (evaluated 963 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 70% (BP 63%, 9f) | FHR: 60% (BP 60%, 8f) | FRW: 15% | MF: 50%
@@ -168,7 +168,7 @@ Option #2 (evaluated 963 pruned sets):
     - Charms  :
       - remove: Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5]
 Option #3 (evaluated 963 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 70% (BP 63%, 9f) | FHR: 60% (BP 60%, 8f) | FRW: 15% | MF: 50%
@@ -188,5 +188,5 @@ Option #3 (evaluated 963 pruned sets):
     - Charms  :
       - remove: Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5]
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5]
 
