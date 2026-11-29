@@ -31,14 +31,31 @@ def _format_res_line(diff_name: str, res: BuildResult, resist_penalty: int | Non
     )
 
 
-def _format_respec_stats_line(res: BuildResult, char_class: int) -> str | None:
-    """Format respec stat allocation (`Str / Dex / Vit / Ene` with invested deltas) when active."""
+def _respec_bonus_str_dex(res: BuildResult) -> tuple[int, int, int, int]:
+    """Return `(gear_str, gear_dex, charm_str, charm_dex)` from `res` (with item/charm fallback)."""
+    gear_str = getattr(res, "gear_str", None)
+    gear_dex = getattr(res, "gear_dex", None)
+    charm_str = getattr(res, "charm_str", None)
+    charm_dex = getattr(res, "charm_dex", None)
+    if gear_str is None:
+        gear_str = sum(getattr(it, "str_bonus", 0) for it in getattr(res, "items", ()))
+    if gear_dex is None:
+        gear_dex = sum(getattr(it, "dex_bonus", 0) for it in getattr(res, "items", ()))
+    if charm_str is None:
+        charm_str = sum(getattr(ch, "str_bonus", 0) for ch in getattr(res, "charms", ()))
+    if charm_dex is None:
+        charm_dex = sum(getattr(ch, "dex_bonus", 0) for ch in getattr(res, "charms", ()))
+    return int(gear_str), int(gear_dex), int(charm_str), int(charm_dex)
+
+
+def _format_respec_stats_lines(res: BuildResult, char_class: int) -> list[str]:
+    """Format respec stat allocation and gear/inventory Str/Dex bonuses when active."""
     budget = getattr(res, "respec_stat_budget", -1)
     if budget < 0:
-        return None
+        return []
     growth = CLASS_STAT_GROWTH.get(CharClass(char_class))
     if growth is None:
-        return None
+        return []
     alloc_str = getattr(res, "alloc_str", growth.start_str)
     alloc_dex = getattr(res, "alloc_dex", growth.start_dex)
     alloc_vit = getattr(res, "alloc_vit", growth.start_vit)
@@ -47,11 +64,21 @@ def _format_respec_stats_line(res: BuildResult, char_class: int) -> str | None:
     inv_dex = alloc_dex - growth.start_dex
     inv_vit = alloc_vit - growth.start_vit
     inv_ene = alloc_ene - growth.start_ene
-    return (
-        f"  Stats ({budget} pts): "
-        f"Str {alloc_str} (+{inv_str}) | Dex {alloc_dex} (+{inv_dex}) | "
-        f"Vit {alloc_vit} (+{inv_vit}) | Ene {alloc_ene} (+{inv_ene})"
-    )
+    gear_str, gear_dex, charm_str, charm_dex = _respec_bonus_str_dex(res)
+    total_str = alloc_str + gear_str + charm_str
+    total_dex = alloc_dex + gear_dex + charm_dex
+    return [
+        (
+            f"  Stats ({budget} pts): "
+            f"Str {alloc_str} (+{inv_str}) | Dex {alloc_dex} (+{inv_dex}) | "
+            f"Vit {alloc_vit} (+{inv_vit}) | Ene {alloc_ene} (+{inv_ene})"
+        ),
+        (
+            f"  Str/Dex from gear/inv: "
+            f"Str {gear_str:+d} gear, {charm_str:+d} inv (total {total_str}) | "
+            f"Dex {gear_dex:+d} gear, {charm_dex:+d} inv (total {total_dex})"
+        ),
+    ]
 
 
 def _format_def_line(res: BuildResult) -> str | None:
@@ -129,8 +156,7 @@ def _format_common_option_body(
 ) -> list[str]:
     """Format shared resistance, respec stats, defense, life/mana/BO, gear, and charm-diff lines."""
     lines = [_format_res_line(diff_name, res, resist_penalty)]
-    if stats_line := _format_respec_stats_line(res, char_class):
-        lines.append(stats_line)
+    lines.extend(_format_respec_stats_lines(res, char_class))
     if def_line := _format_def_line(res):
         lines.append(def_line)
     if res.bo_lvl > 0:

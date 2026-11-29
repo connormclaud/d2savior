@@ -5028,6 +5028,10 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
     assert!(best.life_no_bo > second.life_no_bo);
     // Str Ring gives +10 Str -> need base_str = 86 - 10 = 76 (51 invested).
     assert_eq!(best.alloc_str, 76);
+    assert_eq!(best.gear_str, 10);
+    assert_eq!(best.gear_dex, 0);
+    assert_eq!(best.charm_str, 0);
+    assert_eq!(best.charm_dex, 0);
     // HS lvl = 1 + 4 = 5 -> hs_block(5) = 10 + 30*(550/11)/100 = 25; shield_block = 60 + 30 + 25 = 115.
     // min_dex_for_block(75, 115, 55) = ceil(75*110/115) + 15 = ceil(8250/115) + 15 = 72 + 15 = 87.
     assert_eq!(best.alloc_dex, 87);
@@ -5086,6 +5090,10 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
     assert_eq!(split_rescued[0].block_pct, 75);
     assert_eq!(split_rescued[0].alloc_str, 71);
     assert_eq!(split_rescued[0].alloc_dex, 82);
+    assert_eq!(split_rescued[0].gear_str, 10);
+    assert_eq!(split_rescued[0].gear_dex, 0);
+    assert_eq!(split_rescued[0].charm_str, 5);
+    assert_eq!(split_rescued[0].charm_dex, 5);
 }
 
 #[test]

@@ -186,6 +186,10 @@ def test_compute_respec_budget_sorceress_and_report_line() -> None:
         alloc_dex = 100
         alloc_vit = 159
         alloc_ene = 15
+        gear_str = 12
+        gear_dex = 8
+        charm_str = 5
+        charm_dex = 3
         respec_stat_budget = 275
         items: tuple[object, ...] = ()
         charms: tuple[object, ...] = ()
@@ -199,6 +203,10 @@ def test_compute_respec_budget_sorceress_and_report_line() -> None:
     )
     assert (
         "  Stats (275 pts): Str 86 (+61) | Dex 100 (+80) | Vit 159 (+134) | Ene 15 (+0)" in report
+    )
+    assert (
+        "  Str/Dex from gear/inv: Str +12 gear, +5 inv (total 103) | Dex +8 gear, +3 inv (total 111)"
+        in report
     )
     assert "Block: 75% (FBR 0%, 2f w/ HS)" in report
 
@@ -316,6 +324,7 @@ def test_cli_optimize_respec_pre_respec_smiter_to_hammerdin(
     assert "Holy Shield 1" in out
     assert "Paladin Leveling — Blessed Hammer (lvl 58" in out
     assert "Stats (" in out
+    assert "Str/Dex from gear/inv: Str " in out
     assert "Block: 75% (" in out
     assert "w/ HS)" in out
     assert "(Blessed Hammer)" in out
