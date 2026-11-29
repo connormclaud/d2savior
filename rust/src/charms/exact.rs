@@ -869,15 +869,7 @@ impl<'a> CharmSolver<'a> {
             state.pick(idx);
         }
         let res_targets = [self.c.min_fr, self.c.min_lr, self.c.min_cr, self.c.min_pr];
-        greedy_fill_remaining(
-            &mut state,
-            &self.c,
-            caps,
-            res_targets,
-            self.c.mode,
-            self.c.class,
-            true,
-        );
+        greedy_fill_remaining(&mut state, &self.c, caps, res_targets, true);
         state.chosen_indices
     }
 }

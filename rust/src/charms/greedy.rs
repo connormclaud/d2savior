@@ -257,13 +257,14 @@ fn greedy_stat_loop(
 
 pub(super) fn greedy_fill_remaining(
     state: &mut CharmState<'_, '_>,
-    c: &BuildConstraints,
+    c: &ResolvedConstraints<'_>,
     caps: [i32; 4],
     res_targets: [i32; 4],
-    mode: SearchMode,
-    class: CharClass,
     include_stats_tail: bool,
 ) {
+    let mode = c.mode;
+    let class = c.class;
+    let uses_ar = c.offense.uses_ar();
     let pool = state.pool;
     let mut mf_indices: Vec<usize> = (0..pool.len())
         .filter(|&i| state.can_pick(i) && pool[i].mf > 0)
@@ -356,9 +357,13 @@ pub(super) fn greedy_fill_remaining(
                 + charm_eff_mana(c, class) as f64 * 0.4
                 + (caps[3] - state.cur_res[3]).max(0).min(c.pr) as f64 * 1.2;
             if matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) {
-                // Only use +AR/+Dex as tiny tie-break in free filler slots so it never displaces
-                // life/FRW/res; actual DPS-bucket tradeoffs are solved in `improve_for_dps`.
-                s += c.frw as f64 * 1.5 + (c.ar + c.dex_bonus * 5) as f64 * 1e-4;
+                s += c.frw as f64 * 1.5;
+                if uses_ar {
+                    // Only use +AR/+Dex as tiny tie-break in free filler slots for AR-based
+                    // builds so it never displaces life/FRW/res; actual DPS-bucket tradeoffs
+                    // are solved in `improve_for_dps`.
+                    s += (c.ar + c.dex_bonus * 5) as f64 * 1e-4;
+                }
             }
             if state.cur_res[0] < caps[0] {
                 s += (caps[0] - state.cur_res[0]).min(c.fr) as f64 * 2.0;
@@ -489,15 +494,7 @@ fn greedy_charms_pass_indices(
         );
     }
 
-    greedy_fill_remaining(
-        &mut state,
-        c,
-        caps,
-        res_targets,
-        mode,
-        class,
-        include_stats_tail,
-    );
+    greedy_fill_remaining(&mut state, c, caps, res_targets, include_stats_tail);
 
     if state.cur_fhr < c.min_fhr
         || state.cur_frw < c.min_frw

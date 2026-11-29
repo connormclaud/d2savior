@@ -297,8 +297,9 @@ fn build_non_dps_index(
             multi_map.entry(key).or_default().push(idx);
         }
     }
+    let uses_ar = c.offense.uses_ar();
     let pure_axes: [PureAxisDp; 9] =
-        std::array::from_fn(|d| PureAxisDp::build(&pure_items[d], max_slots, class));
+        std::array::from_fn(|d| PureAxisDp::build(&pure_items[d], max_slots, class, uses_ar));
 
     let mut groups: Vec<CharmGroup> = Vec::new();
     for (_, mut opts) in unique_map {
@@ -348,7 +349,7 @@ fn build_non_dps_index(
                 charm_eff_mana(ch, class),
                 ch.mana,
                 ch.frw,
-                ch.ar,
+                if uses_ar { ch.ar } else { 0 },
             )
         };
         members.sort_by(|&a, &b| member_tie(pool[b]).cmp(&member_tie(pool[a])));

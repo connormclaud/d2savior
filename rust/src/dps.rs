@@ -140,6 +140,10 @@ impl OffenseProfile {
         matches!(self, Self::Caster)
     }
 
+    pub(crate) fn uses_ar(self) -> bool {
+        matches!(self, Self::Melee | Self::Zeal)
+    }
+
     pub(crate) fn is_melee_dps(self) -> bool {
         matches!(self, Self::Melee | Self::Zeal | Self::Smite)
     }

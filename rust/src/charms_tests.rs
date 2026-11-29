@@ -1801,3 +1801,60 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     assert_eq!(best_c3.len(), 1);
     assert_eq!(best_c3[0].psn_dps_2x, 5000);
 }
+
+#[test]
+fn test_caster_and_smite_do_not_pick_ar_dex_filler_charms() {
+    let steel_dex = CharmSpec {
+        name: "Steel Large Charm of Dexterity".to_string(),
+        size: 2,
+        ar: 60,
+        dex_bonus: 5,
+        ..Default::default()
+    };
+    let vita_sc = CharmSpec {
+        name: "Small Charm of Vita".to_string(),
+        size: 1,
+        life: 20,
+        ..Default::default()
+    };
+    let pool: Vec<&CharmSpec> = vec![&steel_dex, &vita_sc];
+    let gear = Stats {
+        fr: 200,
+        lr: 200,
+        cr: 200,
+        pr: 200,
+        ..Default::default()
+    };
+
+    for (profile, expect_steel_dex) in [
+        ("caster", false),
+        ("smite", false),
+        ("melee", true),
+        ("zeal", true),
+    ] {
+        for mode in ["leveling", "leveling-res"] {
+            let mut c = BuildConstraints::default();
+            c.character.char_class = 3; // Paladin
+            c.min_fcr = 0;
+            c.min_fhr = 0;
+            c.mode = mode.to_string();
+            c.offense = profile.to_string();
+            c.max_charm_slots = 4;
+            let rc = ResolvedConstraints::resolve(&c).unwrap();
+            let mut solver = super::CharmSolver::new(&pool, rc);
+            let picked = solver
+                .solve(&[], gear, (0, 0))
+                .expect("feasible charm loadout");
+            let has_steel_dex = picked.iter().any(|ch| ch.name == steel_dex.name);
+            assert_eq!(
+                has_steel_dex, expect_steel_dex,
+                "profile={profile}, mode={mode}: picked={:?}",
+                picked.iter().map(|ch| &ch.name).collect::<Vec<_>>()
+            );
+            assert!(
+                picked.iter().any(|ch| ch.name == vita_sc.name),
+                "vita charm should always be picked"
+            );
+        }
+    }
+}

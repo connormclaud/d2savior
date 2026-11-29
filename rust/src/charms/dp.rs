@@ -245,6 +245,7 @@ impl PureAxisDp {
         items: &[(usize, &CharmSpec, i32)],
         max_slots: i32,
         class: CharClass,
+        uses_ar: bool,
     ) -> Self {
         if items.is_empty() {
             return Self {
@@ -272,7 +273,7 @@ impl PureAxisDp {
                     prev_tie.2 + charm_eff_life(ch, class),
                     prev_tie.3 + charm_eff_mana(ch, class),
                     prev_tie.4 + ch.frw,
-                    prev_tie.5 + ch.ar,
+                    prev_tie.5 + if uses_ar { ch.ar } else { 0 },
                 );
                 if (cand_gain, cand_tie) > (best_gain[s], best_tie[s]) {
                     best_gain[s] = cand_gain;
