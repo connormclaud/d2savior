@@ -8,6 +8,7 @@ pub mod ear;
 pub mod enums;
 pub mod huffman;
 pub mod ibitstream;
+pub mod io;
 pub mod item;
 pub mod item_name;
 pub mod loader;
@@ -29,6 +30,7 @@ pub use ear::Ear;
 pub use enums::{CharClass, EquipSlot, ItemLocation, ItemQuality, SkillId, StatId, StoredIn};
 pub use huffman::{HuffmanCode, HuffmanCodec};
 pub use ibitstream::{BitStreamError, IBitStream};
+pub use io::{D2iContent, LoadError, load_d2i, load_d2s};
 pub use item::{
     CategorizedItems, ChronicleData, D2Item, ExtItemInfo, ItemFlags, ItemInfo, ItemList,
     ItemPayload, QualityData, TypeSpecificInfo,
