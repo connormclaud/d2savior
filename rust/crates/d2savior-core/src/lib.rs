@@ -8,6 +8,7 @@ pub mod enums;
 pub mod huffman;
 pub mod ibitstream;
 pub mod item_name;
+pub mod loader;
 pub mod models;
 pub mod obitstream;
 pub mod property_list;
@@ -19,6 +20,7 @@ pub use enums::{CharClass, EquipSlot, ItemLocation, ItemQuality, SkillId, StatId
 pub use huffman::{HuffmanCode, HuffmanCodec};
 pub use ibitstream::{BitStreamError, IBitStream};
 pub use item_name::{GoldQuantity, LongName};
+pub use loader::{DataError, DataSource, FsDataSource, GameData};
 pub use models::{ItemCode, VersionData};
 pub use obitstream::OBitStream;
 pub use property_list::{ParsedProperty, PropertyList, RawProperty};

@@ -2,54 +2,30 @@
 
 use std::fmt;
 
+use thiserror::Error;
+
 /// Errors returned by bit-stream read/write and Huffman codec operations.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum BitStreamError {
     /// Fewer bits remain in the stream than requested.
+    #[error("not enough bits remaining: requested {requested}, remaining {remaining}")]
     UnexpectedEof { requested: usize, remaining: usize },
     /// Requested bit width exceeds the supported range.
+    #[error("bit width {num_bits} exceeds maximum {max_bits}")]
     BitWidthOutOfRange { num_bits: usize, max_bits: usize },
     /// Seek target lies outside `[0, bit_len]`.
+    #[error("bit offset {offset} out of range [0, {max_bits}]")]
     OffsetOutOfRange { offset: usize, max_bits: usize },
     /// Byte-aligned slice read attempted while cursor was mid-byte.
+    #[error("byte-aligned read attempted at sub-byte bit offset {bits_pos}")]
     UnalignedRead { bits_pos: usize },
     /// Corrupt bitstream hit an invalid branch in the D2R Huffman tree.
+    #[error("invalid Huffman bit sequence")]
     InvalidHuffmanCode,
     /// Attempted to Huffman-encode a character outside the D2R item-code alphabet.
+    #[error("character 0x{0:02x} has no D2R Huffman encoding")]
     UnsupportedHuffmanChar(u8),
 }
-
-impl fmt::Display for BitStreamError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnexpectedEof {
-                requested,
-                remaining,
-            } => write!(
-                f,
-                "not enough bits remaining: requested {requested}, remaining {remaining}"
-            ),
-            Self::BitWidthOutOfRange { num_bits, max_bits } => {
-                write!(f, "bit width {num_bits} exceeds maximum {max_bits}")
-            }
-            Self::OffsetOutOfRange { offset, max_bits } => {
-                write!(f, "bit offset {offset} out of range [0, {max_bits}]")
-            }
-            Self::UnalignedRead { bits_pos } => {
-                write!(
-                    f,
-                    "byte-aligned read attempted at sub-byte bit offset {bits_pos}"
-                )
-            }
-            Self::InvalidHuffmanCode => f.write_str("invalid Huffman bit sequence"),
-            Self::UnsupportedHuffmanChar(ch) => {
-                write!(f, "character 0x{ch:02x} has no D2R Huffman encoding")
-            }
-        }
-    }
-}
-
-impl std::error::Error for BitStreamError {}
 
 /// Little-endian bit-level reader borrowing a byte slice.
 ///
