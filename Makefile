@@ -35,12 +35,12 @@ test_struct:
 
 .PHONY: build-rust
 build-rust:
-	cargo build --manifest-path rust/Cargo.toml --release
+	cargo build --manifest-path rust/Cargo.toml -p d2savior-engine --release
 	uv run python -c 'import shutil, sys; src, dst = {"darwin": ("lib_native.dylib", "_native.abi3.so"), "win32": ("_native.dll", "_native.pyd")}.get(sys.platform, ("lib_native.so", "_native.abi3.so")); shutil.copy2(f"rust/target/release/{src}", f"d2savior/{dst}")'
 
 .PHONY: test-rust
 test-rust:
-	cargo test --manifest-path rust/Cargo.toml --no-default-features
+	cargo test --manifest-path rust/Cargo.toml -p d2savior-engine --no-default-features
 
 .PHONY: clean
 clean:

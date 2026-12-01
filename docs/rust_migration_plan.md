@@ -82,7 +82,7 @@ Each bullet below is designed to be **1 small, self-contained commit** (or split
 
 ### Phase 0 — Workspace & Harness Setup
 
-- [ ] **0.1** Convert `rust/Cargo.toml` into a Cargo workspace, move existing `rust/src/` + `build.rs` into `rust/crates/d2savior-engine/`, and update `Makefile` and `.github/workflows/ci.yml` paths (keeping `make build-rust` and `make test-rust` passing).
+- [x] **0.1** Convert `rust/Cargo.toml` into a Cargo workspace, move existing `rust/src/` + `build.rs` into `rust/crates/d2savior-engine/`, and update `Makefile` and `.github/workflows/ci.yml` paths (keeping `make build-rust` and `make test-rust` passing).
 - [ ] **0.2** Scaffold empty `d2savior-core`, `d2savior-opt`, and `d2savior-cli` crates + `make test-rust-all` target.
 - [ ] **0.3** Add a small differential test script (e.g. `scripts/parity_check.py` or Make target) that runs Python `d2savior` and Rust `d2savior-rs` on the same fixture args and diffs stdout/exit codes.
 
