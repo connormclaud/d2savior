@@ -141,7 +141,7 @@ Brings up a usable `d2savior-rs` binary for all save/stash inspection commands s
 
 - [x] **3.1 (L0)** `d2savior/config.py` (77 LOC) → `cli::config` + port `tests/test_config.py`
 - [x] **3.2 (L6)** `d2savior/cli_common.py` (130 LOC) → `cli::common`
-- [ ] **3.3 (L6)** `d2savior/core/item_formatter.py` (640 LOC) → `core::item_formatter`
+- [x] **3.3 (L6)** `d2savior/core/item_formatter.py` (640 LOC) → `core::item_formatter`
 - [ ] **3.4 (L7)** `d2savior/core/stash_formatter.py` (246 LOC) → `core::stash_formatter`
 - [ ] **3.5 (L7)** `d2savior/core/char_formatter.py` (929 LOC) → `core::char_formatter` (split into summary + detailed sections)
 - [ ] **3.6 (L18a)** `d2savior/cli.py` (401 LOC, excluding `optimize` subcommand) → `d2savior-cli` (`parse`, `list`, `stash`, `--find`, `--summary`, `--lang`, `--debug`, `--no-config`)

@@ -10,6 +10,7 @@ pub mod huffman;
 pub mod ibitstream;
 pub mod io;
 pub mod item;
+pub mod item_formatter;
 pub mod item_name;
 pub mod loader;
 pub mod localized_data;
