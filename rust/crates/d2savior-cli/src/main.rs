@@ -1,4 +1,6 @@
 #[allow(dead_code)]
+mod common;
+#[allow(dead_code)]
 mod config;
 
 fn main() {

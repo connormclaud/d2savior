@@ -10,5 +10,6 @@ name = "d2savior-rs"
 path = "src/main.rs"
 
 [dependencies]
+d2savior-core = { path = "../d2savior-core" }
 directories = "6"
 toml_edit = "0.22"
