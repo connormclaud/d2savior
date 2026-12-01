@@ -13,6 +13,7 @@ pub mod localized_data;
 pub mod models;
 pub mod obitstream;
 pub mod property_list;
+pub mod resolver;
 pub mod versions;
 
 pub use constants::{AdvancedSubtype, Difficulty, GemTier, StashTabType};
@@ -26,4 +27,5 @@ pub use localized_data::{LocTable, LocalizedData};
 pub use models::{ItemCode, VersionData};
 pub use obitstream::OBitStream;
 pub use property_list::{ParsedProperty, PropertyList, RawProperty};
+pub use resolver::{GameDataContext, GameDataResolver};
 pub use versions::SaveVersion;

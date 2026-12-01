@@ -121,7 +121,7 @@ Untangles the Layer 3 cycle in dependency order and reaches full `.d2s` / `.d2i`
 - [x] **2.1 (L3a)** `d2savior/core/constants.py` (386 LOC) + `GEM_CODES`/`MATERIAL_CODES`/`RUNE_CODES` from `stash.py` → `core::constants`
 - [x] **2.2 (L3b)** `d2savior/core/loader.py` (1,108 LOC) → `core::loader` (split by table group: base items/armor/weapons/misc, stats/properties, affixes/uniques/sets/runes/skills/monstats) + port `tests/test_d2data_manager.py` & `tests/test_data_guard.py`
 - [x] **2.3 (L3c)** `d2savior/core/localized_data.py` (300 LOC) → `core::localized_data` + port `tests/test_localized_data.py`
-- [ ] **2.4 (L3d)** `d2savior/core/resolver.py` (690 LOC) → `core::resolver` + port `tests/test_game_data_resolver.py`
+- [x] **2.4 (L3d)** `d2savior/core/resolver.py` (690 LOC) → `core::resolver` + port `tests/test_game_data_resolver.py`
 - [ ] **2.5 (L3e)** `d2savior/core/property.py` (460 LOC) → `core::property` + port `tests/test_property.py`
 - [ ] **2.6 (L3f)** `d2savior/core/item.py` (1,117 LOC) → `core::item` (split into 2–3 commits: basic/simple item, extended/quality/affix/runeword fields, serialization + `ItemList`) + port `tests/test_item.py` & `tests/items/test_item_serialization.py`
 - [ ] **2.7 (L3g)** `d2savior/core/stash.py` (370 LOC) → `core::stash` + port `tests/test_stash.py`
