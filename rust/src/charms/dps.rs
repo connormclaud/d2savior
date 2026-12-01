@@ -79,8 +79,16 @@ impl<'a> CharmSolver<'a> {
         };
         let mut ub_leaf = leaf.add(self.charm_ub_stats());
         if self.c.character.is_respec() {
-            ub_leaf.str_bonus += self.c.character.respec_stat_budget;
-            ub_leaf.dex_bonus += self.c.character.respec_stat_budget;
+            let budget = self.c.character.respec_stat_budget;
+            ub_leaf.str_bonus = ub_leaf
+                .str_bonus
+                .max(reqs.0)
+                .min(ub_leaf.str_bonus + budget);
+            ub_leaf.dex_bonus = ub_leaf
+                .dex_bonus
+                .max(reqs.1)
+                .max(respec_max_min_tdex)
+                .min(ub_leaf.dex_bonus + budget);
         }
         let global_ub_dps = if caster_mode {
             offense.compute_caster_dps(ub_leaf, &self.c)

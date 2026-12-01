@@ -1060,21 +1060,26 @@ fn brute_force_top_scores(
                         if !valid_subset {
                             continue;
                         }
-                        if c.character.base_str + gear.str_bonus + c_str < reqs.0
-                            || c.character.base_dex + gear.dex_bonus + c_dex < reqs.1
+                        if !c.character.is_respec()
+                            && (c.character.base_str + gear.str_bonus + c_str < reqs.0
+                                || c.character.base_dex + gear.dex_bonus + c_dex < reqs.1)
                         {
                             continue;
                         }
                         let hand = h1.hand_weapon();
                         let has_shield = h2.slot == "shield" && h2.name != "(empty)";
-                        let sum = eval_build_summary(
+                        let sum = eval_build_summary_with_reqs(
                             gear,
                             all_sk_non_wep,
                             hand,
                             has_shield,
                             &chosen,
+                            reqs,
                             &rc,
                         );
+                        if !sum.respec_feasible {
+                            continue;
+                        }
                         if (!c.allow_mf && sum.mf > 0)
                             || sum.fhr < c.min_fhr
                             || (c.require_cbf && !sum.cbf)
@@ -5184,4 +5189,202 @@ fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
     assert!(!pow_res.is_empty());
     assert_eq!(pow_res[0].charms.len(), 1);
     assert_eq!(pow_res[0].charms[0].name, "Combat GC");
+}
+
+#[test]
+fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force() {
+    let mut c = test_constraints();
+    c.mode = "leveling".into();
+    c.offense = "smite".into();
+    c.limit = 1;
+    c.min_fcr = 0;
+    c.min_fhr = 0;
+    c.min_fr = 0;
+    c.min_lr = 0;
+    c.min_cr = 0;
+    c.min_pr = -100;
+    c.min_block = 75;
+    c.max_charm_slots = 6;
+    c.character = CharacterStats {
+        char_class: CharClass::PALADIN_ID,
+        char_level: 99,
+        base_life: 251,
+        base_mana: 162,
+        base_str: 25,
+        base_dex: 20,
+        base_hell_res: -70,
+        respec_stat_budget: 505,
+        start_str: 25,
+        start_dex: 20,
+        start_vit: 25,
+        start_ene: 15,
+        zero_vit_life: 251,
+        ..Default::default()
+    };
+    c.skills = SkillModel::Melee(MeleeSkillModel {
+        action_ed: (0..=20).map(|i| 300 + i * 15).collect(),
+        action_hits: vec![1; 21],
+        has_aura: true,
+        holy_shield_base_lvl: 20,
+        defiance_base_lvl: 20,
+        aura_ed: (0..=20).map(|i| 373 + i * 17).collect(),
+        aura_ias: (0..=20).map(|i| 35 + i / 4).collect(),
+        ..Default::default()
+    });
+
+    let mut items: Vec<ItemSpec> = Vec::new();
+    // Weapons (Smite ignores weapon phys dmg, uses WSM/IAS/CB/skills/+dmg)
+    for (i, (wsm, ias, cb, req_str, req_dex)) in [
+        (-30, 35, 0, 25, 136),
+        (-10, 20, 40, 80, 30),
+        (0, 15, 25, 110, 50),
+        (10, 0, 10, 140, 80),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut w = mk_item(&format!("Wep{i}"), "weapon", 0, 0, if i == 0 { 2 } else { 0 }, 0, 0);
+        w.wsm = wsm;
+        w.ias = ias;
+        w.cb = cb;
+        w.req_str = req_str;
+        w.req_dex = req_dex;
+        items.push(w);
+    }
+    // Shields (with Smite base dmg & block)
+    for (i, (smite_2x, blk, res, req_str)) in [
+        (92, 60, 45, 86),
+        (92, 52, 35, 142),
+        (56, 55, 20, 115),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut s = mk_item(&format!("Shield{i}"), "shield", 0, 0, if i == 0 { 2 } else { 1 }, 0, 0);
+        s.flat_phys_2x = smite_2x;
+        s.block_pct = blk;
+        s.fr = res;
+        s.lr = res;
+        s.cr = res;
+        s.pr = res;
+        s.req_str = req_str;
+        items.push(s);
+    }
+    // Single slots with varied req_str/req_dex so pruning must rely on tight upper bounds.
+    for slot in ["helm", "armor", "amulet", "belt", "gloves", "boots"] {
+        for i in 0..4 {
+            let mut it = mk_item(&format!("{slot}{i}"), slot, 0, 0, i32::from(i == 0), 0, 0);
+            it.req_str = 40 + i * 25;
+            it.req_dex = if i % 2 == 0 { 0 } else { 30 + i * 15 };
+            it.fr = 15 + (3 - i) * 5;
+            it.lr = 10 + i * 5;
+            it.cr = 10 + i * 4;
+            it.cb = if i == 0 { 15 } else if i == 1 { 10 } else { 0 };
+            it.ias = if i == 0 { 20 } else if i == 2 { 10 } else { 0 };
+            it.str_bonus = i * 5;
+            it.life = (3 - i) * 15;
+            items.push(it);
+        }
+    }
+    for i in 0..4 {
+        let mut r = mk_item(&format!("Ring{i}"), "ring", 0, 0, 0, 0, 0);
+        r.fr = 15 + i * 3;
+        r.lr = 15 + (3 - i) * 3;
+        r.str_bonus = i * 4;
+        r.dex_bonus = (3 - i) * 5;
+        r.cbf = i32::from(i == 0);
+        items.push(r);
+    }
+    let charms = vec![
+        CharmSpec {
+            name: "Combat GC".into(),
+            size: 3,
+            action_skills: 1,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Res SC".into(),
+            size: 1,
+            fr: 11,
+            lr: 11,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Life SC".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+    ];
+
+    let results = optimize_builds_core(&items, &charms, &c).unwrap();
+    assert_eq!(results.len(), 1);
+    let best = &results[0];
+    assert_eq!(best.block_pct, 75);
+    assert!(best.hs_active);
+    assert!(best.dps > 0.0);
+    // Total Cartesian combinations = 12 hands * 4^6 single slots * 6 ring pairs = 294,912.
+    // With tight respec Str/Dex upper bounds, branch-and-bound prunes >95% of the tree.
+    assert!(
+        best.evaluated_candidates < 5_000,
+        "expected tight respec pruning (<5000 evals), got {}",
+        best.evaluated_candidates
+    );
+
+    // Brute-force parity check on a compact subset including varied req_str/req_dex.
+    let small_items: Vec<ItemSpec> = items
+        .iter()
+        .filter(|it| {
+            it.name.ends_with('0')
+                || it.name.ends_with('1')
+                || (it.slot == "ring" && it.name.ends_with('2'))
+        })
+        .cloned()
+        .collect();
+    let opt_small = optimize_builds_core(&small_items, &charms, &c).unwrap();
+    let bf_small = brute_force_top_scores(&small_items, &charms, &c, SearchMode::Leveling);
+    assert_eq!(opt_small.len(), 1);
+    assert!(!bf_small.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt_small[0], &c).unwrap(),
+        bf_small[0].without_locality_tuple()
+    );
+}
+
+#[test]
+fn test_optimize_builds_interruptible_stops_early() {
+    let mut c = test_constraints();
+    c.mode = "leveling".into();
+    c.offense = "caster".into();
+    c.min_fcr = 0;
+    c.min_fhr = 0;
+    c.min_fr = 0;
+    c.min_lr = 0;
+    c.min_cr = 0;
+    c.min_pr = 0;
+    c.character.base_hell_res = 0;
+    c.character.base_str = 200;
+    c.character.base_dex = 200;
+    c.limit = 1;
+
+    let mut items: Vec<ItemSpec> = Vec::new();
+    for slot in ["weapon", "shield", "helm", "armor", "amulet", "belt", "gloves", "boots", "ring"] {
+        for i in 0..5 {
+            let mut it = mk_item(&format!("{slot}{i}"), slot, i * 5, i * 5, 0, 0, 0);
+            it.fr = 5 + i * 3;
+            it.lr = 20 - i * 3;
+            it.cr = 10 + (i % 3) * 4;
+            it.req_str = 20 + i * 10;
+            items.push(it);
+        }
+    }
+    let mut calls = 0usize;
+    let mut stop = || {
+        calls += 1;
+        true
+    };
+    let err = optimize_builds_with_baseline_interruptible(&items, &[], &c, None, Some(&mut stop))
+        .unwrap_err();
+    assert_eq!(err, SearchError::Interrupted);
+    assert_eq!(calls, 1);
 }

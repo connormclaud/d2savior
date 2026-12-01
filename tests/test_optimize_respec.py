@@ -441,3 +441,62 @@ def test_paladin_caster_skill_prop_routing_splits_combat_and_offensive_tabs() ->
     assert acc.action_skill_bonus == 5
     assert acc.def_skill == 2
     assert acc.aura_skill_bonus == 3
+
+
+def test_native_optimize_builds_handles_sigint() -> None:
+    import os
+    import signal
+    import sys
+    import threading
+    import time
+
+    from d2savior.optimizer.native import (
+        HAS_NATIVE,
+        BuildConstraints,
+        CharacterStats,
+        ItemSpec,
+        optimize_builds,
+    )
+
+    if not HAS_NATIVE or sys.platform == "win32":
+        pytest.skip("requires native extension on POSIX")
+
+    items: list[ItemSpec] = []
+    for slot in ("weapon", "shield", "helm", "armor", "amulet", "belt", "gloves", "boots", "ring"):
+        for i in range(6):
+            items.append(
+                ItemSpec(
+                    name=f"{slot}-{i}",
+                    slot=slot,
+                    fcr=i * 5,
+                    fhr=(5 - i) * 5,
+                    fr=i * 4,
+                    lr=(5 - i) * 4,
+                    cr=(i % 3) * 6,
+                    pr=((5 - i) % 3) * 6,
+                    req_str=20 + i * 10,
+                    life=10 + i * 5,
+                )
+            )
+    c = BuildConstraints(
+        mode="leveling",
+        offense="caster",
+        min_fcr=0,
+        min_fhr=0,
+        min_fr=0,
+        min_lr=0,
+        min_cr=0,
+        min_pr=0,
+        limit=0,
+        character=CharacterStats(base_str=200, base_dex=200, base_hell_res=0),
+    )
+
+    timer = threading.Timer(0.01, os.kill, args=(os.getpid(), signal.SIGINT))
+    timer.start()
+    t0 = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            optimize_builds(items, [], c)
+    finally:
+        timer.cancel()
+    assert time.monotonic() - t0 < 2.0
