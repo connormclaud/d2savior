@@ -7,4 +7,5 @@ description = "Build optimizer orchestration, item extraction, presets, and repo
 
 [dependencies]
 d2savior-core = { path = "../d2savior-core" }
+engine = { package = "d2savior-engine", path = "../d2savior-engine", default-features = false }
 thiserror = "2"
