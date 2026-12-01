@@ -64,15 +64,22 @@ rust/
    - **With `--features embed-data`:** Embeds `d2savior/data/` for a standalone single-binary build, still overridable via `--data-dir`.
    - `d2savior-core::loader` will abstract data access behind a clean `DataSource` trait so both modes share the exact same parsing code.
 
-### Rust Crate Equivalents for Python Dependencies
+### Rust Crate Selection (Added Only When First Used)
 
-| Python dependency | Rust replacement |
-| --- | --- |
-| `platformdirs` | `directories` |
-| `tomlkit` | `toml` (or `toml_edit` if preserving comments/formatting) |
-| `argparse` | `clap` (derive) |
-| `json` / `csv` | `serde`, `serde_json`, `csv` |
-| `d2savior/data/` (7.2 MB) | `DataSource` trait: disk (`--data-dir`) by default + optional `embed-data` feature |
+To keep `cargo::unused_dependencies` at zero warnings, each crate is added in the commit that first uses it:
+
+| Crate | Target crate & phase | Purpose |
+| --- | --- | --- |
+| `thiserror` | `d2savior-core`, `d2savior-opt` (Phase 2) | Typed `BitStreamError`, `DataError`, `ParseError`, `SaveError` |
+| `serde` + `serde_json` | `d2savior-core` (Phase 2), `d2savior-opt` (Phase 4) | `d2savior/data/d2r/local/*.json` localization & parity JSON dumps |
+| `bitflags` | `d2savior-core` (Phase 2) | Item flags (`ethereal`, `socketed`, `runeword`, …) & character status flags |
+| `include_dir` (optional) | `d2savior-core` (Phase 2/6, behind `embed-data`) | Standalone single-binary embedding of `d2savior/data/` |
+| `jiff` | `d2savior-core` / `d2savior-cli` (Phase 3) | Formatting Unix timestamps as `YYYY-MM-DD HH:MM:SS UTC` |
+| `clap` (derive) | `d2savior-cli` (Phase 3) | Subcommands (`list`, `stash`, `optimize`), flags, and `--help` |
+| `anyhow` | `d2savior-cli` (Phase 3) | Top-level CLI error reporting with `.with_context(...)` |
+| `directories` + `toml_edit` | `d2savior-cli` (Phase 3) | Replacements for `platformdirs` and `tomlkit` |
+
+*(Skipped: `csv` — D2R `.txt` tables contain literal/unbalanced quotes in comment columns and Python's `loader.py` uses plain `split('\t')`, so `str::split('\t')` is both simpler and exact.)*
 
 ---
 
