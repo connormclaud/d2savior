@@ -349,15 +349,16 @@ fn run_paladin_optimize(
                 &report_ctx,
             )
         } else {
-            let (title, constraints, resolved_spec, diff_name) = build_paladin_preset_constraints(
+            let preset_out = build_paladin_preset_constraints(
                 primary, preset, extras, stashes, resolver, formulas, &pal_opts,
             )?;
-            let results =
-                optimize_builds_core(items, charms, &constraints).map_err(ProfileError::Engine)?;
-            let (skill_name, base_skill_lvl) = paladin_primary_skill_info(primary, resolved_spec);
+            let results = optimize_builds_core(items, charms, &preset_out.constraints)
+                .map_err(ProfileError::Engine)?;
+            let (skill_name, base_skill_lvl) =
+                paladin_primary_skill_info(primary, preset_out.resolved_spec);
             let report_ctx = ReportContext {
                 char_class: CharClass::Paladin,
-                diff_name: &diff_name,
+                diff_name: &preset_out.diff_name,
                 resist_penalty: Some(resist_penalty),
                 ele_res_penalty,
                 primary_skill_name: skill_name,
@@ -366,7 +367,7 @@ fn run_paladin_optimize(
                 filler_skill_name: None,
                 has_aura: None,
             };
-            format_build_report(&title, &results, charms, &report_ctx)
+            format_build_report(&preset_out.title, &results, charms, &report_ctx)
         };
         reports.push(report);
     }
@@ -500,7 +501,7 @@ fn resolve_paladin_socket_presets(
             });
             presets_out.push((title, constraints, pb.diff_name));
         } else {
-            let (title, constraints, _, diff_name) = build_paladin_preset_constraints(
+            let preset_out = build_paladin_preset_constraints(
                 primary_char,
                 preset,
                 extra_chars,
@@ -509,7 +510,11 @@ fn resolve_paladin_socket_presets(
                 formulas,
                 &pal_opts,
             )?;
-            presets_out.push((title, constraints, diff_name));
+            presets_out.push((
+                preset_out.title,
+                preset_out.constraints,
+                preset_out.diff_name,
+            ));
         }
     }
 

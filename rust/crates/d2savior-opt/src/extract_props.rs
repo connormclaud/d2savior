@@ -405,8 +405,11 @@ fn apply_paladin_staffmod(
     pal_primary_id: Option<SkillId>,
     split_skills: bool,
 ) {
-    let sid = u16::try_from(params[0]).ok().map(SkillId);
-    let bonus = params[1] as i32;
+    let &[raw_sid, raw_bonus, ..] = params else {
+        return;
+    };
+    let sid = u16::try_from(raw_sid).ok().map(SkillId);
+    let bonus = raw_bonus as i32;
     if sid == Some(SkillId::HOLY_SHIELD) {
         acc.def_skill += bonus;
     }
@@ -550,63 +553,32 @@ fn apply_paladin_melee_combat_prop(
     let pval_i64 = prop.params.first().copied().unwrap_or(prop.value);
     let pval = pval_i64 as i32;
     let params = &prop.params;
-    match stat_id.raw() {
-        19 => acc.ar += pval,
-        119 => acc.ar_pct += pval,
-        116 => acc.target_def_pct += pval,
-        121 => acc.ed_demon += pval,
-        122 => acc.ed_undead += pval,
-        135 => acc.ow += pval,
-        141 => acc.ds += pval,
-        156 => acc.pierce += pval,
-        224 => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.ar += s;
-            }
+    if let Some(target) = match stat_id.raw() {
+        224 => Some(&mut acc.ar),
+        225 => Some(&mut acc.ar_pct),
+        243 => Some(&mut acc.ed_demon),
+        244 => Some(&mut acc.ed_undead),
+        248 => Some(&mut acc.ow),
+        250 => Some(&mut acc.ds),
+        218 if !is_weapon => Some(&mut acc.flat_phys_2x),
+        219 if !is_weapon => Some(&mut acc.off_ed),
+        _ => None,
+    } {
+        if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
+            *target += s;
         }
-        225 => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.ar_pct += s;
-            }
-        }
-        243 => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.ed_demon += s;
-            }
-        }
-        244 => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.ed_undead += s;
-            }
-        }
-        248 => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.ow += s;
-            }
-        }
-        250 => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.ds += s;
-            }
-        }
-        48 | 49 => acc.flat_fire_2x += pval,
-        50..=55 => acc.flat_elem_2x += pval,
-        17 | 25 if !is_weapon => acc.off_ed += pval,
-        21 | 22 if !is_weapon => acc.flat_phys_2x += pval,
-        218 if !is_weapon => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.flat_phys_2x += s;
-            }
-        }
-        219 if !is_weapon => {
-            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
-                acc.off_ed += s;
-            }
-        }
-        97 if params.len() >= 2 && params[0] == i64::from(SkillId::CRITICAL_STRIKE.raw()) => {
+        return;
+    }
+
+    match stat_id {
+        StatId::MAX_DAMAGE_PERCENT | StatId::DAMAGE_PERCENT if !is_weapon => acc.off_ed += pval,
+        StatId::MIN_DAMAGE | StatId::MAX_DAMAGE if !is_weapon => acc.flat_phys_2x += pval,
+        StatId::OSKILL
+            if params.len() >= 2 && params[0] == i64::from(SkillId::CRITICAL_STRIKE.raw()) =>
+        {
             acc.cs_oskill += params[1] as i32;
         }
-        57 => {
+        StatId::POISON_MIN_DAM => {
             let rate_sum = if params.len() >= 2 {
                 params[0] + params[1]
             } else {
@@ -614,12 +586,24 @@ fn apply_paladin_melee_combat_prop(
             };
             acc.psn_dps_2x += ((rate_sum as f64) * 25.0 / 256.0).round() as i32;
         }
-        58 => {
-            acc.psn_dps_2x += ((f64::from(pval)) * 25.0 / 256.0).round() as i32;
+        StatId::POISON_MAX_DAM => {
+            acc.psn_dps_2x += (f64::from(pval) * 25.0 / 256.0).round() as i32;
         }
-        115 if pval > 0 => acc.itd = 1,
-        123 | 124 if pval > 0 => acc.ar += (pval / 3).max(1),
-        _ => {}
+        StatId::IGNORE_TARGET_AC if pval > 0 => acc.itd = 1,
+        StatId::OPEN_WOUNDS => acc.ow += pval,
+        _ => match stat_id.raw() {
+            19 => acc.ar += pval,
+            119 => acc.ar_pct += pval,
+            116 => acc.target_def_pct += pval,
+            121 => acc.ed_demon += pval,
+            122 => acc.ed_undead += pval,
+            141 => acc.ds += pval,
+            156 => acc.pierce += pval,
+            48 | 49 => acc.flat_fire_2x += pval,
+            50..=55 => acc.flat_elem_2x += pval,
+            123 | 124 if pval > 0 => acc.ar += (pval / 3).max(1),
+            _ => {}
+        },
     }
 }
 
@@ -709,6 +693,27 @@ pub fn apply_props_to_acc(
         let pval_i64 = prop.params.first().copied().unwrap_or(prop.value);
         let pval = pval_i64 as i32;
 
+        if let Some(target) = match prop.stat_id.raw() {
+            216 => Some(&mut acc.life_per_lvl),
+            217 => Some(&mut acc.mana_per_lvl),
+            220 => Some(&mut acc.str_bonus),
+            221 => Some(&mut acc.dex_bonus),
+            222 => Some(&mut acc.ene),
+            223 => Some(&mut acc.vit),
+            230 => Some(&mut acc.cr),
+            231 => Some(&mut acc.fr),
+            232 => Some(&mut acc.lr),
+            233 => Some(&mut acc.pr),
+            240 => Some(&mut acc.mf),
+            214 if include_defense_props => Some(&mut acc.defense),
+            _ => None,
+        } {
+            if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level) {
+                *target += s;
+            }
+            continue;
+        }
+
         match prop.stat_id.raw() {
             0 => acc.str_bonus += pval,
             1 => acc.ene += pval,
@@ -739,80 +744,8 @@ pub fn apply_props_to_acc(
             127 => acc.all_skills += pval,
             142 => acc.fire_abs_pct += pval,
             187 => acc.cold_sunder += pval,
-            216 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.life_per_lvl += s;
-                }
-            }
-            217 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.mana_per_lvl += s;
-                }
-            }
-            220 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.str_bonus += s;
-                }
-            }
-            221 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.dex_bonus += s;
-                }
-            }
-            222 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.ene += s;
-                }
-            }
-            223 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.vit += s;
-                }
-            }
-            230 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.cr += s;
-                }
-            }
-            231 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.fr += s;
-                }
-            }
-            232 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.lr += s;
-                }
-            }
-            233 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.pr += s;
-                }
-            }
-            240 => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.mf += s;
-                }
-            }
             153 if pval > 0 => acc.cbf = 1,
             31 if include_defense_props => acc.defense += pval,
-            214 if include_defense_props => {
-                if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level)
-                {
-                    acc.defense += s;
-                }
-            }
             _ => match ctx.char_class {
                 CharClass::Sorceress => {
                     apply_sorc_prop(acc, prop.stat_id, pval, &prop.params, ctx);

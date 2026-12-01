@@ -170,7 +170,7 @@ Moves the Python optimizer layer into `d2savior-opt`, calling `d2savior-engine`'
 - [x] **4.9 (L10)** `d2savior/optimizer/report.py` (451 LOC) → `opt::report`
 - [x] **4.10 (L11)** `d2savior/optimizer/extract.py` (800 LOC) → `opt::extract` (split into item extraction + charm/pool extraction)
 - [x] **4.11 (L11)** `d2savior/optimizer/profiles.py` (394 LOC) → `opt::profiles`
-- [ ] **4.12 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 4 modules; address findings before Phase 5.
+- [x] **4.12 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 4 modules; address findings before Phase 5.
 
 > **Parity Checkpoint 3 (Core Optimizer Diff):**
 > Compare `extract_pool` specs (JSON dump) and `optimize` results/reports between Python and Rust on `Sorc.d2s`, `sork.d2s`, and `tests/fixtures/paladin_snapshot/` across all search modes (`power`, `mf`, `max-res`, `leveling`, `leveling-res`) and presets.

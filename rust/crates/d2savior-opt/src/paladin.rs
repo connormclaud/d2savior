@@ -47,28 +47,32 @@ pub const PALADIN_FCR_BPS: [i32; 7] = [0, 9, 18, 30, 48, 75, 125];
 /// Paladin FHR breakpoints (sorted ascending).
 pub const PALADIN_FHR_BPS: [i32; 7] = [0, 7, 15, 27, 48, 86, 200];
 
+const fn pal_offset(skill: SkillId) -> usize {
+    (skill.raw() - CLASS_SKILL_BASES[CharClass::Paladin.raw() as usize]) as usize
+}
+
 // Paladin skill array offsets relative to CLASS_SKILL_BASES[CharClass::Paladin] (96).
-const PAL_SACRIFICE: usize = 0;
-const PAL_SMITE: usize = 1;
-const PAL_MIGHT: usize = 2;
-const PAL_RESIST_FIRE: usize = 4;
-const PAL_HOLY_BOLT: usize = 5;
-const PAL_HOLY_FIRE: usize = 6;
-const PAL_DEFIANCE: usize = 8;
-const PAL_RESIST_COLD: usize = 9;
-const PAL_ZEAL: usize = 10;
-const PAL_CHARGE: usize = 11;
-const PAL_BLESSED_AIM: usize = 12;
-const PAL_RESIST_LIGHT: usize = 14;
-const PAL_VENGEANCE: usize = 15;
-const PAL_BLESSED_HAMMER: usize = 16;
-const PAL_CONCENTRATION: usize = 17;
-const PAL_HOLY_FREEZE: usize = 18;
-const PAL_VIGOR: usize = 19;
-const PAL_HOLY_SHIELD: usize = 21;
-const PAL_HOLY_SHOCK: usize = 22;
-const PAL_FOH: usize = 25;
-const PAL_FANATICISM: usize = 26;
+const PAL_SACRIFICE: usize = pal_offset(SkillId::SACRIFICE);
+const PAL_SMITE: usize = pal_offset(SkillId::SMITE);
+const PAL_MIGHT: usize = pal_offset(SkillId::MIGHT);
+const PAL_RESIST_FIRE: usize = pal_offset(SkillId::RESIST_FIRE);
+const PAL_HOLY_BOLT: usize = pal_offset(SkillId::HOLY_BOLT);
+const PAL_HOLY_FIRE: usize = pal_offset(SkillId::HOLY_FIRE);
+const PAL_DEFIANCE: usize = pal_offset(SkillId::DEFIANCE);
+const PAL_RESIST_COLD: usize = pal_offset(SkillId::RESIST_COLD);
+const PAL_ZEAL: usize = pal_offset(SkillId::ZEAL);
+const PAL_CHARGE: usize = pal_offset(SkillId::CHARGE);
+const PAL_BLESSED_AIM: usize = pal_offset(SkillId::BLESSED_AIM);
+const PAL_RESIST_LIGHT: usize = pal_offset(SkillId::RESIST_LIGHT);
+const PAL_VENGEANCE: usize = pal_offset(SkillId::VENGEANCE);
+const PAL_BLESSED_HAMMER: usize = pal_offset(SkillId::BLESSED_HAMMER);
+const PAL_CONCENTRATION: usize = pal_offset(SkillId::CONCENTRATION);
+const PAL_HOLY_FREEZE: usize = pal_offset(SkillId::HOLY_FREEZE);
+const PAL_VIGOR: usize = pal_offset(SkillId::VIGOR);
+const PAL_HOLY_SHIELD: usize = pal_offset(SkillId::HOLY_SHIELD);
+const PAL_HOLY_SHOCK: usize = pal_offset(SkillId::HOLY_SHOCK);
+const PAL_FOH: usize = pal_offset(SkillId::FIST_OF_THE_HEAVENS);
+const PAL_FANATICISM: usize = pal_offset(SkillId::FANATICISM);
 
 /// Metadata for a recognized Paladin build specialization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -619,6 +623,15 @@ pub fn build_paladin_baseline(
     })
 }
 
+/// Output of [`build_paladin_preset_constraints`].
+#[derive(Debug, Clone)]
+pub struct PaladinPresetConstraints {
+    pub title: String,
+    pub constraints: BuildConstraints,
+    pub resolved_spec: &'static str,
+    pub diff_name: String,
+}
+
 /// Build a [`BuildConstraints`] profile from a resolved TOML preset for a Paladin.
 pub fn build_paladin_preset_constraints(
     char_data: &D2SStruct,
@@ -628,7 +641,7 @@ pub fn build_paladin_preset_constraints(
     resolver: GameDataResolver<'_>,
     formulas: &SkillFormulas,
     opts: &PaladinOptions<'_>,
-) -> Result<(String, BuildConstraints, &'static str, String), PaladinError> {
+) -> Result<PaladinPresetConstraints, PaladinError> {
     let eff_targets = opts.targets.max(1);
     let mut base_opts = opts.clone();
     base_opts.targets = eff_targets;
@@ -701,7 +714,12 @@ pub fn build_paladin_preset_constraints(
         )
     };
 
-    Ok((title, constraints, pb.resolved_spec, pb.diff_name))
+    Ok(PaladinPresetConstraints {
+        title,
+        constraints,
+        resolved_spec: pb.resolved_spec,
+        diff_name: pb.diff_name,
+    })
 }
 
 /// Output of [`optimize_paladin_leveling`].

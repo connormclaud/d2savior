@@ -30,7 +30,13 @@ use crate::skill_tables::{
     resolve_sorc_filler_skill,
 };
 
-const ETH_SAFE_STAT_IDS: [u16; 3] = [152, 252, 253];
+const STAT_REPAIR_DURABILITY: StatId = StatId(252);
+const STAT_REPLENISH_QUANTITY: StatId = StatId(253);
+const ETH_SAFE_STAT_IDS: [StatId; 3] = [
+    StatId::INDESTRUCTIBLE,
+    STAT_REPAIR_DURABILITY,
+    STAT_REPLENISH_QUANTITY,
+];
 
 const CLASS_EXCLUSIVE_TYPES: [(&str, CharClass); 12] = [
     ("abow", CharClass::Amazon),
@@ -527,9 +533,7 @@ fn is_eth_breakable(item: &D2Item, item_info: &ItemTypeInfo, props: &[ParsedProp
     if !item.is_ethereal() || item_info.nodurability {
         return false;
     }
-    !props
-        .iter()
-        .any(|p| ETH_SAFE_STAT_IDS.contains(&p.stat_id.raw()))
+    !props.iter().any(|p| ETH_SAFE_STAT_IDS.contains(&p.stat_id))
 }
 
 fn apply_shield_base_stats(

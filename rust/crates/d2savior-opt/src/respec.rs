@@ -301,18 +301,18 @@ fn spec_skill_template(
 }
 
 const fn skill_id_to_spec(char_class: CharClass, skill_id: SkillId) -> Option<&'static str> {
-    match (char_class, skill_id.raw()) {
-        (CharClass::Paladin, 112) => Some("hammer"),
-        (CharClass::Paladin, 121) => Some("foh"),
-        (CharClass::Paladin, 101) => Some("holy-bolt"),
-        (CharClass::Paladin, 97) => Some("smite"),
-        (CharClass::Paladin, 106) => Some("zeal"),
-        (CharClass::Paladin, 102) => Some("holy-fire"),
-        (CharClass::Paladin, 114) => Some("holy-freeze"),
-        (CharClass::Paladin, 118) => Some("holy-shock"),
-        (CharClass::Paladin, 111) => Some("vengeance"),
-        (CharClass::Sorceress, 59) => Some("blizzard"),
-        (CharClass::Sorceress, 64) => Some("frozen-orb"),
+    match (char_class, skill_id) {
+        (CharClass::Paladin, SkillId::BLESSED_HAMMER) => Some("hammer"),
+        (CharClass::Paladin, SkillId::FIST_OF_THE_HEAVENS) => Some("foh"),
+        (CharClass::Paladin, SkillId::HOLY_BOLT) => Some("holy-bolt"),
+        (CharClass::Paladin, SkillId::SMITE) => Some("smite"),
+        (CharClass::Paladin, SkillId::ZEAL) => Some("zeal"),
+        (CharClass::Paladin, SkillId::HOLY_FIRE) => Some("holy-fire"),
+        (CharClass::Paladin, SkillId::HOLY_FREEZE) => Some("holy-freeze"),
+        (CharClass::Paladin, SkillId::HOLY_SHOCK) => Some("holy-shock"),
+        (CharClass::Paladin, SkillId::VENGEANCE) => Some("vengeance"),
+        (CharClass::Sorceress, SkillId::BLIZZARD) => Some("blizzard"),
+        (CharClass::Sorceress, SkillId::FROZEN_ORB) => Some("frozen-orb"),
         _ => None,
     }
 }
