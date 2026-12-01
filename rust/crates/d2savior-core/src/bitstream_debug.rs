@@ -28,6 +28,15 @@ fn format_hex_compact(bytes: &[u8]) -> String {
     out
 }
 
+fn write_bit_range<W: fmt::Write>(w: &mut W, data: &[u8], start: usize, end: usize) -> fmt::Result {
+    for bit_idx in start..end {
+        let byte = data[bit_idx >> 3];
+        let bit = (byte >> (bit_idx & 7)) & 1;
+        w.write_char(if bit != 0 { '1' } else { '0' })?;
+    }
+    Ok(())
+}
+
 /// Write a diagnostic snapshot of `bs` around its current cursor position into `w`.
 pub fn write_debug_bitstream<W: fmt::Write>(
     w: &mut W,
@@ -36,24 +45,24 @@ pub fn write_debug_bitstream<W: fmt::Write>(
     label: &str,
 ) -> fmt::Result {
     let offset = bs.offset();
-    let bits_str = bs.to_bit_string();
-
+    let bit_len = bs.bit_len();
     let start = offset.saturating_sub(context_bits);
-    let end = (offset + context_bits).min(bits_str.len());
-
-    let before = &bits_str[start..offset];
-    let current = &bits_str[offset..end];
+    let end = offset.saturating_add(context_bits).min(bit_len);
 
     let byte_pos = bs.bytes_pos();
     let bit_pos = bs.bits_pos();
     let data = bs.as_bytes();
     let hex_start = byte_pos.saturating_sub(4);
-    let hex_end = (byte_pos + 8).min(data.len());
+    let hex_end = byte_pos.saturating_add(8).min(data.len());
     let hex_ctx = format_hex_compact(&data[hex_start..hex_end]);
 
     writeln!(w, "\n=== BitStream Debug {label} ===")?;
     writeln!(w, "Offset: {offset} (byte {byte_pos}, bit {bit_pos})")?;
-    writeln!(w, "Position marker: ...{before}[HERE]{current}...")?;
+    w.write_str("Position marker: ...")?;
+    write_bit_range(w, data, start, offset)?;
+    w.write_str("[HERE]")?;
+    write_bit_range(w, data, offset, end)?;
+    writeln!(w, "...")?;
     writeln!(w, "Byte context: {hex_ctx}")?;
     writeln!(w, "{}", "=".repeat(40))
 }
@@ -80,7 +89,7 @@ pub fn search_bits(bs: &IBitStream<'_>, pattern: &str, context: usize) -> Vec<Bi
         let pos = start + rel;
         let before_start = pos.saturating_sub(context);
         let after_start = pos + pattern.len();
-        let after_end = (after_start + context).min(bits_str.len());
+        let after_end = after_start.saturating_add(context).min(bits_str.len());
         let before = &bits_str[before_start..pos];
         let after = &bits_str[after_start..after_end];
         results.push(BitSearchResult {
@@ -113,7 +122,7 @@ pub fn search_bytes(
         if window == byte_pattern {
             let before = format_hex_compact(&data[pos.saturating_sub(context)..pos]);
             let after_start = pos + byte_pattern.len();
-            let after_end = (after_start + context).min(data.len());
+            let after_end = after_start.saturating_add(context).min(data.len());
             let after = format_hex_compact(&data[after_start..after_end]);
             results.push(ByteSearchResult {
                 offset: pos,
@@ -155,10 +164,10 @@ mod tests {
     }
 
     #[test]
-    fn debug_bitstream_formats_expected_sections() {
+    fn debug_bitstream_formats_expected_sections_and_handles_large_context() {
         let mut bs = IBitStream::new(&[0x4D, 0x4A]);
         bs.skip(4).unwrap();
-        let text = format_debug_bitstream(&bs, 4, "hdr");
+        let text = format_debug_bitstream(&bs, usize::MAX, "hdr");
         assert!(text.contains("=== BitStream Debug hdr ==="));
         assert!(text.contains("Offset: 4 (byte 0, bit 4)"));
         assert!(text.contains("[HERE]"));

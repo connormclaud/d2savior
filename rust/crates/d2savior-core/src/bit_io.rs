@@ -4,8 +4,29 @@
 //! writers), Rust codecs use [`IBitStream`] for reading (`-> Result<Self, _>`) and
 //! [`OBitStream`] for immutable writing (`&self -> Result<(), _>`), sharing these focused helpers.
 
+use std::borrow::Cow;
+
 use crate::ibitstream::{BitStreamError, IBitStream};
 use crate::obitstream::OBitStream;
+
+/// Character bit width used by null-terminated Diablo II bitstream strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CharBits {
+    /// Legacy 7-bit ASCII encoding (pre-D2R 2.4).
+    Bits7,
+    /// Modern 8-bit UTF-8 encoding (D2R 2.4+).
+    Bits8,
+}
+
+impl CharBits {
+    #[must_use]
+    pub const fn as_usize(self) -> usize {
+        match self {
+            Self::Bits7 => 7,
+            Self::Bits8 => 8,
+        }
+    }
+}
 
 /// Read a 1-bit presence flag followed by `num_bits` if present.
 pub fn read_opt_bits(
@@ -37,34 +58,39 @@ pub fn write_opt_bits(
     }
 }
 
-/// Read a null-terminated string encoded with `bits_per_char` (7 for legacy, 8 for D2R 2.4+),
-/// reading at most `max_len` characters. Decodes as UTF-8 with Latin-1 fallback.
+/// Read a null-terminated string encoded with `char_bits` (`Bits7` for legacy, `Bits8` for
+/// D2R 2.4+), reading at most `max_len` characters. Decodes as UTF-8 with Latin-1 fallback.
 pub fn read_null_terminated_str(
     bs: &mut IBitStream<'_>,
-    bits_per_char: usize,
+    char_bits: CharBits,
     max_len: usize,
 ) -> Result<String, BitStreamError> {
+    let width = char_bits.as_usize();
     let mut raw = Vec::with_capacity(max_len.min(64));
     for _ in 0..max_len {
-        let ch = bs.read_bits(bits_per_char)? as u8;
+        let ch = bs.read_bits(width)? as u8;
         if ch == 0 {
             break;
         }
         raw.push(ch);
     }
-    Ok(decode_utf8_or_latin1(&raw))
+    match String::from_utf8(raw) {
+        Ok(s) => Ok(s),
+        Err(err) => Ok(err.into_bytes().into_iter().map(char::from).collect()),
+    }
 }
 
-/// Write a null-terminated UTF-8 byte string using `bits_per_char` per byte.
+/// Write a null-terminated UTF-8 byte string using `char_bits` per byte.
 pub fn write_null_terminated_str(
     bs: &mut OBitStream,
-    bits_per_char: usize,
+    char_bits: CharBits,
     s: &str,
 ) -> Result<(), BitStreamError> {
+    let width = char_bits.as_usize();
     for &b in s.as_bytes() {
-        bs.write_bits(bits_per_char, u64::from(b))?;
+        bs.write_bits(width, u64::from(b))?;
     }
-    bs.write_bits(bits_per_char, 0)
+    bs.write_bits(width, 0)
 }
 
 /// Write exactly `count` bytes from `data`, right-padding with `0x00` or truncating as needed.
@@ -76,12 +102,12 @@ pub fn write_padded_bytes(bs: &mut OBitStream, count: usize, data: &[u8]) {
     }
 }
 
-/// Decode bytes as UTF-8, falling back to Latin-1 (ISO-8859-1) if invalid UTF-8.
+/// Decode bytes as UTF-8 (borrowing when valid), falling back to Latin-1 (ISO-8859-1).
 #[must_use]
-pub fn decode_utf8_or_latin1(bytes: &[u8]) -> String {
+pub fn decode_utf8_or_latin1(bytes: &[u8]) -> Cow<'_, str> {
     match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_owned(),
-        Err(_) => bytes.iter().map(|&b| char::from(b)).collect(),
+        Ok(s) => Cow::Borrowed(s),
+        Err(_) => Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
     }
 }
 
@@ -104,20 +130,27 @@ mod tests {
     #[test]
     fn null_terminated_str_7bit_and_8bit_roundtrip() {
         let mut out7 = OBitStream::new();
-        write_null_terminated_str(&mut out7, 7, "Hero").unwrap();
+        write_null_terminated_str(&mut out7, CharBits::Bits7, "Hero").unwrap();
         let bytes7 = out7.into_bytes();
         let mut inp7 = IBitStream::new(&bytes7);
-        assert_eq!(read_null_terminated_str(&mut inp7, 7, 15).unwrap(), "Hero");
+        assert_eq!(
+            read_null_terminated_str(&mut inp7, CharBits::Bits7, 15).unwrap(),
+            "Hero"
+        );
 
         let mut out8 = OBitStream::new();
-        write_null_terminated_str(&mut out8, 8, "Sorc™").unwrap();
+        write_null_terminated_str(&mut out8, CharBits::Bits8, "Sorc™").unwrap();
         let bytes8 = out8.into_bytes();
         let mut inp8 = IBitStream::new(&bytes8);
-        assert_eq!(read_null_terminated_str(&mut inp8, 8, 60).unwrap(), "Sorc™");
+        assert_eq!(
+            read_null_terminated_str(&mut inp8, CharBits::Bits8, 60).unwrap(),
+            "Sorc™"
+        );
     }
 
     #[test]
     fn latin1_fallback_and_padded_bytes() {
+        assert_eq!(decode_utf8_or_latin1(b"ascii"), Cow::Borrowed("ascii"));
         assert_eq!(decode_utf8_or_latin1(&[0xE9]), "é");
 
         let mut out = OBitStream::new();

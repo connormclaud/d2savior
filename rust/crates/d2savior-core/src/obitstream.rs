@@ -172,9 +172,10 @@ impl OBitStream {
     /// Format the stream bytes as space-separated lowercase hex (e.g. `"76 01"`).
     #[must_use]
     pub fn to_hex_string(&self) -> String {
-        let data = self.to_bytes();
-        let mut out = String::with_capacity(data.len().saturating_mul(3));
-        for (i, &b) in data.iter().enumerate() {
+        let total = self.bytes.len() + usize::from(self.bits_pos > 0);
+        let mut out = String::with_capacity(total.saturating_mul(3));
+        let trailing = (self.bits_pos > 0).then_some((self.buffer & 0xFF) as u8);
+        for (i, b) in self.bytes.iter().copied().chain(trailing).enumerate() {
             if i > 0 {
                 out.push(' ');
             }
@@ -245,7 +246,7 @@ mod tests {
         let mut inp = IBitStream::new(&bytes);
         assert_eq!(inp.read_bits(3).unwrap(), 5);
         assert_eq!(inp.read_u16().unwrap(), 0xBEEF);
-        assert_eq!(inp.read_string(4).unwrap(), "012 ");
+        assert_eq!(inp.read_latin1_string(4).unwrap(), "012 ");
         inp.align_byte();
         assert_eq!(inp.read_u32().unwrap(), 0xDEAD_C0DE);
         assert!(inp.is_end());

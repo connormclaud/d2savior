@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-/// Errors returned by bit-stream read/write operations.
+/// Errors returned by bit-stream read/write and Huffman codec operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BitStreamError {
     /// Fewer bits remain in the stream than requested.
@@ -11,6 +11,12 @@ pub enum BitStreamError {
     BitWidthOutOfRange { num_bits: usize, max_bits: usize },
     /// Seek target lies outside `[0, bit_len]`.
     OffsetOutOfRange { offset: usize, max_bits: usize },
+    /// Byte-aligned slice read attempted while cursor was mid-byte.
+    UnalignedRead { bits_pos: usize },
+    /// Corrupt bitstream hit an invalid branch in the D2R Huffman tree.
+    InvalidHuffmanCode,
+    /// Attempted to Huffman-encode a character outside the D2R item-code alphabet.
+    UnsupportedHuffmanChar(u8),
 }
 
 impl fmt::Display for BitStreamError {
@@ -29,6 +35,16 @@ impl fmt::Display for BitStreamError {
             Self::OffsetOutOfRange { offset, max_bits } => {
                 write!(f, "bit offset {offset} out of range [0, {max_bits}]")
             }
+            Self::UnalignedRead { bits_pos } => {
+                write!(
+                    f,
+                    "byte-aligned read attempted at sub-byte bit offset {bits_pos}"
+                )
+            }
+            Self::InvalidHuffmanCode => f.write_str("invalid Huffman bit sequence"),
+            Self::UnsupportedHuffmanChar(ch) => {
+                write!(f, "character 0x{ch:02x} has no D2R Huffman encoding")
+            }
         }
     }
 }
@@ -36,7 +52,10 @@ impl fmt::Display for BitStreamError {
 impl std::error::Error for BitStreamError {}
 
 /// Little-endian bit-level reader borrowing a byte slice.
-#[derive(Debug, Clone, Copy)]
+///
+/// Intentionally `Clone` (for speculative parsing/bookmarking) but not `Copy`, so passing
+/// a stream by value cannot silently discard cursor advancement.
+#[derive(Debug, Clone)]
 pub struct IBitStream<'a> {
     data: &'a [u8],
     offset: usize,
@@ -206,10 +225,13 @@ impl<'a> IBitStream<'a> {
         Ok(self.read_bits(32)? as u32)
     }
 
-    /// Read `count` bytes starting at the current byte position and advance by `count * 8` bits.
-    ///
-    /// Returns a borrowed slice directly into the underlying buffer.
+    /// Read `count` bytes as a zero-copy borrowed slice. Requires the cursor to be byte-aligned.
     pub fn read_bytes(&mut self, count: usize) -> Result<&'a [u8], BitStreamError> {
+        if self.bits_pos() != 0 {
+            return Err(BitStreamError::UnalignedRead {
+                bits_pos: self.bits_pos(),
+            });
+        }
         if count == 0 {
             return Ok(&[]);
         }
@@ -222,16 +244,23 @@ impl<'a> IBitStream<'a> {
             })?;
         if end > self.data.len() {
             return Err(BitStreamError::UnexpectedEof {
-                requested: count * 8,
+                requested: count.saturating_mul(8),
                 remaining: self.remaining(),
             });
         }
-        self.offset = (self.offset + count * 8).min(self.bit_len());
+        self.offset += count * 8;
         Ok(&self.data[start..end])
     }
 
-    /// Read `length` bytes (8 bits each, supporting unaligned offsets) as a `Vec<u8>`.
+    /// Read `length` bytes (8 bits each, supporting unaligned offsets) into a `Vec<u8>`.
     pub fn read_unaligned_bytes(&mut self, length: usize) -> Result<Vec<u8>, BitStreamError> {
+        let remaining_bytes = self.remaining() / 8;
+        if length > remaining_bytes {
+            return Err(BitStreamError::UnexpectedEof {
+                requested: length.saturating_mul(8),
+                remaining: self.remaining(),
+            });
+        }
         let mut out = Vec::with_capacity(length);
         for _ in 0..length {
             out.push(self.read_u8()?);
@@ -239,8 +268,15 @@ impl<'a> IBitStream<'a> {
         Ok(out)
     }
 
-    /// Read `length` Latin-1/ASCII characters (8 bits each).
-    pub fn read_string(&mut self, length: usize) -> Result<String, BitStreamError> {
+    /// Read `length` 8-bit Latin-1 (ISO-8859-1) characters.
+    pub fn read_latin1_string(&mut self, length: usize) -> Result<String, BitStreamError> {
+        let remaining_bytes = self.remaining() / 8;
+        if length > remaining_bytes {
+            return Err(BitStreamError::UnexpectedEof {
+                requested: length.saturating_mul(8),
+                remaining: self.remaining(),
+            });
+        }
         let mut out = String::with_capacity(length);
         for _ in 0..length {
             out.push(char::from(self.read_u8()?));
@@ -335,7 +371,7 @@ mod tests {
     #[test]
     fn string_bytes_seek_and_align() {
         let mut s = IBitStream::new(&[0x30, 0x31, 0x32, 0x20]);
-        assert_eq!(s.read_string(4).unwrap(), "012 ");
+        assert_eq!(s.read_latin1_string(4).unwrap(), "012 ");
         assert_eq!(s.offset(), 32);
 
         s.seek_bytes(1).unwrap();
@@ -345,6 +381,10 @@ mod tests {
 
         s.seek_bits(3).unwrap();
         assert_eq!(s.bits_pos(), 3);
+        assert_eq!(
+            s.read_bytes(1),
+            Err(BitStreamError::UnalignedRead { bits_pos: 3 })
+        );
         s.align_byte();
         assert_eq!(s.offset(), 8);
         s.align_byte();
@@ -352,7 +392,7 @@ mod tests {
     }
 
     #[test]
-    fn errors_never_panic() {
+    fn errors_and_huge_lengths_never_panic() {
         let mut s = IBitStream::new(&[0x76]);
         assert_eq!(
             s.read_bits(9),
@@ -375,6 +415,9 @@ mod tests {
                 max_bits: 8,
             })
         );
+        assert!(s.read_bytes(usize::MAX / 2).is_err());
+        assert!(s.read_unaligned_bytes(usize::MAX).is_err());
+        assert!(s.read_latin1_string(usize::MAX).is_err());
         assert!(s.seek_back_bytes(1).is_err());
         assert!(s.skip(9).is_err());
     }

@@ -64,7 +64,8 @@ impl HuffmanCodec {
         self.codes.get(usize::from(ch)).copied().flatten()
     }
 
-    /// Decode a single character from `bs`, returning `0` if a missing branch is encountered.
+    /// Decode a single character from `bs`, returning [`BitStreamError::InvalidHuffmanCode`] if a
+    /// corrupt bitstream hits a missing branch.
     pub fn read_char(&self, bs: &mut IBitStream<'_>) -> Result<u8, BitStreamError> {
         let mut current = self.root;
         while let Some(idx) = current {
@@ -76,15 +77,16 @@ impl HuffmanCodec {
                 }
             }
         }
-        Ok(0)
+        Err(BitStreamError::InvalidHuffmanCode)
     }
 
-    /// Encode a single ASCII byte to `bs`. Unknown characters are silently skipped.
+    /// Encode a single ASCII byte to `bs`, returning [`BitStreamError::UnsupportedHuffmanChar`]
+    /// for bytes outside the D2R item-code alphabet.
     pub fn write_char(&self, bs: &mut OBitStream, ch: u8) -> Result<(), BitStreamError> {
-        if let Some(hc) = self.code_for(ch) {
-            bs.write_bits(usize::from(hc.bits), u64::from(hc.code))?;
-        }
-        Ok(())
+        let hc = self
+            .code_for(ch)
+            .ok_or(BitStreamError::UnsupportedHuffmanChar(ch))?;
+        bs.write_bits(usize::from(hc.bits), u64::from(hc.code))
     }
 
     /// Decode a 4-character D2R [`ItemCode`] from `bs`.
@@ -205,9 +207,17 @@ mod tests {
     }
 
     #[test]
-    fn eof_returns_error_without_panicking() {
+    fn eof_and_unsupported_char_return_errors() {
         let codec = HuffmanCodec::global();
         let mut empty = IBitStream::new(&[]);
         assert!(codec.read_char(&mut empty).is_err());
+
+        let mut out = OBitStream::new();
+        assert_eq!(
+            codec.write_char(&mut out, b'A'),
+            Err(crate::ibitstream::BitStreamError::UnsupportedHuffmanChar(
+                b'A'
+            ))
+        );
     }
 }
