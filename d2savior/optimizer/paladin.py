@@ -68,6 +68,7 @@ from d2savior.optimizer.respec import RespecBudget
 from d2savior.optimizer.skill_tables import (
     build_paladin_caster_dps_tables,
     build_paladin_dps_tables,
+    compute_conviction_effect,
 )
 
 PALADIN_BUILD_CHOICES: tuple[str, ...] = ("leveling",)
@@ -299,7 +300,7 @@ def build_paladin_baseline(
     char_level_override: int | None = None,
     respec: RespecBudget | None = None,
     difficulty: str | None = None,
-    res_penalty: int = 0,
+    enemy_conviction: int = 0,
 ) -> tuple[CharacterBaseline, int, str, str]:
     validate_paladin(char_data)
     resolved_target_type = _normalize_target_type(target_type)
@@ -327,12 +328,11 @@ def build_paladin_baseline(
         else get_current_difficulty(char_data)
     )
     diff_name = DIFFICULTY_NAMES[diff_idx]
-    if res_penalty != 0:
-        diff_name = f"{diff_name} (Res {res_penalty:+d})"
-    base_res = (
-        get_difficulty_resist_penalty(char_data, diff_idx)
-        + compute_anya_resist_bonus(char_data)
-        + res_penalty
+    conv_eff = compute_conviction_effect(enemy_conviction)
+    if enemy_conviction > 0:
+        diff_name = f"{diff_name} (Conviction Lv{enemy_conviction})"
+    base_res = get_difficulty_resist_penalty(char_data, diff_idx) + compute_anya_resist_bonus(
+        char_data
     )
     base_max_fr, base_max_lr, base_max_cr = compute_paladin_passive_max_res(char_data)
     if bo_base_bonus is None:
@@ -398,6 +398,8 @@ def build_paladin_baseline(
             base_str=respec.start_str if respec is not None else char_data.player_stats.strength,
             base_dex=respec.start_dex if respec is not None else char_data.player_stats.dexterity,
             base_hell_res=base_res,
+            enemy_ele_res_penalty=-conv_eff.ele_res_reduction,
+            enemy_def_pct=-conv_eff.def_reduction_pct,
             base_max_fr=base_max_fr,
             base_max_lr=base_max_lr,
             base_max_cr=base_max_cr,
@@ -507,7 +509,7 @@ def build_paladin_preset_constraints(
         char_level_override=char_level_override,
         respec=respec,
         difficulty=preset.difficulty,
-        res_penalty=preset.res_penalty,
+        enemy_conviction=preset.enemy_conviction,
     )
     offense = paladin_offense_profile(
         resolved_spec, char_data, left_skill=left_skill, right_skill=right_skill
@@ -650,6 +652,8 @@ def optimize_paladin_leveling(
     overrides: ConstraintOverrides | None = None,
     title: str | None = None,
     respec: RespecBudget | None = None,
+    difficulty: str | None = None,
+    enemy_conviction: int = 0,
 ) -> tuple[str, list[tuple[str, BuildResult]], str, str]:
     """Optimize Paladin leveling gear and inventory charms across breakpoint/resist trade-offs."""
     eff_targets = max(1, targets)
@@ -668,6 +672,8 @@ def optimize_paladin_leveling(
         left_skill=left_skill,
         right_skill=right_skill,
         respec=respec,
+        difficulty=difficulty,
+        enemy_conviction=enemy_conviction,
     )
     offense = paladin_offense_profile(
         resolved_spec, char_data, left_skill=left_skill, right_skill=right_skill

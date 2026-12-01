@@ -393,9 +393,10 @@ pub(crate) fn eval_build_summary_with_reqs(
     let frw = gear.frw + charm_frw;
     let mf = gear.mf + charm_mf;
 
-    let fr_raw = c.character.base_hell_res + gear.fr + charm_fr;
-    let lr_raw = c.character.base_hell_res + gear.lr + charm_lr;
-    let cr_raw = c.character.base_hell_res + gear.cr + charm_cr;
+    let base_ele_res = c.character.base_ele_res();
+    let fr_raw = base_ele_res + gear.fr + charm_fr;
+    let lr_raw = base_ele_res + gear.lr + charm_lr;
+    let cr_raw = base_ele_res + gear.cr + charm_cr;
     let pr_raw = c.character.base_hell_res + gear.pr + charm_pr;
 
     let class = c.class;
@@ -603,7 +604,8 @@ pub(crate) fn eval_build_summary_with_reqs(
         }
         _ => 0,
     };
-    let defense = ((base_def as i64 * (100 + skill_def_pct as i64)) / 100) as i32;
+    let net_def_pct = (100 + skill_def_pct as i64 + c.character.enemy_def_pct as i64).max(0);
+    let defense = ((base_def as i64 * net_def_pct) / 100) as i32;
     let enemy_cth = if c.target.target_ar > 0 {
         let ar_f = c.target.target_ar as f64;
         let def_f = defense.max(0) as f64;

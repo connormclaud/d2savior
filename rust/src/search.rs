@@ -1202,9 +1202,9 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     let (gear, all_sk_non_wep, reqs_exact) =
                         compute_effective_gear_stats_and_reqs(&items_ref);
                     let leaf = Stats {
-                        fr: gear.fr + self.c.character.base_hell_res,
-                        lr: gear.lr + self.c.character.base_hell_res,
-                        cr: gear.cr + self.c.character.base_hell_res,
+                        fr: gear.fr + self.c.character.base_ele_res(),
+                        lr: gear.lr + self.c.character.base_ele_res(),
+                        cr: gear.cr + self.c.character.base_ele_res(),
                         pr: gear.pr + self.c.character.base_hell_res,
                         str_bonus: gear.str_bonus + self.c.character.eff_init_str(),
                         dex_bonus: gear.dex_bonus + self.c.character.eff_init_dex(),
@@ -1215,9 +1215,9 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     // With no set pieces anywhere on the leaf, `cur.acc.add(rp.max_stats)` is exact.
                     let leaf = cur.acc.add(rp_max_stats);
                     let gear = Stats {
-                        fr: leaf.fr - self.c.character.base_hell_res,
-                        lr: leaf.lr - self.c.character.base_hell_res,
-                        cr: leaf.cr - self.c.character.base_hell_res,
+                        fr: leaf.fr - self.c.character.base_ele_res(),
+                        lr: leaf.lr - self.c.character.base_ele_res(),
+                        cr: leaf.cr - self.c.character.base_ele_res(),
                         pr: leaf.pr - self.c.character.base_hell_res,
                         str_bonus: leaf.str_bonus - self.c.character.eff_init_str(),
                         dex_bonus: leaf.dex_bonus - self.c.character.eff_init_dex(),
@@ -1543,9 +1543,9 @@ fn run_search_pass<'b, 's>(
     let ch = charm_solver.charm_ub_stats();
 
     let init_acc = Stats {
-        fr: c.character.base_hell_res,
-        lr: c.character.base_hell_res,
-        cr: c.character.base_hell_res,
+        fr: c.character.base_ele_res(),
+        lr: c.character.base_ele_res(),
+        cr: c.character.base_ele_res(),
         pr: c.character.base_hell_res,
         str_bonus: c.character.eff_init_str(),
         dex_bonus: c.character.eff_init_dex(),

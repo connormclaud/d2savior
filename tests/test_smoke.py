@@ -86,6 +86,9 @@ SMITE_OPTIMIZE_SOCKET_GOLDEN = os.path.join(GOLDEN_DIR, "smite_optimize_socket.g
 SMITE_OPTIMIZE_SOCKET_THEORETICAL_GOLDEN = os.path.join(
     GOLDEN_DIR, "smite_optimize_socket_theoretical.golden.txt"
 )
+SMITE_OPTIMIZE_RESPEC_UBER_GOLDEN = os.path.join(
+    GOLDEN_DIR, "smite_optimize_respec_uber.golden.txt"
+)
 
 STASH_FIND_CASES = [
     ("Charm", STASH_FIND_CHARM_SUMMARY_GOLDEN),
@@ -725,6 +728,36 @@ class TestSmokeCLI:
             cwd=REPO_ROOT,
         )
         assert_matches_golden(res.stdout, golden_path, case_name)
+
+    def test_cli_smite_optimize_respec_uber(self):
+        pytest.importorskip("d2savior._native")
+        res = subprocess.run(
+            [
+                sys.executable,
+                CLI_SCRIPT,
+                "optimize",
+                "respec",
+                "--no-config",
+                "-b",
+                "uber",
+                "--left-skill",
+                "smite",
+                "--right-skill",
+                "Fanaticism",
+                "--max-block",
+                "--level",
+                "79",
+                "smite",
+                PALADIN_SNAPSHOT_DIR,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=REPO_ROOT,
+        )
+        assert_matches_golden(
+            res.stdout, SMITE_OPTIMIZE_RESPEC_UBER_GOLDEN, "cli_smite_optimize_respec_uber"
+        )
 
     def test_cli_list_builds(self):
         """--list-builds prints all built-in presets without requiring a save file."""

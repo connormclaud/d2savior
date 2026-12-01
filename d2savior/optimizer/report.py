@@ -15,18 +15,24 @@ _DEFAULT_DIFFICULTY_PENALTIES: frozendict[str, int] = frozendict(
 )
 
 
-def _format_res_line(diff_name: str, res: BuildResult, resist_penalty: int | None) -> str:
+def _format_res_line(
+    diff_name: str,
+    res: BuildResult,
+    resist_penalty: int | None,
+    ele_res_penalty: int = 0,
+) -> str:
     """Format effective (capped) and pre-penalty total resistances for a build option."""
     penalty = (
         resist_penalty
         if resist_penalty is not None
         else _DEFAULT_DIFFICULTY_PENALTIES.get(diff_name, 0)
     )
+    ele_penalty = penalty + ele_res_penalty
     return (
         f"  {diff_name} Res: "
-        f"F:{res.fr}%({res.fr_raw - penalty}) "
-        f"L:{res.lr}%({res.lr_raw - penalty}) "
-        f"C:{res.cr}%({res.cr_raw - penalty}) "
+        f"F:{res.fr}%({res.fr_raw - ele_penalty}) "
+        f"L:{res.lr}%({res.lr_raw - ele_penalty}) "
+        f"C:{res.cr}%({res.cr_raw - ele_penalty}) "
         f"P:{res.pr}%({res.pr_raw - penalty})"
     )
 
@@ -161,10 +167,11 @@ def _format_common_option_body(
     char_class: int,
     diff_name: str,
     resist_penalty: int | None,
+    ele_res_penalty: int = 0,
     primary_inv_loc: str | None,
 ) -> list[str]:
     """Format shared resistance, respec stats, defense, life/mana/BO, gear, and charm-diff lines."""
-    lines = [_format_res_line(diff_name, res, resist_penalty)]
+    lines = [_format_res_line(diff_name, res, resist_penalty, ele_res_penalty)]
     lines.extend(_format_respec_stats_lines(res, char_class))
     if def_line := _format_def_line(res):
         lines.append(def_line)
@@ -190,6 +197,7 @@ def _format_paladin_option_lines(
     *,
     diff_name: str,
     resist_penalty: int | None = None,
+    ele_res_penalty: int = 0,
     primary_skill_name: str | None,
     primary_skill_base: int,
     primary_inv_loc: str | None,
@@ -256,6 +264,7 @@ def _format_paladin_option_lines(
             char_class=int(CharClass.PALADIN),
             diff_name=diff_name,
             resist_penalty=resist_penalty,
+            ele_res_penalty=ele_res_penalty,
             primary_inv_loc=primary_inv_loc,
         )
     )
@@ -269,6 +278,7 @@ def _format_sorc_option_lines(
     *,
     diff_name: str,
     resist_penalty: int | None = None,
+    ele_res_penalty: int = 0,
     primary_inv_loc: str | None,
     filler_skill_name: str | None,
 ) -> list[str]:
@@ -297,6 +307,7 @@ def _format_sorc_option_lines(
             char_class=int(CharClass.SORCERESS),
             diff_name=diff_name,
             resist_penalty=resist_penalty,
+            ele_res_penalty=ele_res_penalty,
             primary_inv_loc=primary_inv_loc,
         )
     )
@@ -310,6 +321,7 @@ def _format_sorc_report_option(
     *,
     diff_name: str,
     resist_penalty: int | None,
+    ele_res_penalty: int = 0,
     primary_skill_name: str | None,
     primary_skill_base: int,
     primary_inv_loc: str | None,
@@ -322,6 +334,7 @@ def _format_sorc_report_option(
         charms,
         diff_name=diff_name,
         resist_penalty=resist_penalty,
+        ele_res_penalty=ele_res_penalty,
         primary_inv_loc=primary_inv_loc,
         filler_skill_name=filler_skill_name,
     )
@@ -334,6 +347,7 @@ def _format_paladin_report_option(
     *,
     diff_name: str,
     resist_penalty: int | None,
+    ele_res_penalty: int = 0,
     primary_skill_name: str | None,
     primary_skill_base: int,
     primary_inv_loc: str | None,
@@ -346,6 +360,7 @@ def _format_paladin_report_option(
         charms,
         diff_name=diff_name,
         resist_penalty=resist_penalty,
+        ele_res_penalty=ele_res_penalty,
         primary_skill_name=primary_skill_name,
         primary_skill_base=primary_skill_base,
         primary_inv_loc=primary_inv_loc,
@@ -368,6 +383,7 @@ def format_build_report(
     char_class: int = int(CharClass.SORCERESS),
     diff_name: str = "Hell",
     resist_penalty: int | None = None,
+    ele_res_penalty: int = 0,
     primary_skill_name: str | None = None,
     primary_skill_base: int = 0,
     primary_inv_loc: str | None = None,
@@ -389,6 +405,7 @@ def format_build_report(
                 charms,
                 diff_name=diff_name,
                 resist_penalty=resist_penalty,
+                ele_res_penalty=ele_res_penalty,
                 primary_skill_name=primary_skill_name,
                 primary_skill_base=primary_skill_base,
                 primary_inv_loc=primary_inv_loc,
@@ -405,6 +422,7 @@ def format_paladin_leveling_report(
     *,
     diff_name: str = "Normal",
     resist_penalty: int | None = None,
+    ele_res_penalty: int = 0,
     primary_skill_name: str | None = None,
     primary_skill_base: int = 0,
     primary_inv_loc: str | None = None,
@@ -424,6 +442,7 @@ def format_paladin_leveling_report(
                 charms,
                 diff_name=diff_name,
                 resist_penalty=resist_penalty,
+                ele_res_penalty=ele_res_penalty,
                 primary_skill_name=primary_skill_name,
                 primary_skill_base=primary_skill_base,
                 primary_inv_loc=primary_inv_loc,

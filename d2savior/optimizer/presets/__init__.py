@@ -38,7 +38,7 @@ _INT_CONSTRAINT_KEYS: tuple[str, ...] = (
     "min_dps",
     "min_block",
 )
-_INT_ENV_KEYS: tuple[str, ...] = ("res_penalty",)
+_INT_ENV_KEYS: tuple[str, ...] = ("enemy_conviction",)
 _BOOL_CONSTRAINT_KEYS: tuple[str, ...] = ("allow_mf", "require_cbf", "ignore_pr")
 _META_KEYS: frozenset[str] = frozenset(
     {"title", "class", "strategy", "extends", "presets", "mode", "difficulty", "target_type"}
@@ -147,7 +147,7 @@ class ResolvedPreset:
     min_block: int = 0
     difficulty: str | None = None
     target_type: str | None = None
-    res_penalty: int = 0
+    enemy_conviction: int = 0
 
     def apply_overrides(self, overrides: ConstraintOverrides | None) -> ResolvedPreset:
         """Return a copy with any non-None override fields applied."""
@@ -344,6 +344,10 @@ def _validate_section(data: dict[str, Any], source_label: str) -> None:
     for key in (*_INT_CONSTRAINT_KEYS, *_INT_ENV_KEYS):
         if key in data and (isinstance(data[key], bool) or not isinstance(data[key], int)):
             raise ValueError(f"Invalid '{key}' in preset '{source_label}': expected integer")
+    if "enemy_conviction" in data and data["enemy_conviction"] < 0:
+        raise ValueError(
+            f"Invalid 'enemy_conviction' in preset '{source_label}': must be non-negative"
+        )
 
 
 def _extract_class_doc(raw: dict[str, Any], class_name: str, source_label: str) -> dict[str, Any]:
@@ -446,7 +450,7 @@ def _dict_to_resolved(name: str, doc: dict[str, Any], class_name: str) -> Resolv
         min_block=int(doc.get("min_block", 0)),
         difficulty=diff_raw.lower() if isinstance(diff_raw, str) else None,
         target_type=ttype_raw.lower() if isinstance(ttype_raw, str) else None,
-        res_penalty=int(doc.get("res_penalty", 0)),
+        enemy_conviction=int(doc.get("enemy_conviction", 0)),
     )
 
 

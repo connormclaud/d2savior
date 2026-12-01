@@ -67,6 +67,38 @@ class _SkillFormula:
 
 
 @dataclass(frozen=True, slots=True)
+class ConvictionAuraEffect:
+    """D2R Conviction aura penalties at a given skill level (from skills.txt).
+
+    Conviction reduces Fire, Lightning, and Cold resistances (never Poison) and
+    applies a negative `skill_armor_percent` defense modifier.
+    """
+
+    slvl: int
+    ele_res_reduction: int
+    def_reduction_pct: int
+
+
+def compute_conviction_effect(slvl: int) -> ConvictionAuraEffect:
+    """Compute Conviction's elemental resist and defense reductions at `slvl` from skills.txt."""
+    if slvl <= 0:
+        return ConvictionAuraEffect(slvl=0, ele_res_reduction=0, def_reduction_pct=0)
+    formulas, _ = _load_skill_formulas()
+    cf = formulas.get(SkillId.CONVICTION)
+    par3 = cf.params.get(3, 30) if cf is not None else 30
+    par4 = cf.params.get(4, 5) if cf is not None else 5
+    par5 = cf.params.get(5, 40) if cf is not None else 40
+    par6 = cf.params.get(6, 100) if cf is not None else 100
+    ele_res_reduction = min(par3 + (slvl - 1) * par4, 150)
+    def_reduction_pct = _diminishing_returns(par5, par6, slvl)
+    return ConvictionAuraEffect(
+        slvl=slvl,
+        ele_res_reduction=ele_res_reduction,
+        def_reduction_pct=def_reduction_pct,
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class PaladinDpsTables:
     """1D skill tables indexed by bonus skill level (0..=max_bonus)."""
 
@@ -376,12 +408,10 @@ def build_paladin_dps_tables(
         )
         aura_tdef_t = (0,)
     elif support_aura_id == SkillId.CONVICTION and SkillId.CONVICTION in formulas:
-        cf = formulas[SkillId.CONVICTION]
         base_c = _pal_hard_pts(skill_levels, SkillId.CONVICTION)
-        par5, par6 = cf.params.get(5, 40), cf.params.get(6, 100)
         aura_ar_pct_t = (passive_ar_pct,)
         aura_tdef_t = tuple(
-            _diminishing_returns(par5, par6, base_c + b) for b in range(max_bonus + 1)
+            compute_conviction_effect(base_c + b).def_reduction_pct for b in range(max_bonus + 1)
         )
     else:
         aura_ar_pct_t = (passive_ar_pct,)

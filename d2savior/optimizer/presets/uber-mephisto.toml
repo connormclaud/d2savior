@@ -1,5 +1,4 @@
-title = "Uber Mephisto (Hell Boss, Conviction -125, Max Block, CBF, CB>=50%)"
+title = "Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%)"
 extends = ["uber"]
-res_penalty = -125
+enemy_conviction = 20
 min_fhr = 27
-min_pr = -225

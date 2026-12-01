@@ -604,6 +604,12 @@ pub struct CharacterStats {
     pub base_str: i32,
     pub base_dex: i32,
     pub base_hell_res: i32,
+    /// Incoming enemy aura elemental resist penalty (e.g. -125 for Conviction Lv20).
+    /// Applies to Fire, Lightning, and Cold resistances only (never Poison).
+    pub enemy_ele_res_penalty: i32,
+    /// Incoming enemy aura `skill_armor_percent` modifier (e.g. -90 for Conviction Lv20).
+    /// Stacks additively with Holy Shield / Cold Armor skill defense bonuses.
+    pub enemy_def_pct: i32,
     pub base_max_fr: i32,
     pub base_max_lr: i32,
     pub base_max_cr: i32,
@@ -620,6 +626,11 @@ pub struct CharacterStats {
 }
 
 impl CharacterStats {
+    #[inline]
+    pub(crate) fn base_ele_res(&self) -> i32 {
+        self.base_hell_res + self.enemy_ele_res_penalty
+    }
+
     #[inline]
     pub(crate) fn is_respec(&self) -> bool {
         self.respec_stat_budget >= 0
@@ -654,6 +665,8 @@ impl Default for CharacterStats {
             base_str: 0,
             base_dex: 0,
             base_hell_res: -100,
+            enemy_ele_res_penalty: 0,
+            enemy_def_pct: 0,
             base_max_fr: 0,
             base_max_lr: 0,
             base_max_cr: 0,
@@ -682,6 +695,8 @@ impl CharacterStats {
         base_str = 0,
         base_dex = 0,
         base_hell_res = -100,
+        enemy_ele_res_penalty = 0,
+        enemy_def_pct = 0,
         base_max_fr = 0,
         base_max_lr = 0,
         base_max_cr = 0,
@@ -704,6 +719,8 @@ impl CharacterStats {
         base_str: i32,
         base_dex: i32,
         base_hell_res: i32,
+        enemy_ele_res_penalty: i32,
+        enemy_def_pct: i32,
         base_max_fr: i32,
         base_max_lr: i32,
         base_max_cr: i32,
@@ -725,6 +742,8 @@ impl CharacterStats {
             base_str,
             base_dex,
             base_hell_res,
+            enemy_ele_res_penalty,
+            enemy_def_pct,
             base_max_fr,
             base_max_lr,
             base_max_cr,

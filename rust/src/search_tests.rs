@@ -5388,3 +5388,114 @@ fn test_optimize_builds_interruptible_stops_early() {
     assert_eq!(err, SearchError::Interrupted);
     assert_eq!(calls, 1);
 }
+
+#[test]
+fn test_enemy_conviction_search_and_brute_force_parity() {
+    // Hell (-100) + enemy Conviction Lv20 (-125 F/L/C only, -90% skill_armor_percent).
+    // Include set items + charms so init_acc, set-leaf reconstruction, and the charm solver
+    // are all exercised against brute force.
+    let mut c = test_constraints();
+    c.mode = "leveling".into();
+    c.offense = "melee".into();
+    c.min_fcr = 0;
+    c.min_fhr = 0;
+    c.min_fr = 75;
+    c.min_lr = 75;
+    c.min_cr = 75;
+    c.min_pr = 50; // Requires only 150 total PR (Hell -100 + 150 = 50), NOT 275!
+    c.max_charm_slots = 4;
+    c.limit = 3;
+    c.character = CharacterStats {
+        char_class: CharClass::PALADIN_ID,
+        char_level: 90,
+        base_str: 200,
+        base_dex: 200,
+        base_hell_res: -100,
+        enemy_ele_res_penalty: -125,
+        enemy_def_pct: -90,
+        bo_base_bonus: 0,
+        use_bo: false,
+        ..Default::default()
+    };
+    c.skills = SkillModel::Melee(MeleeSkillModel {
+        holy_shield_base_lvl: 1,
+        defiance_base_lvl: 2,
+        ..Default::default()
+    });
+
+    let mut set_armor = mk_item("Set Armor", "armor", 0, 0, 1, 0, 0);
+    set_armor.set_group = 1;
+    set_armor.set_item_id = 1;
+    set_armor.defense = 500;
+    set_armor.fr = 200;
+    set_armor.lr = 200;
+    set_armor.cr = 200;
+    set_armor.pr = 100;
+
+    let mut b2 = ItemSpec::empty("2pc");
+    b2.fr = 50;
+    b2.lr = 50;
+    b2.cr = 50;
+    b2.pr = 50;
+
+    let mut set_gloves = mk_item("Set Gloves", "gloves", 0, 0, 0, 0, 0);
+    set_gloves.set_group = 1;
+    set_gloves.set_item_id = 2;
+    set_gloves.defense = 50;
+    set_gloves.set_bonuses = vec![(2, b2)];
+
+    let mut alt_armor = mk_item("Alt Armor", "armor", 0, 0, 2, 0, 0);
+    alt_armor.defense = 400;
+    alt_armor.fr = 260;
+    alt_armor.lr = 260;
+    alt_armor.cr = 260;
+    alt_armor.pr = 150;
+
+    let mut shield = mk_item("HoZ", "shield", 0, 0, 0, 0, 0);
+    shield.defense = 500;
+    shield.fr = 40;
+    shield.lr = 40;
+    shield.cr = 40;
+    shield.pr = 0;
+
+    let items = vec![set_armor, set_gloves, alt_armor, shield];
+    let charms = vec![
+        CharmSpec {
+            name: "AllRes SC".into(),
+            size: 1,
+            fr: 15,
+            lr: 15,
+            cr: 15,
+            pr: 15,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Psn SC".into(),
+            size: 1,
+            pr: 15,
+            ..Default::default()
+        },
+    ];
+
+    let opt = optimize_builds_core(&items, &charms, &c).expect("search ok");
+    let bf_scores = brute_force_top_scores(&items, &charms, &c, SearchMode::Leveling);
+    assert!(!opt.is_empty());
+    assert_eq!(opt.len(), bf_scores.len().min(c.limit));
+    let rc = ResolvedConstraints::resolve(&c)
+        .expect("valid")
+        .with_mode(SearchMode::Leveling);
+    for (o, &bf_sc) in opt.iter().zip(bf_scores.iter()) {
+        assert_eq!(
+            score_of_result_core(o, &rc).expect("score ok"),
+            bf_sc.without_locality_tuple()
+        );
+    }
+    // Best build uses Alt Armor (+2 skills) + HoZ + AllRes SC + Psn SC:
+    // F/L/C = -100 - 125 + 260 + 40 + 15 = 90 -> capped at 75
+    // PR = -100 + 150 + 15 + 15 = 80 -> capped at 75 (NOT penalized by -125!)
+    assert_eq!((opt[0].fr, opt[0].lr, opt[0].cr), (75, 75, 75));
+    assert_eq!(opt[0].pr, 75);
+    assert_eq!(opt[0].pr_raw, 80);
+    // Defense reflects Holy Shield (+55% at slvl 1 + 2 skills = +85% -> 100 + 85 - 90 = 95%)
+    assert!(opt[0].defense < opt[0].gear_defense + 200 / 4);
+}

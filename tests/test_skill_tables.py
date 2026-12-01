@@ -128,6 +128,19 @@ class TestPaladinDpsTables:
         assert t_conv.aura_target_def_pct[:2] == (90, 91)
         assert t_conv.aura_target_def_pct[5] == 92
 
+        # Unified Conviction aura model: elemental res (capped at 150) + defense reduction.
+        from d2savior.optimizer.skill_tables import compute_conviction_effect
+
+        assert compute_conviction_effect(0) == compute_conviction_effect(-1)
+        assert compute_conviction_effect(0).ele_res_reduction == 0
+        assert compute_conviction_effect(0).def_reduction_pct == 0
+        c20 = compute_conviction_effect(20)
+        assert (c20.ele_res_reduction, c20.def_reduction_pct) == (125, 90)
+        c25 = compute_conviction_effect(25)
+        assert (c25.ele_res_reduction, c25.def_reduction_pct) == (150, 92)
+        c30 = compute_conviction_effect(30)
+        assert c30.ele_res_reduction == 150
+
         # Sacrifice (offset=0, ToHit=20, LevToHit=7) & Charge (offset=11, ToHit=50, LevToHit=15).
         assert build_paladin_dps_tables(
             _make_paladin({0: 2}), "sacrifice", "melee", max_bonus=1

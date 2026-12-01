@@ -34,7 +34,7 @@ from d2savior.optimizer.paladin import (
 from d2savior.optimizer.presets import ConstraintOverrides, resolve_build_expr
 from d2savior.optimizer.report import format_build_report, format_paladin_leveling_report
 from d2savior.optimizer.respec import RespecBudget
-from d2savior.optimizer.skill_tables import build_sorc_dps_tables
+from d2savior.optimizer.skill_tables import build_sorc_dps_tables, compute_conviction_effect
 from d2savior.optimizer.sorc import select_sorc_presets
 
 
@@ -121,7 +121,8 @@ def _run_paladin_cli_optimize(
             if preset.difficulty is not None
             else get_current_difficulty(primary)
         )
-        resist_penalty = get_difficulty_resist_penalty(primary, eff_diff_idx) + preset.res_penalty
+        resist_penalty = get_difficulty_resist_penalty(primary, eff_diff_idx)
+        ele_res_penalty = -compute_conviction_effect(preset.enemy_conviction).ele_res_reduction
         if uses_paladin_leveling_probe(preset, overrides):
             title, options, resolved_spec, diff_name = optimize_paladin_leveling(
                 primary,
@@ -140,6 +141,8 @@ def _run_paladin_cli_optimize(
                 overrides=preset.to_overrides(),
                 title=preset.title,
                 respec=respec,
+                difficulty=preset.difficulty,
+                enemy_conviction=preset.enemy_conviction,
             )
             skill_name, base_skill_lvl = paladin_primary_skill_info(primary, resolved_spec)
             report = format_paladin_leveling_report(
@@ -148,6 +151,7 @@ def _run_paladin_cli_optimize(
                 charms,
                 diff_name=diff_name,
                 resist_penalty=resist_penalty,
+                ele_res_penalty=ele_res_penalty,
                 primary_skill_name=skill_name,
                 primary_skill_base=base_skill_lvl,
                 primary_inv_loc=primary_inv_loc,
@@ -176,6 +180,7 @@ def _run_paladin_cli_optimize(
                 char_class=primary.char_class,
                 diff_name=diff_name,
                 resist_penalty=resist_penalty,
+                ele_res_penalty=ele_res_penalty,
                 primary_skill_name=skill_name,
                 primary_skill_base=base_skill_lvl,
                 primary_inv_loc=primary_inv_loc,
@@ -265,6 +270,8 @@ def _resolve_paladin_socket_presets(
                 left_skill=left_skill,
                 right_skill=right_skill,
                 char_level_override=char_level_override,
+                difficulty=preset.difficulty,
+                enemy_conviction=preset.enemy_conviction,
             )
             offense = paladin_offense_profile(
                 resolved_spec, primary_char, left_skill=left_skill, right_skill=right_skill

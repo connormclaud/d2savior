@@ -253,7 +253,7 @@ def test_uber_and_uber_mephisto_presets(tmp_path: Path) -> None:
     assert uber.mode == "leveling"
     assert uber.difficulty == "hell"
     assert uber.target_type == "boss"
-    assert uber.res_penalty == 0
+    assert uber.enemy_conviction == 0
     assert uber.require_cbf is True
     assert uber.min_block == 75
     assert uber.min_cb == 50
@@ -269,7 +269,7 @@ def test_uber_and_uber_mephisto_presets(tmp_path: Path) -> None:
     assert meph.mode == "leveling"
     assert meph.difficulty == "hell"
     assert meph.target_type == "boss"
-    assert meph.res_penalty == -125
+    assert meph.enemy_conviction == 20
     assert meph.require_cbf is True
     assert meph.min_block == 75
     assert meph.min_cb == 50
@@ -278,12 +278,18 @@ def test_uber_and_uber_mephisto_presets(tmp_path: Path) -> None:
         75,
         75,
         75,
-        -225,
+        -100,
         True,
     )
 
     with pytest.raises(ValueError, match="only supported for Paladin"):
         resolve_build_expr("uber", CharClass.SORCERESS, user_dir=tmp_path)
+
+    (tmp_path / "bad_conv.toml").write_text(
+        'mode = "leveling"\nenemy_conviction = -5\n', encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="must be non-negative"):
+        resolve_build_expr("bad_conv", CharClass.PALADIN, user_dir=tmp_path)
 
     from d2savior.optimizer.native import HAS_NATIVE
 
@@ -310,11 +316,15 @@ def test_uber_and_uber_mephisto_presets(tmp_path: Path) -> None:
     )
     assert diff_uber == "Hell"
     assert c_uber.character.base_hell_res == -100
+    assert c_uber.character.enemy_ele_res_penalty == 0
+    assert c_uber.character.enemy_def_pct == 0
     assert c_uber.target.target_type == "boss"
 
     _, c_meph, _, diff_meph = build_paladin_preset_constraints(
         pal, meph, target_type="boss", bo_base_bonus=0
     )
-    assert diff_meph == "Hell (Res -125)"
-    assert c_meph.character.base_hell_res == -225
+    assert diff_meph == "Hell (Conviction Lv20)"
+    assert c_meph.character.base_hell_res == -100
+    assert c_meph.character.enemy_ele_res_penalty == -125
+    assert c_meph.character.enemy_def_pct == -90
     assert c_meph.target.target_type == "boss"

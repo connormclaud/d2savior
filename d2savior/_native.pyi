@@ -245,6 +245,8 @@ class CharacterStats:
     base_str: int
     base_dex: int
     base_hell_res: int
+    enemy_ele_res_penalty: int
+    enemy_def_pct: int
     base_max_fr: int
     base_max_lr: int
     base_max_cr: int
@@ -267,6 +269,8 @@ class CharacterStats:
         base_str: int = 0,
         base_dex: int = 0,
         base_hell_res: int = -100,
+        enemy_ele_res_penalty: int = 0,
+        enemy_def_pct: int = 0,
         base_max_fr: int = 0,
         base_max_lr: int = 0,
         base_max_cr: int = 0,

@@ -184,6 +184,8 @@ class _FakeCharacterStats:
     base_str: int = 0
     base_dex: int = 0
     base_hell_res: int = -100
+    enemy_ele_res_penalty: int = 0
+    enemy_def_pct: int = 0
     base_max_fr: int = 0
     base_max_lr: int = 0
     base_max_cr: int = 0
@@ -2687,3 +2689,41 @@ def test_uses_paladin_leveling_probe_branches() -> None:
     assert uses_paladin_leveling_probe(base, ConstraintOverrides(mode="power")) is False
     assert uses_paladin_leveling_probe(replace(base, mode="leveling"), None) is False
     assert uses_paladin_leveling_probe(replace(base, strategy=None), None) is False
+
+
+def test_format_report_ele_res_penalty_excludes_poison() -> None:
+    from d2savior.optimizer.report import format_build_report, format_paladin_leveling_report
+
+    res = _FakeBuildResult(
+        fr=5,
+        lr=20,
+        cr=10,
+        pr=30,
+        fr_raw=5,
+        lr_raw=20,
+        cr_raw=10,
+        pr_raw=30,
+    )
+    # Hell (-100) + Conviction Lv20 (-125 on F/L/C only):
+    # Pre-penalty totals: F=230, L=245, C=235, P=130 (NOT 255).
+    expected_line = "  Hell (Conviction Lv20) Res: F:5%(230) L:20%(245) C:10%(235) P:30%(130)"
+    report = format_build_report(
+        "Uber Mephisto",
+        [cast(BuildResult, res)],
+        [],
+        char_class=int(CharClass.PALADIN),
+        diff_name="Hell (Conviction Lv20)",
+        resist_penalty=-100,
+        ele_res_penalty=-125,
+    )
+    assert expected_line in report
+
+    lvl_report = format_paladin_leveling_report(
+        "Uber Mephisto",
+        [("Best", cast(BuildResult, res))],
+        [],
+        diff_name="Hell (Conviction Lv20)",
+        resist_penalty=-100,
+        ele_res_penalty=-125,
+    )
+    assert expected_line in lvl_report

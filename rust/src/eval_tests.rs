@@ -1097,3 +1097,59 @@ fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
     let expected_cd_dps = 150.0 * 1.0 * 1.0 * (25.0 / 16.0);
     assert!((res_cd.dps - expected_cd_dps).abs() < 1e-6);
 }
+
+#[test]
+fn test_enemy_conviction_ele_res_and_defense() {
+    let shield = ItemSpec {
+        name: "Herald of Zakarum".into(),
+        slot: "shield".into(),
+        defense: 500,
+        fr: 200,
+        lr: 200,
+        cr: 200,
+        pr: 150,
+        ..Default::default()
+    };
+    let armor = ItemSpec {
+        name: "Armor".into(),
+        slot: "armor".into(),
+        defense: 500,
+        ..Default::default()
+    };
+    // Hell (-100) + Conviction Lv20 (-125 ele res, -90% skill_armor_percent), no Holy Shield:
+    // FR/LR/CR = -100 - 125 + 200 = -25; PR = -100 + 150 = +50 (Conviction does NOT reduce PR!)
+    // base_def = 500 + 500 + 0 = 1000; net_def_pct = 100 - 90 = 10% -> defense = 100.
+    let c_no_hs = BuildConstraints {
+        character: CharacterStats {
+            char_class: CharClass::PALADIN_ID,
+            char_level: 90,
+            base_hell_res: -100,
+            enemy_ele_res_penalty: -125,
+            enemy_def_pct: -90,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            target_ar: 2000,
+            target_lvl: 110,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let res_no_hs = eval_build_core(&[&shield, &armor], &[], &c_no_hs, 1);
+    assert_eq!((res_no_hs.fr, res_no_hs.lr, res_no_hs.cr), (-25, -25, -25));
+    assert_eq!(res_no_hs.pr, 50);
+    assert_eq!(res_no_hs.pr_raw, 50);
+    assert_eq!(res_no_hs.defense, 100);
+
+    // With Holy Shield slvl 1 (+25% def) + Defiance blvl 2 (+30% def) = +55% skill_def_pct:
+    // Stacks additively with Conviction -90% -> 100 + 55 - 90 = 65% -> defense = 650.
+    let mut c_hs = c_no_hs.clone();
+    c_hs.skills = SkillModel::Melee(MeleeSkillModel {
+        holy_shield_base_lvl: 1,
+        defiance_base_lvl: 2,
+        ..Default::default()
+    });
+    let res_hs = eval_build_core(&[&shield, &armor], &[], &c_hs, 1);
+    assert_eq!(res_hs.defense, 650);
+    assert!(res_hs.enemy_cth < res_no_hs.enemy_cth);
+}
