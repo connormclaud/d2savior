@@ -159,7 +159,7 @@ Brings up a usable `d2savior-rs` binary for all save/stash inspection commands s
 
 Moves the Python optimizer layer into `d2savior-opt`, calling `d2savior-engine`'s `*_core` functions directly (no PyO3 marshaling).
 
-- [ ] **4.1 (L5)** `d2savior/optimizer/respec.py` (408 LOC) → `opt::respec` + port `tests/test_optimize_respec.py` (unit parts)
+- [x] **4.1 (L5)** `d2savior/optimizer/respec.py` (408 LOC) → `opt::respec` + port `tests/test_optimize_respec.py` (unit parts)
 - [ ] **4.2 (L6)** `d2savior/optimizer/common.py` (467 LOC) → `opt::common`
 - [ ] **4.3 (L7)** `d2savior/optimizer/presets/__init__.py` (560 LOC) → `opt::presets` + port `tests/test_presets.py`
 - [ ] **4.4 (L7)** `d2savior/optimizer/skill_tables.py` (705 LOC) → `opt::skill_tables` + port `tests/test_skill_tables.py`

@@ -6,3 +6,5 @@ license.workspace = true
 description = "Build optimizer orchestration, item extraction, presets, and reporting for d2savior"
 
 [dependencies]
+d2savior-core = { path = "../d2savior-core" }
+thiserror = "2"

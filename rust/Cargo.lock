@@ -156,6 +156,10 @@ dependencies = [
 [[package]]
 name = "d2savior-opt"
 version = "0.1.0"
+dependencies = [
+ "d2savior-core",
+ "thiserror",
+]
 
 [[package]]
 name = "directories"
