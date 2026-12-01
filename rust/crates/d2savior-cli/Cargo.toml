@@ -10,3 +10,5 @@ name = "d2savior-rs"
 path = "src/main.rs"
 
 [dependencies]
+directories = "6"
+toml_edit = "0.22"
