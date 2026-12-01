@@ -51,6 +51,10 @@ lint-rust:
 	cargo fmt --manifest-path rust/Cargo.toml -p d2savior-core -p d2savior-opt -p d2savior-cli -- --check
 	cargo clippy --manifest-path rust/Cargo.toml -p d2savior-core -p d2savior-opt -p d2savior-cli --all-targets --no-deps -- -D warnings
 
+.PHONY: parity
+parity:
+	uv run python tools/parity_check.py --suite inspect
+
 .PHONY: clean
 clean:
 	@find . -name '__pycache__' -type d -prune -exec rm -rf {} +

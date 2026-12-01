@@ -84,7 +84,7 @@ Each bullet below is designed to be **1 small, self-contained commit** (or split
 
 - [x] **0.1** Convert `rust/Cargo.toml` into a Cargo workspace, move existing `rust/src/` + `build.rs` into `rust/crates/d2savior-engine/`, and update `Makefile` and `.github/workflows/ci.yml` paths (keeping `make build-rust` and `make test-rust` passing).
 - [x] **0.2** Scaffold empty `d2savior-core`, `d2savior-opt`, and `d2savior-cli` crates + `make test-rust-all` target.
-- [ ] **0.3** Add a small differential test script (e.g. `scripts/parity_check.py` or Make target) that runs Python `d2savior` and Rust `d2savior-rs` on the same fixture args and diffs stdout/exit codes.
+- [x] **0.3** Add a small differential test script (`tools/parity_check.py` + `make parity`) that runs Python `d2savior` and Rust `d2savior-rs` on the same fixture args and diffs stdout/exit codes.
 
 ---
 
@@ -138,7 +138,7 @@ Brings up a usable `d2savior-rs` binary for all save/stash inspection commands s
 - [ ] **3.6 (L18a)** `d2savior/cli.py` (401 LOC, excluding `optimize` subcommand) → `d2savior-cli` (`parse`, `list`, `stash`, `--find`, `--summary`, `--lang`, `--debug`, `--no-config`)
 
 > **Parity Checkpoint 2 (CLI Inspection Diff):**
-> Run `scripts/parity_check.py` comparing `uv run d2savior ...` vs `cargo run -p d2savior-cli -- ...` across:
+> Run `make parity` (`tools/parity_check.py`) comparing `uv run d2savior ...` vs `d2savior-rs ...` across:
 > - `Sorc.d2s`, `sork.d2s`, `mule_unique.d2s`, `ModernSharedStashSoftCoreV2.d2i`
 > - `--summary`, `--lang enUS`, `--lang zhCN`, `--find`, `list`, `stash`, `--debug`
 > - Assert **0-line diff** on stdout and identical exit codes.
