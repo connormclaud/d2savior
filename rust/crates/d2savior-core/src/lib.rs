@@ -16,6 +16,7 @@ pub mod obitstream;
 pub mod property;
 pub mod property_list;
 pub mod resolver;
+pub mod stash;
 pub mod versions;
 
 pub use constants::{AdvancedSubtype, Difficulty, GemTier, StashTabType};
@@ -35,4 +36,5 @@ pub use obitstream::OBitStream;
 pub use property::format_property;
 pub use property_list::{ParsedProperty, PropertyList, RawProperty};
 pub use resolver::{GameDataContext, GameDataResolver};
+pub use stash::{SharedStash, StashError, StashTab, StashTabBody};
 pub use versions::SaveVersion;
