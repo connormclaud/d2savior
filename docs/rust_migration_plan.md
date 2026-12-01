@@ -97,7 +97,7 @@ All files here have zero or minimal internal dependencies—ideal for warming up
 - [x] **1.3 (L0)** `d2savior/core/models.py` (621 LOC) → `core::models` (split into 2 commits if preferred: item/stat models + version/localized models)
 - [x] **1.4 (L0)** `d2savior/core/ibitstream.py` (137 LOC) → `core::ibitstream` + port `tests/test_ibitstream.py`
 - [x] **1.5 (L0)** `d2savior/core/obitstream.py` (90 LOC) → `core::obitstream` + port `tests/test_obitstream.py`
-- [ ] **1.6 (L0)** `d2savior/core/huffman.py` (227 LOC) → `core::huffman` + port `tests/test_huffman.py`
+- [x] **1.6 (L0)** `d2savior/core/huffman.py` (227 LOC) → `core::huffman` + port `tests/test_huffman.py`
 - [ ] **1.7 (L0)** `d2savior/core/bitstream_debug.py` (99 LOC) → `core::bitstream_debug` + port `tests/test_bits_stream.py`
 - [ ] **1.8 (L1)** `d2savior/core/bit_io.py` (241 LOC) → `core::bit_io`
 - [ ] **1.9 (L2)** `d2savior/core/ear.py` (51 LOC) → `core::ear`
