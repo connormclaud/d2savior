@@ -208,26 +208,29 @@ fn long_name_levelreq(
     resolver: &GameDataResolver<'_>,
     is_crafted: bool,
 ) -> i32 {
-    let mut reqs: Vec<i32> = Vec::new();
+    let mut max_req: Option<i32> = None;
+    let mut count = 0i32;
     for pid in long_name.prefixes.into_iter().flatten() {
         if pid != 0
             && let Some(info) = resolver.get_magic_prefix(pid)
         {
-            reqs.push(info.levelreq);
+            max_req = Some(max_req.map_or(info.levelreq, |m| m.max(info.levelreq)));
+            count += 1;
         }
     }
     for sid in long_name.suffixes.into_iter().flatten() {
         if sid != 0
             && let Some(info) = resolver.get_magic_suffix(sid)
         {
-            reqs.push(info.levelreq);
+            max_req = Some(max_req.map_or(info.levelreq, |m| m.max(info.levelreq)));
+            count += 1;
         }
     }
-    let Some(&max_req) = reqs.iter().max() else {
+    let Some(max_req) = max_req else {
         return 0;
     };
     if is_crafted {
-        max_req + 10 + 3 * (reqs.len() as i32)
+        max_req + 10 + 3 * count
     } else {
         max_req
     }
@@ -469,14 +472,15 @@ pub fn collect_pool_items<'a>(
 /// Return max Battle Orders bonus (`oskill + all_skills`) from any CTA in pool, else `default`.
 #[must_use]
 pub fn detect_cta_bo_bonus(
-    chars: &[D2SStruct],
+    primary_char: Option<&D2SStruct>,
+    extra_chars: &[D2SStruct],
     stashes: &[SharedStash],
     resolver: GameDataResolver<'_>,
     max_level: Option<i32>,
     default: i32,
 ) -> i32 {
     let mut best: Option<i32> = None;
-    for entry in collect_pool_items(None, chars, stashes, resolver, false) {
+    for entry in collect_pool_items(primary_char, extra_chars, stashes, resolver, false) {
         if let Some(max_lvl) = max_level
             && item_levelreq(entry.item, &entry.resolver) > max_lvl
         {
@@ -537,21 +541,23 @@ pub fn synthesize_monster_stats(
     target_type: TargetType,
     char_level: i32,
 ) -> MonsterStats {
-    let d = difficulty as usize;
     let clvl = char_level.max(1);
-    let base_def = [6, 12, 20][d];
+    let (base_def, min_lvl, base_ar, base_hp) = match difficulty {
+        Difficulty::Normal => (6, 1, 16, 15),
+        Difficulty::Nightmare => (12, 36, 30, 45),
+        Difficulty::Hell => (20, 67, 52, 100),
+    };
     let target_def = match target_type {
         TargetType::Boss => (base_def * 3 / 2) * clvl,
         TargetType::Trash | TargetType::Champion => base_def * clvl,
     };
-    let eff_lvl = [1, 36, 67][d].max(clvl);
+    let eff_lvl = min_lvl.max(clvl);
     let mlvl_offset = match target_type {
         TargetType::Trash => 0,
         TargetType::Champion => 2,
         TargetType::Boss => 3,
     };
     let target_lvl = (eff_lvl + mlvl_offset).min(99);
-    let base_ar = [16, 30, 52][d];
     let ar_mult = match target_type {
         TargetType::Trash => 1.0_f64,
         TargetType::Champion => 1.5_f64,
@@ -563,7 +569,7 @@ pub fn synthesize_monster_stats(
         TargetType::Champion => 3,
         TargetType::Boss => 10,
     };
-    let target_hp = [15, 45, 100][d] * clvl * hp_mult;
+    let target_hp = base_hp * clvl * hp_mult;
 
     MonsterStats {
         target_def,

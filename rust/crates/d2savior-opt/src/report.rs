@@ -41,11 +41,12 @@ impl Default for ReportContext<'_> {
 }
 
 fn default_difficulty_penalty(diff_name: &str) -> i32 {
-    match diff_name {
-        "Normal" => 0,
-        "Nightmare" => -40,
-        "Hell" => -100,
-        _ => 0,
+    if diff_name.starts_with("Hell") {
+        -100
+    } else if diff_name.starts_with("Nightmare") {
+        -40
+    } else {
+        0
     }
 }
 
@@ -309,7 +310,7 @@ fn write_paladin_option(
 
     out.push_str("  ");
     if res.dps > 0.0 {
-        let shown_dps = if res.raw_dps != 0.0 {
+        let shown_dps = if res.raw_dps > 0.0 {
             res.raw_dps
         } else {
             res.dps

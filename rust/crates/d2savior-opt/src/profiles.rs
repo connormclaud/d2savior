@@ -23,7 +23,9 @@ use crate::paladin::{
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
 use crate::report::{ReportContext, format_build_report, format_paladin_leveling_report};
 use crate::respec::RespecBudget;
-use crate::skill_tables::{SkillFormulas, SkillOverride};
+use crate::skill_tables::{
+    SkillFormulas, SkillOverride, resolve_sorc_filler_skill, sorc_filler_name,
+};
 use crate::sorc::{SorcPresetError, SorcPresetOptions, select_sorc_presets};
 
 /// Errors returned during per-class optimizer orchestration.
@@ -57,7 +59,7 @@ pub struct OptimizeRunOptions<'a> {
     pub overrides: Option<&'a ConstraintOverrides>,
     pub respec: Option<&'a RespecBudget>,
     pub user_presets_dir: Option<&'a Path>,
-    pub primary_inv_loc: &'a str,
+    pub primary_inv_loc: Option<&'a str>,
 }
 
 impl Default for OptimizeRunOptions<'_> {
@@ -74,7 +76,7 @@ impl Default for OptimizeRunOptions<'_> {
             overrides: None,
             respec: None,
             user_presets_dir: None,
-            primary_inv_loc: "",
+            primary_inv_loc: None,
         }
     }
 }
@@ -219,9 +221,13 @@ fn run_sorc_optimize(
     formulas: &SkillFormulas,
     opts: &OptimizeRunOptions<'_>,
 ) -> Result<Vec<String>, ProfileError> {
-    let filler_name = formulas
-        .build_sorc_dps_tables(primary, opts.left_skill, opts.right_skill, opts.targets, 30)
-        .filler_skill_name;
+    let filler_name = resolve_sorc_filler_skill(
+        primary,
+        opts.left_skill,
+        opts.right_skill,
+        opts.targets.max(1),
+    )
+    .and_then(sorc_filler_name);
     let diff = current_difficulty(primary);
     let diff_name = diff.to_string();
     let resist_penalty = difficulty_resist_penalty(primary, Some(diff));
@@ -254,7 +260,7 @@ fn run_sorc_optimize(
             ele_res_penalty: 0,
             primary_skill_name: None,
             primary_skill_base: 0,
-            primary_inv_loc: Some(opts.primary_inv_loc),
+            primary_inv_loc: opts.primary_inv_loc,
             filler_skill_name: filler_name,
             has_aura: None,
         };
@@ -341,7 +347,7 @@ fn run_paladin_optimize(
                 ele_res_penalty,
                 primary_skill_name: skill_name,
                 primary_skill_base: base_skill_lvl,
-                primary_inv_loc: Some(opts.primary_inv_loc),
+                primary_inv_loc: opts.primary_inv_loc,
                 filler_skill_name: None,
                 has_aura: None,
             };
@@ -365,7 +371,7 @@ fn run_paladin_optimize(
                 ele_res_penalty,
                 primary_skill_name: skill_name,
                 primary_skill_base: base_skill_lvl,
-                primary_inv_loc: Some(opts.primary_inv_loc),
+                primary_inv_loc: opts.primary_inv_loc,
                 filler_skill_name: None,
                 has_aura: None,
             };

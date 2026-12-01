@@ -92,7 +92,7 @@ pub struct SorcDpsTables {
 /// Resolved Sorceress Cold Armor selection (`kind`: 0=none, 1=Frozen, 2=Shiver, 3=Chilling).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ColdArmorSelection {
-    pub kind: i32,
+    pub kind: u8,
     pub base_lvl: i32,
     pub skill_id: Option<SkillId>,
 }
@@ -273,7 +273,9 @@ const fn elemental_aura_spec_id(spec: &str) -> Option<SkillId> {
     }
 }
 
-const fn sorc_filler_name(skill_id: SkillId) -> Option<&'static str> {
+/// Return the display name for a Sorceress Blizzard filler skill (`Ice Blast` or `Glacial Spike`).
+#[must_use]
+pub const fn sorc_filler_name(skill_id: SkillId) -> Option<&'static str> {
     match skill_id {
         SkillId::ICE_BLAST => Some("Ice Blast"),
         SkillId::GLACIAL_SPIKE => Some("Glacial Spike"),
@@ -958,7 +960,7 @@ pub fn resolve_sorc_filler_skill(
 /// Resolve the active or strongest Sorceress Cold Armor.
 #[must_use]
 pub fn resolve_sorc_cold_armor(char_data: &D2SStruct) -> ColdArmorSelection {
-    const ARMORS: [(i32, SkillId, i32, i32); 3] = [
+    const ARMORS: [(u8, SkillId, i32, i32); 3] = [
         (1, SkillId::FROZEN_ARMOR, 30, 5),
         (2, SkillId::SHIVER_ARMOR, 45, 6),
         (3, SkillId::CHILLING_ARMOR, 60, 9),
@@ -969,7 +971,7 @@ pub fn resolve_sorc_cold_armor(char_data: &D2SStruct) -> ColdArmorSelection {
         &[]
     };
     let (active_left, active_right) = active_skill_bindings(char_data);
-    let mut bound_cold: Option<(i32, SkillId)> = None;
+    let mut bound_cold: Option<(u8, SkillId)> = None;
     for sid in [active_right, active_left] {
         if let Some(&(kind, _, _, _)) = ARMORS.iter().find(|&&(_, id, _, _)| id == sid) {
             let lvl = hard_pts(skill_levels, SORC_SKILL_BASE, sid);
@@ -986,7 +988,7 @@ pub fn resolve_sorc_cold_armor(char_data: &D2SStruct) -> ColdArmorSelection {
         }
     }
 
-    let mut best: Option<(i32, i32, i32, SkillId)> = None;
+    let mut best: Option<(i32, u8, i32, SkillId)> = None;
     for (kind, sid, base_ed, per_lvl) in ARMORS {
         let lvl = hard_pts(skill_levels, SORC_SKILL_BASE, sid);
         if lvl > 0 {

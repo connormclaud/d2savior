@@ -165,10 +165,14 @@ pub fn select_sorc_presets(
         difficulty_resist_penalty(char_data, Some(diff)) + compute_anya_resist_bonus(char_data);
 
     let bo_base_bonus = opts.bo_base_bonus.unwrap_or_else(|| {
-        let mut all_chars: Vec<D2SStruct> = Vec::with_capacity(1 + extra_chars.len());
-        all_chars.push(char_data.clone());
-        all_chars.extend_from_slice(extra_chars);
-        detect_cta_bo_bonus(&all_chars, stashes, resolver, Some(char_level), 0)
+        detect_cta_bo_bonus(
+            Some(char_data),
+            extra_chars,
+            stashes,
+            resolver,
+            Some(char_level),
+            0,
+        )
     });
 
     let eff_targets = opts.targets.max(1);
@@ -225,7 +229,7 @@ pub fn select_sorc_presets(
             blizz_dmg: sorc_dps.blizz_dmg,
             filler_dmg: sorc_dps.filler_dmg,
             filler_is_aoe: sorc_dps.filler_is_aoe,
-            cold_armor_kind: cold_armor.kind as u8,
+            cold_armor_kind: cold_armor.kind,
             cold_armor_base_lvl: cold_armor.base_lvl,
             ..CasterSkillModel::default()
         }),

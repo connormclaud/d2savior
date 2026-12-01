@@ -6,7 +6,7 @@ use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::{CharClass, ItemLocation, StatId};
 use d2savior_core::item::D2Item;
 use d2savior_core::item_formatter::get_item_display_name;
-use d2savior_core::models::{ItemTypeInfo, VersionData};
+use d2savior_core::models::ItemTypeInfo;
 use d2savior_core::property::{ScaledValue, adjust_property_values};
 use d2savior_core::property_list::ParsedProperty;
 use d2savior_core::resolver::GameDataResolver;
@@ -61,11 +61,15 @@ const ARMOR_SLOTS: [&str; 6] = ["helm", "armor", "shield", "belt", "gloves", "bo
 /// Return the inventory height (in cells) of a charm item code, or `None` for non-charms.
 #[must_use]
 pub fn charm_size(code: &str) -> Option<i32> {
-    match code {
-        "cm1" => Some(1),
-        "cm2" => Some(2),
-        "cm3" | "cs2" => Some(3),
-        _ => None,
+    let trimmed = code.trim();
+    if trimmed.eq_ignore_ascii_case("cm1") {
+        Some(1)
+    } else if trimmed.eq_ignore_ascii_case("cm2") {
+        Some(2)
+    } else if trimmed.eq_ignore_ascii_case("cm3") || trimmed.eq_ignore_ascii_case("cs2") {
+        Some(3)
+    } else {
+        None
     }
 }
 
@@ -76,8 +80,11 @@ pub enum ExtractedSpec {
     Charm(CharmSpec),
 }
 
-/// Shared cache key for global set bonuses (set group name + version data pointer identity).
-pub type GlobalSetCacheKey = (String, usize);
+/// Shared cache key for global set bonuses (set group name + save version).
+///
+/// Entries are scoped to a single [`ExtractionContext`]; do not share a cache across
+/// different character classes, specs, or levels.
+pub type GlobalSetCacheKey = (String, SaveVersion);
 
 /// Shared cache for set-wide bonuses across extracted items.
 pub type GlobalSetCache = HashMap<GlobalSetCacheKey, Vec<(i32, ItemSpec)>>;
@@ -458,6 +465,7 @@ const fn effective_req(base_req: i32, is_ethereal: bool, req_pct: i32) -> i32 {
     if scaled > 0 { scaled } else { 0 }
 }
 
+#[derive(Default)]
 struct SetResolution {
     group_id: i32,
     set_item_id: i32,
@@ -478,40 +486,17 @@ fn resolve_item_set_info(
     slot: &str,
     code: &str,
 ) -> SetResolution {
-    let Some(ext) = item.ext_info() else {
-        return SetResolution {
-            group_id: 0,
-            set_item_id: 0,
-            bonuses: Vec::new(),
-            global_bonuses: Vec::new(),
-        };
-    };
-    let Some(set_id) = ext.set_id() else {
-        return SetResolution {
-            group_id: 0,
-            set_item_id: 0,
-            bonuses: Vec::new(),
-            global_bonuses: Vec::new(),
-        };
+    let Some(set_id) = item.ext_info().and_then(|ext| ext.set_id()) else {
+        return SetResolution::default();
     };
     let Some(group_key) = resolve_set_group_key(item, resolver) else {
-        return SetResolution {
-            group_id: 0,
-            set_item_id: 0,
-            bonuses: Vec::new(),
-            global_bonuses: Vec::new(),
-        };
+        return SetResolution::default();
     };
 
     let group_id = match set_group_ids {
         Some(ids) => {
-            if let Some(&existing) = ids.get(&group_key) {
-                existing
-            } else {
-                let next = (ids.len() + 1) as i32;
-                ids.insert(group_key.clone(), next);
-                next
-            }
+            let next = (ids.len() + 1) as i32;
+            *ids.entry(group_key.clone()).or_insert(next)
         }
         None => 1,
     };
@@ -520,18 +505,12 @@ fn resolve_item_set_info(
         item, resolver, formulas, version, ctx, is_weapon, slot, code,
     );
 
-    let data_ptr = std::ptr::from_ref::<VersionData>(resolver.data()) as usize;
-    let cache_key = (group_key.clone(), data_ptr);
+    let cache_key = (group_key.clone(), resolver.version());
     let global_bonuses = match global_set_cache {
-        Some(cache) => {
-            if let Some(cached) = cache.get(&cache_key) {
-                cached.clone()
-            } else {
-                let computed = extract_global_set_bonuses(&group_key, resolver, formulas, ctx);
-                cache.insert(cache_key, computed.clone());
-                computed
-            }
-        }
+        Some(cache) => cache
+            .entry(cache_key)
+            .or_insert_with(|| extract_global_set_bonuses(&group_key, resolver, formulas, ctx))
+            .clone(),
         None => extract_global_set_bonuses(&group_key, resolver, formulas, ctx),
     };
 
@@ -868,8 +847,8 @@ pub fn extract_pool_with_context(
     let mut charms_ranked: Vec<((usize, i32, u16, u16), CharmSpec)> = Vec::new();
 
     for entry in collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true) {
-        let code = entry.item.code_str().trim().to_ascii_lowercase();
-        let is_charm = charm_size(&code).is_some();
+        let code = entry.item.code_str();
+        let is_charm = charm_size(code.as_ref()).is_some();
         if keep_all && !(entry.is_active_primary || is_charm) {
             continue;
         }

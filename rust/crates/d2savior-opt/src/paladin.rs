@@ -513,10 +513,14 @@ pub fn build_paladin_baseline(
     let pal_max = compute_paladin_passive_max_res(char_data);
 
     let bo_base_bonus = opts.bo_base_bonus.unwrap_or_else(|| {
-        let mut all_chars = Vec::with_capacity(1 + extra_chars.len());
-        all_chars.push(char_data.clone());
-        all_chars.extend_from_slice(extra_chars);
-        detect_cta_bo_bonus(&all_chars, stashes, resolver, Some(char_level), 0)
+        detect_cta_bo_bonus(
+            Some(char_data),
+            extra_chars,
+            stashes,
+            resolver,
+            Some(char_level),
+            0,
+        )
     });
 
     let offense = paladin_offense_profile(

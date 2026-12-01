@@ -327,9 +327,9 @@ pub fn probe_leveling_opt1(
     }
     for fhr_cand in fhr_cands.into_iter().rev() {
         let c = builder.build("leveling-res", 1, best_fcr_bp, fhr_cand, None);
-        let mut probe = optimize_builds_with_baseline(items, charms, &c, None)?;
-        if !probe.is_empty() {
-            return Ok(Some(probe.swap_remove(0)));
+        let probe = optimize_builds_with_baseline(items, charms, &c, None)?;
+        if let Some(first) = probe.into_iter().next() {
+            return Ok(Some(first));
         }
     }
     Ok(None)
