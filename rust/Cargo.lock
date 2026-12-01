@@ -15,12 +15,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
+name = "d2savior-cli"
+version = "0.1.0"
+
+[[package]]
+name = "d2savior-core"
+version = "0.1.0"
+
+[[package]]
 name = "d2savior-engine"
 version = "0.1.0"
 dependencies = [
  "pyo3",
  "pyo3-build-config",
 ]
+
+[[package]]
+name = "d2savior-opt"
+version = "0.1.0"
 
 [[package]]
 name = "heck"

@@ -1,0 +1,12 @@
+[package]
+name = "d2savior-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native CLI binary for d2savior"
+
+[[bin]]
+name = "d2savior-rs"
+path = "src/main.rs"
+
+[dependencies]

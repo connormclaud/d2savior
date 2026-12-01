@@ -1,0 +1,12 @@
+[package]
+name = "d2savior-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Diablo II: Resurrected save/stash parser, serializer, game data loader, and formatters"
+
+[features]
+default = []
+embed-data = []
+
+[dependencies]

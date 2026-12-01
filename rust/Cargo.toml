@@ -2,6 +2,9 @@
 resolver = "3"
 members = [
     "crates/d2savior-engine",
+    "crates/d2savior-core",
+    "crates/d2savior-opt",
+    "crates/d2savior-cli",
 ]
 
 [workspace.package]

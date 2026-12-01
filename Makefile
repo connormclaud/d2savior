@@ -42,6 +42,15 @@ build-rust:
 test-rust:
 	cargo test --manifest-path rust/Cargo.toml -p d2savior-engine --no-default-features
 
+.PHONY: test-rust-all
+test-rust-all:
+	cargo test --manifest-path rust/Cargo.toml --workspace --no-default-features
+
+.PHONY: lint-rust
+lint-rust:
+	cargo fmt --manifest-path rust/Cargo.toml -p d2savior-core -p d2savior-opt -p d2savior-cli -- --check
+	cargo clippy --manifest-path rust/Cargo.toml -p d2savior-core -p d2savior-opt -p d2savior-cli --all-targets --no-deps -- -D warnings
+
 .PHONY: clean
 clean:
 	@find . -name '__pycache__' -type d -prune -exec rm -rf {} +
