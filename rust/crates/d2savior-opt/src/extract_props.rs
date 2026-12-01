@@ -591,7 +591,7 @@ fn apply_paladin_melee_combat_prop(
         }
         48 | 49 => acc.flat_fire_2x += pval,
         50..=55 => acc.flat_elem_2x += pval,
-        17 | 18 if !is_weapon => acc.off_ed += pval,
+        17 | 25 if !is_weapon => acc.off_ed += pval,
         21 | 22 if !is_weapon => acc.flat_phys_2x += pval,
         218 if !is_weapon => {
             if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
