@@ -9,6 +9,8 @@ use d2savior_core::enums::{CharClass, SkillId};
 use d2savior_core::loader::{DataError, DataSource, TsvTable};
 use thiserror::Error;
 
+use crate::common::{effective_char_level, title_case_dashed, valid_skill_levels};
+
 /// Errors returned while computing respec budgets or skill plans.
 #[derive(Debug, Error)]
 pub enum RespecError {
@@ -90,13 +92,7 @@ pub fn compute_respec_budget(
 ) -> Result<RespecBudget, RespecError> {
     let growth = class_stat_growth(char_data.char_class())?;
     let ps = &char_data.player_stats;
-    let ps_level = i32::try_from(ps.level()).unwrap_or(0);
-    let cur_level = if ps_level > 0 {
-        ps_level
-    } else {
-        i32::from(char_data.char_level())
-    }
-    .max(1);
+    let cur_level = effective_char_level(char_data);
     let eff_level = target_level.unwrap_or(cur_level);
     if !(1..=99).contains(&eff_level) {
         return Err(RespecError::InvalidTargetLevel { level: eff_level });
@@ -143,7 +139,6 @@ pub fn compute_respec_budget(
 struct SkillNode {
     skill_id: u16,
     name: String,
-    char_class: CharClass,
     reqlevel: i32,
     prereq_names: Vec<String>,
 }
@@ -151,7 +146,7 @@ struct SkillNode {
 /// Loaded skill prerequisite & required-level tree for supported optimizer classes.
 #[derive(Debug, Clone)]
 pub struct SkillTree {
-    nodes: HashMap<(CharClass, String), SkillNode>,
+    nodes: HashMap<CharClass, HashMap<String, SkillNode>>,
 }
 
 impl SkillTree {
@@ -159,7 +154,7 @@ impl SkillTree {
     pub fn load(source: &dyn DataSource) -> Result<Self, RespecError> {
         let content = source.read_file("d2r/skills.txt")?;
         let table = TsvTable::parse(&content, false, true, None);
-        let mut nodes = HashMap::new();
+        let mut nodes: HashMap<CharClass, HashMap<String, SkillNode>> = HashMap::new();
         for row in table.rows() {
             let cc = match row.get("charclass") {
                 "sor" => CharClass::Sorceress,
@@ -180,18 +175,21 @@ impl SkillTree {
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned)
                 .collect();
-            nodes.insert(
-                (cc, name.to_owned()),
+            nodes.entry(cc).or_default().insert(
+                name.to_owned(),
                 SkillNode {
                     skill_id,
                     name: name.to_owned(),
-                    char_class: cc,
                     reqlevel: row.get_int("reqlevel", 1),
                     prereq_names,
                 },
             );
         }
         Ok(Self { nodes })
+    }
+
+    fn get(&self, char_class: CharClass, name: &str) -> Option<&SkillNode> {
+        self.nodes.get(&char_class)?.get(name)
     }
 }
 
@@ -350,27 +348,15 @@ pub fn compute_skill_point_budget(
     char_data: &D2SStruct,
     target_level: Option<i32>,
 ) -> Result<i32, RespecError> {
-    let ps_level = i32::try_from(char_data.player_stats.level()).unwrap_or(0);
-    let cur_level = if ps_level > 0 {
-        ps_level
-    } else {
-        i32::from(char_data.char_level())
-    }
-    .max(1);
+    let cur_level = effective_char_level(char_data);
     let eff_level = target_level.unwrap_or(cur_level);
     if !(1..=99).contains(&eff_level) {
         return Err(RespecError::InvalidTargetLevel { level: eff_level });
     }
-    let allocated: i32 = if char_data.skills.is_valid() {
-        char_data
-            .skills
-            .skill_levels
-            .iter()
-            .map(|&v| i32::from(v))
-            .sum()
-    } else {
-        0
-    };
+    let allocated: i32 = valid_skill_levels(char_data)
+        .iter()
+        .map(|&v| i32::from(v))
+        .sum();
     let unspent = char_data.player_stats.skill_points_remaining() as i32;
     Ok((allocated + unspent + (eff_level - cur_level)).max(0))
 }
@@ -383,7 +369,7 @@ fn collect_prereq_chain<'a>(
     out: &mut Vec<&'a str>,
     seen: &mut HashSet<&'a str>,
 ) -> bool {
-    let Some(node) = tree.nodes.get(&(char_class, name.to_owned())) else {
+    let Some(node) = tree.get(char_class, name) else {
         return false;
     };
     if eff_level < node.reqlevel {
@@ -415,13 +401,7 @@ pub fn plan_respec_skills(
         });
     };
 
-    let ps_level = i32::try_from(char_data.player_stats.level()).unwrap_or(0);
-    let cur_level = if ps_level > 0 {
-        ps_level
-    } else {
-        i32::from(char_data.char_level())
-    }
-    .max(1);
+    let cur_level = effective_char_level(char_data);
     let eff_level = target_level.unwrap_or(cur_level);
     let total_points = compute_skill_point_budget(char_data, Some(eff_level))?;
 
@@ -441,7 +421,7 @@ pub fn plan_respec_skills(
         let needed: Vec<usize> = chain
             .into_iter()
             .filter_map(|s| {
-                let node = tree.nodes.get(&(char_class, s.to_owned()))?;
+                let node = tree.get(char_class, s)?;
                 let idx = usize::from(node.skill_id.checked_sub(base_id)?);
                 (idx < 30 && levels[idx] == 0).then_some(idx)
             })
@@ -469,7 +449,7 @@ pub fn plan_respec_skills(
         if !unlock(name, &mut levels, &mut remaining) {
             continue;
         }
-        if let Some(node) = tree.nodes.get(&(char_class, name.to_owned()))
+        if let Some(node) = tree.get(char_class, name)
             && let Some(idx) = node.skill_id.checked_sub(base_id).map(usize::from)
             && idx < 30
         {
@@ -490,7 +470,7 @@ pub fn plan_respec_skills(
 
     let mut core_allocations = Vec::new();
     for name in core_order {
-        if let Some(node) = tree.nodes.get(&(char_class, name.to_owned()))
+        if let Some(node) = tree.get(char_class, name)
             && let Some(idx) = node.skill_id.checked_sub(base_id).map(usize::from)
             && idx < 30
             && levels[idx] > 0
@@ -501,8 +481,10 @@ pub fn plan_respec_skills(
 
     let mut class_nodes: Vec<&SkillNode> = tree
         .nodes
-        .values()
-        .filter(|n| n.char_class == char_class && !core_set.contains(n.name.as_str()))
+        .get(&char_class)
+        .into_iter()
+        .flat_map(|m| m.values())
+        .filter(|n| !core_set.contains(n.name.as_str()))
         .collect();
     class_nodes.sort_unstable_by_key(|n| n.skill_id);
 
@@ -536,27 +518,10 @@ pub fn apply_skill_plan(char_data: &D2SStruct, plan: &SkillPlan) -> D2SStruct {
     sim
 }
 
-fn title_case_spec(spec: &str) -> String {
-    spec.split('-')
-        .map(|word| {
-            let mut chars = word.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(first) => {
-                    let mut s = first.to_uppercase().to_string();
-                    s.push_str(&chars.as_str().to_lowercase());
-                    s
-                }
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// Format a pre-respec [`SkillPlan`] as a concise multi-line report block.
 #[must_use]
 pub fn format_skill_plan(plan: &SkillPlan) -> String {
-    let spec_label = title_case_spec(&plan.spec);
+    let spec_label = title_case_dashed(&plan.spec);
     let mut out = format!(
         "=== Respec Skill Plan — {spec_label} ({} pts) ===",
         plan.total_points

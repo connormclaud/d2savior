@@ -1,6 +1,6 @@
 //! Paladin leveling presets, spec detection, and breakpoint trade-off search.
 
-use d2savior_core::constants::{CLASS_SKILL_BASES, Difficulty};
+use d2savior_core::constants::CLASS_SKILL_BASES;
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::{CharClass, SkillId};
 use d2savior_core::resolver::GameDataResolver;
@@ -17,7 +17,8 @@ use thiserror::Error;
 
 use crate::common::{
     CharacterBaseline, CommonError, KeepGearSpec, TargetType, active_skill_bindings,
-    detect_cta_bo_bonus, resolve_fixed_gear, synthesize_monster_stats, validate_paladin,
+    detect_cta_bo_bonus, effective_char_level, parse_difficulty, resolve_fixed_gear,
+    synthesize_monster_stats, title_case_dashed, validate_paladin,
 };
 use crate::leveling_probe::{
     LevelingProbeConfig, collect_leveling_alternatives, format_opt1_label, probe_leveling_opt1,
@@ -451,17 +452,6 @@ pub struct PaladinBaseline {
     pub resolved_spec: &'static str,
 }
 
-fn parse_difficulty(raw: &str) -> Result<Difficulty, PaladinError> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "normal" => Ok(Difficulty::Normal),
-        "nightmare" => Ok(Difficulty::Nightmare),
-        "hell" => Ok(Difficulty::Hell),
-        _ => Err(PaladinError::UnknownDifficulty {
-            raw: raw.to_owned(),
-        }),
-    }
-}
-
 /// Construct a [`PaladinBaseline`] from save data, pool, and options.
 pub fn build_paladin_baseline(
     char_data: &D2SStruct,
@@ -487,18 +477,12 @@ pub fn build_paladin_baseline(
         (Some(r), None) => Some(r.char_level),
         (_, lvl) => lvl,
     };
-    let ps_level = i32::try_from(char_data.player_stats.level()).unwrap_or(0);
-    let char_level = eff_level_override.unwrap_or_else(|| {
-        if ps_level > 0 {
-            ps_level
-        } else {
-            i32::from(char_data.char_level())
-        }
-        .max(1)
-    });
+    let char_level = eff_level_override.unwrap_or_else(|| effective_char_level(char_data));
 
     let diff = match opts.difficulty {
-        Some(raw) => parse_difficulty(raw)?,
+        Some(raw) => parse_difficulty(raw).ok_or_else(|| PaladinError::UnknownDifficulty {
+            raw: raw.to_owned(),
+        })?,
         None => current_difficulty(char_data),
     };
     let diff_name = if opts.enemy_conviction > 0 {
@@ -633,23 +617,6 @@ pub fn build_paladin_baseline(
         diff_name,
         resolved_spec,
     })
-}
-
-fn title_case_dashed(s: &str) -> String {
-    s.split('-')
-        .map(|w| {
-            let mut chars = w.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(first) => {
-                    let mut out = first.to_uppercase().to_string();
-                    out.push_str(&chars.as_str().to_lowercase());
-                    out
-                }
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Build a [`BuildConstraints`] profile from a resolved TOML preset for a Paladin.

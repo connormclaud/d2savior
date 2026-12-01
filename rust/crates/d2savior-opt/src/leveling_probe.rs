@@ -358,24 +358,25 @@ pub fn collect_leveling_alternatives(
     seen.insert(result_dedup_key(&opt1, cfg.is_caster, has_aura));
 
     let opt1_label = format_opt1_label(&opt1, cfg.fhr_frames, cfg.is_caster);
-    let mut collected: Vec<(String, BuildResult)> = vec![(opt1_label, opt1.clone())];
+    let mut extras: Vec<(String, BuildResult)> = Vec::new();
+    let max_extras = limit.saturating_sub(1);
 
     let mut try_add = |c: &BuildConstraints,
                        score_baseline: Option<&BuildResult>|
      -> Result<Option<BuildResult>, String> {
-        if collected.len() >= limit {
+        if extras.len() >= max_extras {
             return Ok(None);
         }
         let results = optimize_builds_with_baseline(items, charms, c, score_baseline)?;
         let first = results.first().cloned();
         for res in results {
-            if collected.len() >= limit {
+            if extras.len() >= max_extras {
                 break;
             }
             let key = result_dedup_key(&res, cfg.is_caster, has_aura);
             if seen.insert(key) {
                 let label = describe_leveling_tradeoff(&opt1, &res, cfg, has_aura);
-                collected.push((label, res));
+                extras.push((label, res));
             }
         }
         Ok(first)
@@ -386,7 +387,6 @@ pub fn collect_leveling_alternatives(
         dps_probe_res_floor(opt1.lr, overrides.and_then(|o| o.min_lr).unwrap_or(0)),
         dps_probe_res_floor(opt1.cr, overrides.and_then(|o| o.min_cr).unwrap_or(0)),
     ));
-
     let fhr_below = clamped_below(opt1.fhr_bp, cfg.fhr_bps, floor_fhr);
     let fhr_below_2 = fhr_below.and_then(|b| clamped_below(b, cfg.fhr_bps, floor_fhr));
     let fcr_below = if cfg.is_caster {
@@ -400,7 +400,7 @@ pub fn collect_leveling_alternatives(
         floor_fcr
     };
 
-    let mut best_res = opt1.clone();
+    let mut best_res_owned: Option<BuildResult> = None;
     if let Some(fhr_b) = fhr_below {
         let c = builder.build(
             "leveling-res",
@@ -409,8 +409,9 @@ pub fn collect_leveling_alternatives(
             fhr_b.max(floor_fhr),
             None,
         );
-        if let Some(found) = try_add(&c, Some(&best_res))? {
-            best_res = found;
+        let base_ref = best_res_owned.as_ref().unwrap_or(&opt1);
+        if let Some(found) = try_add(&c, Some(base_ref))? {
+            best_res_owned = Some(found);
         }
     }
     if cfg.is_caster
@@ -423,7 +424,8 @@ pub fn collect_leveling_alternatives(
             fhr_below.unwrap_or(0).max(floor_fhr),
             None,
         );
-        let _ = try_add(&c, Some(&best_res))?;
+        let base_ref = best_res_owned.as_ref().unwrap_or(&opt1);
+        let _ = try_add(&c, Some(base_ref))?;
     }
     if let Some(fhr_b2) = fhr_below_2 {
         let c = builder.build(
@@ -433,15 +435,17 @@ pub fn collect_leveling_alternatives(
             fhr_b2.max(floor_fhr),
             None,
         );
-        if let Some(found) = try_add(&c, Some(&best_res))? {
-            best_res = found;
+        let base_ref = best_res_owned.as_ref().unwrap_or(&opt1);
+        if let Some(found) = try_add(&c, Some(base_ref))? {
+            best_res_owned = Some(found);
         }
     }
     if fhr_below_2.is_some_and(|b| b > floor_fhr)
         || (cfg.is_caster && fcr_below.is_some_and(|b| b > floor_fcr))
     {
         let c = builder.build("leveling-res", 1, floor_fcr, floor_fhr, None);
-        let _ = try_add(&c, Some(&best_res))?;
+        let base_ref = best_res_owned.as_ref().unwrap_or(&opt1);
+        let _ = try_add(&c, Some(base_ref))?;
     }
 
     let c_dps = builder.build("leveling", 1, floor_fcr, floor_fhr, dps_res_floors);
@@ -464,6 +468,9 @@ pub fn collect_leveling_alternatives(
         let _ = try_add(&c_dps_lim, None)?;
     }
 
+    let mut collected = Vec::with_capacity(1 + extras.len());
+    collected.push((opt1_label, opt1));
+    collected.extend(extras);
     Ok(collected)
 }
 

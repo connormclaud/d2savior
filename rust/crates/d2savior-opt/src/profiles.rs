@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use d2savior_core::constants::Difficulty;
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::CharClass;
 use d2savior_core::resolver::GameDataResolver;
@@ -12,7 +11,8 @@ use engine::{BuildConstraints, CharmSpec, ItemSpec, optimize_builds_core};
 use thiserror::Error;
 
 use crate::common::{
-    CommonError, KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, supported_classes_label,
+    CommonError, KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, parse_difficulty,
+    supported_classes_label,
 };
 use crate::leveling_probe::{LevelingProbeConfig, probe_leveling_opt1, uses_leveling_probe};
 use crate::paladin::{
@@ -201,15 +201,6 @@ impl OptimizerProfile {
     }
 }
 
-fn parse_difficulty_name(name: &str) -> Option<Difficulty> {
-    match name {
-        "normal" => Some(Difficulty::Normal),
-        "nightmare" => Some(Difficulty::Nightmare),
-        "hell" => Some(Difficulty::Hell),
-        _ => None,
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn run_sorc_optimize(
     primary: &D2SStruct,
@@ -301,7 +292,7 @@ fn run_paladin_optimize(
         let eff_diff = preset
             .difficulty
             .as_deref()
-            .and_then(parse_difficulty_name)
+            .and_then(parse_difficulty)
             .unwrap_or_else(|| current_difficulty(primary));
         let resist_penalty = difficulty_resist_penalty(primary, Some(eff_diff));
         let ele_res_penalty = -formulas

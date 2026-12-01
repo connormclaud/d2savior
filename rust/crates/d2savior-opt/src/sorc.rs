@@ -15,7 +15,7 @@ use thiserror::Error;
 
 use crate::common::{
     CharacterBaseline, CommonError, KeepGearSpec, TargetType, detect_cta_bo_bonus,
-    resolve_fixed_gear, synthesize_monster_stats, validate_sorceress,
+    effective_char_level, resolve_fixed_gear, synthesize_monster_stats, validate_sorceress,
 };
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
 use crate::respec::RespecBudget;
@@ -150,15 +150,7 @@ pub fn select_sorc_presets(
         (Some(r), None) => Some(r.char_level),
         (_, lvl) => lvl,
     };
-    let ps_level = i32::try_from(char_data.player_stats.level()).unwrap_or(0);
-    let char_level = eff_level_override.unwrap_or_else(|| {
-        if ps_level > 0 {
-            ps_level
-        } else {
-            i32::from(char_data.char_level())
-        }
-        .max(1)
-    });
+    let char_level = eff_level_override.unwrap_or_else(|| effective_char_level(char_data));
 
     let diff = current_difficulty(char_data);
     let base_res =
@@ -240,12 +232,12 @@ pub fn select_sorc_presets(
 
     let mut out = Vec::with_capacity(resolved_presets.len());
     for preset in resolved_presets {
-        let mut title = preset.title.clone().unwrap_or_else(|| preset.name.clone());
+        let mut c = baseline.build_constraints(&preset.mode, opts.limit);
+        preset.apply_to_constraints(&mut c);
+        let mut title = preset.title.unwrap_or(preset.name);
         if eff_targets > 1 {
             title = format!("{title} [{eff_targets} targets]");
         }
-        let mut c = baseline.build_constraints(&preset.mode, opts.limit);
-        preset.apply_to_constraints(&mut c);
         out.push((title, c));
     }
     Ok(out)

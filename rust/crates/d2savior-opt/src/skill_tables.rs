@@ -143,6 +143,7 @@ impl SkillFormula {
 pub struct SkillFormulas {
     formulas: HashMap<SkillId, SkillFormula>,
     name_to_id: HashMap<String, SkillId>,
+    norm_name_to_id: HashMap<String, SkillId>,
 }
 
 fn parse_skill_blvl_names(expr: &str) -> Vec<&str> {
@@ -331,6 +332,7 @@ impl SkillFormulas {
         let table = TsvTable::parse(&content, false, true, None);
         let mut formulas = HashMap::with_capacity(WANTED.len());
         let mut name_to_id = HashMap::new();
+        let mut norm_name_to_id = HashMap::new();
 
         for row in table.rows() {
             let sid_raw = row.get_int("*Id", -1);
@@ -340,6 +342,7 @@ impl SkillFormulas {
             let sid = SkillId(sid_u16);
             let name = row.get("skill");
             if !name.is_empty() {
+                norm_name_to_id.insert(norm_skill_key(name), sid);
                 name_to_id.insert(name.to_owned(), sid);
             }
             if !WANTED.contains(&sid) {
@@ -395,6 +398,7 @@ impl SkillFormulas {
         Ok(Self {
             formulas,
             name_to_id,
+            norm_name_to_id,
         })
     }
 
@@ -480,10 +484,8 @@ impl SkillFormulas {
         if key == "attack" || key == "normalattack" {
             return Ok(SkillOverride::NormalAttack);
         }
-        for (sname, &sid) in &self.name_to_id {
-            if norm_skill_key(sname) == key {
-                return Ok(SkillOverride::Skill(sid));
-            }
+        if let Some(&sid) = self.norm_name_to_id.get(&key) {
+            return Ok(SkillOverride::Skill(sid));
         }
         Err(SkillTableError::UnknownSkill {
             name: name.to_owned(),
@@ -623,37 +625,36 @@ impl SkillFormulas {
                 resolve_paladin_aura_id(char_data, spec, right_skill)
             };
 
-        let (aura_ar_pct, aura_target_def_pct) = match support_aura_id {
-            Some(SkillId::FANATICISM) if self.formulas.contains_key(&SkillId::FANATICISM) => {
-                let ff = &self.formulas[&SkillId::FANATICISM];
-                let base_f = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM);
-                let ar = (0..=max_bonus)
-                    .map(|b| passive_ar_pct + ff.tohit_pct(base_f + b as i32))
-                    .collect();
-                (ar, vec![0])
-            }
-            Some(SkillId::BLESSED_AIM) if self.formulas.contains_key(&SkillId::BLESSED_AIM) => {
-                let bf = &self.formulas[&SkillId::BLESSED_AIM];
-                let base_ba = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::BLESSED_AIM);
-                let par3 = bf.param(3, 75);
-                let par4 = bf.param(4, 15);
-                let ar = (0..=max_bonus)
-                    .map(|b| passive_ar_pct + par3 + (base_ba + b as i32 - 1) * par4)
-                    .collect();
-                (ar, vec![0])
-            }
-            Some(SkillId::CONVICTION) if self.formulas.contains_key(&SkillId::CONVICTION) => {
-                let base_c = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::CONVICTION);
-                let tdef = (0..=max_bonus)
-                    .map(|b| {
-                        self.compute_conviction_effect(base_c + b as i32)
-                            .def_reduction_pct
-                    })
-                    .collect();
-                (vec![passive_ar_pct], tdef)
-            }
-            _ => (vec![passive_ar_pct], vec![0]),
-        };
+        let (aura_ar_pct, aura_target_def_pct) =
+            match support_aura_id.and_then(|id| self.formulas.get(&id).map(|f| (id, f))) {
+                Some((SkillId::FANATICISM, ff)) => {
+                    let base_f = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM);
+                    let ar = (0..=max_bonus)
+                        .map(|b| passive_ar_pct + ff.tohit_pct(base_f + b as i32))
+                        .collect();
+                    (ar, vec![0])
+                }
+                Some((SkillId::BLESSED_AIM, bf)) => {
+                    let base_ba = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::BLESSED_AIM);
+                    let par3 = bf.param(3, 75);
+                    let par4 = bf.param(4, 15);
+                    let ar = (0..=max_bonus)
+                        .map(|b| passive_ar_pct + par3 + (base_ba + b as i32 - 1) * par4)
+                        .collect();
+                    (ar, vec![0])
+                }
+                Some((SkillId::CONVICTION, _)) => {
+                    let base_c = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::CONVICTION);
+                    let tdef = (0..=max_bonus)
+                        .map(|b| {
+                            self.compute_conviction_effect(base_c + b as i32)
+                                .def_reduction_pct
+                        })
+                        .collect();
+                    (vec![passive_ar_pct], tdef)
+                }
+                _ => (vec![passive_ar_pct], vec![0]),
+            };
 
         // --- Action tables (Zeal vs Sacrifice/Charge/Vengeance vs normal Attack) ---
         let base_zeal = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::ZEAL);

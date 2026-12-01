@@ -168,17 +168,69 @@ pub fn supported_classes_label(classes: &[CharClass]) -> String {
     }
 }
 
-fn validate_char_class(
-    char_data: &D2SStruct,
-    allowed: &[CharClass],
-    expected: String,
-) -> Result<(), CommonError> {
+/// Return the effective character level (clamped to `>= 1`), preferring `player_stats.level()`.
+#[must_use]
+pub fn effective_char_level(char_data: &D2SStruct) -> i32 {
+    let ps_level = i32::try_from(char_data.player_stats.level()).unwrap_or(0);
+    let raw = if ps_level > 0 {
+        ps_level
+    } else {
+        i32::from(char_data.char_level())
+    };
+    raw.max(1)
+}
+
+/// Return the character's raw hard skill levels slice if valid, otherwise an empty slice.
+#[must_use]
+pub fn valid_skill_levels(char_data: &D2SStruct) -> &[u8] {
+    if char_data.skills.is_valid() {
+        &char_data.skills.skill_levels
+    } else {
+        &[]
+    }
+}
+
+/// Parse a difficulty name (`"normal"`, `"nightmare"`, `"hell"`), trimmed and case-insensitive.
+#[must_use]
+pub fn parse_difficulty(raw: &str) -> Option<Difficulty> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("normal") {
+        Some(Difficulty::Normal)
+    } else if trimmed.eq_ignore_ascii_case("nightmare") {
+        Some(Difficulty::Nightmare)
+    } else if trimmed.eq_ignore_ascii_case("hell") {
+        Some(Difficulty::Hell)
+    } else {
+        None
+    }
+}
+
+/// Convert a dash-separated identifier like `"holy-fire"` into `"Holy Fire"`.
+#[must_use]
+pub fn title_case_dashed(s: &str) -> String {
+    s.split('-')
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => {
+                    let mut out = first.to_uppercase().to_string();
+                    out.push_str(&chars.as_str().to_lowercase());
+                    out
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn validate_char_class(char_data: &D2SStruct, allowed: &[CharClass]) -> Result<(), CommonError> {
     let actual = char_data.char_class();
     if !allowed.contains(&actual) {
         return Err(CommonError::UnsupportedClass {
             name: char_data.char_name().into_owned(),
             actual,
-            expected,
+            expected: supported_classes_label(allowed),
         });
     }
     Ok(())
@@ -186,21 +238,17 @@ fn validate_char_class(
 
 /// Validate that a parsed character is a Sorceress.
 pub fn validate_sorceress(char_data: &D2SStruct) -> Result<(), CommonError> {
-    validate_char_class(char_data, &[CharClass::Sorceress], "Sorceress".to_owned())
+    validate_char_class(char_data, &[CharClass::Sorceress])
 }
 
 /// Validate that a parsed character is a Paladin.
 pub fn validate_paladin(char_data: &D2SStruct) -> Result<(), CommonError> {
-    validate_char_class(char_data, &[CharClass::Paladin], "Paladin".to_owned())
+    validate_char_class(char_data, &[CharClass::Paladin])
 }
 
 /// Validate that a parsed character belongs to a supported optimizer class.
 pub fn validate_supported_class(char_data: &D2SStruct) -> Result<(), CommonError> {
-    validate_char_class(
-        char_data,
-        &SUPPORTED_OPTIMIZER_CLASSES,
-        supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
-    )
+    validate_char_class(char_data, &SUPPORTED_OPTIMIZER_CLASSES)
 }
 
 fn long_name_levelreq(

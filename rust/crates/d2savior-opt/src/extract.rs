@@ -18,7 +18,8 @@ use d2savior_core::versions::SaveVersion;
 use engine::{CharmSpec, ItemSpec};
 
 use crate::common::{
-    ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_pool_items, item_levelreq, parse_keep_gear,
+    ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_pool_items, effective_char_level,
+    item_levelreq, parse_keep_gear,
 };
 use crate::extract_props::{
     ExtractionContext, ItemSpecMeta, PalAuraMode, PropAcc, apply_props_to_acc,
@@ -755,15 +756,7 @@ pub fn resolve_extraction_context(
     targets: i32,
     char_level_override: Option<i32>,
 ) -> ExtractionContext {
-    let char_level = char_level_override.unwrap_or_else(|| {
-        let stat_lvl = primary_char.player_stats.level();
-        let raw = if stat_lvl > 0 {
-            stat_lvl
-        } else {
-            u32::from(primary_char.char_level())
-        };
-        (raw as i32).max(1)
-    });
+    let char_level = char_level_override.unwrap_or_else(|| effective_char_level(primary_char));
     let char_class = primary_char.char_class();
     let is_pal = char_class == CharClass::Paladin;
     let is_sorc = char_class == CharClass::Sorceress;

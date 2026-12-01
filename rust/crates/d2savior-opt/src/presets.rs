@@ -811,12 +811,12 @@ fn resolve_single(
     name: &str,
     class_name: &str,
     catalog: &BTreeMap<String, PresetSource>,
-    stack: &[String],
+    stack: &mut Vec<String>,
     char_name: Option<&str>,
 ) -> Result<PartialPreset, PresetError> {
     let key = name.trim().to_ascii_lowercase();
     if stack.contains(&key) {
-        let mut chain = stack.to_vec();
+        let mut chain = stack.clone();
         chain.push(key);
         return Err(PresetError::Invalid(format!(
             "Circular preset inheritance detected: {}",
@@ -838,19 +838,22 @@ fn resolve_single(
         return Ok(doc);
     }
 
-    let mut next_stack = stack.to_vec();
-    next_stack.push(key.clone());
-
+    stack.push(key.clone());
     let mut merged = PartialPreset::default();
-    for parent in &doc.extends {
-        let parent_doc = resolve_single(parent, class_name, catalog, &next_stack, char_name)?;
-        if !parent_doc.presets.is_empty() {
-            return Err(PresetError::Invalid(format!(
-                "Preset '{key}' cannot extend group preset '{parent}'"
-            )));
+    let res = (|| -> Result<(), PresetError> {
+        for parent in &doc.extends {
+            let parent_doc = resolve_single(parent, class_name, catalog, stack, char_name)?;
+            if !parent_doc.presets.is_empty() {
+                return Err(PresetError::Invalid(format!(
+                    "Preset '{key}' cannot extend group preset '{parent}'"
+                )));
+            }
+            merged.merge_from(&parent_doc, false);
         }
-        merged.merge_from(&parent_doc, false);
-    }
+        Ok(())
+    })();
+    stack.pop();
+    res?;
     merged.merge_from(&doc, false);
     Ok(merged)
 }
@@ -894,7 +897,7 @@ fn expand_term(
     term: &str,
     class_name: &str,
     catalog: &BTreeMap<String, PresetSource>,
-    stack: &[String],
+    stack: &mut Vec<String>,
     char_name: Option<&str>,
 ) -> Result<Vec<ResolvedPreset>, PresetError> {
     let parts: Vec<&str> = term.split('+').map(str::trim).collect();
@@ -906,8 +909,10 @@ fn expand_term(
     if parts.len() > 1 {
         let mut merged = PartialPreset::default();
         let mut extra_labels = Vec::new();
+        let mut single_stack = Vec::new();
         for (idx, part) in parts.iter().enumerate() {
-            let p_doc = resolve_single(part, class_name, catalog, &[], char_name)?;
+            single_stack.clear();
+            let p_doc = resolve_single(part, class_name, catalog, &mut single_stack, char_name)?;
             if !p_doc.presets.is_empty() {
                 return Err(PresetError::Invalid(format!(
                     "Cannot merge group preset '{part}' in '{term}'"
@@ -933,27 +938,32 @@ fn expand_term(
 
     let single_name = parts[0].to_ascii_lowercase();
     if stack.contains(&single_name) {
-        let mut chain = stack.to_vec();
+        let mut chain = stack.clone();
         chain.push(single_name);
         return Err(PresetError::Invalid(format!(
             "Circular preset group detected: {}",
             chain.join(" -> ")
         )));
     }
-    let doc = resolve_single(&single_name, class_name, catalog, &[], char_name)?;
+    let mut single_stack = Vec::new();
+    let doc = resolve_single(
+        &single_name,
+        class_name,
+        catalog,
+        &mut single_stack,
+        char_name,
+    )?;
     if !doc.presets.is_empty() {
-        let mut next_stack = stack.to_vec();
-        next_stack.push(single_name);
+        stack.push(single_name);
         let mut expanded = Vec::new();
-        for member in &doc.presets {
-            expanded.extend(expand_term(
-                member,
-                class_name,
-                catalog,
-                &next_stack,
-                char_name,
-            )?);
-        }
+        let res = (|| -> Result<(), PresetError> {
+            for member in &doc.presets {
+                expanded.extend(expand_term(member, class_name, catalog, stack, char_name)?);
+            }
+            Ok(())
+        })();
+        stack.pop();
+        res?;
         return Ok(expanded);
     }
     Ok(vec![partial_to_resolved(single_name, doc, class_name)])
@@ -986,8 +996,10 @@ pub fn resolve_build_expr(
         )));
     }
     let mut resolved = Vec::new();
+    let mut stack = Vec::new();
     for term in terms {
-        for preset in expand_term(term, class_name, &catalog, &[], char_name)? {
+        stack.clear();
+        for preset in expand_term(term, class_name, &catalog, &mut stack, char_name)? {
             resolved.push(preset.apply_overrides(overrides)?);
         }
     }
@@ -1007,9 +1019,10 @@ pub fn allowed_classes_for_expr(expr: &str, user_dir: Option<&Path>) -> Vec<Char
         let Ok(cls_name) = normalize_class(cls) else {
             continue;
         };
-        let ok = terms
-            .iter()
-            .all(|term| expand_term(term, cls_name, &catalog, &[], None).is_ok());
+        let ok = terms.iter().all(|term| {
+            let mut stack = Vec::new();
+            expand_term(term, cls_name, &catalog, &mut stack, None).is_ok()
+        });
         if ok {
             compatible.push(cls);
         }
