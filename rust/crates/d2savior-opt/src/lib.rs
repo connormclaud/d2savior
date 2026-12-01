@@ -6,6 +6,7 @@ pub mod extract_props;
 pub mod leveling_probe;
 pub mod paladin;
 pub mod presets;
+pub mod profiles;
 pub mod report;
 pub mod respec;
 pub mod skill_tables;
