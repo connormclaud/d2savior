@@ -33,6 +33,13 @@ def _step_below_bp(bp: int, table: tuple[int, ...]) -> int | None:
     return lower[-1] if lower else None
 
 
+def _clamped_below(bp: int, table: tuple[int, ...], floor: int) -> int | None:
+    step = _step_below_bp(bp, table)
+    if step is None or step < floor:
+        return floor if floor < bp else None
+    return step
+
+
 def _eff_leveling_skills(res: BuildResult, *, has_aura: bool = False) -> int:
     extra = (
         getattr(res, "aura_skill_bonus", 0) if has_aura else getattr(res, "action_skill_bonus", 0)
@@ -259,12 +266,19 @@ def collect_leveling_alternatives(
         _result_dedup_key(opt1, is_caster=is_caster, has_aura=has_aura)
     }
 
-    def try_add(constraints: BuildConstraints) -> None:
+    def try_add(
+        constraints: BuildConstraints, *, score_baseline: BuildResult | None = None
+    ) -> list[BuildResult]:
         if len(collected) >= limit:
-            return
-        for res in optimize_fn(items, charms, constraints):
+            return []
+        results = (
+            optimize_builds(items, charms, constraints, baseline=score_baseline)
+            if score_baseline is not None and optimize_fn is optimize_builds
+            else optimize_fn(items, charms, constraints)
+        )
+        for res in results:
             if len(collected) >= limit:
-                return
+                break
             key = _result_dedup_key(res, is_caster=is_caster, has_aura=has_aura)
             if key not in seen:
                 seen.add(key)
@@ -282,6 +296,7 @@ def collect_leveling_alternatives(
                         res,
                     )
                 )
+        return results
 
     def build_c(
         *,
@@ -309,30 +324,38 @@ def collect_leveling_alternatives(
         "min_cr": _dps_probe_res_floor(opt1.cr, int(ek.get("min_cr", 0))),
     }
 
-    def _clamped_below(bp: int, table: tuple[int, ...], floor: int) -> int | None:
-        step = _step_below_bp(bp, table)
-        if step is None or step < floor:
-            return floor if floor < bp else None
-        return step
-
     fhr_below = _clamped_below(opt1.fhr_bp, fhr_bps, floor_fhr)
     fhr_below_2 = _clamped_below(fhr_below, fhr_bps, floor_fhr) if fhr_below is not None else None
     fcr_below = _clamped_below(opt1.fcr_bp, fcr_bps, floor_fcr) if is_caster else None
     caster_fcr_floor = max(opt1.fcr_bp, floor_fcr) if is_caster else floor_fcr
 
+    best_res: BuildResult = opt1
     if fhr_below is not None:
-        try_add(build_c(mode="leveling-res", min_fcr=caster_fcr_floor, min_fhr=fhr_below))
+        found = try_add(
+            build_c(mode="leveling-res", min_fcr=caster_fcr_floor, min_fhr=fhr_below),
+            score_baseline=best_res,
+        )
+        if found:
+            best_res = found[0]
     if is_caster and fcr_below is not None:
-        try_add(build_c(mode="leveling-res", min_fcr=fcr_below, min_fhr=fhr_below or 0))
+        try_add(
+            build_c(mode="leveling-res", min_fcr=fcr_below, min_fhr=fhr_below or 0),
+            score_baseline=best_res,
+        )
     if fhr_below_2 is not None:
-        try_add(build_c(mode="leveling-res", min_fcr=caster_fcr_floor, min_fhr=fhr_below_2))
+        found = try_add(
+            build_c(mode="leveling-res", min_fcr=caster_fcr_floor, min_fhr=fhr_below_2),
+            score_baseline=best_res,
+        )
+        if found:
+            best_res = found[0]
     if (fhr_below_2 is not None and fhr_below_2 > floor_fhr) or (
         is_caster and fcr_below is not None and fcr_below > floor_fcr
     ):
-        try_add(build_c(mode="leveling-res"))
+        try_add(build_c(mode="leveling-res"), score_baseline=best_res)
 
-    try_add(build_c(mode="leveling", extra_res_floors=dps_res_floors))
-    try_add(build_c(mode="max-res", min_fhr=fhr_below or 0))
+    try_add(build_c(mode="leveling", extra_res_floors=dps_res_floors), score_baseline=opt1)
+    try_add(build_c(mode="max-res", min_fhr=fhr_below or 0), score_baseline=opt1)
 
     if len(collected) < limit and not baseline.fixed_gear:
         try_add(build_c(mode="leveling-res", res_limit=limit))
