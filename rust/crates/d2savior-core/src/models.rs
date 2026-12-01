@@ -4,7 +4,16 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::enums::{SkillId, StatId};
 use crate::versions::SaveVersion;
+
+fn ascii_lowercase_cow(s: &str) -> Cow<'_, str> {
+    if s.bytes().all(|b| !b.is_ascii_uppercase()) {
+        Cow::Borrowed(s)
+    } else {
+        Cow::Owned(s.to_ascii_lowercase())
+    }
+}
 
 /// 4-byte ASCII Diablo II item code, space-padded on the right (e.g. `b"rin "`, `b"hp1 "`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -116,12 +125,23 @@ pub struct PropertyField {
 }
 
 /// Version-scoped bit layout for a single property ID from `property.txt`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PropertyMetaDataItem {
     pub ver_min: SaveVersion,
     pub fields: Vec<PropertyField>,
     pub default_value: u64,
     pub bits_sum: u16,
+}
+
+impl Default for PropertyMetaDataItem {
+    fn default() -> Self {
+        Self {
+            ver_min: SaveVersion::new(0),
+            fields: Vec::new(),
+            default_value: 0,
+            bits_sum: 0,
+        }
+    }
 }
 
 impl PropertyMetaDataItem {
@@ -171,7 +191,10 @@ impl PropertyMetaDataItem {
             if field.bits < 64 && raw >= (1u64 << field.bits) {
                 return None;
             }
-            if bit_pos >= 64 {
+            if bit_pos
+                .checked_add(u32::from(field.bits))
+                .is_none_or(|end| end > 64)
+            {
                 return None;
             }
             value |= raw.checked_shl(bit_pos)?;
@@ -205,7 +228,7 @@ impl PropertyMetaData {
 }
 
 /// Binary parsing metadata for an item code (from `itemdata.txt` or derived from `ItemTypeInfo`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemMetaData {
     pub type_id: ItemCode,
     pub ver_min: SaveVersion,
@@ -236,6 +259,42 @@ pub struct ItemMetaData {
     pub is_body_part: bool,
     pub is_player_body_part: bool,
     pub is_scroll_or_book: bool,
+}
+
+impl Default for ItemMetaData {
+    fn default() -> Self {
+        Self {
+            type_id: ItemCode::default(),
+            ver_min: SaveVersion::new(0),
+            name: String::new(),
+            pic_index: 0,
+            name_index: 0,
+            equip: 0,
+            range_val: 0,
+            simple: false,
+            normal: false,
+            white: false,
+            is_new: false,
+            has_def: false,
+            has_dur: false,
+            is_stacked: false,
+            has_monster_id: false,
+            is_charm: false,
+            spell_id: 0,
+            is_unique: false,
+            is_craft: false,
+            is_gem: false,
+            dmg1_min: 0,
+            dmg1_max: 0,
+            dmg2_min: 0,
+            dmg2_max: 0,
+            ipad_bits: 0,
+            ipad: 0,
+            is_body_part: false,
+            is_player_body_part: false,
+            is_scroll_or_book: false,
+        }
+    }
 }
 
 impl ItemMetaData {
@@ -561,8 +620,8 @@ impl Default for ItemTypeInfo {
 #[derive(Debug, Clone)]
 pub struct VersionData {
     pub version: SaveVersion,
-    pub stats: HashMap<u16, StatInfo>,
-    pub stats_by_name: HashMap<String, u16>,
+    pub stats: HashMap<StatId, StatInfo>,
+    pub stats_by_name: HashMap<String, StatId>,
     pub properties: HashMap<u16, PropertyInfo>,
     pub properties_by_code: HashMap<String, u16>,
     pub items: HashMap<String, ItemTypeInfo>,
@@ -577,10 +636,10 @@ pub struct VersionData {
     pub sets: HashMap<String, SetInfo>,
     pub hirelings: HashMap<u16, HirelingInfo>,
     pub monsters: HashMap<u16, String>,
-    pub skills: HashMap<u16, String>,
-    pub skills_by_name: HashMap<String, u16>,
-    pub aura_skill_ids: HashSet<u16>,
-    pub fire_skill_ids: HashSet<u16>,
+    pub skills: HashMap<SkillId, String>,
+    pub skills_by_name: HashMap<String, SkillId>,
+    pub aura_skill_ids: HashSet<SkillId>,
+    pub fire_skill_ids: HashSet<SkillId>,
     pub type_ancestors: HashMap<String, HashSet<String>>,
     pub type_descendants: HashMap<String, HashSet<String>>,
     pub type_bodyloc: HashMap<String, (u8, u8)>,
@@ -588,7 +647,7 @@ pub struct VersionData {
     pub type_max_sockets: HashMap<String, MaxSocketSpec>,
     pub active_runewords: Vec<RuneWordInfo>,
     pub item_manager: Option<ItemMetaDataManager>,
-    pub prop_meta: HashMap<u16, PropertyMetaData>,
+    pub prop_meta: HashMap<StatId, PropertyMetaData>,
 }
 
 impl Default for VersionData {
@@ -635,12 +694,13 @@ impl VersionData {
         if trimmed.is_empty() {
             return None;
         }
-        self.items.get(&trimmed.to_ascii_lowercase())
+        let key = ascii_lowercase_cow(trimmed);
+        self.items.get(key.as_ref())
     }
 
-    /// Look up a `StatInfo` by numeric stat ID.
+    /// Look up a `StatInfo` by typed [`StatId`].
     #[must_use]
-    pub fn get_stat(&self, stat_id: u16) -> Option<&StatInfo> {
+    pub fn get_stat(&self, stat_id: StatId) -> Option<&StatInfo> {
         self.stats.get(&stat_id)
     }
 
@@ -713,22 +773,21 @@ impl VersionData {
         self.sets.get(set_name)
     }
 
-    /// Look up a skill ID by name (case-insensitive, trimmed).
+    /// Look up a [`SkillId`] by name (case-insensitive, trimmed).
     #[must_use]
-    pub fn get_skill_id_by_name(&self, name: &str) -> Option<u16> {
+    pub fn get_skill_id_by_name(&self, name: &str) -> Option<SkillId> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
             return None;
         }
-        self.skills_by_name
-            .get(&trimmed.to_ascii_lowercase())
-            .copied()
+        let key = ascii_lowercase_cow(trimmed);
+        self.skills_by_name.get(key.as_ref()).copied()
     }
 
-    /// Look up a skill display name by numeric ID (empty string if unknown).
+    /// Look up a skill display name by [`SkillId`].
     #[must_use]
-    pub fn get_skill_name(&self, skill_id: u16) -> &str {
-        self.skills.get(&skill_id).map_or("", String::as_str)
+    pub fn get_skill_name(&self, skill_id: SkillId) -> Option<&str> {
+        self.skills.get(&skill_id).map(String::as_str)
     }
 
     /// Look up a runeword by ID.
@@ -744,7 +803,8 @@ impl VersionData {
         if trimmed.is_empty() {
             return None;
         }
-        self.gems.get(&trimmed.to_ascii_lowercase())
+        let key = ascii_lowercase_cow(trimmed);
+        self.gems.get(key.as_ref())
     }
 
     /// Look up a hireling definition by ID.
@@ -753,16 +813,20 @@ impl VersionData {
         self.hirelings.get(&hireling_id)
     }
 
-    /// Look up versioned legacy property bit metadata.
+    /// Look up versioned legacy property bit metadata for `self.version`.
     #[must_use]
-    pub fn get_property_meta(
+    pub fn get_property_meta(&self, stat_id: StatId) -> Option<&PropertyMetaDataItem> {
+        self.get_property_meta_for(stat_id, self.version)
+    }
+
+    /// Look up versioned legacy property bit metadata for an explicit `version`.
+    #[must_use]
+    pub fn get_property_meta_for(
         &self,
-        prop_id: u16,
-        version: Option<SaveVersion>,
+        stat_id: StatId,
+        version: SaveVersion,
     ) -> Option<&PropertyMetaDataItem> {
-        self.prop_meta
-            .get(&prop_id)?
-            .find_data(version.unwrap_or(self.version))
+        self.prop_meta.get(&stat_id)?.find_data(version)
     }
 
     /// Resolve `ItemMetaData` for `type_id`, preferring `item_manager` and supplementing
@@ -847,50 +911,53 @@ impl VersionData {
         if item_type_code.is_empty() || ancestor_code.is_empty() {
             return false;
         }
-        let child = item_type_code.to_ascii_lowercase();
-        let ancestor = ancestor_code.to_ascii_lowercase();
+        let child = ascii_lowercase_cow(item_type_code);
+        let ancestor = ascii_lowercase_cow(ancestor_code);
         if self
             .type_ancestors
-            .get(&child)
-            .is_some_and(|ancestors| ancestors.contains(&ancestor))
+            .get(child.as_ref())
+            .is_some_and(|ancestors| ancestors.contains(ancestor.as_ref()))
         {
             return true;
         }
         self.type_descendants
-            .get(&ancestor)
-            .is_some_and(|descendants| descendants.contains(&child))
+            .get(ancestor.as_ref())
+            .is_some_and(|descendants| descendants.contains(child.as_ref()))
     }
 
     /// Return `true` if `item_code` can be placed in a belt slot.
     #[must_use]
     pub fn is_beltable(&self, item_code: &str) -> bool {
-        let code = item_code.trim().to_ascii_lowercase();
-        if code.is_empty() {
+        let trimmed = item_code.trim();
+        if trimmed.is_empty() {
             return false;
         }
-        if self.type_beltable.contains(&code)
+        let code = ascii_lowercase_cow(trimmed);
+        if self.type_beltable.contains(code.as_ref())
             || self
                 .type_ancestors
-                .get(&code)
+                .get(code.as_ref())
                 .is_some_and(|anc| anc.iter().any(|a| self.type_beltable.contains(a)))
         {
             return true;
         }
-        if let Some(item_info) = self.items.get(&code) {
+        if let Some(item_info) = self.items.get(code.as_ref()) {
             let item_type = if !item_info.item_class.is_empty() {
                 &item_info.item_class
             } else {
                 &item_info.item_type
             };
-            let it = item_type.trim().to_ascii_lowercase();
-            if !it.is_empty()
-                && (self.type_beltable.contains(&it)
+            let trimmed_type = item_type.trim();
+            if !trimmed_type.is_empty() {
+                let it = ascii_lowercase_cow(trimmed_type);
+                if self.type_beltable.contains(it.as_ref())
                     || self
                         .type_ancestors
-                        .get(&it)
-                        .is_some_and(|anc| anc.iter().any(|a| self.type_beltable.contains(a))))
-            {
-                return true;
+                        .get(it.as_ref())
+                        .is_some_and(|anc| anc.iter().any(|a| self.type_beltable.contains(a)))
+                {
+                    return true;
+                }
             }
         }
         false
@@ -899,30 +966,20 @@ impl VersionData {
     /// Return the number of belt rows granted by `item_code` (0 if not a belt).
     #[must_use]
     pub fn get_belt_rows(&self, item_code: &str) -> u8 {
-        let code = item_code.trim();
-        if code.is_empty() {
-            return 0;
-        }
-        self.items
-            .get(&code.to_ascii_lowercase())
-            .map_or(0, |info| info.belt_rows)
+        self.get_item(item_code).map_or(0, |info| info.belt_rows)
     }
 
     /// Return max possible sockets for `item_code` at `ilvl` from item table & `itemtypes.txt`.
     #[must_use]
     pub fn get_max_sockets(&self, item_code: &str, ilvl: u8) -> u8 {
-        let code = item_code.trim();
-        if code.is_empty() {
-            return 0;
-        }
-        let Some(item_info) = self.items.get(&code.to_ascii_lowercase()) else {
+        let Some(item_info) = self.get_item(item_code) else {
             return 0;
         };
         if !item_info.hasinv || item_info.gemsockets == 0 {
             return 0;
         }
-        let item_type = item_info.item_class.trim().to_ascii_lowercase();
-        match self.type_max_sockets.get(&item_type) {
+        let item_type = ascii_lowercase_cow(item_info.item_class.trim());
+        match self.type_max_sockets.get(item_type.as_ref()) {
             Some(spec) => item_info.gemsockets.min(spec.cap_for_ilvl(ilvl)),
             None => item_info.gemsockets,
         }
@@ -970,6 +1027,28 @@ mod tests {
         assert!(item.encode(&[15]).is_none());
         assert!(item.encode(&[64, 0]).is_none());
         assert!(item.encode(&[0, -33]).is_none());
+
+        // Reject fields whose combined width overflows 64 bits.
+        let wide = PropertyMetaDataItem {
+            ver_min: SaveVersion::LOD,
+            fields: vec![
+                PropertyField {
+                    bits: 60,
+                    base: 0,
+                    min_val: 0,
+                    max_val: 0,
+                },
+                PropertyField {
+                    bits: 8,
+                    base: 0,
+                    min_val: 0,
+                    max_val: 255,
+                },
+            ],
+            default_value: 0,
+            bits_sum: 68,
+        };
+        assert!(wide.encode(&[1, 1]).is_none());
     }
 
     #[test]

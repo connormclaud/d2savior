@@ -65,16 +65,11 @@ impl CharClass {
     /// Return the canonical English display name if this is a known class.
     #[must_use]
     pub const fn name(self) -> Option<&'static str> {
-        match self {
-            Self::Amazon => Some("Amazon"),
-            Self::Sorceress => Some("Sorceress"),
-            Self::Necromancer => Some("Necromancer"),
-            Self::Paladin => Some("Paladin"),
-            Self::Barbarian => Some("Barbarian"),
-            Self::Druid => Some("Druid"),
-            Self::Assassin => Some("Assassin"),
-            Self::Warlock => Some("Warlock"),
-            Self::Unknown(_) => None,
+        let idx = self.raw() as usize;
+        if idx < CLASS_NAMES.len() {
+            Some(CLASS_NAMES[idx])
+        } else {
+            None
         }
     }
 }
@@ -435,6 +430,24 @@ impl SkillId {
     }
 }
 
+impl From<u16> for SkillId {
+    fn from(raw: u16) -> Self {
+        Self(raw)
+    }
+}
+
+impl From<SkillId> for u16 {
+    fn from(id: SkillId) -> Self {
+        id.0
+    }
+}
+
+impl fmt::Display for SkillId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
 /// Diablo II item/character stat ID (matching `ItemStatCost.txt`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StatId(pub u16);
@@ -480,6 +493,24 @@ impl StatId {
     #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
+    }
+}
+
+impl From<u16> for StatId {
+    fn from(raw: u16) -> Self {
+        Self(raw)
+    }
+}
+
+impl From<StatId> for u16 {
+    fn from(id: StatId) -> Self {
+        id.0
+    }
+}
+
+impl fmt::Display for StatId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
     }
 }
 
