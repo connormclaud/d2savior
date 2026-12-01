@@ -103,6 +103,7 @@ All files here have zero or minimal internal dependencies—ideal for warming up
 - [ ] **1.9 (L2)** `d2savior/core/ear.py` (51 LOC) → `core::ear`
 - [ ] **1.10 (L2)** `d2savior/core/item_name.py` (61 LOC) → `core::item_name` + port `tests/test_name.py`
 - [ ] **1.11 (L2)** `d2savior/core/property_list.py` (248 LOC) → `core::property_list`
+- [ ] **1.12 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 1 modules; address findings before Phase 2.
 
 ---
 
@@ -120,6 +121,7 @@ Untangles the Layer 3 cycle in dependency order and reaches full `.d2s` / `.d2i`
 - [ ] **2.8 (L4)** `d2savior/core/d2s_struct.py` (760 LOC) → `core::d2s_struct` (split into 2 commits: header/quests/waypoints/stats/skills + merc/golem/items/checksum/serialize) + port `tests/test_d2s_struct.py`, `tests/test_d2s_0x69.py`, `tests/test_char_serialization.py`
 - [ ] **2.9 (L5)** `d2savior/core/io.py` (54 LOC) → `core::io`
 - [ ] **2.10 (L5)** `d2savior/core/stats.py` (938 LOC) → `core::stats` + port `tests/test_stats.py`
+- [ ] **2.11 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 2 modules; address findings before Phase 3.
 
 > **Parity Checkpoint 1 (Binary Round-Trip):**
 > Parse and re-serialize every `.d2s` and `.d2i` fixture in `tests/fixtures/` (`Sorc.d2s`, `sork.d2s`, `mule_unique.d2s`, `ModernSharedStashSoftCoreV2.d2i`, `paladin_snapshot/*`) in Rust and assert byte-for-byte identity with input files.
@@ -136,6 +138,7 @@ Brings up a usable `d2savior-rs` binary for all save/stash inspection commands s
 - [ ] **3.4 (L7)** `d2savior/core/stash_formatter.py` (246 LOC) → `core::stash_formatter`
 - [ ] **3.5 (L7)** `d2savior/core/char_formatter.py` (929 LOC) → `core::char_formatter` (split into summary + detailed sections)
 - [ ] **3.6 (L18a)** `d2savior/cli.py` (401 LOC, excluding `optimize` subcommand) → `d2savior-cli` (`parse`, `list`, `stash`, `--find`, `--summary`, `--lang`, `--debug`, `--no-config`)
+- [ ] **3.7 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 3 modules; address findings before Phase 4.
 
 > **Parity Checkpoint 2 (CLI Inspection Diff):**
 > Run `make parity` (`tools/parity_check.py`) comparing `uv run d2savior ...` vs `d2savior-rs ...` across:
@@ -160,6 +163,7 @@ Moves the Python optimizer layer into `d2savior-opt`, calling `d2savior-engine`'
 - [ ] **4.9 (L10)** `d2savior/optimizer/report.py` (451 LOC) → `opt::report`
 - [ ] **4.10 (L11)** `d2savior/optimizer/extract.py` (800 LOC) → `opt::extract` (split into item extraction + charm/pool extraction)
 - [ ] **4.11 (L11)** `d2savior/optimizer/profiles.py` (394 LOC) → `opt::profiles`
+- [ ] **4.12 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 4 modules; address findings before Phase 5.
 
 > **Parity Checkpoint 3 (Core Optimizer Diff):**
 > Compare `extract_pool` specs (JSON dump) and `optimize` results/reports between Python and Rust on `Sorc.d2s`, `sork.d2s`, and `tests/fixtures/paladin_snapshot/` across all search modes (`power`, `mf`, `max-res`, `leveling`, `leveling-res`) and presets.
@@ -175,6 +179,7 @@ Strictly linear dependency chain—port one stage per commit.
 - [ ] **5.3 (L14)** `d2savior/optimizer/socket_report.py` (252 LOC) → `opt::socket_report`
 - [ ] **5.4 (L15)** `d2savior/optimizer/socket_eval.py` (309 LOC) → `opt::socket_eval` + port `tests/test_optimize_socket.py`
 - [ ] **5.5 (L16–18)** `d2savior/optimizer/__init__.py` (164 LOC) + `d2savior/cli_optimize.py` (643 LOC) → wire `optimize` subcommand into `d2savior-cli`
+- [ ] **5.6 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 5 modules; address findings before Phase 6.
 
 > **Parity Checkpoint 4 (Full End-to-End Smoke Parity):**
 > Run every scenario from `tests/test_smoke.py` and `tests/fixtures/golden/` against both Python `d2savior` and Rust `d2savior-rs`, asserting identical reports, evaluated-set counts, and exit codes.
@@ -209,6 +214,7 @@ Apply these standards from the first commit of every module:
   - Iterator combinators over manual index-mutating loops where clearer
   - Small, focused modules/structs rather than giant god-classes (e.g. split `item.py` / `d2s_struct.py` responsibilities cleanly)
 - **Enforce quality from Commit 1:** Every commit must pass `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
+- **End-of-phase clean subagent review gate:** At the end of each phase (Phases 1–5), launch a fresh, read-only subagent session (with no prior implementation context) to audit all Rust code added/changed in that phase against these standards—flagging Pythonisms, unnecessary clones/allocations, stringly-typed APIs, panics on untrusted input, or non-idiomatic patterns—and resolve any findings before starting the next phase.
 
 ---
 
