@@ -77,6 +77,12 @@ impl SaveVersion {
         )
     }
 
+    /// Return `self` if valid, otherwise fall back to [`SaveVersion::D2R_1X`].
+    #[must_use]
+    pub const fn or_default_d2r(self) -> Self {
+        if self.is_valid() { self } else { Self::D2R_1X }
+    }
+
     /// Return `true` for Diablo II: Resurrected save versions (`>= 0x61`).
     #[must_use]
     pub const fn is_d2r(self) -> bool {

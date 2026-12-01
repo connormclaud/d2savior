@@ -154,17 +154,21 @@ pub fn get_item_display_name(item: &D2Item, resolver: &GameDataResolver<'_>) -> 
     base_item_name.to_owned()
 }
 
-/// Return `true` if `item` or any of its socketed items match `pattern` (case-insensitive substring).
+/// Return `true` if `item` or any of its socketed items match an already-normalized
+/// (trimmed, lowercased) non-empty `norm_pattern`.
 #[must_use]
-pub fn item_matches_pattern(item: &D2Item, pattern: &str, resolver: &GameDataResolver<'_>) -> bool {
-    let norm = pattern.trim().to_lowercase();
-    if norm.is_empty() {
+pub(crate) fn item_matches_normalized(
+    item: &D2Item,
+    norm_pattern: &str,
+    resolver: &GameDataResolver<'_>,
+) -> bool {
+    if norm_pattern.is_empty() {
         return false;
     }
 
     if get_item_display_name(item, resolver)
         .to_lowercase()
-        .contains(&norm)
+        .contains(norm_pattern)
     {
         return true;
     }
@@ -172,48 +176,81 @@ pub fn item_matches_pattern(item: &D2Item, pattern: &str, resolver: &GameDataRes
     item.gem_items.iter().any(|gem| {
         get_item_display_name(gem, resolver)
             .to_lowercase()
-            .contains(&norm)
+            .contains(norm_pattern)
     })
+}
+
+/// Return `true` if `item` or any of its socketed items match `pattern` (case-insensitive substring).
+#[must_use]
+pub fn item_matches_pattern(item: &D2Item, pattern: &str, resolver: &GameDataResolver<'_>) -> bool {
+    let norm = pattern.trim().to_lowercase();
+    item_matches_normalized(item, &norm, resolver)
+}
+
+struct GroupedReplacements {
+    by_stat: HashMap<StatId, usize>,
+    texts: Vec<Option<String>>,
+}
+
+impl GroupedReplacements {
+    fn take_for(&mut self, stat_id: StatId) -> Option<Option<String>> {
+        let &slot = self.by_stat.get(&stat_id)?;
+        Some(self.texts[slot].take())
+    }
 }
 
 fn extract_grouped_replacements(
     parsed_props: &[ParsedProperty],
     resolver: &GameDataResolver<'_>,
-) -> HashMap<StatId, (StatId, String)> {
+) -> GroupedReplacements {
     let grouped = extract_grouped_damage_values(parsed_props);
-    let mut replacements: HashMap<StatId, (StatId, String)> = HashMap::new();
+    let mut by_stat: HashMap<StatId, usize> = HashMap::new();
+    let mut texts: Vec<Option<String>> = Vec::new();
 
     for entry in grouped.elemental {
         let Some(tpl) = elemental_template(entry.min_id) else {
             continue;
         };
         let formatted = if entry.d_min == entry.d_max {
-            let mut args = vec![TemplateArg::Int(entry.d_min)];
-            if let Some(secs) = entry.seconds {
-                args.push(TemplateArg::Int(secs));
-            }
+            let args_2 = [
+                TemplateArg::Int(entry.d_min),
+                TemplateArg::Int(entry.seconds.unwrap_or(0)),
+            ];
+            let args = if entry.seconds.is_some() {
+                &args_2[..]
+            } else {
+                &args_2[..1]
+            };
             format_modifier_template(
                 resolver,
                 Some(tpl.single_key),
                 tpl.single_fallback,
-                &args,
+                args,
                 true,
             )
         } else {
-            let mut args = vec![TemplateArg::Int(entry.d_min), TemplateArg::Int(entry.d_max)];
-            if let Some(secs) = entry.seconds {
-                args.push(TemplateArg::Int(secs));
-            }
+            let args_3 = [
+                TemplateArg::Int(entry.d_min),
+                TemplateArg::Int(entry.d_max),
+                TemplateArg::Int(entry.seconds.unwrap_or(0)),
+            ];
+            let args = if entry.seconds.is_some() {
+                &args_3[..]
+            } else {
+                &args_3[..2]
+            };
             format_modifier_template(
                 resolver,
                 Some(tpl.range_key),
                 tpl.range_fallback,
-                &args,
+                args,
                 false,
             )
         };
+        let slot = texts.len();
+        texts.push(Some(formatted));
         for sid in entry.present_ids {
-            replacements.insert(sid, (entry.min_id, formatted.clone()));
+            by_stat.insert(sid, slot);
         }
     }
 
@@ -225,12 +262,14 @@ fn extract_grouped_replacements(
             &[TemplateArg::Int(ed)],
             true,
         );
+        let slot = texts.len();
+        texts.push(Some(ed_str));
         for sid in grouped.ed_present_ids {
-            replacements.insert(sid, (StatId(17), ed_str.clone()));
+            by_stat.insert(sid, slot);
         }
     }
 
-    replacements
+    GroupedReplacements { by_stat, texts }
 }
 
 fn format_raw_fallback(stat_id: StatId, raw_val: i64, params: &[i64]) -> String {
@@ -248,14 +287,13 @@ pub fn format_property_entries(
     resolver: &GameDataResolver<'_>,
     char_level: Option<u32>,
 ) -> Vec<String> {
-    let elem_replacements = extract_grouped_replacements(parsed_props, resolver);
-    let mut emitted_elem_groups: HashSet<StatId> = HashSet::new();
+    let mut elem_replacements = extract_grouped_replacements(parsed_props, resolver);
     let mut result = Vec::new();
 
     for prop in parsed_props {
-        if let Some((group_id, formatted_elem)) = elem_replacements.get(&prop.stat_id) {
-            if emitted_elem_groups.insert(*group_id) {
-                result.push(formatted_elem.clone());
+        if let Some(maybe_text) = elem_replacements.take_for(prop.stat_id) {
+            if let Some(text) = maybe_text {
+                result.push(text);
             }
             continue;
         }
@@ -294,22 +332,23 @@ pub fn format_summary_properties(
     }
 
     let agg = aggregate_summary_properties(parsed_props, resolver);
-    let elem_replacements = extract_grouped_replacements(parsed_props, resolver);
+    let mut elem_replacements = extract_grouped_replacements(parsed_props, resolver);
 
     let mut result = Vec::new();
     let mut all_res_inserted = false;
     let mut emitted_dmg_pairs: HashSet<SummaryPropKey> = HashSet::new();
-    let mut emitted_elem_groups: HashSet<StatId> = HashSet::new();
 
     for &key in &agg.ordered_keys {
         let Some(params) = agg.aggregated.get(&key) else {
             continue;
         };
-        let prop_id = agg.prop_id_map[&key];
+        let Some(&prop_id) = agg.prop_id_map.get(&key) else {
+            continue;
+        };
 
-        if let Some((group_id, formatted_elem)) = elem_replacements.get(&prop_id) {
-            if emitted_elem_groups.insert(*group_id) {
-                result.push(formatted_elem.clone());
+        if let Some(maybe_text) = elem_replacements.take_for(prop_id) {
+            if let Some(text) = maybe_text {
+                result.push(text);
             }
             continue;
         }
@@ -331,17 +370,17 @@ pub fn format_summary_properties(
         if agg.min_all_res > 0 && agg.res_keys.contains(&key) {
             if !all_res_inserted {
                 all_res_inserted = true;
-                let resolved = resolver.get_item_modifier("strModAllResistances");
-                let tpl = if resolved.is_empty() {
-                    "All Resistances %+d"
-                } else {
-                    resolved
-                };
-                let signed = format!("{:+}", agg.min_all_res);
-                let plain = agg.min_all_res.to_string();
-                result.push(tpl.replace("%+d", &signed).replace("%d", &plain));
+                result.push(format_modifier_template(
+                    resolver,
+                    Some("strModAllResistances"),
+                    "All Resistances %+d",
+                    &[TemplateArg::Int(agg.min_all_res)],
+                    true,
+                ));
             }
-            let val = params[0];
+            let Some(&val) = params.first() else {
+                continue;
+            };
             if val > agg.min_all_res {
                 let excess = val - agg.min_all_res;
                 let formatted_excess = format_property(prop_id, &[excess], resolver, char_level);
@@ -446,14 +485,14 @@ pub fn format_item_summary(
 }
 
 fn push_line(out: &mut String, line: impl std::fmt::Display) {
-    if !out.is_empty() {
+    if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
     let _ = write!(out, "{line}");
 }
 
 fn write_labeled_id(out: &mut String, indent: &str, label: &str, item_id: u16, name: &str) {
-    if !out.is_empty() {
+    if !out.is_empty() && !out.ends_with('\n') {
         out.push('\n');
     }
     if name.is_empty() {
@@ -768,13 +807,7 @@ fn write_item_info(
     parent_item: Option<&D2Item>,
     char_level: Option<u32>,
 ) {
-    let ver = version.unwrap_or_else(|| {
-        if item.version.is_valid() {
-            item.version
-        } else {
-            SaveVersion::D2R_1X
-        }
-    });
+    let ver = version.unwrap_or_else(|| item.version.or_default_d2r());
     let item_resolver = resolver.for_version(ver);
 
     write_item_header(out, item, &item_resolver, indent);
@@ -824,6 +857,22 @@ fn write_item_info(
     }
 }
 
+/// Append detailed multi-line item information directly into `out` (with a trailing newline).
+pub fn write_item_info_to(
+    out: &mut String,
+    item: &D2Item,
+    resolver: &GameDataResolver<'_>,
+    indent: &str,
+    version: Option<SaveVersion>,
+    char_level: Option<u32>,
+) {
+    let start_len = out.len();
+    write_item_info(out, item, resolver, indent, version, None, char_level);
+    if out.len() > start_len {
+        out.push('\n');
+    }
+}
+
 /// Format detailed multi-line item information (including socketed items).
 #[must_use]
 pub fn format_item_info(
@@ -850,11 +899,7 @@ pub fn format_item_find(
         return None;
     }
     if summary {
-        let ver = if item.version.is_valid() {
-            item.version
-        } else {
-            SaveVersion::D2R_1X
-        };
+        let ver = item.version.or_default_d2r();
         Some(format!(
             "=== Item Summary ===\n- {}",
             format_item_summary(item, resolver, ver, true, None)

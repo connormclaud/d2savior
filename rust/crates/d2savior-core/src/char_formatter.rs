@@ -11,7 +11,7 @@ use crate::constants::{
 use crate::d2s_struct::{CharStatus, D2SStruct, HeaderVariant};
 use crate::enums::{EquipSlot, ItemLocation, SkillId};
 use crate::item::{CategorizedItems, D2Item};
-use crate::item_formatter::{format_item_info, format_item_summary, item_matches_pattern};
+use crate::item_formatter::{format_item_summary, item_matches_normalized, write_item_info_to};
 use crate::localized_data::LocTable;
 use crate::resolver::GameDataResolver;
 use crate::stats::{
@@ -113,9 +113,17 @@ fn format_skill_level(base_level: u8, effective_level: i32) -> String {
     }
 }
 
+fn equipped_slot(item: &D2Item) -> Option<EquipSlot> {
+    if item.location != ItemLocation::Equipped {
+        return None;
+    }
+    let slot = EquipSlot::from(item.position);
+    (!matches!(slot, EquipSlot::Unknown(_))).then_some(slot)
+}
+
 fn collect_character_skills<'a>(
     char_data: &D2SStruct,
-    resolver: &'a GameDataResolver<'a>,
+    resolver: &'a GameDataResolver<'_>,
     adv_stats: Option<&AdvancedStats>,
 ) -> Vec<(usize, &'a str, u8, i32)> {
     if !char_data.skills.is_valid() {
@@ -161,7 +169,7 @@ fn write_waypoints_section(
             let mut unlocked_in_act = 0usize;
             let mut missing = Vec::new();
             for &name in wp_names {
-                let b = wp_data.waypoints[global_idx / 8];
+                let b = wp_data.waypoints.get(global_idx / 8).copied().unwrap_or(0);
                 if (b & (1 << (global_idx % 8))) != 0 {
                     total_unlocked += 1;
                     unlocked_in_act += 1;
@@ -273,7 +281,10 @@ fn write_quests_section(out: &mut String, char_data: &D2SStruct, resolver: &Game
         );
 
         for (&(act_name, quest_defs), &words) in QUESTS_BY_ACT.iter().zip(act_words.iter()) {
-            let words_ordered: Vec<u16> = quest_defs.iter().map(|&(_, idx)| words[idx]).collect();
+            let words_ordered: Vec<u16> = quest_defs
+                .iter()
+                .map(|&(_, idx)| words.get(idx).copied().unwrap_or(0))
+                .collect();
             if words_ordered.iter().all(|&w| (w & 1) != 0) {
                 let boxes: Vec<&str> = vec!["[x]"; quest_defs.len()];
                 let _ = writeln!(out, "  {act_name}: {}", boxes.join(" "));
@@ -525,19 +536,10 @@ fn write_info_items_section(
         let items = &char_data.item_list.items;
         let _ = writeln!(out, "Total items: {}", items.len());
         let char_level = Some(u32::from(char_data.char_level()));
+        let version = char_data.version.or_default_d2r();
         for (i, item) in items.iter().enumerate() {
             let _ = writeln!(out, "--- Item {i} ---");
-            let _ = writeln!(
-                out,
-                "{}",
-                format_item_info(
-                    item,
-                    char_resolver,
-                    "  ",
-                    Some(char_data.version),
-                    char_level
-                )
-            );
+            write_item_info_to(out, item, char_resolver, "  ", Some(version), char_level);
         }
     }
 }
@@ -611,20 +613,11 @@ fn write_info_mercenary_section(
 
     if let Some(merc_items) = &char_data.mercenary.items {
         let merc_level = merc_stats.and_then(|ms| u32::try_from(ms.level).ok());
+        let version = char_data.version.or_default_d2r();
         let _ = writeln!(out, "Mercenary items: {}", merc_items.items.len());
         for (i, item) in merc_items.items.iter().enumerate() {
             let _ = writeln!(out, "--- Mercenary Item {i} ---");
-            let _ = writeln!(
-                out,
-                "{}",
-                format_item_info(
-                    item,
-                    char_resolver,
-                    "  ",
-                    Some(char_data.version),
-                    merc_level
-                )
-            );
+            write_item_info_to(out, item, char_resolver, "  ", Some(version), merc_level);
         }
     }
 }
@@ -632,7 +625,7 @@ fn write_info_mercenary_section(
 /// Format complete, detailed multi-section character information.
 #[must_use]
 pub fn format_char_info(char_data: &D2SStruct, resolver: &GameDataResolver<'_>) -> String {
-    let char_resolver = resolver.for_version(char_data.version);
+    let char_resolver = resolver.for_version(char_data.version.or_default_d2r());
     let diff = current_difficulty(char_data);
     let resist_penalty = difficulty_resist_penalty(char_data, Some(diff));
     let adv_stats = calculate_advanced_stats(char_data, resolver);
@@ -845,19 +838,13 @@ fn write_summary_mercenary_section(
         let merc_level = merc_stats.and_then(|ms| u32::try_from(ms.level).ok());
         let _ = writeln!(out, "Equipped:");
         for m_item in &merc_items.items {
-            let slot_prefix = if m_item.location == ItemLocation::Equipped {
-                let slot = EquipSlot::from(m_item.position);
-                if !matches!(slot, EquipSlot::Unknown(_)) {
-                    format!("{slot}: ")
-                } else {
-                    String::new()
-                }
-            } else {
-                String::new()
-            };
+            out.push_str("  - ");
+            if let Some(slot) = equipped_slot(m_item) {
+                let _ = write!(out, "{slot}: ");
+            }
             let _ = writeln!(
                 out,
-                "  - {slot_prefix}{}",
+                "{}",
                 format_item_summary(m_item, char_resolver, version, true, merc_level)
             );
         }
@@ -927,11 +914,7 @@ fn write_summary_stored_section(
 /// Format compact multi-section character summary.
 #[must_use]
 pub fn format_char_summary(char_data: &D2SStruct, resolver: &GameDataResolver<'_>) -> String {
-    let version = if char_data.version.is_valid() {
-        char_data.version
-    } else {
-        SaveVersion::D2R_1X
-    };
+    let version = char_data.version.or_default_d2r();
     let char_resolver = resolver.for_version(version);
     let diff = current_difficulty(char_data);
     let resist_penalty = difficulty_resist_penalty(char_data, Some(diff));
@@ -976,7 +959,7 @@ pub fn format_char_summary(char_data: &D2SStruct, resolver: &GameDataResolver<'_
     out.push('\n');
     write_summary_stored_section(&mut out, &cats, &char_resolver, version, char_level);
 
-    out.truncate(out.trim_end().len());
+    out.truncate(out.trim_end_matches('\n').len());
     out
 }
 
@@ -989,22 +972,27 @@ pub struct CharListRow {
     pub mode: String,
     pub last_played: String,
     pub sort_ts: u32,
-    pub file_path: String,
+}
+
+const fn u8_decimal_len(n: u8) -> usize {
+    if n >= 100 {
+        3
+    } else if n >= 10 {
+        2
+    } else {
+        1
+    }
 }
 
 fn push_padded_left(out: &mut String, s: &str, width: usize) {
     out.push_str(s);
     let pad = width.saturating_sub(s.chars().count());
-    for _ in 0..pad {
-        out.push(' ');
-    }
+    out.extend(std::iter::repeat_n(' ', pad));
 }
 
 fn push_padded_right(out: &mut String, s: &str, width: usize) {
     let pad = width.saturating_sub(s.chars().count());
-    for _ in 0..pad {
-        out.push(' ');
-    }
+    out.extend(std::iter::repeat_n(' ', pad));
     out.push_str(s);
 }
 
@@ -1030,7 +1018,7 @@ pub fn format_char_list(records: &[CharListRow]) -> String {
         .max(HEADERS[1].len());
     let col_level = records
         .iter()
-        .map(|r| r.level.to_string().len())
+        .map(|r| u8_decimal_len(r.level))
         .max()
         .unwrap_or(0)
         .max(HEADERS[2].len());
@@ -1082,7 +1070,7 @@ pub fn format_char_list(records: &[CharListRow]) -> String {
 
 struct CharFindMatches<'a> {
     equipped: Vec<(EquipSlot, &'a D2Item)>,
-    merc: Vec<(String, &'a D2Item)>,
+    merc: Vec<(Option<EquipSlot>, &'a D2Item)>,
     corpse: Vec<&'a D2Item>,
     stored: Vec<(&'static str, &'a D2Item)>,
 }
@@ -1098,7 +1086,7 @@ impl CharFindMatches<'_> {
 
 fn collect_char_find_matches<'a>(
     char_data: &'a D2SStruct,
-    pattern: &str,
+    norm_pattern: &str,
     char_resolver: &GameDataResolver<'_>,
 ) -> CharFindMatches<'a> {
     let cats = char_data.item_list.categorize();
@@ -1106,7 +1094,7 @@ fn collect_char_find_matches<'a>(
     let mut equipped = Vec::new();
     for slot in EquipSlot::ALL {
         if let Some(&it) = cats.equipped.get(&slot)
-            && item_matches_pattern(it, pattern, char_resolver)
+            && item_matches_normalized(it, norm_pattern, char_resolver)
         {
             equipped.push((slot, it));
         }
@@ -1121,7 +1109,7 @@ fn collect_char_find_matches<'a>(
         ("[Cursor]", &cats.cursor),
     ] {
         for &it in bucket {
-            if item_matches_pattern(it, pattern, char_resolver) {
+            if item_matches_normalized(it, norm_pattern, char_resolver) {
                 stored.push((label, it));
             }
         }
@@ -1133,18 +1121,8 @@ fn collect_char_find_matches<'a>(
         && let Some(merc_items) = &char_data.mercenary.items
     {
         for m_item in &merc_items.items {
-            if item_matches_pattern(m_item, pattern, char_resolver) {
-                let slot_str = if m_item.location == ItemLocation::Equipped {
-                    let slot = EquipSlot::from(m_item.position);
-                    if !matches!(slot, EquipSlot::Unknown(_)) {
-                        format!("{slot}: ")
-                    } else {
-                        String::new()
-                    }
-                } else {
-                    String::new()
-                };
-                merc.push((slot_str, m_item));
+            if item_matches_normalized(m_item, norm_pattern, char_resolver) {
+                merc.push((equipped_slot(m_item), m_item));
             }
         }
     }
@@ -1154,7 +1132,7 @@ fn collect_char_find_matches<'a>(
         && let Some(cd) = &char_data.corpse.corpse_data
     {
         for c_item in &cd.items.items {
-            if item_matches_pattern(c_item, pattern, char_resolver) {
+            if item_matches_normalized(c_item, norm_pattern, char_resolver) {
                 corpse.push(c_item);
             }
         }
@@ -1176,9 +1154,14 @@ pub fn format_char_find(
     resolver: &GameDataResolver<'_>,
     summary: bool,
 ) -> Option<String> {
-    let version = char_data.version;
+    let norm_pattern = pattern.trim().to_lowercase();
+    if norm_pattern.is_empty() {
+        return None;
+    }
+
+    let version = char_data.version.or_default_d2r();
     let char_resolver = resolver.for_version(version);
-    let matches = collect_char_find_matches(char_data, pattern, &char_resolver);
+    let matches = collect_char_find_matches(char_data, &norm_pattern, &char_resolver);
     if matches.is_empty() {
         return None;
     }
@@ -1222,10 +1205,14 @@ pub fn format_char_find(
         if !matches.merc.is_empty() {
             let _ = writeln!(out, "=== Mercenary ===");
             let _ = writeln!(out, "Equipped:");
-            for (slot_str, m_it) in &matches.merc {
+            for &(slot, m_it) in &matches.merc {
+                out.push_str("  - ");
+                if let Some(s) = slot {
+                    let _ = write!(out, "{s}: ");
+                }
                 let _ = writeln!(
                     out,
-                    "  - {slot_str}{}",
+                    "{}",
                     format_item_summary(m_it, &char_resolver, version, true, merc_level)
                 );
             }
@@ -1255,23 +1242,34 @@ pub fn format_char_find(
             let _ = writeln!(out, "=== Equipped Gear ===");
             for (slot, it) in &matches.equipped {
                 let _ = writeln!(out, "--- Equipped: {slot} ---");
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    format_item_info(it, &char_resolver, "  ", Some(version), char_level)
+                write_item_info_to(
+                    &mut out,
+                    it,
+                    &char_resolver,
+                    "  ",
+                    Some(version),
+                    char_level,
                 );
             }
         }
         if !matches.merc.is_empty() {
             let _ = writeln!(out, "=== Mercenary ===");
-            for (slot_str, m_it) in &matches.merc {
-                let trimmed = slot_str.trim_end_matches(": ");
-                let heading = if trimmed.is_empty() { "Item" } else { trimmed };
-                let _ = writeln!(out, "--- Mercenary: {heading} ---");
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    format_item_info(m_it, &char_resolver, "  ", Some(version), merc_level)
+            for &(slot, m_it) in &matches.merc {
+                match slot {
+                    Some(s) => {
+                        let _ = writeln!(out, "--- Mercenary: {s} ---");
+                    }
+                    None => {
+                        let _ = writeln!(out, "--- Mercenary: Item ---");
+                    }
+                }
+                write_item_info_to(
+                    &mut out,
+                    m_it,
+                    &char_resolver,
+                    "  ",
+                    Some(version),
+                    merc_level,
                 );
             }
         }
@@ -1279,10 +1277,13 @@ pub fn format_char_find(
             let _ = writeln!(out, "=== Corpse ===");
             for c_it in &matches.corpse {
                 let _ = writeln!(out, "--- Corpse Item ---");
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    format_item_info(c_it, &char_resolver, "  ", Some(version), char_level)
+                write_item_info_to(
+                    &mut out,
+                    c_it,
+                    &char_resolver,
+                    "  ",
+                    Some(version),
+                    char_level,
                 );
             }
         }
@@ -1290,16 +1291,19 @@ pub fn format_char_find(
             let _ = writeln!(out, "=== Inventory & Stash ===");
             for (label, it) in &matches.stored {
                 let _ = writeln!(out, "--- {label} ---");
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    format_item_info(it, &char_resolver, "  ", Some(version), char_level)
+                write_item_info_to(
+                    &mut out,
+                    it,
+                    &char_resolver,
+                    "  ",
+                    Some(version),
+                    char_level,
                 );
             }
         }
     }
 
-    out.truncate(out.trim_end().len());
+    out.truncate(out.trim_end_matches('\n').len());
     Some(out)
 }
 
@@ -1352,7 +1356,6 @@ mod tests {
             mode: format_char_status_summary(&sorc),
             last_played: format_timestamp(sorc.last_save_time()),
             sort_ts: sorc.last_save_time(),
-            file_path: "Sorc.d2s".to_owned(),
         }]);
         assert!(table.contains("NAME") && table.contains("LAST PLAYED"));
     }
