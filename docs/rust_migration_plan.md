@@ -55,7 +55,14 @@ rust/
 │   └── d2savior-cli/           # Native CLI binary (`d2savior-rs` during migration; `d2savior` at cutover)
 ```
 
-> **Alternative (zero-move start):** Keep the existing `rust/Cargo.toml` package as-is for `d2savior_rs` (PyO3) and make it a workspace member alongside `crates/d2savior-core`, `crates/d2savior-opt`, and `crates/d2savior-cli`. Move/rename only at cutover.
+### Architecture Decisions (Locked In)
+
+1. **Uniform workspace layout now:** Move existing `rust/src/` (+ `build.rs`) into `rust/crates/d2savior-engine/` in Phase 0.1 and update `Makefile` / `.github/workflows/ci.yml` paths accordingly.
+2. **Pure Rust end-state:** Target a pure Rust CLI (`d2savior`) + Rust library crates; drop Python and PyO3 completely at Phase 6 cutover.
+3. **Game data behind Cargo `embed-data` feature:**
+   - **Default (without `embed-data`):** 100% pure MIT binary that loads game data from `--data-dir` (or configured path / repo `d2savior/data/`). Safe for crates.io, distro packaging, or stripping Blizzard assets later.
+   - **With `--features embed-data`:** Embeds `d2savior/data/` for a standalone single-binary build, still overridable via `--data-dir`.
+   - `d2savior-core::loader` will abstract data access behind a clean `DataSource` trait so both modes share the exact same parsing code.
 
 ### Rust Crate Equivalents for Python Dependencies
 
@@ -65,7 +72,7 @@ rust/
 | `tomlkit` | `toml` (or `toml_edit` if preserving comments/formatting) |
 | `argparse` | `clap` (derive) |
 | `json` / `csv` | `serde`, `serde_json`, `csv` |
-| `d2savior/data/` (7.2 MB) | Read from repo path during migration; embed or bundle at cutover |
+| `d2savior/data/` (7.2 MB) | `DataSource` trait: disk (`--data-dir`) by default + optional `embed-data` feature |
 
 ---
 
@@ -75,7 +82,7 @@ Each bullet below is designed to be **1 small, self-contained commit** (or split
 
 ### Phase 0 — Workspace & Harness Setup
 
-- [ ] **0.1** Convert `rust/Cargo.toml` into a Cargo workspace (keeping `make build-rust` and `make test-rust` passing).
+- [ ] **0.1** Convert `rust/Cargo.toml` into a Cargo workspace, move existing `rust/src/` + `build.rs` into `rust/crates/d2savior-engine/`, and update `Makefile` and `.github/workflows/ci.yml` paths (keeping `make build-rust` and `make test-rust` passing).
 - [ ] **0.2** Scaffold empty `d2savior-core`, `d2savior-opt`, and `d2savior-cli` crates + `make test-rust-all` target.
 - [ ] **0.3** Add a small differential test script (e.g. `scripts/parity_check.py` or Make target) that runs Python `d2savior` and Rust `d2savior-rs` on the same fixture args and diffs stdout/exit codes.
 
@@ -178,10 +185,10 @@ Strictly linear dependency chain—port one stage per commit.
 
 Only after all 4 parity checkpoints pass:
 
-- [ ] **6.1** Decide data packaging (`include_dir!` / compressed embedded `d2savior/data/` vs runtime data dir lookup) and rename binary to `d2savior`.
+- [ ] **6.1** Wire optional `embed-data` Cargo feature (default off, `--data-dir` override always supported) and rename binary to `d2savior`.
 - [ ] **6.2** Port remaining integration/smoke tests to Rust integration tests (`tests/` in `d2savior-cli`).
-- [ ] **6.3** Update `.github/workflows/ci.yml` and `Makefile` to pure Cargo (`cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`).
-- [ ] **6.4** Remove PyO3 feature/dependency, `d2savior/*.py`, `pyproject.toml`, `uv.lock`, and Python test suite (or keep a thin PyO3 wheel if Python library support is still desired).
+- [ ] **6.3** Update `.github/workflows/ci.yml` and `Makefile` to pure Cargo (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`).
+- [ ] **6.4** Remove PyO3 feature/dependency, `d2savior/*.py`, `pyproject.toml`, `uv.lock`, and Python test suite.
 - [ ] **6.5** Update `README.md` with Rust build/install instructions.
 
 ---
