@@ -69,14 +69,35 @@ impl BuildScore {
     }
 
     #[inline]
-    fn ub_prefix3(primary: i32, secondary: i32, tertiary: i32) -> Self {
+    fn ub_prefix4(primary: i32, secondary: i32, tertiary: i32, tb0: i32) -> Self {
         Self {
             primary,
             secondary,
             tertiary,
-            tiebreakers: [i32::MAX; 7],
+            tiebreakers: [tb0, i32::MAX, i32::MAX, i32::MAX, i32::MAX, i32::MAX, i32::MAX],
             locality: i32::MAX,
         }
+    }
+}
+
+fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &ResolvedConstraints<'_>) -> i32 {
+    let eff_base_life = if c.character.is_respec() {
+        c.character.zero_vit_life + c.class.life_per_vit(max_inv_vit.max(0))
+    } else {
+        c.character.base_life
+    };
+    let vit_life = c.class.life_per_vit(ub_ch.vit);
+    let bo_able_life = eff_base_life + ub_ch.life;
+    if c.character.use_bo {
+        let bo_lvl = c.character.bo_base_bonus + ub_ch.all_skills;
+        let bo_pct = 32 + 3 * bo_lvl;
+        (bo_able_life as f64 * (1.0 + (bo_pct + ub_ch.pct_life) as f64 / 100.0)) as i32
+            + vit_life
+            + ub_ch.life_per_lvl
+    } else {
+        (bo_able_life as f64 * (1.0 + ub_ch.pct_life as f64 / 100.0)) as i32
+            + vit_life
+            + ub_ch.life_per_lvl
     }
 }
 
@@ -234,6 +255,7 @@ impl SearchMode {
         hand: Option<HandWeapon>,
         max_hand_ub_dps: i32,
         caps: (i32, i32, i32, i32),
+        max_inv_vit: i32,
         c: &ResolvedConstraints<'_>,
     ) -> BuildScore {
         let offense = c.offense;
@@ -256,7 +278,8 @@ impl SearchMode {
             };
             let res_base = res_base_ub(ub_ch, caps, c);
             let cbf_ub = i32::from(ub_ch.cbf > 0);
-            (off_ub, res_base, cbf_ub)
+            let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
+            (off_ub, res_base, cbf_ub, life_ub)
         };
         match self {
             SearchMode::Power => {
@@ -273,12 +296,12 @@ impl SearchMode {
                 ub_ch.primary_power_skills_for(offense, has_aura),
             ),
             SearchMode::Leveling => {
-                let (off_ub, res_base, cbf_ub) = level_ub();
-                BuildScore::ub_prefix3(off_ub, res_base, cbf_ub)
+                let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
+                BuildScore::ub_prefix4(off_ub, res_base, cbf_ub, life_ub)
             }
             SearchMode::LevelingRes => {
-                let (off_ub, res_base, cbf_ub) = level_ub();
-                BuildScore::ub_prefix3(res_base, off_ub, cbf_ub)
+                let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
+                BuildScore::ub_prefix4(res_base, off_ub, cbf_ub, life_ub)
             }
         }
     }

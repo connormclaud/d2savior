@@ -5,7 +5,8 @@ use super::dp::{
     sorted_ub_entries,
 };
 use super::greedy::{
-    charm_eff_life, charm_eff_mana, is_res_mode, shrink_charm_pool, shrink_sunder_pool,
+    charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
+    shrink_sunder_pool,
 };
 use crate::stats::Stats;
 use crate::types::{CharClass, CharmSpec, ResolvedConstraints, SearchMode};
@@ -36,7 +37,10 @@ impl<'a> CharmSolver<'a> {
             .map(|s| s.to_stats())
             .reduce(|acc, s| acc.max_each(s))
             .unwrap_or_default();
-        self.ub.add_to_stats(base)
+        let mut s = self.ub.add_to_stats(base);
+        s.life += charm_stat_ub(&self.pool, self.max_slots, |ch| ch.life);
+        s.vit += charm_stat_ub(&self.pool, self.max_slots, |ch| ch.vit);
+        s
     }
 
     pub(crate) fn new(raw_pool: &[&'a CharmSpec], c: ResolvedConstraints<'a>) -> Self {

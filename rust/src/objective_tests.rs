@@ -24,10 +24,11 @@ fn ub_prefix_ordering_matches_exact_prefix_comparison() {
     assert!(!(BuildScore::ub_prefix2(10, 20) < cutoff));
     assert!(!(BuildScore::ub_prefix2(10, 21) < cutoff));
 
-    // Prefix-3: (primary, secondary, tertiary) < (10, 20, 1) prunes; tie does not.
-    assert!(BuildScore::ub_prefix3(10, 20, 0) < cutoff);
-    assert!(!(BuildScore::ub_prefix3(10, 20, 1) < cutoff));
-    assert!(!(BuildScore::ub_prefix3(10, 20, 2) < cutoff));
+    // Prefix-4: (primary, secondary, tertiary, tb0) < (10, 20, 1, 999) prunes; tie does not.
+    assert!(BuildScore::ub_prefix4(10, 20, 0, i32::MAX) < cutoff);
+    assert!(BuildScore::ub_prefix4(10, 20, 1, 998) < cutoff);
+    assert!(!(BuildScore::ub_prefix4(10, 20, 1, 999) < cutoff));
+    assert!(!(BuildScore::ub_prefix4(10, 20, 2, 0) < cutoff));
 }
 
 #[test]
@@ -111,7 +112,14 @@ fn score_upper_bound_dominates_score_for_all_modes() {
                 0
             };
             for hand_opt in [Some(hw), None] {
-                let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand_dps, caps, &rc);
+                let ub = mode.score_upper_bound(
+                    ub_ch,
+                    hand_opt,
+                    max_hand_dps,
+                    caps,
+                    rc.character.respec_stat_budget.max(0),
+                    &rc,
+                );
                 assert!(
                     score <= ub,
                     "unsound UB for profile={prof} mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"

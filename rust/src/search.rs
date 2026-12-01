@@ -997,12 +997,17 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         ub_ch: Stats,
         hand: Option<HandWeapon>,
         caps: (i32, i32, i32, i32),
+        max_inv_vit: i32,
     ) -> bool {
         self.top_results.kth_cutoff().is_some_and(|cutoff| {
-            self.c
-                .mode
-                .score_upper_bound(ub_ch, hand, self.max_hand_ub_dps, caps, &self.c)
-                < cutoff
+            self.c.mode.score_upper_bound(
+                ub_ch,
+                hand,
+                self.max_hand_ub_dps,
+                caps,
+                max_inv_vit,
+                &self.c,
+            ) < cutoff
         })
     }
 
@@ -1043,6 +1048,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             return true;
         }
         let mut ub_ch_score = ub_ch;
+        let mut max_inv_vit = 0i32;
         if self.c.character.is_respec() {
             let min_inv_str = (reqs.0 - ub_ch.str_bonus).max(0);
             let mut min_inv_dex = (reqs.1 - ub_ch.dex_bonus).max(0);
@@ -1074,6 +1080,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             if min_inv_str + min_inv_dex > self.c.character.respec_stat_budget {
                 return true;
             }
+            max_inv_vit = self.c.character.respec_stat_budget - min_inv_str - min_inv_dex;
             let budget = self.c.character.respec_stat_budget;
             ub_ch_score.str_bonus = ub_ch
                 .str_bonus
@@ -1159,7 +1166,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 return true;
             }
         }
-        self.can_prune_by_score(ub_ch_score, hw_opt, caps_ub)
+        self.can_prune_by_score(ub_ch_score, hw_opt, caps_ub, max_inv_vit)
     }
 
     fn eval_ring_pairs(&mut self, cur: DfsNode) {
