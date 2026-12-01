@@ -318,6 +318,22 @@ pub enum EquipSlot {
 }
 
 impl EquipSlot {
+    /// All 12 canonical equipment slots in display order.
+    pub const ALL: [Self; 12] = [
+        Self::Helmet,
+        Self::Amulet,
+        Self::Armor,
+        Self::WeaponI,
+        Self::ShieldI,
+        Self::RingRight,
+        Self::RingLeft,
+        Self::Belt,
+        Self::Boots,
+        Self::Gloves,
+        Self::WeaponII,
+        Self::ShieldII,
+    ];
+
     /// Return the raw 4-bit equipped slot ID.
     #[must_use]
     pub const fn raw(self) -> u8 {

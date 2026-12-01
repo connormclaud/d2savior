@@ -2,6 +2,7 @@
 
 pub mod bit_io;
 pub mod bitstream_debug;
+pub mod char_formatter;
 pub mod constants;
 pub mod d2s_struct;
 pub mod ear;
