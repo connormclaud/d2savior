@@ -102,7 +102,7 @@ All files here have zero or minimal internal dependencies—ideal for warming up
 - [x] **1.8 (L1)** `d2savior/core/bit_io.py` (241 LOC) → `core::bit_io`
 - [x] **1.9 (L2)** `d2savior/core/ear.py` (51 LOC) → `core::ear`
 - [x] **1.10 (L2)** `d2savior/core/item_name.py` (61 LOC) → `core::item_name` + port `tests/test_name.py`
-- [ ] **1.11 (L2)** `d2savior/core/property_list.py` (248 LOC) → `core::property_list`
+- [x] **1.11 (L2)** `d2savior/core/property_list.py` (248 LOC) → `core::property_list`
 - [ ] **1.12 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 1 modules; address findings before Phase 2.
 
 ---

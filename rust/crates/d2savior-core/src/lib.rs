@@ -9,6 +9,7 @@ pub mod ibitstream;
 pub mod item_name;
 pub mod models;
 pub mod obitstream;
+pub mod property_list;
 pub mod versions;
 
 pub use ear::Ear;
@@ -18,4 +19,5 @@ pub use ibitstream::{BitStreamError, IBitStream};
 pub use item_name::{GoldQuantity, LongName};
 pub use models::{ItemCode, VersionData};
 pub use obitstream::OBitStream;
+pub use property_list::{ParsedProperty, PropertyList, RawProperty};
 pub use versions::SaveVersion;
