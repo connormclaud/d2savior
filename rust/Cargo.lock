@@ -160,6 +160,7 @@ dependencies = [
  "d2savior-core",
  "d2savior-engine",
  "thiserror",
+ "toml_edit",
 ]
 
 [[package]]

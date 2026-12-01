@@ -9,3 +9,4 @@ description = "Build optimizer orchestration, item extraction, presets, and repo
 d2savior-core = { path = "../d2savior-core" }
 engine = { package = "d2savior-engine", path = "../d2savior-engine", default-features = false }
 thiserror = "2"
+toml_edit = "0.22"
