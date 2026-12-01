@@ -5,3 +5,4 @@ pub mod leveling_probe;
 pub mod presets;
 pub mod respec;
 pub mod skill_tables;
+pub mod sorc;
