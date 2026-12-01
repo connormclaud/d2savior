@@ -63,20 +63,19 @@ impl<'a> CharmSolver<'a> {
         if total_ub < min_needed || total_ub == 0 {
             return total_ub;
         }
-        let per_res_ub: i32 = (0..4)
-            .map(|r| {
-                if rem_room[r] <= 0 {
-                    0
-                } else {
-                    rem_room[r].min(eval_sorted_ub(
-                        &self.non_dps.order_res[r],
-                        min_g_idx,
-                        rem_slots,
-                    ))
-                }
-            })
-            .sum();
-        if per_res_ub < min_needed || per_res_ub == 0 {
+        let mut active_axes = 0usize;
+        let mut per_res_ub = 0i32;
+        for (r, &room) in rem_room.iter().enumerate() {
+            if room > 0 {
+                active_axes += 1;
+                per_res_ub += room.min(eval_sorted_ub(
+                    &self.non_dps.order_res[r],
+                    min_g_idx,
+                    rem_slots,
+                ));
+            }
+        }
+        if per_res_ub < min_needed || per_res_ub == 0 || active_axes <= 1 {
             return per_res_ub;
         }
         scratch.clear();
@@ -105,16 +104,17 @@ impl<'a> CharmSolver<'a> {
                     size,
                     stats,
                 } => {
-                    let val = (0..4)
-                        .map(|r| stats.res[r].max(0).min(rem_room[r]))
-                        .sum::<i32>();
+                    let val = stats.res[0].max(0).min(rem_room[0])
+                        + stats.res[1].max(0).min(rem_room[1])
+                        + stats.res[2].max(0).min(rem_room[2])
+                        + stats.res[3].max(0).min(rem_room[3]);
                     if val > 0 {
                         scratch.push((val, *size, members.len() as i32));
                     }
                 }
             }
         }
-        scratch.sort_unstable_by(|a, b| (b.0 as i64 * a.1 as i64).cmp(&(a.0 as i64 * b.1 as i64)));
+        scratch.sort_unstable_by(|a, b| (b.0 * a.1).cmp(&(a.0 * b.1)));
         let mut rem = rem_slots;
         let mut joint_ub = 0;
         for &(val, sz, cnt) in scratch.iter() {
