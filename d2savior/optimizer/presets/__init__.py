@@ -19,6 +19,8 @@ VALID_CLASSES: frozenset[str] = frozenset(
     c.display_name.lower() for c in SUPPORTED_OPTIMIZER_CLASSES
 )
 VALID_STRATEGIES: frozenset[str] = frozenset({"leveling-probe"})
+VALID_DIFFICULTIES: frozenset[str] = frozenset({"normal", "nightmare", "hell"})
+VALID_TARGET_TYPES: frozenset[str] = frozenset({"boss", "champion", "trash"})
 
 _INT_CONSTRAINT_KEYS: tuple[str, ...] = (
     "min_fcr",
@@ -36,10 +38,17 @@ _INT_CONSTRAINT_KEYS: tuple[str, ...] = (
     "min_dps",
     "min_block",
 )
+_INT_ENV_KEYS: tuple[str, ...] = ("res_penalty",)
 _BOOL_CONSTRAINT_KEYS: tuple[str, ...] = ("allow_mf", "require_cbf", "ignore_pr")
-_META_KEYS: frozenset[str] = frozenset({"title", "class", "strategy", "extends", "presets", "mode"})
+_META_KEYS: frozenset[str] = frozenset(
+    {"title", "class", "strategy", "extends", "presets", "mode", "difficulty", "target_type"}
+)
 _ALLOWED_KEYS: frozenset[str] = (
-    _META_KEYS | frozenset(_INT_CONSTRAINT_KEYS) | frozenset(_BOOL_CONSTRAINT_KEYS) | VALID_CLASSES
+    _META_KEYS
+    | frozenset(_INT_CONSTRAINT_KEYS)
+    | frozenset(_INT_ENV_KEYS)
+    | frozenset(_BOOL_CONSTRAINT_KEYS)
+    | VALID_CLASSES
 )
 
 
@@ -136,6 +145,9 @@ class ResolvedPreset:
     min_mf: int = 0
     min_dps: int = 0
     min_block: int = 0
+    difficulty: str | None = None
+    target_type: str | None = None
+    res_penalty: int = 0
 
     def apply_overrides(self, overrides: ConstraintOverrides | None) -> ResolvedPreset:
         """Return a copy with any non-None override fields applied."""
@@ -315,6 +327,8 @@ def _validate_section(data: dict[str, Any], source_label: str) -> None:
         _parse_class_field(data["class"], source_label)
     _validate_enum_str(data, "mode", VALID_MODES, source_label)
     _validate_enum_str(data, "strategy", VALID_STRATEGIES, source_label)
+    _validate_enum_str(data, "difficulty", VALID_DIFFICULTIES, source_label)
+    _validate_enum_str(data, "target_type", VALID_TARGET_TYPES, source_label)
     if "title" in data and not isinstance(data["title"], str):
         raise ValueError(f"Invalid title in preset '{source_label}': expected string")
     for list_key in ("extends", "presets"):
@@ -327,7 +341,7 @@ def _validate_section(data: dict[str, Any], source_label: str) -> None:
     for key in _BOOL_CONSTRAINT_KEYS:
         if key in data and not isinstance(data[key], bool):
             raise ValueError(f"Invalid '{key}' in preset '{source_label}': expected boolean")
-    for key in _INT_CONSTRAINT_KEYS:
+    for key in (*_INT_CONSTRAINT_KEYS, *_INT_ENV_KEYS):
         if key in data and (isinstance(data[key], bool) or not isinstance(data[key], int)):
             raise ValueError(f"Invalid '{key}' in preset '{source_label}': expected integer")
 
@@ -405,6 +419,8 @@ def _dict_to_resolved(name: str, doc: dict[str, Any], class_name: str) -> Resolv
     mode = cast(SearchModeStr, mode_raw.lower() if isinstance(mode_raw, str) else default_mode)
     cls_parsed = _parse_class_field(doc.get("class"), name)
     strat_raw = doc.get("strategy")
+    diff_raw = doc.get("difficulty")
+    ttype_raw = doc.get("target_type")
     return ResolvedPreset(
         name=name,
         title=doc.get("title"),
@@ -428,6 +444,9 @@ def _dict_to_resolved(name: str, doc: dict[str, Any], class_name: str) -> Resolv
         min_mf=int(doc.get("min_mf", 0)),
         min_dps=int(doc.get("min_dps", 0)),
         min_block=int(doc.get("min_block", 0)),
+        difficulty=diff_raw.lower() if isinstance(diff_raw, str) else None,
+        target_type=ttype_raw.lower() if isinstance(ttype_raw, str) else None,
+        res_penalty=int(doc.get("res_penalty", 0)),
     )
 
 

@@ -1,0 +1,15 @@
+title = "Uber Tristram (Hell Boss, Max Block, CBF, CB>=50%, 75% Res)"
+class = "paladin"
+mode = "leveling"
+difficulty = "hell"
+target_type = "boss"
+allow_mf = true
+require_cbf = true
+min_block = 75
+min_fhr = 48
+min_cb = 50
+min_fr = 75
+min_lr = 75
+min_cr = 75
+min_pr = -100
+ignore_pr = true

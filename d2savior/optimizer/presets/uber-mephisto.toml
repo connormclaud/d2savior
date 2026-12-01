@@ -1,0 +1,5 @@
+title = "Uber Mephisto (Hell Boss, Conviction -125, Max Block, CBF, CB>=50%)"
+extends = ["uber"]
+res_penalty = -125
+min_fhr = 27
+min_pr = -225

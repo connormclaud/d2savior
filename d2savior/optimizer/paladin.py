@@ -279,6 +279,9 @@ def paladin_primary_skill_info(char_data: D2SStruct, spec: str) -> tuple[str | N
     return skill_name, base_lvl
 
 
+_DIFFICULTY_TO_IDX: frozendict[str, int] = frozendict({"normal": 0, "nightmare": 1, "hell": 2})
+
+
 def build_paladin_baseline(
     char_data: D2SStruct,
     *,
@@ -295,6 +298,8 @@ def build_paladin_baseline(
     right_skill: int | None = None,
     char_level_override: int | None = None,
     respec: RespecBudget | None = None,
+    difficulty: str | None = None,
+    res_penalty: int = 0,
 ) -> tuple[CharacterBaseline, int, str, str]:
     validate_paladin(char_data)
     resolved_target_type = _normalize_target_type(target_type)
@@ -316,10 +321,18 @@ def build_paladin_baseline(
         if eff_level_override is not None
         else max(1, char_data.player_stats.level or char_data.char_level)
     )
-    diff_idx = get_current_difficulty(char_data)
+    diff_idx = (
+        _DIFFICULTY_TO_IDX[difficulty.lower()]
+        if difficulty is not None
+        else get_current_difficulty(char_data)
+    )
     diff_name = DIFFICULTY_NAMES[diff_idx]
-    base_res = get_difficulty_resist_penalty(char_data, diff_idx) + compute_anya_resist_bonus(
-        char_data
+    if res_penalty != 0:
+        diff_name = f"{diff_name} (Res {res_penalty:+d})"
+    base_res = (
+        get_difficulty_resist_penalty(char_data, diff_idx)
+        + compute_anya_resist_bonus(char_data)
+        + res_penalty
     )
     base_max_fr, base_max_lr, base_max_cr = compute_paladin_passive_max_res(char_data)
     if bo_base_bonus is None:
@@ -493,6 +506,8 @@ def build_paladin_preset_constraints(
         right_skill=right_skill,
         char_level_override=char_level_override,
         respec=respec,
+        difficulty=preset.difficulty,
+        res_penalty=preset.res_penalty,
     )
     offense = paladin_offense_profile(
         resolved_spec, char_data, left_skill=left_skill, right_skill=right_skill

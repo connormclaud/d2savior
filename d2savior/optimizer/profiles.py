@@ -69,7 +69,7 @@ def _run_sorc_cli_optimize(
         resolver=resolver,
         keep_equipped=args.keep_gear,
         targets=args.targets,
-        target_type=args.target_type,
+        target_type=args.target_type or "champion",
         left_skill=left_skill,
         right_skill=right_skill,
         overrides=overrides,
@@ -111,8 +111,17 @@ def _run_paladin_cli_optimize(
         overrides=overrides,
         char_name=primary.get_char_name(),
     )
-    resist_penalty = get_difficulty_resist_penalty(primary)
+    diff_name_to_idx = {"normal": 0, "nightmare": 1, "hell": 2}
     for preset in resolved_presets:
+        eff_target_type = normalize_target_type(
+            args.target_type or preset.target_type or "champion"
+        )
+        eff_diff_idx = (
+            diff_name_to_idx[preset.difficulty]
+            if preset.difficulty is not None
+            else get_current_difficulty(primary)
+        )
+        resist_penalty = get_difficulty_resist_penalty(primary, eff_diff_idx) + preset.res_penalty
         if uses_paladin_leveling_probe(preset, overrides):
             title, options, resolved_spec, diff_name = optimize_paladin_leveling(
                 primary,
@@ -125,7 +134,7 @@ def _run_paladin_cli_optimize(
                 resolver=resolver,
                 keep_equipped=args.keep_gear,
                 targets=args.targets,
-                target_type=args.target_type,
+                target_type=eff_target_type,
                 left_skill=left_skill,
                 right_skill=right_skill,
                 overrides=preset.to_overrides(),
@@ -154,7 +163,7 @@ def _run_paladin_cli_optimize(
                 resolver=resolver,
                 keep_equipped=args.keep_gear,
                 targets=args.targets,
-                target_type=args.target_type,
+                target_type=eff_target_type,
                 left_skill=left_skill,
                 right_skill=right_skill,
                 respec=respec,

@@ -282,7 +282,7 @@ def _build_optimize_parser(
     parser.add_argument(
         "--target-type",
         choices=("boss", "champion", "trash"),
-        default="champion",
+        default=None,
         help=(
             "Target monster class for AR/CTH: champion (default; ITD disabled, gear -%% Def halved), "
             "boss (1.5x defense, ITD disabled, gear -%% Def halved), or trash (normal; full ITD/-%% Def)"
@@ -526,7 +526,7 @@ def cmd_optimize_socket(argv: list[str]) -> int:
             limit=args.limit,
             keep_equipped=args.keep_gear,
             targets=args.targets,
-            target_type=args.target_type,
+            target_type=args.target_type or "champion",
             left_skill=left_skill,
             right_skill=right_skill,
             overrides=active_overrides,

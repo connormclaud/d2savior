@@ -243,3 +243,78 @@ def test_min_block_preset_override_and_cli_flags(tmp_path: Path) -> None:
 
     args_max = parser.parse_args(["--max-block"])
     assert args_max.max_block is True
+
+
+def test_uber_and_uber_mephisto_presets(tmp_path: Path) -> None:
+    from d2savior.core.d2s_struct import CharSkills, D2SStruct, PlayerStats
+    from d2savior.optimizer.paladin import build_paladin_preset_constraints
+
+    uber, meph = resolve_build_expr("uber,uber-mephisto", CharClass.PALADIN, user_dir=tmp_path)
+    assert uber.mode == "leveling"
+    assert uber.difficulty == "hell"
+    assert uber.target_type == "boss"
+    assert uber.res_penalty == 0
+    assert uber.require_cbf is True
+    assert uber.min_block == 75
+    assert uber.min_cb == 50
+    assert uber.min_fhr == 48
+    assert (uber.min_fr, uber.min_lr, uber.min_cr, uber.min_pr, uber.ignore_pr) == (
+        75,
+        75,
+        75,
+        -100,
+        True,
+    )
+
+    assert meph.mode == "leveling"
+    assert meph.difficulty == "hell"
+    assert meph.target_type == "boss"
+    assert meph.res_penalty == -125
+    assert meph.require_cbf is True
+    assert meph.min_block == 75
+    assert meph.min_cb == 50
+    assert meph.min_fhr == 27
+    assert (meph.min_fr, meph.min_lr, meph.min_cr, meph.min_pr, meph.ignore_pr) == (
+        75,
+        75,
+        75,
+        -225,
+        True,
+    )
+
+    with pytest.raises(ValueError, match="only supported for Paladin"):
+        resolve_build_expr("uber", CharClass.SORCERESS, user_dir=tmp_path)
+
+    from d2savior.optimizer.native import HAS_NATIVE
+
+    if not HAS_NATIVE:
+        return
+
+    # Even on a Normal-difficulty Paladin save, uber/uber-mephisto evaluate against Hell (-100)
+    # and Hell + Conviction (-225) resist penalties.
+    pal = D2SStruct()
+    pal.version = 99
+    pal.char_flags = 0x20  # Expansion (Hell -100 res penalty)
+    pal.char_class = int(CharClass.PALADIN)
+    pal.char_level = 90
+    pal.player_stats = PlayerStats()
+    pal.player_stats.stat_values[0] = 100
+    pal.player_stats.stat_values[1] = 15
+    pal.player_stats.stat_values[2] = 100
+    pal.player_stats.stat_values[3] = 200
+    pal.player_stats.stat_values[12] = 90
+    pal.skills = CharSkills()
+    pal.skills.skill_levels = [0] * 30
+    _, c_uber, _, diff_uber = build_paladin_preset_constraints(
+        pal, uber, target_type="boss", bo_base_bonus=0
+    )
+    assert diff_uber == "Hell"
+    assert c_uber.character.base_hell_res == -100
+    assert c_uber.target.target_type == "boss"
+
+    _, c_meph, _, diff_meph = build_paladin_preset_constraints(
+        pal, meph, target_type="boss", bo_base_bonus=0
+    )
+    assert diff_meph == "Hell (Res -125)"
+    assert c_meph.character.base_hell_res == -225
+    assert c_meph.target.target_type == "boss"
