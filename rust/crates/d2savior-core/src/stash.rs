@@ -22,6 +22,10 @@ use crate::versions::SaveVersion;
 pub enum StashError {
     #[error("invalid stash tab magic: 0x{found:08X} (expected 0x{STASH_TAB_MAGIC:08X})")]
     InvalidMagic { found: u32 },
+    #[error("invalid stash tab size: {size} bytes (minimum {STASH_TAB_HEADER_SIZE})")]
+    InvalidTabSize { size: usize },
+    #[error("serialized stash tab exceeds maximum u16 size: {size} bytes")]
+    TabTooLarge { size: usize },
     #[error(transparent)]
     BitStream(#[from] BitStreamError),
     #[error(transparent)]
@@ -136,11 +140,7 @@ impl StashTab {
     }
 
     /// Deserialize a single [`StashTab`] from `bs`.
-    pub fn read(
-        bs: &mut IBitStream<'_>,
-        version_override: Option<SaveVersion>,
-        game_data: &GameData,
-    ) -> Result<Self, StashError> {
+    pub fn read(bs: &mut IBitStream<'_>, game_data: &GameData) -> Result<Self, StashError> {
         let start_pos = bs.bytes_pos();
 
         let magic = bs.read_u32()?;
@@ -152,6 +152,14 @@ impl StashTab {
         let item_format = SaveVersion::new(bs.read_u32()?);
         let gold = bs.read_u32()?;
         let tab_size = usize::from(bs.read_u16()?);
+        if tab_size < STASH_TAB_HEADER_SIZE {
+            return Err(StashError::InvalidTabSize { size: tab_size });
+        }
+        let end_pos = start_pos
+            .checked_add(tab_size)
+            .filter(|&end| end <= bs.as_bytes().len())
+            .ok_or(StashError::InvalidTabSize { size: tab_size })?;
+
         let season = bs.read_u16()?;
         let raw_tab_type = bs.read_u8()?;
         let reserved_slice = bs.read_bytes(43)?;
@@ -161,24 +169,20 @@ impl StashTab {
         let tab_type = if stash_format < 2 {
             StashTabType::Normal
         } else {
-            StashTabType::from(u32::from(raw_tab_type))
+            StashTabType::from(raw_tab_type)
         };
 
-        let item_version = version_override.unwrap_or(item_format);
-        let vd = game_data.for_version(item_version)?;
+        let vd = game_data.for_version(item_format)?;
 
         let body = if tab_type == StashTabType::Chronicle {
-            let body_size = tab_size.saturating_sub(STASH_TAB_HEADER_SIZE);
+            let body_size = tab_size - STASH_TAB_HEADER_SIZE;
             StashTabBody::Chronicle(bs.read_bytes(body_size)?.to_vec())
         } else {
-            let list = ItemList::read(bs, item_version, vd).unwrap_or_default();
+            let list = ItemList::read(bs, item_format, vd)?;
             StashTabBody::Items(list)
         };
 
-        let end_pos = start_pos.saturating_add(tab_size);
-        if end_pos <= bs.as_bytes().len() {
-            bs.seek_bytes(end_pos)?;
-        }
+        bs.seek_bytes(end_pos)?;
 
         Ok(Self {
             stash_format,
@@ -192,11 +196,7 @@ impl StashTab {
     }
 
     /// Serialize this [`StashTab`] into bytes with its 16-bit `tab_size` field patched at offset 16.
-    pub fn to_bytes(
-        &self,
-        version_override: Option<SaveVersion>,
-        game_data: &GameData,
-    ) -> Result<Vec<u8>, StashError> {
+    pub fn to_bytes(&self, game_data: &GameData) -> Result<Vec<u8>, StashError> {
         let mut bs = OBitStream::new();
         bs.write_u32(STASH_TAB_MAGIC);
         bs.write_u32(self.stash_format);
@@ -204,18 +204,18 @@ impl StashTab {
         bs.write_u32(self.gold);
         bs.write_u16(0); // patched below
         bs.write_u16(self.season);
-        bs.write_u8(self.tab_type.raw() as u8);
+        bs.write_u8(self.tab_type.raw());
         write_padded_bytes(&mut bs, 43, &self.reserved);
 
-        let item_version = version_override.unwrap_or(self.item_format);
-        let vd = game_data.for_version(item_version)?;
+        let vd = game_data.for_version(self.item_format)?;
         match &self.body {
             StashTabBody::Chronicle(raw) => bs.write_bytes(raw),
-            StashTabBody::Items(list) => list.write(&mut bs, item_version, vd)?,
+            StashTabBody::Items(list) => list.write(&mut bs, self.item_format, vd)?,
         }
 
         let mut bytes = bs.into_bytes();
-        let tab_size = u16::try_from(bytes.len()).unwrap_or(u16::MAX);
+        let tab_size = u16::try_from(bytes.len())
+            .map_err(|_| StashError::TabTooLarge { size: bytes.len() })?;
         bytes[16..18].copy_from_slice(&tab_size.to_le_bytes());
         Ok(bytes)
     }
@@ -233,10 +233,7 @@ impl SharedStash {
         let mut bs = IBitStream::new(bytes);
         let mut tabs = Vec::new();
         while bs.remaining() >= STASH_TAB_HEADER_SIZE * 8 {
-            match StashTab::read(&mut bs, None, game_data) {
-                Ok(tab) => tabs.push(tab),
-                Err(_) => break,
-            }
+            tabs.push(StashTab::read(&mut bs, game_data)?);
         }
         Ok(Self { tabs })
     }
@@ -245,7 +242,7 @@ impl SharedStash {
     pub fn to_bytes(&self, game_data: &GameData) -> Result<Vec<u8>, StashError> {
         let mut out = Vec::new();
         for tab in &self.tabs {
-            out.extend_from_slice(&tab.to_bytes(None, game_data)?);
+            out.extend_from_slice(&tab.to_bytes(game_data)?);
         }
         Ok(out)
     }
@@ -288,5 +285,15 @@ mod tests {
             reserialized, raw,
             "ModernSharedStashSoftCoreV2.d2i must round-trip byte-for-byte"
         );
+    }
+
+    #[test]
+    fn corrupt_zero_tab_size_returns_error_instead_of_looping() {
+        let root = repo_root();
+        let gd = GameData::load_from_dir(root.join("d2savior/data")).unwrap();
+        let mut corrupt = vec![0u8; STASH_TAB_HEADER_SIZE];
+        corrupt[0..4].copy_from_slice(&STASH_TAB_MAGIC.to_le_bytes());
+        let err = SharedStash::from_bytes(&corrupt, &gd).unwrap_err();
+        assert!(matches!(err, StashError::InvalidTabSize { size: 0 }));
     }
 }

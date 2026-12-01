@@ -17,9 +17,20 @@ use crate::models::VersionData;
 use crate::obitstream::OBitStream;
 use crate::versions::SaveVersion;
 
+/// Standard `.d2s` file header magic (`0xAA55AA55`).
+pub const D2S_MAGIC: u32 = 0xAA55_AA55;
+/// Quest section magic (`"Woo!"`).
+pub const QUEST_INFO_MAGIC: u32 = 0x216F_6F57;
+/// Waypoints section magic (`"WS"`).
+pub const WAYPOINTS_MAGIC: u16 = 0x5357;
+/// Character skills section magic (`"if"`).
+pub const CHAR_SKILLS_MAGIC: u16 = 0x6669;
+
 /// Errors returned while parsing or serializing `.d2s` character save files.
 #[derive(Debug, Error)]
 pub enum SaveError {
+    #[error("invalid .d2s file magic: 0x{found:08X} (expected 0x{D2S_MAGIC:08X})")]
+    InvalidMagic { found: u32 },
     #[error(transparent)]
     BitStream(#[from] BitStreamError),
     #[error(transparent)]
@@ -155,6 +166,11 @@ pub struct QuestInfo {
 }
 
 impl QuestInfo {
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.magic == QUEST_INFO_MAGIC
+    }
+
     fn read(bs: &mut IBitStream<'_>) -> Result<Self, BitStreamError> {
         let magic = bs.read_u32()?;
         let acts = bs.read_u32()?;
@@ -223,6 +239,11 @@ pub struct Waypoints {
 }
 
 impl Waypoints {
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.magic == WAYPOINTS_MAGIC
+    }
+
     fn read(bs: &mut IBitStream<'_>) -> Result<Self, BitStreamError> {
         let magic = bs.read_u16()?;
         let unknown = bs.read_u32()?;
@@ -368,6 +389,11 @@ pub struct CharSkills {
 }
 
 impl CharSkills {
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.magic == CHAR_SKILLS_MAGIC
+    }
+
     fn read(bs: &mut IBitStream<'_>) -> Result<Self, BitStreamError> {
         let magic = bs.read_u16()?;
         let mut skill_levels = [0u8; 30];
@@ -411,11 +437,7 @@ impl Corpse {
         let count = bs.read_u16()?;
         if magic != ITEM_LIST_MAGIC {
             bs.seek_back_bytes(4)?;
-            return Ok(Self {
-                magic,
-                count,
-                corpse_data: None,
-            });
+            return Ok(Self::default());
         }
         let corpse_data = if count > 0 {
             let raw = bs.read_bytes(12)?;
@@ -439,6 +461,9 @@ impl Corpse {
         version: SaveVersion,
         data: &VersionData,
     ) -> Result<(), BitStreamError> {
+        if self.magic != ITEM_LIST_MAGIC {
+            return Ok(());
+        }
         bs.write_u16(self.magic);
         bs.write_u16(self.count);
         if let Some(cd) = &self.corpse_data {
@@ -471,7 +496,7 @@ impl Mercenary {
         let magic = bs.read_u16()?;
         if magic != MERCENARY_MAGIC {
             bs.seek_back_bytes(2)?;
-            return Ok(Self { magic, items: None });
+            return Ok(Self::default());
         }
         let items = if has_mercenary {
             Some(ItemList::read(bs, version, data)?)
@@ -488,6 +513,9 @@ impl Mercenary {
         version: SaveVersion,
         data: &VersionData,
     ) -> Result<(), BitStreamError> {
+        if self.magic != MERCENARY_MAGIC {
+            return Ok(());
+        }
         bs.write_u16(self.magic);
         if has_mercenary && let Some(items) = &self.items {
             items.write(bs, version, data)?;
@@ -514,11 +542,7 @@ impl Golem {
         let has_golem = bs.read_u8()?;
         if magic != GOLEM_MAGIC_1 && magic != GOLEM_MAGIC_2 {
             bs.seek_back_bytes(3)?;
-            return Ok(Self {
-                magic,
-                has_golem,
-                item: None,
-            });
+            return Ok(Self::default());
         }
         let item = if has_golem != 0 {
             Some(Box::new(D2Item::read(bs, version, false, data)?))
@@ -538,6 +562,9 @@ impl Golem {
         version: SaveVersion,
         data: &VersionData,
     ) -> Result<(), BitStreamError> {
+        if self.magic != GOLEM_MAGIC_1 && self.magic != GOLEM_MAGIC_2 {
+            return Ok(());
+        }
         bs.write_u16(self.magic);
         bs.write_u8(self.has_golem);
         if self.has_golem != 0
@@ -727,6 +754,9 @@ impl D2SStruct {
     /// Deserialize a `.d2s` character save from an [`IBitStream`].
     pub fn read(bs: &mut IBitStream<'_>, game_data: &GameData) -> Result<Self, SaveError> {
         let magic = bs.read_u32()?;
+        if magic != D2S_MAGIC {
+            return Err(SaveError::InvalidMagic { found: magic });
+        }
         let version = SaveVersion::new(bs.read_u32()?);
         let size = bs.read_u32()?;
         let crc = bs.read_u32()?;
@@ -864,7 +894,8 @@ impl D2SStruct {
 
     /// Serialize this [`D2SStruct`] back to `.d2s` bytes (preserving stored size/CRC fields).
     pub fn to_bytes(&self, game_data: &GameData) -> Result<Vec<u8>, SaveError> {
-        let mut bs = OBitStream::with_capacity(self.size as usize);
+        let cap = (self.size as usize).min(1024 * 1024);
+        let mut bs = OBitStream::with_capacity(cap);
         self.write(&mut bs, game_data)?;
         Ok(bs.into_bytes())
     }
@@ -1000,7 +1031,7 @@ impl D2SStruct {
     }
 
     #[must_use]
-    pub fn char_name(&self) -> String {
+    pub fn char_name(&self) -> Cow<'_, str> {
         let raw: &[u8] = match &self.header {
             HeaderVariant::V69(h) => h.preview_data.get(0x7C..0x7C + 96).unwrap_or(&[]),
             HeaderVariant::Common(h) => {
@@ -1014,18 +1045,24 @@ impl D2SStruct {
         let end = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
         let slice = &raw[..end];
         if self.version.is_ptr24_and_above() {
-            String::from_utf8_lossy(slice).into_owned()
+            String::from_utf8_lossy(slice)
+        } else if let Ok(s) = std::str::from_utf8(slice)
+            && s.is_ascii()
+        {
+            Cow::Borrowed(s)
         } else {
-            slice
-                .iter()
-                .map(|&b| {
-                    if b.is_ascii() {
-                        char::from(b)
-                    } else {
-                        '\u{FFFD}'
-                    }
-                })
-                .collect()
+            Cow::Owned(
+                slice
+                    .iter()
+                    .map(|&b| {
+                        if b.is_ascii() {
+                            char::from(b)
+                        } else {
+                            '\u{FFFD}'
+                        }
+                    })
+                    .collect(),
+            )
         }
     }
 

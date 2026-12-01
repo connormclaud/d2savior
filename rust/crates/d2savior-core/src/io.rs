@@ -66,9 +66,15 @@ pub fn load_d2i(
     })?;
 
     if bytes.starts_with(b"JM") {
+        let item_ver = bytes
+            .get(2..6)
+            .and_then(|s| <[u8; 4]>::try_from(s).ok())
+            .map(|b| SaveVersion::new(u32::from_le_bytes(b)))
+            .filter(|v| v.is_valid())
+            .unwrap_or(SaveVersion::D2R_1X);
         let mut bs = IBitStream::new(&bytes);
-        let vd = game_data.for_version(SaveVersion::D2R_1X)?;
-        let item = D2Item::read(&mut bs, SaveVersion::D2R_1X, true, vd)?;
+        let vd = game_data.for_version(item_ver)?;
+        let item = D2Item::read(&mut bs, item_ver, true, vd)?;
         return Ok((D2iContent::Item(Box::new(item)), bytes));
     }
 

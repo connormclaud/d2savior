@@ -22,12 +22,12 @@ pub enum StashTabType {
     Normal,
     Advanced,
     Chronicle,
-    Unknown(u32),
+    Unknown(u8),
 }
 
 impl StashTabType {
     #[must_use]
-    pub const fn raw(self) -> u32 {
+    pub const fn raw(self) -> u8 {
         match self {
             Self::Normal => 0,
             Self::Advanced => 1,
@@ -37,8 +37,8 @@ impl StashTabType {
     }
 }
 
-impl From<u32> for StashTabType {
-    fn from(raw: u32) -> Self {
+impl From<u8> for StashTabType {
+    fn from(raw: u8) -> Self {
         match raw {
             0 => Self::Normal,
             1 => Self::Advanced,
@@ -48,7 +48,7 @@ impl From<u32> for StashTabType {
     }
 }
 
-impl From<StashTabType> for u32 {
+impl From<StashTabType> for u8 {
     fn from(tab_type: StashTabType) -> Self {
         tab_type.raw()
     }

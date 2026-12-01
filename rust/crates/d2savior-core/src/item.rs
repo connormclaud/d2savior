@@ -582,7 +582,6 @@ pub struct ItemInfo {
     pub stash_stack_size: Option<u8>,
     pub quest_difficulty: i64,
     pub type_specific_info: Option<TypeSpecificInfo>,
-    pub pad: u64,
 }
 
 impl ItemInfo {
@@ -803,7 +802,7 @@ impl D2Item {
             version
         };
 
-        if version.is_d2r() {
+        if item_version_hdr.is_d2r() {
             Self::read_d2r(bs, item_version_hdr, data)
         } else {
             Self::read_classic(bs, item_version_hdr, data)
@@ -828,8 +827,8 @@ impl D2Item {
             bs.write_u16(ITEM_LIST_MAGIC);
             bs.write_u32(out_ver.raw());
         }
-        if version.is_d2r() {
-            self.write_d2r(bs, version, data)
+        if out_ver.is_d2r() {
+            self.write_d2r(bs, out_ver, data)
         } else {
             self.write_classic(bs, out_ver, data)
         }
@@ -875,7 +874,6 @@ impl D2Item {
                 stash_stack_size: None,
                 quest_difficulty: 0,
                 type_specific_info: None,
-                pad: 0,
             };
 
             if flags.contains(ItemFlags::SIMPLE) {
@@ -940,7 +938,7 @@ impl D2Item {
         }
 
         match &self.payload {
-            ItemPayload::Ear(ear) => ear.write(bs, self.version)?,
+            ItemPayload::Ear(ear) => ear.write(bs, version)?,
             ItemPayload::Item(info) => {
                 HuffmanCodec::global().write_item_code(bs, info.code)?;
                 let meta = data.get_item_meta(info.code);
@@ -961,9 +959,9 @@ impl D2Item {
         }
 
         bs.align_byte();
-        let gem_magic = self.version <= SaveVersion::LOD;
+        let gem_magic = version <= SaveVersion::LOD;
         for gem in &self.gem_items {
-            gem.write(bs, self.version, gem_magic, data)?;
+            gem.write(bs, version, gem_magic, data)?;
         }
         Ok(())
     }
@@ -1046,7 +1044,6 @@ impl D2Item {
                 stash_stack_size: None,
                 quest_difficulty: 0,
                 type_specific_info,
-                pad: 0,
             }))
         };
 
@@ -1212,8 +1209,12 @@ fn read_compact_d2r(
             && qd_stat.save_bits > 0
         {
             let raw = bs.read_bits(usize::from(qd_stat.save_bits))?.cast_signed();
-            info.quest_difficulty =
-                raw.wrapping_sub(i64::from(qd_stat.save_add)) << qd_stat.val_shift;
+            let diff = raw.wrapping_sub(i64::from(qd_stat.save_add));
+            info.quest_difficulty = if qd_stat.val_shift >= 64 {
+                0
+            } else {
+                diff.wrapping_shl(u32::from(qd_stat.val_shift))
+            };
         }
     }
     info.realm_data = read_optional_realm_data(bs, version)?;
@@ -1235,8 +1236,12 @@ fn write_compact_d2r(
             && let Some(qd_stat) = data.get_stat(StatId(356))
             && qd_stat.save_bits > 0
         {
-            let raw = (info.quest_difficulty >> qd_stat.val_shift)
-                .wrapping_add(i64::from(qd_stat.save_add));
+            let shifted = if qd_stat.val_shift >= 64 {
+                0
+            } else {
+                info.quest_difficulty >> u32::from(qd_stat.val_shift)
+            };
+            let raw = shifted.wrapping_add(i64::from(qd_stat.save_add));
             bs.write_bits(usize::from(qd_stat.save_bits), raw.cast_unsigned())?;
         }
     }
@@ -1458,6 +1463,7 @@ impl ItemList {
                 Ok(item) => items.push(item),
                 Err(_) => {
                     let _ = bs.seek_bits(start_offset);
+                    break;
                 }
             }
         }
@@ -1529,7 +1535,6 @@ mod tests {
                 stash_stack_size: Some(5),
                 quest_difficulty: 0,
                 type_specific_info: None,
-                pad: 0,
             })),
             chronicle: None,
             gem_items: Vec::new(),
