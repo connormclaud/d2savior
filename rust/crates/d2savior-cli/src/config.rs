@@ -17,6 +17,7 @@ pub fn get_config_path() -> PathBuf {
 }
 
 /// Return the platform-specific directory for user preset TOML files.
+#[allow(dead_code)] // Used by optimizer presets in Phase 4/5.
 #[must_use]
 pub fn get_presets_dir() -> PathBuf {
     get_config_path()

@@ -162,7 +162,7 @@ impl fmt::Display for StoredIn {
             Self::Cube => f.write_str("CUBE"),
             Self::Stash => f.write_str("STASH"),
             Self::Belt => f.write_str("BELT"),
-            Self::Unknown(v) => write!(f, "Unknown({v})"),
+            Self::Unknown(v) => write!(f, "Unknown({})", *v as i8),
         }
     }
 }

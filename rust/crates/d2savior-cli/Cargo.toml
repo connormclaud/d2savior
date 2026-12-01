@@ -9,7 +9,13 @@ description = "Native CLI binary for d2savior"
 name = "d2savior-rs"
 path = "src/main.rs"
 
+[features]
+default = []
+embed-data = ["d2savior-core/embed-data"]
+
 [dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
 d2savior-core = { path = "../d2savior-core" }
 directories = "6"
 toml_edit = "0.22"
