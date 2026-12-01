@@ -2,6 +2,7 @@
 
 pub mod bit_io;
 pub mod bitstream_debug;
+pub mod ear;
 pub mod enums;
 pub mod huffman;
 pub mod ibitstream;
@@ -9,6 +10,7 @@ pub mod models;
 pub mod obitstream;
 pub mod versions;
 
+pub use ear::Ear;
 pub use enums::{CharClass, EquipSlot, ItemLocation, ItemQuality, SkillId, StatId, StoredIn};
 pub use huffman::{HuffmanCode, HuffmanCodec};
 pub use ibitstream::{BitStreamError, IBitStream};
