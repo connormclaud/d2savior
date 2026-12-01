@@ -1514,7 +1514,7 @@ mod tests {
     #[test]
     fn simple_and_extended_d2r_item_roundtrip() {
         let gd = GameData::load_from_dir(repo_data_dir()).unwrap();
-        let vd = gd.for_version(SaveVersion::D2R_3X).unwrap();
+        let vd = gd.for_version(SaveVersion::D2R_3X);
 
         let simple = D2Item {
             version: SaveVersion::D2R_3X,

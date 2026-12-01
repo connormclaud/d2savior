@@ -128,7 +128,7 @@ Untangles the Layer 3 cycle in dependency order and reaches full `.d2s` / `.d2i`
 - [x] **2.8 (L4)** `d2savior/core/d2s_struct.py` (760 LOC) → `core::d2s_struct` (split into 2 commits: header/quests/waypoints/stats/skills + merc/golem/items/checksum/serialize) + port `tests/test_d2s_struct.py`, `tests/test_d2s_0x69.py`, `tests/test_char_serialization.py`
 - [x] **2.9 (L5)** `d2savior/core/io.py` (54 LOC) → `core::io`
 - [x] **2.10 (L5)** `d2savior/core/stats.py` (938 LOC) → `core::stats` + port `tests/test_stats.py`
-- [ ] **2.11 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 2 modules; address findings before Phase 3.
+- [x] **2.11 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 2 modules; address findings before Phase 3.
 
 > **Parity Checkpoint 1 (Binary Round-Trip):**
 > Parse and re-serialize every `.d2s` and `.d2i` fixture in `tests/fixtures/` (`Sorc.d2s`, `sork.d2s`, `mule_unique.d2s`, `ModernSharedStashSoftCoreV2.d2i`, `paladin_snapshot/*`) in Rust and assert byte-for-byte identity with input files.

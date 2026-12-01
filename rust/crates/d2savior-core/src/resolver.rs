@@ -48,7 +48,8 @@ impl GameDataContext {
     }
 
     /// Borrow a [`GameDataResolver`] pinned to `version`.
-    pub fn resolver(&self, version: SaveVersion) -> Result<GameDataResolver<'_>, DataError> {
+    #[must_use]
+    pub const fn resolver(&self, version: SaveVersion) -> GameDataResolver<'_> {
         GameDataResolver::new(&self.game_data, self.loc.as_ref(), version)
     }
 }
@@ -64,24 +65,26 @@ pub struct GameDataResolver<'a> {
 
 impl<'a> GameDataResolver<'a> {
     /// Construct a resolver for `version` borrowing `game_data` and optional `loc`.
-    pub fn new(
+    #[must_use]
+    pub const fn new(
         game_data: &'a GameData,
         loc: Option<&'a LocalizedData>,
         version: SaveVersion,
-    ) -> Result<Self, DataError> {
-        let data = game_data.for_version(version)?;
-        Ok(Self {
+    ) -> Self {
+        let data = game_data.for_version(version);
+        Self {
             game_data,
             data,
             loc,
             version,
-        })
+        }
     }
 
     /// Return a resolver view for another `version` sharing the same underlying tables.
-    pub fn for_version(self, version: SaveVersion) -> Result<Self, DataError> {
-        if self.version == version {
-            return Ok(self);
+    #[must_use]
+    pub const fn for_version(self, version: SaveVersion) -> Self {
+        if self.version.raw() == version.raw() {
+            return self;
         }
         Self::new(self.game_data, self.loc, version)
     }
@@ -208,7 +211,7 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
-    pub fn get_item_modifier<'b>(&'a self, key: &'b str) -> &'b str
+    pub fn get_item_modifier<'b>(&self, key: &'b str) -> &'b str
     where
         'a: 'b,
     {
@@ -586,11 +589,7 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
-    pub fn get_localized_item_name<'b>(
-        &'a self,
-        code_or_name: &'b str,
-        fallback: &'b str,
-    ) -> &'b str
+    pub fn get_localized_item_name<'b>(&self, code_or_name: &'b str, fallback: &'b str) -> &'b str
     where
         'a: 'b,
     {
@@ -656,24 +655,24 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
-    pub fn get_localized_runeword_name(&self, runeword_id: u16) -> Cow<'a, str> {
+    pub fn get_localized_runeword_name(&self, runeword_id: u16) -> &'a str {
         let Some(info) = self.get_runeword(runeword_id) else {
-            return Cow::Borrowed("");
+            return "";
         };
         if let Some(loc) = self.loc {
             let by_name = loc.get_rune_name(&info.name);
             if !by_name.is_empty() && by_name != info.name {
-                return Cow::Borrowed(by_name);
+                return by_name;
             }
             let key = format!("Runeword{runeword_id}");
             if let Some(by_key) = loc.get(LocTable::ItemRunes, &key) {
                 let cleaned = crate::localized_data::clean_d2_text(by_key);
                 if !cleaned.is_empty() && cleaned != key {
-                    return Cow::Borrowed(cleaned);
+                    return cleaned;
                 }
             }
         }
-        Cow::Borrowed(&info.name)
+        &info.name
     }
 
     #[must_use]
@@ -733,25 +732,25 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
-    pub fn get_localized_quality_name<'b>(&'a self, quality_name: &'b str) -> Cow<'b, str>
+    pub fn get_localized_quality_name<'b>(&self, quality_name: &'b str) -> &'b str
     where
         'a: 'b,
     {
         let Some(loc) = self.loc else {
-            return Cow::Borrowed(quality_name);
+            return quality_name;
         };
         if loc.lang() == "enUS" {
-            return Cow::Borrowed(quality_name);
+            return quality_name;
         }
         let name = loc.get_item_nameaffix(quality_name);
         if !name.is_empty() && name != quality_name {
-            return Cow::Borrowed(name);
+            return name;
         }
         let ui_key = format!("LootFilter{quality_name}Rarity");
         if let Some(raw) = loc.get(LocTable::Ui, &ui_key) {
             let cleaned = crate::localized_data::clean_d2_text(raw);
             if !cleaned.is_empty() {
-                return Cow::Borrowed(cleaned);
+                return cleaned;
             }
         }
         let fallback = match (loc.lang(), quality_name) {
@@ -761,11 +760,11 @@ impl<'a> GameDataResolver<'a> {
             ("zhCN" | "zhTW", "Rare") => Some("稀有"),
             _ => None,
         };
-        Cow::Borrowed(fallback.unwrap_or(quality_name))
+        fallback.unwrap_or(quality_name)
     }
 
     #[must_use]
-    pub fn get_localized_gem_type_name<'b>(&'a self, gem_type: &'b str) -> &'b str
+    pub fn get_localized_gem_type_name<'b>(&self, gem_type: &'b str) -> &'b str
     where
         'a: 'b,
     {
@@ -784,7 +783,7 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
-    pub fn get_localized_rune_short_name<'b>(&'a self, code_str: &'b str) -> &'b str
+    pub fn get_localized_rune_short_name<'b>(&self, code_str: &'b str) -> &'b str
     where
         'a: 'b,
     {
@@ -948,7 +947,7 @@ mod tests {
     #[test]
     fn resolver_lookups_sockets_and_set_bonuses() {
         let ctx = GameDataContext::load_from_dir(repo_data_dir(), "enUS").unwrap();
-        let resolver = ctx.resolver(SaveVersion::D2R_3X).unwrap();
+        let resolver = ctx.resolver(SaveVersion::D2R_3X);
 
         assert_eq!(resolver.get_localized_item_name("uap", ""), "Shako");
         assert_eq!(resolver.get_localized_rune_short_name("r01"), "El");
@@ -967,7 +966,7 @@ mod tests {
         assert!(!active_2.is_empty());
 
         // Switching version view is zero-cost and keeps localization.
-        let r63 = resolver.for_version(SaveVersion::D2R_1X).unwrap();
+        let r63 = resolver.for_version(SaveVersion::D2R_1X);
         assert_eq!(r63.version(), SaveVersion::D2R_1X);
         assert_eq!(r63.get_localized_item_name("uap", ""), "Shako");
     }

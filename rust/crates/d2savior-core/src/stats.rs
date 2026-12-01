@@ -24,6 +24,18 @@ pub enum SummaryPropKey {
     Indexed(StatId, usize),
 }
 
+impl SummaryPropKey {
+    #[must_use]
+    pub const fn stat_id(self) -> StatId {
+        match self {
+            Self::Simple(id)
+            | Self::Param1(id, _)
+            | Self::Param2(id, _, _)
+            | Self::Indexed(id, _) => id,
+        }
+    }
+}
+
 /// Four-element resistance vector (Fire, Cold, Lightning, Poison).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResistanceStats {
@@ -162,7 +174,9 @@ impl AdvancedStats {
             bonus += self.skill_tab_bonuses.get(&tab).copied().unwrap_or(0);
         }
         let class_idx = usize::from(char_class.raw());
-        if let Some(&base) = CLASS_SKILL_BASES.get(class_idx) {
+        if skill_offset < 30
+            && let Some(&base) = CLASS_SKILL_BASES.get(class_idx)
+        {
             let skill_id = SkillId(base + skill_offset as u16);
             bonus += self
                 .single_skill_bonuses
@@ -225,7 +239,7 @@ fn apply_resist_stat(
 }
 
 fn difficulty_from_quests(char_data: &D2SStruct) -> Option<Difficulty> {
-    if char_data.quests.magic != 0x216F_6F57 {
+    if !char_data.quests.is_valid() {
         return None;
     }
     for (idx, diff) in [(2, Difficulty::Hell), (1, Difficulty::Nightmare)] {
@@ -246,7 +260,7 @@ fn difficulty_from_quests(char_data: &D2SStruct) -> Option<Difficulty> {
 }
 
 fn difficulty_from_waypoints(char_data: &D2SStruct) -> Option<Difficulty> {
-    if char_data.waypoints.magic != 0x5357 {
+    if !char_data.waypoints.is_valid() {
         return None;
     }
     for (idx, diff) in [(2, Difficulty::Hell), (1, Difficulty::Nightmare)] {
@@ -352,16 +366,24 @@ pub fn collect_item_properties(
     let Some(tp) = item.type_specific_info() else {
         return Vec::new();
     };
-    let mut sources: Vec<Vec<ParsedProperty>> = Vec::new();
-    sources.push(
+    let mut out = Vec::new();
+    let mut push_source = |props: Vec<ParsedProperty>| {
+        if normalize_damage {
+            out.extend(normalize_damage_props(props));
+        } else {
+            out.extend(props);
+        }
+    };
+
+    push_source(
         tp.property_list
             .parsed_properties_for(version, resolver.data()),
     );
     if let Some(rw) = &tp.runeword_property_list {
-        sources.push(rw.parsed_properties_for(version, resolver.data()));
+        push_source(rw.parsed_properties_for(version, resolver.data()));
     }
     for gem in &item.gem_items {
-        sources.push(item.socket_properties(gem, resolver));
+        push_source(item.socket_properties(gem, resolver));
     }
     if let Some(counts) = set_counts
         && let Some(group_key) = resolve_set_group_key(item, resolver)
@@ -371,19 +393,11 @@ pub fn collect_item_properties(
             if let Some(pl) = set_prop_list
                 && usize::from(equipped_count) >= idx + 2
             {
-                sources.push(pl.parsed_properties_for(version, resolver.data()));
+                push_source(pl.parsed_properties_for(version, resolver.data()));
             }
         }
     }
-
-    if normalize_damage {
-        sources
-            .into_iter()
-            .flat_map(normalize_damage_props)
-            .collect()
-    } else {
-        sources.into_iter().flatten().collect()
-    }
+    out
 }
 
 fn collect_all_item_properties(
@@ -414,7 +428,7 @@ fn collect_all_item_properties(
 /// Passive Paladin (+1 max res per 2 hard points) bonuses for `(FR, LR, CR)`.
 #[must_use]
 pub fn compute_paladin_passive_max_res(char_data: &D2SStruct) -> PaladinPassiveMaxRes {
-    if char_data.char_class() != CharClass::Paladin || char_data.skills.magic != 0x6669 {
+    if char_data.char_class() != CharClass::Paladin || !char_data.skills.is_valid() {
         return PaladinPassiveMaxRes::default();
     }
     let levels = &char_data.skills.skill_levels;
@@ -428,7 +442,7 @@ pub fn compute_paladin_passive_max_res(char_data: &D2SStruct) -> PaladinPassiveM
 /// Total Anya "Prison of Ice" (+10 all resistances per completed difficulty) bonus.
 #[must_use]
 pub fn compute_anya_resist_bonus(char_data: &D2SStruct) -> i32 {
-    if char_data.quests.magic != 0x216F_6F57 {
+    if !char_data.quests.is_valid() {
         return 0;
     }
     char_data
@@ -451,7 +465,7 @@ pub fn calculate_advanced_stats(
     } else {
         SaveVersion::D2R_1X
     };
-    let char_resolver = resolver.for_version(version).unwrap_or(*resolver);
+    let char_resolver = resolver.for_version(version);
 
     let inactive_weapon_slots = if char_data.weapon_set == 0 {
         [EquipSlot::WeaponII, EquipSlot::ShieldII]
@@ -470,11 +484,13 @@ pub fn calculate_advanced_stats(
         .inventory
         .into_iter()
         .filter(|it| {
-            it.stored_in == StoredIn::Inventory
-                && matches!(
-                    it.code_str().to_ascii_lowercase().as_str(),
-                    "cm1" | "cm2" | "cm3" | "cs2"
-                )
+            it.stored_in == StoredIn::Inventory && {
+                let code = it.code_str();
+                code.eq_ignore_ascii_case("cm1")
+                    || code.eq_ignore_ascii_case("cm2")
+                    || code.eq_ignore_ascii_case("cm3")
+                    || code.eq_ignore_ascii_case("cs2")
+            }
         })
         .collect();
 
@@ -545,7 +561,7 @@ pub fn calculate_advanced_stats(
         }
     }
 
-    stats.mf += (mf_per_level * char_level) / 8;
+    stats.mf += mf_per_level.saturating_mul(char_level) / 8;
 
     let pal_max = compute_paladin_passive_max_res(char_data);
     stats.max_resistances.fire += pal_max.fire;
@@ -600,7 +616,7 @@ pub fn calculate_mercenary_stats(
     } else {
         SaveVersion::D2R_1X
     };
-    let char_resolver = resolver.for_version(version).unwrap_or(*resolver);
+    let char_resolver = resolver.for_version(version);
     let hireling = char_resolver.get_hireling(char_data.merc_type_id())?;
     if hireling.levels.is_empty() {
         return None;
@@ -650,12 +666,12 @@ pub fn calculate_mercenary_stats(
             }
         }
 
-        strength += (str_per_lvl * level) / 8;
-        dexterity += (dex_per_lvl * level) / 8;
-        res.fire += (fire_per_lvl * level) / 8;
-        res.cold += (cold_per_lvl * level) / 8;
-        res.lightning += (light_per_lvl * level) / 8;
-        res.poison += (poison_per_lvl * level) / 8;
+        strength += str_per_lvl.saturating_mul(level) / 8;
+        dexterity += dex_per_lvl.saturating_mul(level) / 8;
+        res.fire += fire_per_lvl.saturating_mul(level) / 8;
+        res.cold += cold_per_lvl.saturating_mul(level) / 8;
+        res.lightning += light_per_lvl.saturating_mul(level) / 8;
+        res.poison += poison_per_lvl.saturating_mul(level) / 8;
     }
 
     Some(MercenaryStats {
@@ -680,29 +696,32 @@ pub fn calculate_effective_defence(
     for prop in parsed_props {
         let val = prop.params.first().copied().unwrap_or(prop.value);
         match prop.stat_id.raw() {
-            16 => ed_pct += val,
-            31 => flat_def += val,
-            214 | 215 if char_level.is_some_and(|l| l > 0) => {
-                let lvl = char_level.unwrap();
-                let stat = resolver.and_then(|r| r.get_stat(prop.stat_id));
-                let scaled = if stat.is_some() {
-                    let mut a = [val, 0, 0, 0];
-                    adjust_property_values(prop.stat_id, &mut a, stat, Some(lvl))
-                } else {
-                    Some(ScaledValue::Int((val * i64::from(lvl)) >> 3))
-                };
-                if let Some(ScaledValue::Int(s)) = scaled {
-                    if prop.stat_id.raw() == 214 {
-                        flat_def += s;
+            16 => ed_pct = ed_pct.saturating_add(val),
+            31 => flat_def = flat_def.saturating_add(val),
+            214 | 215 => {
+                if let Some(lvl) = char_level.filter(|&l| l > 0) {
+                    let stat = resolver.and_then(|r| r.get_stat(prop.stat_id));
+                    let scaled = if stat.is_some() {
+                        let mut a = [val, 0, 0, 0];
+                        adjust_property_values(prop.stat_id, &mut a, stat, Some(lvl))
                     } else {
-                        ed_pct += s;
+                        Some(ScaledValue::Int(val.saturating_mul(i64::from(lvl)) >> 3))
+                    };
+                    if let Some(ScaledValue::Int(s)) = scaled {
+                        if prop.stat_id.raw() == 214 {
+                            flat_def = flat_def.saturating_add(s);
+                        } else {
+                            ed_pct = ed_pct.saturating_add(s);
+                        }
                     }
                 }
             }
             _ => {}
         }
     }
-    ((i64::from(base_defence) * (100 + ed_pct).max(0)) / 100 + flat_def) as i32
+    let scaled_base =
+        i64::from(base_defence).saturating_mul((100i64.saturating_add(ed_pct)).max(0));
+    (scaled_base / 100).saturating_add(flat_def) as i32
 }
 
 /// Convert per-frame poison damage to `(total_min, total_max, duration_seconds)`.
@@ -712,12 +731,12 @@ pub const fn convert_poison_damage(d_min: i64, d_max: i64, frames: i64) -> Optio
         return None;
     }
     let p_min = if d_min > 0 {
-        (d_min * frames + 128) >> 8
+        (d_min.saturating_mul(frames).saturating_add(128)) >> 8
     } else {
         0
     };
     let p_max = if d_max > 0 {
-        (d_max * frames + 128) >> 8
+        (d_max.saturating_mul(frames).saturating_add(128)) >> 8
     } else {
         0
     };
@@ -1025,22 +1044,25 @@ pub fn aggregate_summary_properties(
             aggregated.get(&s_key).map(|v| v[0]),
             aggregated.get(&t_key).map(|v| v[0]),
         );
-        if aggregated.remove(&s_key).is_some()
-            && !aggregated.contains_key(&p_key)
-            && !prop_id_map.contains_key(&p_key)
-            && let Some(pos) = ordered_keys.iter().position(|&k| k == s_key)
-        {
-            ordered_keys[pos] = p_key;
-            prop_id_map.insert(p_key, primary);
-            if let Some(&rv) = raw_val_map.get(&s_key) {
-                raw_val_map.insert(p_key, rv);
+        if aggregated.remove(&s_key).is_some() {
+            if !aggregated.contains_key(&p_key)
+                && !prop_id_map.contains_key(&p_key)
+                && let Some(pos) = ordered_keys.iter().position(|&k| k == s_key)
+            {
+                ordered_keys[pos] = p_key;
+                prop_id_map.insert(p_key, primary);
+                if let Some(&rv) = raw_val_map.get(&s_key) {
+                    raw_val_map.insert(p_key, rv);
+                }
+            } else {
+                ordered_keys.retain(|&k| k != s_key);
             }
         }
         if let Some(c) = canon {
             aggregated.insert(p_key, vec![c]);
         }
-        if throw_val.is_none() {
-            aggregated.remove(&t_key);
+        if throw_val.is_none() && aggregated.remove(&t_key).is_some() {
+            ordered_keys.retain(|&k| k != t_key);
         }
     }
 
@@ -1100,7 +1122,7 @@ mod tests {
         let root = repo_root();
         let ctx = GameDataContext::load_from_dir(root.join("d2savior/data"), "enUS").unwrap();
         let (sorc, _) = load_d2s(root.join("tests/fixtures/Sorc.d2s"), &ctx.game_data).unwrap();
-        let resolver = ctx.resolver(sorc.version).unwrap();
+        let resolver = ctx.resolver(sorc.version);
 
         assert_eq!(current_difficulty(&sorc), Difficulty::Normal);
         let adv = calculate_advanced_stats(&sorc, &resolver);

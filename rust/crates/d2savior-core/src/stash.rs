@@ -172,7 +172,7 @@ impl StashTab {
             StashTabType::from(raw_tab_type)
         };
 
-        let vd = game_data.for_version(item_format)?;
+        let vd = game_data.for_version(item_format);
 
         let body = if tab_type == StashTabType::Chronicle {
             let body_size = tab_size - STASH_TAB_HEADER_SIZE;
@@ -207,7 +207,7 @@ impl StashTab {
         bs.write_u8(self.tab_type.raw());
         write_padded_bytes(&mut bs, 43, &self.reserved);
 
-        let vd = game_data.for_version(self.item_format)?;
+        let vd = game_data.for_version(self.item_format);
         match &self.body {
             StashTabBody::Chronicle(raw) => bs.write_bytes(raw),
             StashTabBody::Items(list) => list.write(&mut bs, self.item_format, vd)?,

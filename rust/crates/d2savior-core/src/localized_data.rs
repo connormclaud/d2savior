@@ -108,17 +108,15 @@ pub fn resolve_localized_text<'a>(
 #[must_use]
 pub fn clean_d2_text(text: &str) -> &str {
     const TAGS: [&str; 7] = ["[ms]", "[fs]", "[ns]", "[pl]", "[mp]", "[fp]", "[nl]"];
-    let mut best_start: Option<usize> = None;
+    let mut best: Option<(usize, usize)> = None;
     for tag in TAGS {
-        if let Some(pos) = text.find(tag) {
-            let content_start = pos + tag.len();
-            if best_start.is_none_or(|prev| pos < prev.saturating_sub(4)) {
-                // Keep the earliest tag occurrence in the string.
-                best_start = Some(content_start);
-            }
+        if let Some(pos) = text.find(tag)
+            && best.is_none_or(|(prev_pos, _)| pos < prev_pos)
+        {
+            best = Some((pos, pos + tag.len()));
         }
     }
-    if let Some(start) = best_start {
+    if let Some((_, start)) = best {
         let rest = &text[start..];
         let end = rest.find('[').unwrap_or(rest.len());
         let extracted = &rest[..end];
@@ -359,25 +357,19 @@ impl LocalizedData {
     /// Resolve localized skill name by [`SkillId`].
     #[must_use]
     pub fn get_skill_name_by_id(&self, skill_id: SkillId) -> Option<&str> {
+        use std::fmt::Write as _;
+
         let raw = skill_id.raw();
-        let candidates = if (221..=280).contains(&raw) {
-            let n = raw + 1;
-            [
-                format!("Skillname{n}"),
-                format!("Skillan{n}"),
-                format!("skillname{n}"),
-                format!("skillan{n}"),
-            ]
+        let (prefixes, num) = if (221..=280).contains(&raw) {
+            (["Skillname", "Skillan", "skillname", "skillan"], raw + 1)
         } else {
-            [
-                format!("skillname{raw}"),
-                format!("Skillname{raw}"),
-                format!("skillan{raw}"),
-                format!("Skillan{raw}"),
-            ]
+            (["skillname", "Skillname", "skillan", "Skillan"], raw)
         };
-        for key in &candidates {
-            if let Some(val) = self.get(LocTable::Skills, key)
+        let mut key = String::with_capacity(16);
+        for prefix in prefixes {
+            key.clear();
+            let _ = write!(key, "{prefix}{num}");
+            if let Some(val) = self.get(LocTable::Skills, &key)
                 && !val.is_empty()
                 && val != key
             {

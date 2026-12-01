@@ -213,6 +213,25 @@ fn apply_num_placeholder(tpl: &str, val: ScaledValue, suffix: &str) -> String {
     }
 }
 
+fn replace_first_token(s: &str, tokens: &[&str], replacement: &str) -> String {
+    let mut best: Option<(usize, usize)> = None;
+    for &tok in tokens {
+        if let Some(pos) = s.find(tok)
+            && best.is_none_or(|(prev_pos, _)| pos < prev_pos)
+        {
+            best = Some((pos, tok.len()));
+        }
+    }
+    let Some((pos, len)) = best else {
+        return s.to_owned();
+    };
+    let mut out = String::with_capacity(s.len() - len + replacement.len());
+    out.push_str(&s[..pos]);
+    out.push_str(replacement);
+    out.push_str(&s[pos + len..]);
+    out
+}
+
 /// Resolve a localized modifier key (or fallback) and substitute positional placeholders.
 #[must_use]
 pub fn format_modifier_template(
@@ -253,20 +272,20 @@ pub fn format_modifier_template(
                     if i == 0 && signed_first && (result.contains("%+d") || result.contains("%+g"))
                     {
                         let fmt = format_g(f, true);
-                        result = result.replacen("%+g", &fmt, 1).replacen("%+d", &fmt, 1);
+                        result = replace_first_token(&result, &["%+g", "%+d"], &fmt);
                     } else {
                         let fmt = format_g(f, false);
-                        result = result.replacen("%g", &fmt, 1).replacen("%d", &fmt, 1);
+                        result = replace_first_token(&result, &["%g", "%d"], &fmt);
                     }
                 }
                 TemplateArg::Int(v) => {
                     if i == 0 && signed_first && (result.contains("%+d") || result.contains("%+g"))
                     {
                         let fmt = format_signed_int(v);
-                        result = result.replacen("%+g", &fmt, 1).replacen("%+d", &fmt, 1);
+                        result = replace_first_token(&result, &["%+g", "%+d"], &fmt);
                     } else {
                         let fmt = v.to_string();
-                        result = result.replacen("%g", &fmt, 1).replacen("%d", &fmt, 1);
+                        result = replace_first_token(&result, &["%g", "%d"], &fmt);
                     }
                 }
             }
@@ -387,7 +406,9 @@ fn format_special_property(
             ))
         }
         83 => {
-            let cls = CharClass::from(a[0] as u8);
+            let cls = u8::try_from(a[0])
+                .map(CharClass::from)
+                .unwrap_or(CharClass::Unknown(u8::MAX));
             let class_name = resolver.get_localized_class_name(cls);
             let fb = format!("+{} to {class_name} Skill Levels", a[1]);
             Some(format_modifier_template(
@@ -410,7 +431,9 @@ fn format_special_property(
             ))
         }
         97 => {
-            let skill_name = resolver.get_skill_name(SkillId(a[0] as u16));
+            let skill_name = u16::try_from(a[0])
+                .map(|id| resolver.get_skill_name(SkillId(id)))
+                .unwrap_or("");
             let fb = format!("+{} to {skill_name}", a[1]);
             Some(format_modifier_template(
                 resolver,
@@ -422,9 +445,9 @@ fn format_special_property(
         }
         98 => Some(format!("Time{}", a[0])),
         107 => {
-            let sid = SkillId(a[0] as u16);
-            let skill_name = resolver.get_skill_name(sid);
-            let mut cls_only = class_only_str(skill_class(sid), resolver);
+            let sid = u16::try_from(a[0]).ok().map(SkillId);
+            let skill_name = sid.map_or("", |id| resolver.get_skill_name(id));
+            let mut cls_only = class_only_str(sid.and_then(skill_class), resolver);
             let tpl = descstrpos
                 .map(|k| resolver.get_item_modifier(k))
                 .unwrap_or("");
@@ -454,7 +477,9 @@ fn format_special_property(
             )
         }
         151 => {
-            let skill_name = resolver.get_skill_name(SkillId(a[0] as u16));
+            let skill_name = u16::try_from(a[0])
+                .map(|id| resolver.get_skill_name(SkillId(id)))
+                .unwrap_or("");
             let fb = format!("Level {} {skill_name} Aura When Equipped", a[1]);
             Some(format_modifier_template(
                 resolver,
@@ -465,7 +490,10 @@ fn format_special_property(
             ))
         }
         155 => {
-            let monster = resolver.get_localized_monster_name(a[0] as u16);
+            let monster = u16::try_from(a[0]).map_or_else(
+                |_| std::borrow::Cow::Owned(format!("Monster{}", a[0])),
+                |id| resolver.get_localized_monster_name(id),
+            );
             let fb = format!("{}% Reanimate as: {monster}", a[1]);
             Some(format_modifier_template(
                 resolver,
@@ -476,7 +504,10 @@ fn format_special_property(
             ))
         }
         179 | 180 => {
-            let monster = resolver.get_localized_monster_name(a[0] as u16);
+            let monster = u16::try_from(a[0]).map_or_else(
+                |_| std::borrow::Cow::Owned(format!("Monster{}", a[0])),
+                |id| resolver.get_localized_monster_name(id),
+            );
             let noun = if stat_id.raw() == 179 {
                 "Attack Rating"
             } else {
@@ -507,8 +538,10 @@ fn format_special_property(
             }
         }
         188 => {
-            let tab = a[0] as u8;
-            let cls = CharClass::from(a[1] as u8);
+            let tab = u8::try_from(a[0]).unwrap_or(u8::MAX);
+            let cls = u8::try_from(a[1])
+                .map(CharClass::from)
+                .unwrap_or(CharClass::Unknown(u8::MAX));
             let level = a[2];
             let cls_only = class_only_str(Some(cls), resolver);
             let tpl_key = skill_tab_modifier_key(cls, tab);
@@ -528,7 +561,9 @@ fn format_special_property(
         }
         195..=199 | 201 => {
             let (key, fb) = chance_cast_key_and_fallback(stat_id)?;
-            let skill_name = resolver.get_skill_name(SkillId(a[1] as u16));
+            let skill_name = u16::try_from(a[1])
+                .map(|id| resolver.get_skill_name(SkillId(id)))
+                .unwrap_or("");
             Some(format_modifier_template(
                 resolver,
                 Some(key),
@@ -543,7 +578,9 @@ fn format_special_property(
         }
         204 => {
             let level = a[0];
-            let skill_name = resolver.get_skill_name(SkillId(a[1] as u16));
+            let skill_name = u16::try_from(a[1])
+                .map(|id| resolver.get_skill_name(SkillId(id)))
+                .unwrap_or("");
             let fb = format!("Level {level} {skill_name} ({}/{} Charges)", a[2], a[3]);
             Some(format_modifier_template(
                 resolver,
@@ -682,7 +719,7 @@ mod tests {
     #[test]
     fn formats_common_d2r_properties() {
         let ctx = GameDataContext::load_from_dir(repo_data_dir(), "enUS").unwrap();
-        let resolver = ctx.resolver(SaveVersion::D2R_3X).unwrap();
+        let resolver = ctx.resolver(SaveVersion::D2R_3X);
 
         let all_sk = format_property(StatId::ALL_SKILLS, &[2], &resolver, None);
         assert_eq!(all_sk, "+2 to All Skills");

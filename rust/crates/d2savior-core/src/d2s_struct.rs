@@ -762,7 +762,7 @@ impl D2SStruct {
         let crc = bs.read_u32()?;
         let weapon_set = bs.read_u32()?;
 
-        let vd = game_data.for_version(version)?;
+        let vd = game_data.for_version(version);
 
         let header = if version.is_d2r_3x() {
             let char_flags = CharStatus::from_bits_retain(bs.read_u32()?);
@@ -902,7 +902,7 @@ impl D2SStruct {
 
     /// Serialize this [`D2SStruct`] to an [`OBitStream`].
     pub fn write(&self, bs: &mut OBitStream, game_data: &GameData) -> Result<(), SaveError> {
-        let vd = game_data.for_version(self.version)?;
+        let vd = game_data.for_version(self.version);
         bs.write_u32(self.magic);
         bs.write_u32(self.version.raw());
         bs.write_u32(self.size);

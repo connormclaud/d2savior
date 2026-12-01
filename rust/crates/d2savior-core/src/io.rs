@@ -73,7 +73,7 @@ pub fn load_d2i(
             .filter(|v| v.is_valid())
             .unwrap_or(SaveVersion::D2R_1X);
         let mut bs = IBitStream::new(&bytes);
-        let vd = game_data.for_version(item_ver)?;
+        let vd = game_data.for_version(item_ver);
         let item = D2Item::read(&mut bs, item_ver, true, vd)?;
         return Ok((D2iContent::Item(Box::new(item)), bytes));
     }

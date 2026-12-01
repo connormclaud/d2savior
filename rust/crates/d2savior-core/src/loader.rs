@@ -35,8 +35,6 @@ pub enum DataError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("no game data loaded for save version {version}")]
-    NoVersionLoaded { version: SaveVersion },
 }
 
 /// Abstract read-only source of Diablo II game data files (disk or embedded).
@@ -78,16 +76,14 @@ impl DataSource for FsDataSource {
             path: full.display().to_string(),
             source,
         })?;
-        let text = match String::from_utf8(bytes) {
+        let mut text = match String::from_utf8(bytes) {
             Ok(s) => s,
             Err(err) => String::from_utf8_lossy(&err.into_bytes()).into_owned(),
         };
-        let stripped = if let Some(rest) = text.strip_prefix('\u{feff}') {
-            rest.to_owned()
-        } else {
-            text
-        };
-        Ok(Cow::Owned(stripped))
+        if text.starts_with('\u{feff}') {
+            text.drain(..'\u{feff}'.len_utf8());
+        }
+        Ok(Cow::Owned(text))
     }
 
     fn exists(&self, rel_path: &str) -> bool {
@@ -118,12 +114,11 @@ impl DataSource for EmbeddedDataSource {
         };
         Ok(match raw {
             Cow::Borrowed(s) => Cow::Borrowed(s.strip_prefix('\u{feff}').unwrap_or(s)),
-            Cow::Owned(s) => {
-                if let Some(rest) = s.strip_prefix('\u{feff}') {
-                    Cow::Owned(rest.to_owned())
-                } else {
-                    Cow::Owned(s)
+            Cow::Owned(mut s) => {
+                if s.starts_with('\u{feff}') {
+                    s.drain(..'\u{feff}'.len_utf8());
                 }
+                Cow::Owned(s)
             }
         })
     }
@@ -346,9 +341,10 @@ fn read_overlay<'a>(
         } else {
             format!("{prefix}/{rel_file}")
         };
-        if source.exists(&candidate) {
-            let content = source.read_file(&candidate)?;
-            return Ok((candidate, content));
+        match source.read_file(&candidate) {
+            Ok(content) => return Ok((candidate, content)),
+            Err(DataError::MissingFile { .. }) => continue,
+            Err(err) => return Err(err),
         }
     }
     Err(DataError::MissingFile {
@@ -1256,27 +1252,16 @@ pub fn load_version_data(
 /// Versioned container of all loaded [`VersionData`] stores (`0x63` and `0x69`).
 #[derive(Debug, Clone)]
 pub struct GameData {
-    version_data: HashMap<SaveVersion, VersionData>,
-    default_version: SaveVersion,
+    v63: VersionData,
+    v69: VersionData,
 }
 
 impl GameData {
-    const OVERLAY_CHAIN: [(SaveVersion, &'static [&'static str]); 2] = [
-        (SaveVersion::D2R_1X, &["0x63", "d2r"]),
-        (SaveVersion::D2R_3X, &["d2r"]),
-    ];
-
     /// Load all supported save versions from any [`DataSource`].
     pub fn load(source: &dyn DataSource) -> Result<Self, DataError> {
-        let mut version_data = HashMap::with_capacity(Self::OVERLAY_CHAIN.len());
-        for (version, overlays) in Self::OVERLAY_CHAIN {
-            let vd = load_version_data(source, version, overlays)?;
-            version_data.insert(version, vd);
-        }
-        Ok(Self {
-            version_data,
-            default_version: SaveVersion::D2R_1X,
-        })
+        let v63 = load_version_data(source, SaveVersion::D2R_1X, &["0x63", "d2r"])?;
+        let v69 = load_version_data(source, SaveVersion::D2R_3X, &["d2r"])?;
+        Ok(Self { v63, v69 })
     }
 
     /// Load all supported save versions from a filesystem data directory.
@@ -1291,24 +1276,14 @@ impl GameData {
         Self::load(&EmbeddedDataSource)
     }
 
-    /// Return the [`VersionData`] matching `version` (falling back to `0x69` for `>= 0x69`,
-    /// otherwise `default_version`).
-    pub fn for_version(&self, version: SaveVersion) -> Result<&VersionData, DataError> {
-        if let Some(vd) = self.version_data.get(&version) {
-            return Ok(vd);
+    /// Return the [`VersionData`] matching `version` (`0x69` for `>= 0x69`, otherwise `0x63`).
+    #[must_use]
+    pub const fn for_version(&self, version: SaveVersion) -> &VersionData {
+        if version.is_d2r_3x() {
+            &self.v69
+        } else {
+            &self.v63
         }
-        if version.is_d2r_3x()
-            && let Some(vd) = self.version_data.get(&SaveVersion::D2R_3X)
-        {
-            return Ok(vd);
-        }
-        if let Some(vd) = self.version_data.get(&self.default_version) {
-            return Ok(vd);
-        }
-        self.version_data
-            .values()
-            .next()
-            .ok_or(DataError::NoVersionLoaded { version })
     }
 }
 
@@ -1326,8 +1301,8 @@ mod tests {
     fn loads_both_0x63_and_0x69_from_repo_data() {
         let gd = GameData::load_from_dir(repo_data_dir()).expect("repo data should load");
 
-        let v63 = gd.for_version(SaveVersion::D2R_1X).unwrap();
-        let v69 = gd.for_version(SaveVersion::D2R_3X).unwrap();
+        let v63 = gd.for_version(SaveVersion::D2R_1X);
+        let v69 = gd.for_version(SaveVersion::D2R_3X);
 
         assert!(v63.items.len() > 500);
         assert!(v69.items.len() > 500);
@@ -1354,7 +1329,7 @@ mod tests {
     #[test]
     fn embedded_data_loads_identically() {
         let gd = GameData::load_embedded().expect("embedded data should load");
-        let v69 = gd.for_version(SaveVersion::D2R_3X).unwrap();
+        let v69 = gd.for_version(SaveVersion::D2R_3X);
         assert_eq!(v69.get_skill_name(SkillId::BLIZZARD), Some("Blizzard"));
     }
 }
