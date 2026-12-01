@@ -4,7 +4,10 @@ mod common;
 mod config;
 
 use std::env;
+use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::fs;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
@@ -26,12 +29,12 @@ use d2savior_core::stash::SharedStash;
 use d2savior_core::stash_formatter::{format_stash_find, format_stash_info, format_stash_summary};
 use d2savior_core::versions::SaveVersion;
 
-use crate::common::{report_parse_error, resolve_and_save_targets};
+use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
 
 #[derive(Debug, Args)]
 struct CommonArgs {
     /// Path to the .d2s save file(s), directory, or .d2i stash/item file(s)
-    file_path: Vec<String>,
+    file_path: Vec<PathBuf>,
 
     /// Do not read from or write to the configuration file
     #[arg(long)]
@@ -40,10 +43,6 @@ struct CommonArgs {
     /// Set language (e.g. enUS, zhCN, zhTW)
     #[arg(long, value_name = "LANG_KEY")]
     lang: Option<String>,
-
-    /// Find items matching pattern in name or type
-    #[arg(short = 'f', long, value_name = "PATTERN")]
-    find: Option<String>,
 
     /// Path to Diablo II game data directory (overrides default discovery / embedded data)
     #[arg(long, value_name = "DIR")]
@@ -69,6 +68,10 @@ struct StashArgs {
     #[command(flatten)]
     common: CommonArgs,
 
+    /// Find items matching pattern in name or type
+    #[arg(short = 'f', long, value_name = "PATTERN")]
+    find: Option<String>,
+
     /// Show compact summary instead of full dump
     #[arg(long)]
     summary: bool,
@@ -86,6 +89,10 @@ struct StashArgs {
 struct ParseArgs {
     #[command(flatten)]
     common: CommonArgs,
+
+    /// Find items matching pattern in name or type
+    #[arg(short = 'f', long, value_name = "PATTERN")]
+    find: Option<String>,
 
     /// Show compact summary instead of full dump
     #[arg(long)]
@@ -118,8 +125,18 @@ enum ParsedFile {
     Item(Box<D2Item>),
 }
 
+/// Write a line to stdout, returning `Ok(false)` if downstream closed the pipe (`BrokenPipe`).
+fn writeln_stdout(args: fmt::Arguments<'_>) -> io::Result<bool> {
+    let mut out = io::stdout().lock();
+    match out.write_fmt(args).and_then(|()| out.write_all(b"\n")) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
 fn discover_data_dir() -> Option<PathBuf> {
-    if let Ok(env_dir) = env::var("D2SAVIOR_DATA_DIR") {
+    if let Some(env_dir) = env::var_os("D2SAVIOR_DATA_DIR") {
         let p = PathBuf::from(env_dir);
         if p.is_dir() {
             return Some(p);
@@ -164,6 +181,15 @@ fn load_context(data_dir: Option<&Path>, lang: Option<&str>) -> Result<GameDataC
     }
 }
 
+const fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn decode_hex(hex: &str) -> Option<Vec<u8>> {
     let trimmed = hex.trim();
     let (chunks, rem) = trimmed.as_bytes().as_chunks::<2>();
@@ -171,36 +197,50 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
         return None;
     }
     let mut out = Vec::with_capacity(chunks.len());
-    for chunk in chunks {
-        let s = std::str::from_utf8(chunk).ok()?;
-        let byte = u8::from_str_radix(s, 16).ok()?;
-        out.push(byte);
+    for &[hi, lo] in chunks {
+        let h = hex_nibble(hi)?;
+        let l = hex_nibble(lo)?;
+        out.push((h << 4) | l);
     }
     Some(out)
 }
 
-fn run_bitstream_searches(bytes: &[u8], opts: &InspectOptions<'_>) {
+fn run_bitstream_searches(bytes: &[u8], opts: &InspectOptions<'_>) -> io::Result<bool> {
     let bs = IBitStream::new(bytes);
     if let Some(pattern) = opts.search {
         let matches = search_bits(&bs, pattern, 16);
-        println!(
+        if !writeln_stdout(format_args!(
             "\n=== Bit Search: {pattern} ({} matches) ===",
             matches.len()
-        );
+        ))? {
+            return Ok(false);
+        }
         for m in matches {
-            println!(
+            if !writeln_stdout(format_args!(
                 "  Offset {} (byte {}, bit {}): {}",
                 m.offset, m.byte, m.bit, m.context
-            );
+            ))? {
+                return Ok(false);
+            }
         }
     }
     if let Some(hex) = opts.search_bytes {
         match decode_hex(hex) {
             Some(pat) => {
                 let matches = search_bytes(&bs, &pat, 4);
-                println!("\n=== Byte Search: {hex} ({} matches) ===", matches.len());
+                if !writeln_stdout(format_args!(
+                    "\n=== Byte Search: {hex} ({} matches) ===",
+                    matches.len()
+                ))? {
+                    return Ok(false);
+                }
                 for m in matches {
-                    println!("  Offset 0x{:X} ({}): {}", m.offset, m.offset, m.context);
+                    if !writeln_stdout(format_args!(
+                        "  Offset 0x{:X} ({}): {}",
+                        m.offset, m.offset, m.context
+                    ))? {
+                        return Ok(false);
+                    }
                 }
             }
             None => {
@@ -208,56 +248,48 @@ fn run_bitstream_searches(bytes: &[u8], opts: &InspectOptions<'_>) {
             }
         }
     }
+    Ok(true)
 }
 
-fn has_extension_ci(path: &Path, ext: &str) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+fn print_bitstream_final_state(byte_len: usize) -> io::Result<bool> {
+    let total_bits = byte_len.saturating_mul(8);
+    writeln_stdout(format_args!(
+        "\n=== BitStream Final State ===\nTotal bits: {total_bits}\nFinal offset: {total_bits}\nRemaining: 0"
+    ))
 }
 
 fn parse_file(
     file_path: &Path,
+    kind: SaveFileKind,
     ctx: &GameDataContext,
     debug: bool,
-) -> Option<(ParsedFile, Vec<u8>)> {
-    if has_extension_ci(file_path, "d2i") {
-        match load_d2i(file_path, &ctx.game_data) {
+) -> io::Result<Option<(ParsedFile, Vec<u8>)>> {
+    match kind {
+        SaveFileKind::Stash => match load_d2i(file_path, &ctx.game_data) {
             Ok((D2iContent::Stash(stash), bytes)) => {
                 if debug && bytes.starts_with(&[0x55, 0xAA, 0x55, 0xAA]) {
-                    let total_bits = bytes.len() * 8;
-                    println!("\n=== BitStream Final State ===");
-                    println!("Total bits: {total_bits}");
-                    println!("Final offset: {total_bits}");
-                    println!("Remaining: 0");
+                    let _ = print_bitstream_final_state(bytes.len())?;
                 }
-                Some((ParsedFile::Stash(stash), bytes))
+                Ok(Some((ParsedFile::Stash(stash), bytes)))
             }
-            Ok((D2iContent::Item(item), bytes)) => Some((ParsedFile::Item(item), bytes)),
+            Ok((D2iContent::Item(item), bytes)) => Ok(Some((ParsedFile::Item(item), bytes))),
             Err(err) => {
                 report_parse_error(file_path, &err, debug);
-                None
+                Ok(None)
             }
-        }
-    } else if has_extension_ci(file_path, "d2s") {
-        match load_d2s(file_path, &ctx.game_data) {
+        },
+        SaveFileKind::Char => match load_d2s(file_path, &ctx.game_data) {
             Ok((char_data, bytes)) => {
                 if debug {
-                    let total_bits = bytes.len() * 8;
-                    println!("\n=== BitStream Final State ===");
-                    println!("Total bits: {total_bits}");
-                    println!("Final offset: {total_bits}");
-                    println!("Remaining: 0");
+                    let _ = print_bitstream_final_state(bytes.len())?;
                 }
-                Some((ParsedFile::Char(Box::new(char_data)), bytes))
+                Ok(Some((ParsedFile::Char(Box::new(char_data)), bytes)))
             }
             Err(err) => {
                 report_parse_error(file_path, &err, debug);
-                None
+                Ok(None)
             }
-        }
-    } else {
-        None
+        },
     }
 }
 
@@ -287,11 +319,7 @@ fn format_parsed(
             )
         }
         (ParsedFile::Item(item), true) => {
-            let ver = if item.version.is_valid() {
-                item.version
-            } else {
-                SaveVersion::D2R_1X
-            };
+            let ver = item.version.or_default_d2r();
             format!(
                 "=== Item Summary ===\n- {}",
                 format_item_summary(item, resolver, ver, true, None)
@@ -305,26 +333,28 @@ fn evaluate_file(
     opts: &InspectOptions<'_>,
     ctx: &GameDataContext,
     resolver: &GameDataResolver<'_>,
-) -> (bool, Option<String>) {
+) -> io::Result<(bool, Option<String>)> {
     if !file_path.exists() {
         eprintln!("Error: File '{}' does not exist", file_path.display());
-        return (false, None);
+        return Ok((false, None));
     }
-    if !(has_extension_ci(file_path, "d2s") || has_extension_ci(file_path, "d2i")) {
+    let Some(kind) = SaveFileKind::from_path(file_path) else {
         eprintln!(
             "Error: File '{}' is not a .d2s or .d2i file",
             file_path.display()
         );
-        return (false, None);
-    }
-
-    let Some((parsed, bytes)) = parse_file(file_path, ctx, opts.debug) else {
-        return (false, None);
+        return Ok((false, None));
     };
 
-    run_bitstream_searches(&bytes, opts);
+    let Some((parsed, bytes)) = parse_file(file_path, kind, ctx, opts.debug)? else {
+        return Ok((false, None));
+    };
+
+    if !run_bitstream_searches(&bytes, opts)? {
+        return Ok((true, None));
+    }
     let output = format_parsed(&parsed, opts.summary, resolver, opts.find);
-    (true, output)
+    Ok((true, output))
 }
 
 fn process_files(
@@ -332,57 +362,65 @@ fn process_files(
     opts: &InspectOptions<'_>,
     ctx: &GameDataContext,
     resolver: &GameDataResolver<'_>,
-) -> ExitCode {
+) -> Result<ExitCode> {
     let mut has_error = false;
     if opts.find.is_some() {
         let mut printed_count = 0usize;
         for path in files {
-            let (ok, output) = evaluate_file(path, opts, ctx, resolver);
+            let (ok, output) = evaluate_file(path, opts, ctx, resolver)?;
             if !ok {
                 has_error = true;
                 continue;
             }
             if let Some(text) = output {
                 if files.len() > 1 {
-                    if printed_count > 0 {
-                        println!();
+                    if printed_count > 0 && !writeln_stdout(format_args!(""))? {
+                        return Ok(ExitCode::SUCCESS);
                     }
-                    println!("=== File: {} ===", path.display());
+                    if !writeln_stdout(format_args!("=== File: {} ===", path.display()))? {
+                        return Ok(ExitCode::SUCCESS);
+                    }
                 }
-                println!("{text}");
+                if !writeln_stdout(format_args!("{text}"))? {
+                    return Ok(ExitCode::SUCCESS);
+                }
                 printed_count += 1;
             }
         }
         if printed_count == 0 && !has_error {
-            println!("No matching items found");
+            let _ = writeln_stdout(format_args!("No matching items found"))?;
         }
-        return if has_error {
+        return Ok(if has_error {
             ExitCode::FAILURE
         } else {
             ExitCode::SUCCESS
-        };
+        });
     }
 
     for (idx, path) in files.iter().enumerate() {
         if files.len() > 1 {
-            if idx > 0 {
-                println!();
+            if idx > 0 && !writeln_stdout(format_args!(""))? {
+                return Ok(ExitCode::SUCCESS);
             }
-            println!("=== File: {} ===", path.display());
+            if !writeln_stdout(format_args!("=== File: {} ===", path.display()))? {
+                return Ok(ExitCode::SUCCESS);
+            }
         }
-        let (ok, output) = evaluate_file(path, opts, ctx, resolver);
+        let (ok, output) = evaluate_file(path, opts, ctx, resolver)?;
         if !ok {
             has_error = true;
-        } else if let Some(text) = output {
-            println!("{text}");
+        } else if let Some(text) = output
+            && !writeln_stdout(format_args!("{text}"))?
+        {
+            return Ok(ExitCode::SUCCESS);
         }
     }
 
-    if has_error {
+    Ok(if has_error {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
-    }
+    })
 }
 
 fn file_mtime_secs(path: &Path) -> u32 {
@@ -394,9 +432,9 @@ fn file_mtime_secs(path: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-fn cmd_list(argv: &[String]) -> Result<ExitCode> {
+fn cmd_list(argv: &[OsString]) -> Result<ExitCode> {
     let args = ListArgs::parse_from(
-        std::iter::once("d2savior-rs list".to_owned()).chain(argv.iter().cloned()),
+        std::iter::once(OsStr::new("d2savior-rs list")).chain(argv.iter().map(OsString::as_os_str)),
     );
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
@@ -405,7 +443,7 @@ fn cmd_list(argv: &[String]) -> Result<ExitCode> {
 
     let char_files: Vec<PathBuf> = files
         .into_iter()
-        .filter(|p| has_extension_ci(p, "d2s"))
+        .filter(|p| SaveFileKind::from_path(p) == Some(SaveFileKind::Char))
         .collect();
     if char_files.is_empty() {
         eprintln!("Error: No .d2s character files found");
@@ -428,7 +466,7 @@ fn cmd_list(argv: &[String]) -> Result<ExitCode> {
                 } else {
                     trimmed.to_owned()
                 };
-                let char_resolver = base_resolver.for_version(char_data.version);
+                let char_resolver = base_resolver.for_version(char_data.version.or_default_d2r());
                 let class_name = char_resolver
                     .get_localized_class_name(char_data.char_class())
                     .to_owned();
@@ -450,7 +488,6 @@ fn cmd_list(argv: &[String]) -> Result<ExitCode> {
                     mode,
                     last_played: format_timestamp(ts),
                     sort_ts: ts,
-                    file_path: path.display().to_string(),
                 });
             }
             Err(err) => {
@@ -464,19 +501,16 @@ fn cmd_list(argv: &[String]) -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
 
-    records.sort_by(|a, b| {
-        b.sort_ts
-            .cmp(&a.sort_ts)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-    });
+    records.sort_by_cached_key(|r| (std::cmp::Reverse(r.sort_ts), r.name.to_lowercase()));
 
-    println!("{}", format_char_list(&records));
+    let _ = writeln_stdout(format_args!("{}", format_char_list(&records)))?;
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_stash(argv: &[String]) -> Result<ExitCode> {
+fn cmd_stash(argv: &[OsString]) -> Result<ExitCode> {
     let args = StashArgs::parse_from(
-        std::iter::once("d2savior-rs stash".to_owned()).chain(argv.iter().cloned()),
+        std::iter::once(OsStr::new("d2savior-rs stash"))
+            .chain(argv.iter().map(OsString::as_os_str)),
     );
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
@@ -485,7 +519,7 @@ fn cmd_stash(argv: &[String]) -> Result<ExitCode> {
 
     let stash_files: Vec<PathBuf> = files
         .into_iter()
-        .filter(|p| has_extension_ci(p, "d2i"))
+        .filter(|p| SaveFileKind::from_path(p) == Some(SaveFileKind::Stash))
         .collect();
     if stash_files.is_empty() {
         eprintln!("Error: No .d2i stash files found");
@@ -497,16 +531,16 @@ fn cmd_stash(argv: &[String]) -> Result<ExitCode> {
     let opts = InspectOptions {
         summary: args.summary,
         debug: args.debug,
-        find: args.common.find.as_deref(),
+        find: args.find.as_deref(),
         search: None,
         search_bytes: None,
     };
-    Ok(process_files(&stash_files, &opts, &ctx, &resolver))
+    process_files(&stash_files, &opts, &ctx, &resolver)
 }
 
-fn cmd_parse(argv: &[String]) -> Result<ExitCode> {
+fn cmd_parse(argv: &[OsString]) -> Result<ExitCode> {
     let args = ParseArgs::parse_from(
-        std::iter::once("d2savior-rs".to_owned()).chain(argv.iter().cloned()),
+        std::iter::once(OsStr::new("d2savior-rs")).chain(argv.iter().map(OsString::as_os_str)),
     );
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
@@ -518,16 +552,16 @@ fn cmd_parse(argv: &[String]) -> Result<ExitCode> {
     let opts = InspectOptions {
         summary: args.summary,
         debug: args.debug,
-        find: args.common.find.as_deref(),
+        find: args.find.as_deref(),
         search: args.search.as_deref(),
         search_bytes: args.search_bytes.as_deref(),
     };
-    Ok(process_files(&files, &opts, &ctx, &resolver))
+    process_files(&files, &opts, &ctx, &resolver)
 }
 
 fn run() -> Result<ExitCode> {
-    let argv: Vec<String> = env::args().skip(1).collect();
-    match argv.first().map(String::as_str) {
+    let argv: Vec<OsString> = env::args_os().skip(1).collect();
+    match argv.first().and_then(|s| s.to_str()) {
         Some("list") => cmd_list(&argv[1..]),
         Some("stash") => cmd_stash(&argv[1..]),
         _ => cmd_parse(&argv),
@@ -541,5 +575,20 @@ fn main() -> ExitCode {
             eprintln!("Error: {err:#}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decode_hex_rejects_signs_and_odd_lengths() {
+        assert_eq!(decode_hex("4a4d"), Some(vec![0x4A, 0x4D]));
+        assert_eq!(decode_hex("  FF00  "), Some(vec![0xFF, 0x00]));
+        assert_eq!(decode_hex("+a"), None);
+        assert_eq!(decode_hex("4a+d"), None);
+        assert_eq!(decode_hex("abc"), None);
+        assert_eq!(decode_hex(""), None);
     }
 }

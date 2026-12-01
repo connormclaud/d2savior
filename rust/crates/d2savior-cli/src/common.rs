@@ -1,11 +1,36 @@
-//! Shared CLI target resolution and standardized parse error reporting.
+//! Shared CLI target resolution, save-file classification, and parse error reporting.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use d2savior_core::io::LoadError;
 
 use crate::config::{load_save_dir, update_save_dir};
+
+/// Recognized Diablo II save file kind based on filename extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SaveFileKind {
+    /// Character save file (`.d2s`).
+    Char,
+    /// Shared stash or standalone item file (`.d2i`).
+    Stash,
+}
+
+impl SaveFileKind {
+    /// Classify `path` by its ASCII case-insensitive extension (`.d2s` or `.d2i`).
+    #[must_use]
+    pub fn from_path(path: &Path) -> Option<Self> {
+        let ext = path.extension()?.to_str()?;
+        if ext.eq_ignore_ascii_case("d2s") {
+            Some(Self::Char)
+        } else if ext.eq_ignore_ascii_case("d2i") {
+            Some(Self::Stash)
+        } else {
+            None
+        }
+    }
+}
 
 /// Print a standardized parse error to stderr, matching Python's `cli_common.report_parse_error`.
 pub fn report_parse_error(file_path: &Path, err: &LoadError, debug: bool) {
@@ -34,36 +59,18 @@ pub fn find_saves_in_dir(dir_path: &Path) -> Vec<PathBuf> {
     let mut saves: Vec<PathBuf> = entries
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| {
-                        ext.eq_ignore_ascii_case("d2s") || ext.eq_ignore_ascii_case("d2i")
-                    })
-        })
+        .filter(|path| path.is_file() && SaveFileKind::from_path(path).is_some())
         .collect();
-    saves.sort_by(|a, b| {
-        let rank = |p: &Path| -> u8 {
-            if p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("d2s"))
-            {
-                0
-            } else {
-                1
-            }
+    saves.sort_by_cached_key(|p| {
+        let rank = match SaveFileKind::from_path(p) {
+            Some(SaveFileKind::Char) => 0u8,
+            _ => 1u8,
         };
-        let name_a = a
+        let name = p
             .file_name()
-            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .map(|n| n.to_string_lossy().to_lowercase())
             .unwrap_or_default();
-        let name_b = b
-            .file_name()
-            .map(|n| n.to_string_lossy().to_ascii_lowercase())
-            .unwrap_or_default();
-        rank(a).cmp(&rank(b)).then_with(|| name_a.cmp(&name_b))
+        (rank, name)
     });
     saves
 }
@@ -86,19 +93,20 @@ fn resolve_default_dir_files(configured_dir: Option<&Path>, no_config: bool) -> 
     files
 }
 
-fn lookup_in_configured_dir(configured_dir: Option<&Path>, raw_path: &str) -> Option<PathBuf> {
+fn lookup_in_configured_dir(configured_dir: Option<&Path>, raw_path: &OsStr) -> Option<PathBuf> {
     let dir = configured_dir.filter(|d| d.is_dir())?;
+    let raw_str = raw_path.to_str()?;
     for candidate in [
-        raw_path.to_owned(),
-        format!("{raw_path}.d2s"),
-        format!("{raw_path}.d2i"),
+        raw_str.to_owned(),
+        format!("{raw_str}.d2s"),
+        format!("{raw_str}.d2i"),
     ] {
         let cand_path = dir.join(&candidate);
         if cand_path.is_file() {
             return Some(cand_path);
         }
     }
-    let lower = raw_path.to_ascii_lowercase();
+    let lower = raw_str.to_lowercase();
     let lower_d2s = format!("{lower}.d2s");
     let lower_d2i = format!("{lower}.d2i");
 
@@ -117,7 +125,7 @@ fn lookup_in_configured_dir(configured_dir: Option<&Path>, raw_path: &str) -> Op
         let Some(name) = item.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        let name_lower = name.to_ascii_lowercase();
+        let name_lower = name.to_lowercase();
         if name_lower == lower || name_lower == lower_d2s || name_lower == lower_d2i {
             return Some(item);
         }
@@ -134,7 +142,7 @@ fn resolve_abs(path: &Path) -> PathBuf {
 /// Returns `(files_to_process, dir_to_save)`.
 #[must_use]
 pub fn resolve_target_files(
-    input_paths: &[String],
+    input_paths: &[PathBuf],
     no_config: bool,
     config_path: Option<&Path>,
 ) -> (Vec<PathBuf>, Option<PathBuf>) {
@@ -155,12 +163,11 @@ pub fn resolve_target_files(
     let mut dir_to_save: Option<PathBuf> = None;
     let should_remember = configured_dir.is_none() && !no_config;
 
-    for raw_path in input_paths {
-        let p = Path::new(raw_path);
+    for p in input_paths {
         if p.is_dir() {
             let dir_files = find_saves_in_dir(p);
             if dir_files.is_empty() {
-                eprintln!("Error: No .d2s or .d2i files found in '{raw_path}'");
+                eprintln!("Error: No .d2s or .d2i files found in '{}'", p.display());
             } else {
                 resolved_files.extend(dir_files);
                 if should_remember && dir_to_save.is_none() {
@@ -168,7 +175,7 @@ pub fn resolve_target_files(
                 }
             }
         } else if p.is_file() {
-            resolved_files.push(p.to_path_buf());
+            resolved_files.push(p.clone());
             if should_remember
                 && dir_to_save.is_none()
                 && let Some(parent) = resolve_abs(p).parent()
@@ -176,8 +183,8 @@ pub fn resolve_target_files(
                 dir_to_save = Some(parent.to_path_buf());
             }
         } else {
-            let matched = lookup_in_configured_dir(configured_dir.as_deref(), raw_path);
-            resolved_files.push(matched.unwrap_or_else(|| PathBuf::from(raw_path)));
+            let matched = lookup_in_configured_dir(configured_dir.as_deref(), p.as_os_str());
+            resolved_files.push(matched.unwrap_or_else(|| p.clone()));
         }
     }
 
@@ -186,7 +193,7 @@ pub fn resolve_target_files(
 
 /// Resolve input targets and persist the inferred save directory if not yet configured.
 #[must_use]
-pub fn resolve_and_save_targets(input_paths: &[String], no_config: bool) -> Vec<PathBuf> {
+pub fn resolve_and_save_targets(input_paths: &[PathBuf], no_config: bool) -> Vec<PathBuf> {
     let (files, dir_to_save) = resolve_target_files(input_paths, no_config, None);
     if !no_config && let Some(dir) = dir_to_save {
         update_save_dir(&dir, None, true);
@@ -260,7 +267,8 @@ mod tests {
         let cfg = tmp.path().join("config.toml");
         update_save_dir(&save_dir, Some(&cfg), false);
 
-        let (files, dir_to_save) = resolve_target_files(&["sorc".to_owned()], false, Some(&cfg));
+        let (files, dir_to_save) =
+            resolve_target_files(&[PathBuf::from("sorc")], false, Some(&cfg));
         assert_eq!(files, vec![sorc]);
         assert_eq!(dir_to_save, None);
     }

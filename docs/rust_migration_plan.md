@@ -145,7 +145,7 @@ Brings up a usable `d2savior-rs` binary for all save/stash inspection commands s
 - [x] **3.4 (L7)** `d2savior/core/stash_formatter.py` (246 LOC) → `core::stash_formatter`
 - [x] **3.5 (L7)** `d2savior/core/char_formatter.py` (929 LOC) → `core::char_formatter` (split into summary + detailed sections)
 - [x] **3.6 (L18a)** `d2savior/cli.py` (401 LOC, excluding `optimize` subcommand) → `d2savior-cli` (`parse`, `list`, `stash`, `--find`, `--summary`, `--lang`, `--debug`, `--no-config`)
-- [ ] **3.7 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 3 modules; address findings before Phase 4.
+- [x] **3.7 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 3 modules; address findings before Phase 4.
 
 > **Parity Checkpoint 2 (CLI Inspection Diff):**
 > Run `make parity` (`tools/parity_check.py`) comparing `uv run d2savior ...` vs `d2savior-rs ...` across:

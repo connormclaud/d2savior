@@ -64,22 +64,25 @@ pub fn load_save_dir(config_path: Option<&Path>) -> Option<PathBuf> {
 /// If `if_empty` is `true`, `save_dir` is only written when not already set in config.
 /// Returns `true` if written, `false` otherwise.
 pub fn update_save_dir(save_dir: &Path, config_path: Option<&Path>, if_empty: bool) -> bool {
+    let Some(save_dir_str) = save_dir.to_str() else {
+        eprintln!(
+            "Warning: Save directory '{}' is not valid UTF-8. Skipping save_dir update.",
+            save_dir.display()
+        );
+        return false;
+    };
+
     let path: Cow<'_, Path> = match config_path {
         Some(p) => Cow::Borrowed(p),
         None => Cow::Owned(get_config_path()),
     };
-    let save_dir_str = save_dir.to_string_lossy();
-
-    if if_empty && load_save_dir(Some(path.as_ref())).is_some() {
-        return false;
-    }
 
     let mut doc = if path.is_file() {
         let content = match fs::read_to_string(path.as_ref()) {
             Ok(c) => c,
             Err(err) => {
                 eprintln!(
-                    "Warning: Configuration file {} could not be parsed: {err}. Skipping save_dir update.",
+                    "Warning: Configuration file {} could not be read: {err}. Skipping save_dir update.",
                     path.display()
                 );
                 return false;
@@ -95,17 +98,22 @@ pub fn update_save_dir(save_dir: &Path, config_path: Option<&Path>, if_empty: bo
                 return false;
             }
         };
-        if parsed.get("save_dir").and_then(|v| v.as_str()) == Some(save_dir_str.as_ref()) {
-            return false;
+        if let Some(existing) = parsed.get("save_dir").and_then(|v| v.as_str()) {
+            if if_empty && !existing.trim().is_empty() {
+                return false;
+            }
+            if existing == save_dir_str {
+                return false;
+            }
         }
         parsed
     } else {
         DocumentMut::new()
     };
 
-    doc["save_dir"] = value(save_dir_str.as_ref());
+    doc["save_dir"] = value(save_dir_str);
 
-    if let Some(parent) = path.parent()
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
         && let Err(err) = fs::create_dir_all(parent)
     {
         eprintln!(
