@@ -2,6 +2,7 @@
 
 pub mod bit_io;
 pub mod bitstream_debug;
+pub mod constants;
 pub mod ear;
 pub mod enums;
 pub mod huffman;
@@ -12,6 +13,7 @@ pub mod obitstream;
 pub mod property_list;
 pub mod versions;
 
+pub use constants::{AdvancedSubtype, Difficulty, GemTier, StashTabType};
 pub use ear::Ear;
 pub use enums::{CharClass, EquipSlot, ItemLocation, ItemQuality, SkillId, StatId, StoredIn};
 pub use huffman::{HuffmanCode, HuffmanCodec};

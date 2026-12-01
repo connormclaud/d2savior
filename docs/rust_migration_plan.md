@@ -118,7 +118,7 @@ All files here have zero or minimal internal dependencies—ideal for warming up
 
 Untangles the Layer 3 cycle in dependency order and reaches full `.d2s` / `.d2i` parse + serialize capability.
 
-- [ ] **2.1 (L3a)** `d2savior/core/constants.py` (386 LOC) + `GEM_CODES`/`MATERIAL_CODES`/`RUNE_CODES` from `stash.py` → `core::constants`
+- [x] **2.1 (L3a)** `d2savior/core/constants.py` (386 LOC) + `GEM_CODES`/`MATERIAL_CODES`/`RUNE_CODES` from `stash.py` → `core::constants`
 - [ ] **2.2 (L3b)** `d2savior/core/loader.py` (1,108 LOC) → `core::loader` (split by table group: base items/armor/weapons/misc, stats/properties, affixes/uniques/sets/runes/skills/monstats) + port `tests/test_d2data_manager.py` & `tests/test_data_guard.py`
 - [ ] **2.3 (L3c)** `d2savior/core/localized_data.py` (300 LOC) → `core::localized_data` + port `tests/test_localized_data.py`
 - [ ] **2.4 (L3d)** `d2savior/core/resolver.py` (690 LOC) → `core::resolver` + port `tests/test_game_data_resolver.py`
