@@ -20,6 +20,7 @@ pub mod property;
 pub mod property_list;
 pub mod resolver;
 pub mod stash;
+pub mod stash_formatter;
 pub mod stats;
 pub mod versions;
 
