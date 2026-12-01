@@ -19,6 +19,7 @@ pub mod property;
 pub mod property_list;
 pub mod resolver;
 pub mod stash;
+pub mod stats;
 pub mod versions;
 
 pub use constants::{AdvancedSubtype, Difficulty, GemTier, StashTabType};
@@ -44,4 +45,10 @@ pub use property::format_property;
 pub use property_list::{ParsedProperty, PropertyList, RawProperty};
 pub use resolver::{GameDataContext, GameDataResolver};
 pub use stash::{SharedStash, StashError, StashTab, StashTabBody};
+pub use stats::{
+    AdvancedStats, AggregatedSummaryProps, GroupedDamageValues, GroupedElementalDamage,
+    MercenaryStats, PaladinPassiveMaxRes, ResistanceStats, SummaryPropKey,
+    calculate_advanced_stats, calculate_effective_defence, calculate_mercenary_stats,
+    current_difficulty, difficulty_resist_penalty,
+};
 pub use versions::SaveVersion;

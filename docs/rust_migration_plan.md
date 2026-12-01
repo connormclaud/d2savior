@@ -127,7 +127,7 @@ Untangles the Layer 3 cycle in dependency order and reaches full `.d2s` / `.d2i`
 - [x] **2.7 (L3g)** `d2savior/core/stash.py` (370 LOC) → `core::stash` + port `tests/test_stash.py`
 - [x] **2.8 (L4)** `d2savior/core/d2s_struct.py` (760 LOC) → `core::d2s_struct` (split into 2 commits: header/quests/waypoints/stats/skills + merc/golem/items/checksum/serialize) + port `tests/test_d2s_struct.py`, `tests/test_d2s_0x69.py`, `tests/test_char_serialization.py`
 - [x] **2.9 (L5)** `d2savior/core/io.py` (54 LOC) → `core::io`
-- [ ] **2.10 (L5)** `d2savior/core/stats.py` (938 LOC) → `core::stats` + port `tests/test_stats.py`
+- [x] **2.10 (L5)** `d2savior/core/stats.py` (938 LOC) → `core::stats` + port `tests/test_stats.py`
 - [ ] **2.11 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 2 modules; address findings before Phase 3.
 
 > **Parity Checkpoint 1 (Binary Round-Trip):**
