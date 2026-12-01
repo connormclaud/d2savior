@@ -5,7 +5,7 @@ use std::fmt;
 /// Diablo II / Diablo II: Resurrected save-file format version.
 ///
 /// Stored as a 32-bit unsigned integer in `.d2s` and `.d2i` headers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SaveVersion(u32);
 
 impl SaveVersion {

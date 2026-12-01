@@ -94,7 +94,7 @@ All files here have zero or minimal internal dependencies—ideal for warming up
 
 - [x] **1.1 (L0)** `d2savior/core/versions.py` (54 LOC) → `core::versions` (`test_version_compatibility.py` basics)
 - [x] **1.2 (L0)** `d2savior/core/enums.py` (201 LOC) → `core::enums`
-- [ ] **1.3 (L0)** `d2savior/core/models.py` (621 LOC) → `core::models` (split into 2 commits if preferred: item/stat models + version/localized models)
+- [x] **1.3 (L0)** `d2savior/core/models.py` (621 LOC) → `core::models` (split into 2 commits if preferred: item/stat models + version/localized models)
 - [ ] **1.4 (L0)** `d2savior/core/ibitstream.py` (137 LOC) → `core::ibitstream` + port `tests/test_ibitstream.py`
 - [ ] **1.5 (L0)** `d2savior/core/obitstream.py` (90 LOC) → `core::obitstream` + port `tests/test_obitstream.py`
 - [ ] **1.6 (L0)** `d2savior/core/huffman.py` (227 LOC) → `core::huffman` + port `tests/test_huffman.py`
