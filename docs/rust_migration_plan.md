@@ -163,7 +163,7 @@ Moves the Python optimizer layer into `d2savior-opt`, calling `d2savior-engine`'
 - [x] **4.2 (L6)** `d2savior/optimizer/common.py` (467 LOC) → `opt::common`
 - [x] **4.3 (L7)** `d2savior/optimizer/presets/__init__.py` (560 LOC) → `opt::presets` + port `tests/test_presets.py`
 - [x] **4.4 (L7)** `d2savior/optimizer/skill_tables.py` (705 LOC) → `opt::skill_tables` + port `tests/test_skill_tables.py`
-- [ ] **4.5 (L8)** `d2savior/optimizer/leveling_probe.py` (373 LOC) → `opt::leveling_probe`
+- [x] **4.5 (L8)** `d2savior/optimizer/leveling_probe.py` (373 LOC) → `opt::leveling_probe`
 - [ ] **4.6 (L8)** `d2savior/optimizer/sorc.py` (198 LOC) → `opt::sorc`
 - [ ] **4.7 (L9)** `d2savior/optimizer/paladin.py` (741 LOC) → `opt::paladin`
 - [ ] **4.8 (L10)** `d2savior/optimizer/extract_props.py` (743 LOC) → `opt::extract_props`
