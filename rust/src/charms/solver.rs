@@ -1,8 +1,8 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use super::dp::{
-    CharmCacheKey, CharmGroup, PureAxisDp, PureDpsSolver, StatTotals, UbGroupEntry, eval_sorted_ub,
-    sorted_ub_entries,
+    CharmCacheKey, CharmGroup, FastHashMap, PureAxisDp, PureDpsSolver, StatTotals, UbGroupEntry,
+    eval_sorted_ub, sorted_ub_entries,
 };
 use super::greedy::{
     charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
@@ -20,8 +20,8 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) sum_neg: [i32; 4],
     pub(super) ub: StatTotals,
     pub(super) non_dps: NonDpsIndex,
-    pub(super) cache: HashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
-    pub(super) failed_floor: HashMap<CharmCacheKey, i32>,
+    pub(super) cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
+    pub(super) failed_floor: FastHashMap<CharmCacheKey, i32>,
     pub(super) dps: Option<Box<DpsRefiner<'a>>>,
 }
 
@@ -92,8 +92,8 @@ impl<'a> CharmSolver<'a> {
             sum_neg,
             ub,
             non_dps,
-            cache: HashMap::new(),
-            failed_floor: HashMap::new(),
+            cache: FastHashMap::default(),
+            failed_floor: FastHashMap::default(),
             dps,
         }
     }

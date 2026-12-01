@@ -1,6 +1,4 @@
-use std::collections::HashMap;
-
-use super::dp::{CharmCacheKey, CharmGroup, eval_sorted_ub};
+use super::dp::{CharmCacheKey, CharmGroup, FastHashMap, eval_sorted_ub};
 use super::greedy::{
     CharmState, charm_eff_life, charm_eff_mana, greedy_charms_indices, greedy_fill_remaining,
     is_res_mode, res_opt_caps,
@@ -714,7 +712,7 @@ impl<'a> CharmSolver<'a> {
             return None;
         }
 
-        let record_failed_floor = |failed_floor: &mut HashMap<CharmCacheKey, i32>| {
+        let record_failed_floor = |failed_floor: &mut FastHashMap<CharmCacheKey, i32>| {
             failed_floor
                 .entry(key)
                 .and_modify(|f| *f = (*f).min(min_main_needed))

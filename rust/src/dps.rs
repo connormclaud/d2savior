@@ -105,6 +105,19 @@ pub(crate) enum OffenseProfile {
     Smite,
 }
 
+const DPS_BUCKET_TABLE_LEN: usize = 1024;
+const DPS_BUCKET_MIN_TABLE: [f64; DPS_BUCKET_TABLE_LEN] = {
+    let mut tbl = [0.0f64; DPS_BUCKET_TABLE_LEN];
+    let mut p = 1.0f64;
+    let mut i = 1usize;
+    while i < DPS_BUCKET_TABLE_LEN {
+        p *= 1.02;
+        tbl[i] = p * (1.0 - 1e-12);
+        i += 1;
+    }
+    tbl
+};
+
 impl OffenseProfile {
     pub(crate) fn parse(s: &str, class: CharClass) -> Result<Self, String> {
         let profile = if s.eq_ignore_ascii_case("caster") {
@@ -383,6 +396,8 @@ impl OffenseProfile {
     pub(crate) fn dps_bucket_safe_min_dps(bucket: i32) -> f64 {
         if bucket <= 0 {
             0.0
+        } else if (bucket as usize) < DPS_BUCKET_TABLE_LEN {
+            DPS_BUCKET_MIN_TABLE[bucket as usize]
         } else {
             1.02_f64.powi(bucket) * (1.0 - 1e-12)
         }
