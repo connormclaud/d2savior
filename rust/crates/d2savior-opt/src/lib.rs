@@ -1,6 +1,7 @@
 //! Build optimizer orchestration, item extraction, presets, socket evaluation, and reporting.
 
 pub mod common;
+pub mod extract_props;
 pub mod leveling_probe;
 pub mod paladin;
 pub mod presets;

@@ -166,7 +166,7 @@ Moves the Python optimizer layer into `d2savior-opt`, calling `d2savior-engine`'
 - [x] **4.5 (L8)** `d2savior/optimizer/leveling_probe.py` (373 LOC) → `opt::leveling_probe`
 - [x] **4.6 (L8)** `d2savior/optimizer/sorc.py` (198 LOC) → `opt::sorc`
 - [x] **4.7 (L9)** `d2savior/optimizer/paladin.py` (741 LOC) → `opt::paladin`
-- [ ] **4.8 (L10)** `d2savior/optimizer/extract_props.py` (743 LOC) → `opt::extract_props`
+- [x] **4.8 (L10)** `d2savior/optimizer/extract_props.py` (743 LOC) → `opt::extract_props`
 - [ ] **4.9 (L10)** `d2savior/optimizer/report.py` (451 LOC) → `opt::report`
 - [ ] **4.10 (L11)** `d2savior/optimizer/extract.py` (800 LOC) → `opt::extract` (split into item extraction + charm/pool extraction)
 - [ ] **4.11 (L11)** `d2savior/optimizer/profiles.py` (394 LOC) → `opt::profiles`
