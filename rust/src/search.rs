@@ -1602,7 +1602,7 @@ fn run_search_pass<'b, 's>(
                 )
             })
             .collect();
-        if c.mode == SearchMode::Leveling {
+        if matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) {
             hand_order.sort_by_key(|&i| Reverse(hand_ubs[i]));
         }
         hand_ubs.into_iter().max().unwrap_or(0)
