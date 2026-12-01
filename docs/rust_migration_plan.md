@@ -186,8 +186,27 @@ Only after all 4 parity checkpoints pass:
 
 ---
 
-## 4. Commit Hygiene Rules
+## 4. Idiomatic Rust Standards (Not a Literal Port)
 
-- **One module (or sub-slice) per commit:** e.g., `core: port ibitstream with unit tests`.
+Line-by-line Python-to-Rust ports tend to produce "Python with semicolons"—unnecessary `Option`s, `HashMap<String, ...>`, global mutable state, and `Clone` everywhere. **Match Python's observable behavior (bytes, CLI stdout, optimizer results), not its internal structure.**
+
+Apply these standards from the first commit of every module:
+
+- **Make invalid states unrepresentable:** Replace Python's loosely typed dicts, sentinel values, and "optional-everything" bags with proper `enum`s, tagged variants (e.g. `SaveVersion::V0x63 | SaveVersion::V0x69`, `ItemKind`, `ItemQuality`, `StoredIn`), and small newtypes where bit widths or IDs matter.
+- **Explicit data flow over global singletons:** Avoid Python-style module-level mutable caches/singletons. Pass `&GameData` / `&GameDataResolver` explicitly (or initialize once at the CLI boundary).
+- **Borrowing over cloning:** Prefer `&[u8]`, `&str`, and `Cow<'_, str>` in bitstream readers, table lookups, and formatters instead of allocating `String` / `Vec` on every call.
+- **Typed errors, no `.unwrap()` on save data:** Use `thiserror` with structured error enums in `d2savior-core` and `d2savior-opt`; reserve `anyhow` for `d2savior-cli`. Untrusted/corrupt `.d2s`/`.d2i` input must return `Result`, never panic.
+- **Standard Rust traits & idioms:**
+  - `TryFrom` / `From` for binary/enum conversions
+  - `std::fmt::Display` / `fmt::Write` for formatters instead of building `Vec<String>` and `.join("\n")`
+  - Iterator combinators over manual index-mutating loops where clearer
+  - Small, focused modules/structs rather than giant god-classes (e.g. split `item.py` / `d2s_struct.py` responsibilities cleanly)
+- **Enforce quality from Commit 1:** Every commit must pass `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
+
+---
+
+## 5. Commit Hygiene Rules
+
+- **One module (or sub-slice) per commit:** e.g., `core: implement ibitstream with unit tests`.
 - **Keep `main` / Python CI green:** Never break `make check` or `make test-rust` on any commit during Phases 0–5.
-- **No speculative abstractions:** Port the existing semantics faithfully first so parity diffs stay clean; refactor to more idiomatic Rust only once golden/parity tests lock down behavior.
+- **Idiomatic first, parity-verified:** Write clean, idiomatic Rust upfront rather than deferring cleanup "for later"—rely on unit tests and the 4 Parity Checkpoints to guarantee behavioral equivalence.
