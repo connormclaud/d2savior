@@ -470,9 +470,21 @@ impl<'a> CharmSolver<'a> {
                     && cur.action_skills == 0
                     && cur.aura_skills == 0
                 {
+                    let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
+                        (
+                            (leaf.str_bonus + cur.str_bonus + st.non_dps_str_ub).max(st.reqs.0)
+                                - st.dps_leaf.str_bonus,
+                            (leaf.dex_bonus + cur.dex_bonus + st.non_dps_dex_ub)
+                                .max(st.reqs.1)
+                                .max(st.respec_max_min_tdex)
+                                - st.dps_leaf.dex_bonus,
+                        )
+                    } else {
+                        (cur.str_bonus, cur.dex_bonus)
+                    };
                     st.base_fast.with_non_skill_deltas(
-                        cur.str_bonus,
-                        cur.dex_bonus,
+                        eff_str_delta,
+                        eff_dex_delta,
                         cur.ar,
                         cur.flat_phys_2x,
                         cur.flat_fire_2x,
@@ -683,10 +695,23 @@ impl<'a> CharmSolver<'a> {
                 && cur.action_skills + rem_act_sk == 0
                 && cur.aura_skills + rem_aura_sk == 0
             {
+                let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
+                    (
+                        (leaf.str_bonus + cur.str_bonus + rem_str + st.non_dps_str_ub)
+                            .max(st.reqs.0)
+                            - st.dps_leaf.str_bonus,
+                        (leaf.dex_bonus + cur.dex_bonus + rem_dex + st.non_dps_dex_ub)
+                            .max(st.reqs.1)
+                            .max(st.respec_max_min_tdex)
+                            - st.dps_leaf.dex_bonus,
+                    )
+                } else {
+                    (cur.str_bonus + rem_str, cur.dex_bonus + rem_dex)
+                };
                 st.base_fast
                     .with_non_skill_deltas(
-                        cur.str_bonus + rem_str,
-                        cur.dex_bonus + rem_dex,
+                        eff_str_delta,
+                        eff_dex_delta,
                         cur.ar + rem_ar,
                         cur.flat_phys_2x + rem_phys,
                         cur.flat_fire_2x + rem_fire,
@@ -695,13 +720,26 @@ impl<'a> CharmSolver<'a> {
                     )
                     .eval_eff_dps()
             } else {
+                let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
+                    (
+                        (leaf.str_bonus + cur.str_bonus + rem_str + st.non_dps_str_ub)
+                            .max(st.reqs.0)
+                            - st.dps_leaf.str_bonus,
+                        (leaf.dex_bonus + cur.dex_bonus + rem_dex + st.non_dps_dex_ub)
+                            .max(st.reqs.1)
+                            .max(st.respec_max_min_tdex)
+                            - st.dps_leaf.dex_bonus,
+                    )
+                } else {
+                    (cur.str_bonus + rem_str, cur.dex_bonus + rem_dex)
+                };
                 let ub_dps_stats = StatTotals {
                     all_skills: cur.all_skills + rem_all_sk,
                     class_skills: cur.class_skills + rem_cls_sk,
                     action_skills: cur.action_skills + rem_act_sk,
                     aura_skills: cur.aura_skills + rem_aura_sk,
-                    str_bonus: cur.str_bonus + rem_str,
-                    dex_bonus: cur.dex_bonus + rem_dex,
+                    str_bonus: eff_str_delta,
+                    dex_bonus: eff_dex_delta,
                     ar: cur.ar + rem_ar,
                     flat_phys_2x: cur.flat_phys_2x + rem_phys,
                     flat_fire_2x: cur.flat_fire_2x + rem_fire,
