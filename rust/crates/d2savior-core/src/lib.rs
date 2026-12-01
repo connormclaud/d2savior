@@ -3,6 +3,7 @@
 pub mod bit_io;
 pub mod bitstream_debug;
 pub mod constants;
+pub mod d2s_struct;
 pub mod ear;
 pub mod enums;
 pub mod huffman;
@@ -20,6 +21,10 @@ pub mod stash;
 pub mod versions;
 
 pub use constants::{AdvancedSubtype, Difficulty, GemTier, StashTabType};
+pub use d2s_struct::{
+    CharSkills, CharStatus, Corpse, D2SStruct, Demon, Golem, HeaderVariant, Mercenary, PlayerStats,
+    QuestInfo, SaveError, Waypoints, calculate_checksum, update_checksum,
+};
 pub use ear::Ear;
 pub use enums::{CharClass, EquipSlot, ItemLocation, ItemQuality, SkillId, StatId, StoredIn};
 pub use huffman::{HuffmanCode, HuffmanCodec};
