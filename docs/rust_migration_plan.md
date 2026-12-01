@@ -167,7 +167,7 @@ Moves the Python optimizer layer into `d2savior-opt`, calling `d2savior-engine`'
 - [x] **4.6 (L8)** `d2savior/optimizer/sorc.py` (198 LOC) → `opt::sorc`
 - [x] **4.7 (L9)** `d2savior/optimizer/paladin.py` (741 LOC) → `opt::paladin`
 - [x] **4.8 (L10)** `d2savior/optimizer/extract_props.py` (743 LOC) → `opt::extract_props`
-- [ ] **4.9 (L10)** `d2savior/optimizer/report.py` (451 LOC) → `opt::report`
+- [x] **4.9 (L10)** `d2savior/optimizer/report.py` (451 LOC) → `opt::report`
 - [ ] **4.10 (L11)** `d2savior/optimizer/extract.py` (800 LOC) → `opt::extract` (split into item extraction + charm/pool extraction)
 - [ ] **4.11 (L11)** `d2savior/optimizer/profiles.py` (394 LOC) → `opt::profiles`
 - [ ] **4.12 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 4 modules; address findings before Phase 5.
