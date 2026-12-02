@@ -25,6 +25,9 @@ use d2savior_core::ibitstream::IBitStream;
 use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
 use d2savior_core::item::D2Item;
 use d2savior_core::item_formatter::{format_item_find, format_item_info, format_item_summary};
+#[cfg(feature = "embed-data")]
+use d2savior_core::loader::EmbeddedDataSource;
+use d2savior_core::loader::{DataError, DataSource, FsDataSource};
 use d2savior_core::resolver::{GameDataContext, GameDataResolver};
 use d2savior_core::stash::SharedStash;
 use d2savior_core::stash_formatter::{format_stash_find, format_stash_info, format_stash_summary};
@@ -161,16 +164,26 @@ fn discover_data_dir() -> Option<PathBuf> {
 }
 
 pub(crate) enum CliDataSource {
-    Fs(d2savior_core::loader::FsDataSource),
+    Fs(FsDataSource),
     #[cfg(feature = "embed-data")]
-    Embedded(d2savior_core::loader::EmbeddedDataSource),
+    Embedded(EmbeddedDataSource),
 }
 
-impl d2savior_core::loader::DataSource for CliDataSource {
+impl CliDataSource {
+    pub(crate) fn describe(&self) -> String {
+        match self {
+            Self::Fs(fs) => format!("'{}'", fs.root().display()),
+            #[cfg(feature = "embed-data")]
+            Self::Embedded(_) => "embedded game data".to_owned(),
+        }
+    }
+}
+
+impl DataSource for CliDataSource {
     fn read_file(
         &self,
         rel_path: &str,
-    ) -> std::result::Result<std::borrow::Cow<'_, str>, d2savior_core::loader::DataError> {
+    ) -> std::result::Result<std::borrow::Cow<'_, str>, DataError> {
         match self {
             Self::Fs(fs) => fs.read_file(rel_path),
             #[cfg(feature = "embed-data")]
@@ -189,20 +202,14 @@ impl d2savior_core::loader::DataSource for CliDataSource {
 
 pub(crate) fn open_data_source(data_dir: Option<&Path>) -> Result<CliDataSource> {
     if let Some(dir) = data_dir {
-        return Ok(CliDataSource::Fs(d2savior_core::loader::FsDataSource::new(
-            dir,
-        )));
+        return Ok(CliDataSource::Fs(FsDataSource::new(dir)));
     }
     if let Some(dir) = discover_data_dir() {
-        return Ok(CliDataSource::Fs(d2savior_core::loader::FsDataSource::new(
-            dir,
-        )));
+        return Ok(CliDataSource::Fs(FsDataSource::new(dir)));
     }
     #[cfg(feature = "embed-data")]
     {
-        Ok(CliDataSource::Embedded(
-            d2savior_core::loader::EmbeddedDataSource,
-        ))
+        Ok(CliDataSource::Embedded(EmbeddedDataSource))
     }
     #[cfg(not(feature = "embed-data"))]
     {
@@ -214,24 +221,9 @@ pub(crate) fn open_data_source(data_dir: Option<&Path>) -> Result<CliDataSource>
 
 fn load_context(data_dir: Option<&Path>, lang: Option<&str>) -> Result<GameDataContext> {
     let lang_key = lang.unwrap_or("enUS");
-    if let Some(dir) = data_dir {
-        return GameDataContext::load_from_dir(dir, lang_key)
-            .with_context(|| format!("failed to load game data from '{}'", dir.display()));
-    }
-    if let Some(dir) = discover_data_dir() {
-        return GameDataContext::load_from_dir(&dir, lang_key)
-            .with_context(|| format!("failed to load game data from '{}'", dir.display()));
-    }
-    #[cfg(feature = "embed-data")]
-    {
-        GameDataContext::load_embedded(lang_key).context("failed to load embedded game data")
-    }
-    #[cfg(not(feature = "embed-data"))]
-    {
-        anyhow::bail!(
-            "Could not locate game data directory. Pass --data-dir <PATH> or set D2SAVIOR_DATA_DIR."
-        );
-    }
+    let source = open_data_source(data_dir)?;
+    GameDataContext::load(&source, lang_key)
+        .with_context(|| format!("failed to load game data from {}", source.describe()))
 }
 
 const fn hex_nibble(b: u8) -> Option<u8> {

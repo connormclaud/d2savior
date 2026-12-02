@@ -9,9 +9,8 @@ use clap::{Args, Parser};
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
 use d2savior_core::loader::GameData;
-use d2savior_core::resolver::GameDataResolver;
+use d2savior_core::resolver::GameDataContext;
 use d2savior_core::stash::SharedStash;
-use d2savior_core::versions::SaveVersion;
 use d2savior_opt::common::{
     KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, parse_keep_gear,
     supported_classes_label, validate_supported_class,
@@ -22,8 +21,8 @@ use d2savior_opt::presets::{
 };
 use d2savior_opt::profiles::{OptimizeRunOptions, OptimizerProfile};
 use d2savior_opt::respec::{
-    SkillTree, apply_skill_plan, compute_respec_budget, format_skill_plan, plan_respec_skills,
-    resolve_respec_skill_spec,
+    RespecBudget, SkillTree, apply_skill_plan, compute_respec_budget, format_skill_plan,
+    plan_respec_skills, resolve_respec_skill_spec,
 };
 use d2savior_opt::skill_tables::{SkillFormulas, SkillOverride};
 use d2savior_opt::socket_eval::{SocketQuestOptions, optimize_socket_quests};
@@ -498,8 +497,7 @@ fn keep_gear_spec(raw: Option<&str>) -> KeepGearSpec {
 
 struct PreparedOptimize {
     data_source: crate::CliDataSource,
-    game_data: GameData,
-    loc_data: d2savior_core::localized_data::LocalizedData,
+    ctx: GameDataContext,
     formulas: SkillFormulas,
     primary: D2SStruct,
     extras: Vec<D2SStruct>,
@@ -512,10 +510,12 @@ struct PreparedOptimize {
     user_presets_dir: Option<PathBuf>,
 }
 
-fn prepare_optimize(
-    shared: &SharedOptimizeArgs,
-    level_opt: Option<i32>,
-) -> Result<Result<PreparedOptimize, ExitCode>> {
+enum PrepareOutcome {
+    Ready(Box<PreparedOptimize>),
+    Exit(ExitCode),
+}
+
+fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Result<PrepareOutcome> {
     let user_presets_dir = if shared.common.no_config {
         None
     } else {
@@ -526,7 +526,7 @@ fn prepare_optimize(
         let entries = list_presets(user_presets_dir.as_deref());
         if entries.is_empty() {
             let _ = writeln_stdout(format_args!("No build presets found."))?;
-            return Ok(Err(ExitCode::SUCCESS));
+            return Ok(PrepareOutcome::Exit(ExitCode::SUCCESS));
         }
         let col_w = entries.iter().map(|e| e.name.len()).max().unwrap_or(0) + 2;
         for e in entries {
@@ -544,30 +544,30 @@ fn prepare_optimize(
                 break;
             }
         }
-        return Ok(Err(ExitCode::SUCCESS));
+        return Ok(PrepareOutcome::Exit(ExitCode::SUCCESS));
     }
 
     if shared.targets < 1 {
         eprintln!("Error: --targets must be >= 1");
-        return Ok(Err(ExitCode::from(2)));
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
     if let Some(mb) = shared.min_block
         && !(0..=75).contains(&mb)
     {
         eprintln!("Error: --min-block must be between 0 and 75");
-        return Ok(Err(ExitCode::from(2)));
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
     if let Some(lvl) = level_opt
         && !(1..=99).contains(&lvl)
     {
         eprintln!("Error: --level must be between 1 and 99");
-        return Ok(Err(ExitCode::from(2)));
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
 
     let keep_gear = keep_gear_spec(shared.keep_gear.as_deref());
     if let Err(err) = parse_keep_gear(&keep_gear) {
         eprintln!("Error: {err}");
-        return Ok(Err(ExitCode::from(2)));
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
 
     let target_type = match shared.target_type.as_deref() {
@@ -575,7 +575,7 @@ fn prepare_optimize(
             Ok(tt) => Some(tt),
             Err(err) => {
                 eprintln!("Error: {err}");
-                return Ok(Err(ExitCode::from(2)));
+                return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
             }
         },
         None => None,
@@ -589,7 +589,7 @@ fn prepare_optimize(
             Ok(ov) => Some(ov),
             Err(err) => {
                 eprintln!("Error: {err}");
-                return Ok(Err(ExitCode::from(2)));
+                return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
             }
         },
         None => None,
@@ -599,7 +599,7 @@ fn prepare_optimize(
             Ok(ov) => Some(ov),
             Err(err) => {
                 eprintln!("Error: {err}");
-                return Ok(Err(ExitCode::from(2)));
+                return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
             }
         },
         None => None,
@@ -609,33 +609,31 @@ fn prepare_optimize(
         split_optimize_targets(&shared.common.file_path, shared.char.as_deref());
     let files_to_process = resolve_and_save_targets(&target_paths, shared.common.no_config);
     if files_to_process.is_empty() {
-        return Ok(Err(ExitCode::FAILURE));
+        return Ok(PrepareOutcome::Exit(ExitCode::FAILURE));
     }
 
-    let game_data = GameData::load(&data_source).context("failed to load game data")?;
     let lang_key = shared.common.lang.as_deref().unwrap_or("enUS");
-    let loc_data = d2savior_core::localized_data::LocalizedData::load(&data_source, lang_key)
-        .with_context(|| format!("failed to load localized data for '{lang_key}'"))?;
+    let ctx = GameDataContext::load(&data_source, lang_key)
+        .with_context(|| format!("failed to load game data from {}", data_source.describe()))?;
 
     let (primary, extras, stashes) = match load_optimize_pool(
         &files_to_process,
         target_char.as_deref(),
-        &game_data,
+        &ctx.game_data,
         &shared.build,
         user_presets_dir.as_deref(),
     ) {
         Ok(pool) => pool,
         Err(msg) => {
             eprintln!("{msg}");
-            return Ok(Err(ExitCode::FAILURE));
+            return Ok(PrepareOutcome::Exit(ExitCode::FAILURE));
         }
     };
 
     let overrides = build_overrides(shared);
-    Ok(Ok(PreparedOptimize {
+    Ok(PrepareOutcome::Ready(Box::new(PreparedOptimize {
         data_source,
-        game_data,
-        loc_data,
+        ctx,
         formulas,
         primary,
         extras,
@@ -646,7 +644,82 @@ fn prepare_optimize(
         right_skill,
         target_type,
         user_presets_dir,
-    }))
+    })))
+}
+
+fn run_profile_optimize(
+    prep: PreparedOptimize,
+    shared: &SharedOptimizeArgs,
+    limit: usize,
+    respec: Option<&RespecBudget>,
+) -> Result<ExitCode> {
+    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
+    let primary_inv_loc = format!("{} Inv", prep.primary.char_name());
+    let (items, charms) = match extract_pool(
+        &prep.primary,
+        &prep.extras,
+        &prep.stashes,
+        resolver,
+        &prep.formulas,
+        &ExtractPoolOptions {
+            keep_equipped: prep.keep_gear.clone(),
+            left_skill: prep.left_skill,
+            right_skill: prep.right_skill,
+            targets: shared.targets,
+            char_level_override: respec.map(|r| r.char_level),
+            ..ExtractPoolOptions::default()
+        },
+    ) {
+        Ok(pair) => pair,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+
+    let profile = match OptimizerProfile::for_class(prep.primary.char_class()) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    let reports = match profile.run_optimize(
+        &prep.primary,
+        &prep.extras,
+        &prep.stashes,
+        &items,
+        &charms,
+        resolver,
+        &prep.formulas,
+        &OptimizeRunOptions {
+            build: &shared.build,
+            charm_slots: shared.charm_slots,
+            limit,
+            keep_gear: prep.keep_gear,
+            targets: shared.targets,
+            target_type: prep.target_type,
+            left_skill: prep.left_skill,
+            right_skill: prep.right_skill,
+            overrides: prep.overrides.as_ref(),
+            respec,
+            user_presets_dir: prep.user_presets_dir.as_deref(),
+            primary_inv_loc: Some(&primary_inv_loc),
+        },
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+
+    for report in reports {
+        if !writeln_stdout(format_args!("{report}\n"))? {
+            break;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn cmd_optimize_socket(argv: &[OsString]) -> Result<ExitCode> {
@@ -656,11 +729,10 @@ fn cmd_optimize_socket(argv: &[OsString]) -> Result<ExitCode> {
             .chain(norm.iter().map(OsString::as_os_str)),
     );
     let prep = match prepare_optimize(&args.shared, None)? {
-        Ok(p) => p,
-        Err(code) => return Ok(code),
+        PrepareOutcome::Ready(p) => *p,
+        PrepareOutcome::Exit(code) => return Ok(code),
     };
-    let resolver =
-        GameDataResolver::new(&prep.game_data, Some(&prep.loc_data), SaveVersion::D2R_1X);
+    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
 
     let report = match optimize_socket_quests(
         &prep.primary,
@@ -700,12 +772,10 @@ fn cmd_optimize_respec(argv: &[OsString]) -> Result<ExitCode> {
         std::iter::once(OsStr::new("d2savior-rs optimize respec"))
             .chain(norm.iter().map(OsString::as_os_str)),
     );
-    let prep = match prepare_optimize(&args.shared, args.level)? {
-        Ok(p) => p,
-        Err(code) => return Ok(code),
+    let mut prep = match prepare_optimize(&args.shared, args.level)? {
+        PrepareOutcome::Ready(p) => *p,
+        PrepareOutcome::Exit(code) => return Ok(code),
     };
-    let resolver =
-        GameDataResolver::new(&prep.game_data, Some(&prep.loc_data), SaveVersion::D2R_1X);
 
     let respec = match compute_respec_budget(&prep.primary, args.level) {
         Ok(r) => r,
@@ -715,99 +785,30 @@ fn cmd_optimize_respec(argv: &[OsString]) -> Result<ExitCode> {
         }
     };
 
-    let mut eff_primary = prep.primary;
     if prep.left_skill.is_some() || prep.right_skill.is_some() {
         let left_id = prep.left_skill.and_then(SkillOverride::skill_id);
         let right_id = prep.right_skill.and_then(SkillOverride::skill_id);
         if let Some(skill_spec) =
-            resolve_respec_skill_spec(eff_primary.char_class(), left_id, right_id)
+            resolve_respec_skill_spec(prep.primary.char_class(), left_id, right_id)
         {
             let tree = SkillTree::load(&prep.data_source).context("failed to load skill tree")?;
-            let plan = match plan_respec_skills(
-                &eff_primary,
-                skill_spec,
-                &tree,
-                Some(respec.char_level),
-            ) {
-                Ok(p) => p,
-                Err(err) => {
-                    eprintln!("Error: {err}");
-                    return Ok(ExitCode::FAILURE);
-                }
-            };
-            eff_primary = apply_skill_plan(&eff_primary, &plan);
+            let plan =
+                match plan_respec_skills(&prep.primary, skill_spec, &tree, Some(respec.char_level))
+                {
+                    Ok(p) => p,
+                    Err(err) => {
+                        eprintln!("Error: {err}");
+                        return Ok(ExitCode::FAILURE);
+                    }
+                };
+            prep.primary = apply_skill_plan(&prep.primary, &plan);
             if !writeln_stdout(format_args!("{}\n", format_skill_plan(&plan)))? {
                 return Ok(ExitCode::SUCCESS);
             }
         }
     }
 
-    let primary_inv_loc = format!("{} Inv", eff_primary.char_name());
-    let (items, charms) = match extract_pool(
-        &eff_primary,
-        &prep.extras,
-        &prep.stashes,
-        resolver,
-        &prep.formulas,
-        &ExtractPoolOptions {
-            keep_equipped: prep.keep_gear.clone(),
-            left_skill: prep.left_skill,
-            right_skill: prep.right_skill,
-            targets: args.shared.targets,
-            char_level_override: Some(respec.char_level),
-            ..ExtractPoolOptions::default()
-        },
-    ) {
-        Ok(pair) => pair,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-
-    let profile = match OptimizerProfile::for_class(eff_primary.char_class()) {
-        Ok(p) => p,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-    let reports = match profile.run_optimize(
-        &eff_primary,
-        &prep.extras,
-        &prep.stashes,
-        &items,
-        &charms,
-        resolver,
-        &prep.formulas,
-        &OptimizeRunOptions {
-            build: &args.shared.build,
-            charm_slots: args.shared.charm_slots,
-            limit: args.limit,
-            keep_gear: prep.keep_gear,
-            targets: args.shared.targets,
-            target_type: prep.target_type,
-            left_skill: prep.left_skill,
-            right_skill: prep.right_skill,
-            overrides: prep.overrides.as_ref(),
-            respec: Some(&respec),
-            user_presets_dir: prep.user_presets_dir.as_deref(),
-            primary_inv_loc: Some(&primary_inv_loc),
-        },
-    ) {
-        Ok(r) => r,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-
-    for report in reports {
-        if !writeln_stdout(format_args!("{report}\n"))? {
-            break;
-        }
-    }
-    Ok(ExitCode::SUCCESS)
+    run_profile_optimize(prep, &args.shared, args.limit, Some(&respec))
 }
 
 pub fn cmd_optimize(argv: &[OsString]) -> Result<ExitCode> {
@@ -823,75 +824,8 @@ pub fn cmd_optimize(argv: &[OsString]) -> Result<ExitCode> {
             .chain(norm.iter().map(OsString::as_os_str)),
     );
     let prep = match prepare_optimize(&args.shared, None)? {
-        Ok(p) => p,
-        Err(code) => return Ok(code),
+        PrepareOutcome::Ready(p) => *p,
+        PrepareOutcome::Exit(code) => return Ok(code),
     };
-    let resolver =
-        GameDataResolver::new(&prep.game_data, Some(&prep.loc_data), SaveVersion::D2R_1X);
-
-    let primary_inv_loc = format!("{} Inv", prep.primary.char_name());
-    let (items, charms) = match extract_pool(
-        &prep.primary,
-        &prep.extras,
-        &prep.stashes,
-        resolver,
-        &prep.formulas,
-        &ExtractPoolOptions {
-            keep_equipped: prep.keep_gear.clone(),
-            left_skill: prep.left_skill,
-            right_skill: prep.right_skill,
-            targets: args.shared.targets,
-            ..ExtractPoolOptions::default()
-        },
-    ) {
-        Ok(pair) => pair,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-
-    let profile = match OptimizerProfile::for_class(prep.primary.char_class()) {
-        Ok(p) => p,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-    let reports = match profile.run_optimize(
-        &prep.primary,
-        &prep.extras,
-        &prep.stashes,
-        &items,
-        &charms,
-        resolver,
-        &prep.formulas,
-        &OptimizeRunOptions {
-            build: &args.shared.build,
-            charm_slots: args.shared.charm_slots,
-            limit: args.limit,
-            keep_gear: prep.keep_gear,
-            targets: args.shared.targets,
-            target_type: prep.target_type,
-            left_skill: prep.left_skill,
-            right_skill: prep.right_skill,
-            overrides: prep.overrides.as_ref(),
-            respec: None,
-            user_presets_dir: prep.user_presets_dir.as_deref(),
-            primary_inv_loc: Some(&primary_inv_loc),
-        },
-    ) {
-        Ok(r) => r,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
-
-    for report in reports {
-        if !writeln_stdout(format_args!("{report}\n"))? {
-            break;
-        }
-    }
-    Ok(ExitCode::SUCCESS)
+    run_profile_optimize(prep, &args.shared, args.limit, None)
 }
