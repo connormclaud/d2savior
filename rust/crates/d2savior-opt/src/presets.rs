@@ -1040,4 +1040,57 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].min_fcr, 105);
     }
+
+    #[test]
+    fn user_presets_override_inheritance_cycles_and_class_guards() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("d2savior_presets_test_{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // User preset extending built-in 'power'.
+        std::fs::write(
+            dir.join("custom-power.toml"),
+            "extends = [\"power\"]\nmin_mf = 123\n",
+        )
+        .unwrap();
+        let resolved =
+            resolve_build_expr("custom-power", CharClass::Sorceress, None, Some(&dir), None)
+                .unwrap();
+        assert_eq!(resolved.len(), 1);
+        assert_eq!(resolved[0].min_fcr, 105);
+        assert_eq!(resolved[0].min_mf, 123);
+
+        // Circular extends must error cleanly.
+        std::fs::write(dir.join("cyc-a.toml"), "extends = [\"cyc-b\"]\n").unwrap();
+        std::fs::write(dir.join("cyc-b.toml"), "extends = [\"cyc-a\"]\n").unwrap();
+        let err = resolve_build_expr("cyc-a", CharClass::Sorceress, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Circular preset inheritance"), "got: {err}");
+
+        // Circular group must error cleanly.
+        std::fs::write(dir.join("grp-a.toml"), "presets = [\"grp-b\"]\n").unwrap();
+        std::fs::write(dir.join("grp-b.toml"), "presets = [\"grp-a\"]\n").unwrap();
+        let gerr = resolve_build_expr("grp-a", CharClass::Sorceress, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(gerr.contains("Circular preset group"), "got: {gerr}");
+
+        // Class-restricted preset rejects wrong class.
+        let cerr = resolve_build_expr("uber", CharClass::Sorceress, None, None, Some("Sorc"))
+            .unwrap_err()
+            .to_string();
+        assert!(cerr.contains("only supported for"), "got: {cerr}");
+
+        // allowed_classes_for_expr narrows 'uber' to Paladin only.
+        assert_eq!(
+            allowed_classes_for_expr("uber", None),
+            vec![CharClass::Paladin]
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

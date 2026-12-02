@@ -608,5 +608,23 @@ mod tests {
             ),
             Some("holy-fire")
         );
+
+        // Out-of-range target levels return InvalidTargetLevel.
+        assert!(matches!(
+            compute_respec_budget(&sorc, Some(0)),
+            Err(RespecError::InvalidTargetLevel { level: 0 })
+        ));
+        assert!(matches!(
+            compute_respec_budget(&sorc, Some(100)),
+            Err(RespecError::InvalidTargetLevel { level: 100 })
+        ));
+
+        // +10 levels adds +50 stat points and +10 skill points.
+        let b_cur = compute_respec_budget(&sorc, None).unwrap();
+        let b_plus = compute_respec_budget(&sorc, Some(b_cur.char_level + 10)).unwrap();
+        assert_eq!(b_plus.stat_budget - b_cur.stat_budget, 50);
+        let s_cur = compute_skill_point_budget(&sorc, None).unwrap();
+        let s_plus = compute_skill_point_budget(&sorc, Some(b_cur.char_level + 10)).unwrap();
+        assert_eq!(s_plus - s_cur, 10);
     }
 }

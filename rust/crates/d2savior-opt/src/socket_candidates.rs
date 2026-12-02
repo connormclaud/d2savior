@@ -639,4 +639,75 @@ mod tests {
         );
         assert!(!cands.is_empty(), "expected Larzuk-eligible candidates");
     }
+
+    #[test]
+    fn larzuk_range_and_open_socket_edge_cases() {
+        use d2savior_core::item::ItemPayload;
+
+        let root = workspace_root();
+        let src = FsDataSource::new(root.join("data"));
+        let game_data = GameData::load(&src).expect("load game data");
+        let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);
+        let (sorc, _) =
+            load_d2s(root.join("tests/fixtures/Sorc.d2s"), &game_data).expect("load Sorc.d2s");
+
+        let template = sorc
+            .item_list
+            .items
+            .iter()
+            .find(|it| it.ext_info().is_some() && it.type_specific_info().is_some())
+            .expect("at least one extended item")
+            .clone();
+
+        let make_monarch = |quality: ItemQuality, socketed: bool, sockets: u8, filled: u8| {
+            let mut item = template.clone();
+            item.flags = ItemFlags::IDENTIFIED;
+            if socketed {
+                item.flags |= ItemFlags::SOCKETED;
+            }
+            item.location = ItemLocation::Stored;
+            item.gem_items.clear();
+            if let ItemPayload::Item(ref mut info) = item.payload {
+                info.code = ItemCode::from_str_padded("uit");
+                let ext = info.ext_info.as_mut().expect("ext_info");
+                ext.drop_level = 85;
+                ext.quality = quality;
+                ext.gems = filled;
+                let ts = info
+                    .type_specific_info
+                    .as_mut()
+                    .expect("type_specific_info");
+                ts.sockets_count = if socketed { Some(sockets) } else { None };
+            }
+            item
+        };
+
+        // Unsocketed Monarch: Normal -> (4, 4), Magic -> (1, 2), Unique -> (1, 1).
+        assert_eq!(
+            get_larzuk_socket_range(&make_monarch(ItemQuality::Normal, false, 0, 0), &resolver),
+            (4, 4)
+        );
+        assert_eq!(
+            get_larzuk_socket_range(&make_monarch(ItemQuality::Magic, false, 0, 0), &resolver),
+            (1, 2)
+        );
+        assert_eq!(
+            get_larzuk_socket_range(&make_monarch(ItemQuality::Unique, false, 0, 0), &resolver),
+            (1, 1)
+        );
+
+        // Already-socketed item is ineligible for Larzuk, reports open sockets.
+        let open_item = make_monarch(ItemQuality::Normal, true, 4, 1);
+        assert_eq!(get_larzuk_socket_range(&open_item, &resolver), (0, 0));
+        assert_eq!(get_open_socket_info(&open_item), (3, 4));
+
+        // Fully filled or runeword items have no open sockets.
+        let full_item = make_monarch(ItemQuality::Normal, true, 4, 4);
+        assert_eq!(get_open_socket_info(&full_item), (0, 0));
+
+        let mut rw = make_monarch(ItemQuality::Normal, true, 4, 0);
+        rw.flags |= ItemFlags::RUNEWORD;
+        assert_eq!(get_larzuk_socket_range(&rw, &resolver), (0, 0));
+        assert_eq!(get_open_socket_info(&rw), (0, 0));
+    }
 }

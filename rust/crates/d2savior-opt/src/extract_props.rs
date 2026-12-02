@@ -758,3 +758,94 @@ pub fn apply_props_to_acc(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use d2savior_core::loader::{FsDataSource, GameData};
+    use d2savior_core::versions::SaveVersion;
+
+    use super::*;
+
+    fn load_env() -> (GameData, SkillFormulas) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap();
+        let src = FsDataSource::new(root.join("data"));
+        (
+            GameData::load(&src).unwrap(),
+            SkillFormulas::load(&src).unwrap(),
+        )
+    }
+
+    fn prop(stat_id: StatId, value: i64, params: Vec<i64>) -> ParsedProperty {
+        ParsedProperty {
+            stat_id,
+            value,
+            params,
+        }
+    }
+
+    #[test]
+    fn paladin_off_weapon_ed_does_not_double_count_min_damage_percent() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 75,
+            pal_spec: "zeal".to_owned(),
+            pal_offense: "zeal".to_owned(),
+            ..ExtractionContext::default()
+        };
+
+        // Items like Frostburn / Fortitude store both stat 17 (MAX_DAMAGE_PERCENT) and stat 18 (MIN_DAMAGE_PERCENT).
+        let props = vec![
+            prop(StatId::MAX_DAMAGE_PERCENT, 57, vec![57]),
+            prop(StatId::MIN_DAMAGE_PERCENT, 57, vec![57]),
+            prop(StatId::DAMAGE_PERCENT, 10, vec![10]),
+        ];
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(&mut acc, &props, &resolver, &formulas, &ctx, false, false);
+        assert_eq!(
+            acc.off_ed, 67,
+            "stat 18 must not double-count off-weapon ED"
+        );
+
+        // On weapons, stat 17/25 are weapon-local ED (not off-weapon ED).
+        let mut wep_acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut wep_acc,
+            &props,
+            &resolver,
+            &formulas,
+            &ctx,
+            true,
+            false,
+        );
+        assert_eq!(wep_acc.off_ed, 0);
+    }
+
+    #[test]
+    fn poison_dps_uses_bankers_rounding_matching_python() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 99,
+            pal_spec: "holy-fire".to_owned(),
+            pal_offense: "melee".to_owned(),
+            ..ExtractionContext::default()
+        };
+
+        // 128 * 25.0 / 256.0 == 12.5 -> round_ties_even() == 12 (so min+max = 24, not 26).
+        let props = vec![
+            prop(StatId::POISON_MIN_DAM, 128, vec![128]),
+            prop(StatId::POISON_MAX_DAM, 128, vec![128]),
+        ];
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(&mut acc, &props, &resolver, &formulas, &ctx, false, false);
+        assert_eq!(acc.psn_dps_2x, 24);
+    }
+}

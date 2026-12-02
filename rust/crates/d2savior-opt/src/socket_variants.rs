@@ -907,4 +907,56 @@ mod tests {
             "expected at least one candidate group with socket/runeword variants"
         );
     }
+
+    #[test]
+    fn pareto_prune_prefers_owned_on_ties_and_separates_mf_buckets() {
+        let make_var =
+            |name: &str, owned: bool, fr: i32, mf: i32, req_str: i32| SocketCandidateVariant {
+                item_name: "Helm".to_owned(),
+                item_loc: "Stash".to_owned(),
+                slot: "helm",
+                kind: SocketVariantKind::Socket,
+                action_label: name.to_owned(),
+                sockets_range: (1, 1),
+                owned,
+                missing_runes: Vec::new(),
+                spec: ItemSpec {
+                    name: name.to_owned(),
+                    slot: "helm".to_owned(),
+                    loc: "Stash".to_owned(),
+                    fr,
+                    mf,
+                    req_str,
+                    ..ItemSpec::default()
+                },
+                total_sockets: 1,
+            };
+
+        let variants = vec![
+            make_var("Ral (theo)", false, 30, 0, 50),
+            make_var("Ral (owned)", true, 30, 0, 50),
+            make_var("Weak FR", true, 15, 0, 50),
+            make_var("Lower Req", true, 15, 0, 30),
+            make_var("Topaz MF", true, 0, 24, 50),
+        ];
+        let pruned = pareto_prune_variants(variants);
+        let names: Vec<&str> = pruned.iter().map(|v| v.action_label.as_str()).collect();
+        assert!(names.contains(&"Ral (owned)"), "owned tie must be kept");
+        assert!(
+            !names.contains(&"Ral (theo)"),
+            "theoretical tie must be pruned"
+        );
+        assert!(
+            !names.contains(&"Weak FR"),
+            "strictly dominated variant must be pruned"
+        );
+        assert!(
+            names.contains(&"Lower Req"),
+            "lower req_str is non-dominated"
+        );
+        assert!(
+            names.contains(&"Topaz MF"),
+            "MF>0 bucket is preserved separately"
+        );
+    }
 }
