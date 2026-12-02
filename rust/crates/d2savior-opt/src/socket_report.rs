@@ -1,0 +1,374 @@
+//! Socket Quest report models and human-readable text formatting.
+
+use std::collections::HashMap;
+
+use d2savior_core::constants::Difficulty;
+use engine::BuildResult;
+
+use crate::socket_candidates::{SocketQuestStatus, THEORETICAL_CHAR_LEVEL};
+use crate::socket_variants::{SocketCandidateVariant, SocketVariantKind};
+
+/// Evaluated socket-quest candidate for one preset.
+#[derive(Debug, Clone)]
+pub struct SocketUpgradeResult {
+    pub variant: SocketCandidateVariant,
+    pub baseline: Option<BuildResult>,
+    pub result: BuildResult,
+    pub unlocked_feasibility: bool,
+    pub score_key: Vec<i64>,
+    pub extra_key: Vec<i64>,
+}
+
+/// Socket quest evaluation results for a single build preset.
+#[derive(Debug, Clone)]
+pub struct PresetSocketReport {
+    pub title: String,
+    pub mode: String,
+    pub offense: String,
+    pub has_aura: bool,
+    pub diff_name: String,
+    pub baseline: Option<BuildResult>,
+    pub candidates: Vec<SocketUpgradeResult>,
+}
+
+/// Full socket quest optimization report across all evaluated presets.
+#[derive(Debug, Clone)]
+pub struct SocketQuestReport {
+    pub char_name: String,
+    pub char_class_name: String,
+    pub char_level: i32,
+    pub diff_name: String,
+    pub quest_status: [(Difficulty, SocketQuestStatus); 3],
+    pub other_unclaimed: Vec<(String, Difficulty)>,
+    pub owned_rune_types: usize,
+    pub owned_gem_types: usize,
+    pub owned_jewel_count: usize,
+    pub theoretical: bool,
+    pub eligible_item_count: usize,
+    pub presets: Vec<PresetSocketReport>,
+    pub no_quest: bool,
+}
+
+fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(8);
+    if res.dps > 0.0 {
+        parts.push(format!("DPS: {:.0}", res.dps));
+    }
+    parts.push(format!("Skills: +{}", res.skills));
+    if offense == "caster" {
+        parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
+    }
+    if offense != "caster" && (res.ias != 0 || res.cb != 0) {
+        parts.push(format!(
+            "IAS: {}% (BP {}%) | CB: {}%",
+            res.ias, res.ias_bp, res.cb
+        ));
+    }
+    parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
+    if res.mf != 0 {
+        parts.push(format!("MF: {}%", res.mf));
+    }
+    parts.push(format!(
+        "{diff_name} Res: F:{} L:{} C:{} P:{}",
+        res.fr, res.lr, res.cr, res.pr
+    ));
+    parts.push(format!("Life: {}", res.life_bo));
+    parts.join(" | ")
+}
+
+fn format_delta_summary(cand: &SocketUpgradeResult, diff_name: &str, offense: &str) -> String {
+    let Some(b) = &cand.baseline else {
+        return "Unlocks feasible build!".to_owned();
+    };
+    if cand.unlocked_feasibility {
+        return "Unlocks feasible build!".to_owned();
+    }
+    let r = &cand.result;
+    let mut deltas: Vec<String> = Vec::new();
+    if r.skills != b.skills {
+        deltas.push(format!("Skills {:+}->{:+}", b.skills, r.skills));
+    }
+    if r.dps > 0.0 && (r.dps - b.dps).abs() >= 1.0 {
+        deltas.push(format!("DPS {:.0}->{:.0}", b.dps, r.dps));
+    }
+    if offense == "caster" && r.fcr_bp != b.fcr_bp {
+        deltas.push(format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp));
+    }
+    if r.fhr_bp != b.fhr_bp {
+        deltas.push(format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp));
+    }
+    if offense != "caster" && r.ias_bp != b.ias_bp {
+        deltas.push(format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp));
+    }
+    if r.cbf != b.cbf {
+        deltas.push(if r.cbf { "CBF gained" } else { "CBF lost" }.to_owned());
+    }
+    if r.mf != b.mf {
+        deltas.push(format!("MF {}%->{}%", b.mf, r.mf));
+    }
+    let res_changes: Vec<String> = [
+        ("F", b.fr, r.fr),
+        ("L", b.lr, r.lr),
+        ("C", b.cr, r.cr),
+        ("P", b.pr, r.pr),
+    ]
+    .into_iter()
+    .filter(|&(_, bv, rv)| bv != rv)
+    .map(|(lbl, bv, rv)| format!("{lbl}:{bv}->{rv}"))
+    .collect();
+    if !res_changes.is_empty() {
+        deltas.push(format!("{diff_name} Res {}", res_changes.join(" ")));
+    }
+    if r.life_bo != b.life_bo {
+        deltas.push(format!("Life {}->{}", b.life_bo, r.life_bo));
+    }
+    if deltas.is_empty() {
+        let raw_res_b = b.fr_raw + b.lr_raw + b.cr_raw + b.pr_raw;
+        let raw_res_r = r.fr_raw + r.lr_raw + r.cr_raw + r.pr_raw;
+        if raw_res_r != raw_res_b {
+            deltas.push(format!("Overcap Res {:+}%", raw_res_r - raw_res_b));
+        }
+        if r.fhr != b.fhr {
+            deltas.push(format!("FHR {}%->{}%", b.fhr, r.fhr));
+        }
+        if r.mana_bo != b.mana_bo {
+            deltas.push(format!("Mana {}->{}", b.mana_bo, r.mana_bo));
+        }
+    }
+    if deltas.is_empty() {
+        "Tiebreak improvement".to_owned()
+    } else {
+        deltas.join(", ")
+    }
+}
+
+fn format_gear_diff_note(cand: &SocketUpgradeResult) -> Option<String> {
+    let baseline = cand.baseline.as_ref()?;
+    let b_map: HashMap<&str, &str> = baseline
+        .items
+        .iter()
+        .map(|it| (it.slot.as_str(), it.name.as_str()))
+        .collect();
+    if !cand
+        .result
+        .items
+        .iter()
+        .any(|it| it.slot == cand.variant.slot)
+    {
+        return None;
+    }
+
+    let mut swaps: Vec<String> = Vec::new();
+    for it in &cand.result.items {
+        if it.slot == "ring" {
+            continue;
+        }
+        let is_target = it.name == cand.variant.spec.name && it.loc == cand.variant.spec.loc;
+        if is_target {
+            if it.slot == "weapon2h" && !b_map.contains_key("weapon2h") {
+                let replaced: Vec<&str> = ["weapon", "shield"]
+                    .into_iter()
+                    .filter_map(|s| b_map.get(s).copied())
+                    .collect();
+                let prev_desc = if replaced.is_empty() {
+                    "(empty)".to_owned()
+                } else {
+                    replaced.join(" + ")
+                };
+                swaps.push(format!("weapon2h: replaces {prev_desc}"));
+            } else {
+                let prev_name = b_map.get(it.slot.as_str()).copied().unwrap_or("(empty)");
+                if prev_name != cand.variant.item_name {
+                    swaps.push(format!("{}: replaces {prev_name}", it.slot));
+                }
+            }
+            continue;
+        }
+        let prev_name = b_map.get(it.slot.as_str()).copied();
+        if prev_name != Some(it.name.as_str()) {
+            swaps.push(format!(
+                "{}: {} -> {}",
+                it.slot,
+                prev_name.unwrap_or("(empty)"),
+                it.name
+            ));
+        }
+    }
+
+    if swaps.is_empty() {
+        None
+    } else {
+        Some(format!("Gear changes: {}", swaps.join("; ")))
+    }
+}
+
+fn format_socket_tag(v: &SocketCandidateVariant, no_quest: bool) -> String {
+    let (min_s, max_s) = v.sockets_range;
+    if no_quest {
+        if v.total_sockets > min_s {
+            return format!("{min_s}/{} open", v.total_sockets);
+        }
+        return if min_s == 1 {
+            "1 open socket".to_owned()
+        } else {
+            format!("{min_s} open sockets")
+        };
+    }
+    if min_s == 1 && max_s == 1 {
+        return "1 socket".to_owned();
+    }
+    if min_s != max_s {
+        return format!("Magic: {min_s}-{max_s} sockets");
+    }
+    format!("{max_s} sockets")
+}
+
+/// Format a [`SocketQuestReport`] into a concise, actionable human-readable report.
+#[must_use]
+pub fn format_socket_report(report: &SocketQuestReport) -> String {
+    let header_title = if report.no_quest {
+        "Socket Filler Optimizer"
+    } else {
+        "Socket Quest Optimizer"
+    };
+    let mut lines: Vec<String> = vec![format!(
+        "=== {header_title}: {} ({} lvl {}, {}) ===",
+        report.char_name, report.char_class_name, report.char_level, report.diff_name
+    )];
+
+    if !report.no_quest {
+        let quest_parts: Vec<String> = report
+            .quest_status
+            .iter()
+            .map(|(d, s)| format!("{d}: {s}"))
+            .collect();
+        lines.push(format!(
+            "Socket Quests ({}): {}",
+            report.char_name,
+            quest_parts.join(" | ")
+        ));
+        if !report.other_unclaimed.is_empty() {
+            let other_str: Vec<String> = report
+                .other_unclaimed
+                .iter()
+                .map(|(name, diff)| format!("{name} ({diff})"))
+                .collect();
+            lines.push(format!(
+                "Other unclaimed Socket Quests: {}",
+                other_str.join(", ")
+            ));
+        }
+    }
+
+    let mode_tag = if report.theoretical {
+        format!("owned + theoretical, lvl {THEORETICAL_CHAR_LEVEL} unbound Str/Dex")
+    } else {
+        "owned only".to_owned()
+    };
+    lines.push(format!(
+        "Socketables ({mode_tag}): {} runes, {} gem types, {} jewels | Eligible items: {}",
+        report.owned_rune_types,
+        report.owned_gem_types,
+        report.owned_jewel_count,
+        report.eligible_item_count
+    ));
+
+    for p in &report.presets {
+        lines.push(String::new());
+        lines.push(format!("--- {} ---", p.title));
+        match &p.baseline {
+            None => lines.push("Baseline: No loadout found matching all constraints.".to_owned()),
+            Some(base) => lines.push(format!(
+                "Baseline: {}",
+                format_build_brief(base, &p.diff_name, &p.offense)
+            )),
+        }
+        if p.candidates.is_empty() {
+            let empty_msg = if report.no_quest {
+                "  No open-socket fill improves this build."
+            } else {
+                "  No socket quest candidate improves this build."
+            };
+            lines.push(empty_msg.to_owned());
+            continue;
+        }
+
+        for (idx, cand) in p.candidates.iter().enumerate() {
+            let v = &cand.variant;
+            let sock_tag = format_socket_tag(v, report.no_quest);
+            let arrow = match v.kind {
+                SocketVariantKind::Runeword => "->",
+                SocketVariantKind::Socket => "+",
+            };
+            let missing_note = if !v.missing_runes.is_empty() {
+                format!(" [need: {}]", v.missing_runes.join(", "))
+            } else if !v.owned {
+                " [theoretical]".to_owned()
+            } else {
+                String::new()
+            };
+            lines.push(format!(
+                "  #{} {} [{}] ({}, {sock_tag}) {arrow} {}{missing_note}",
+                idx + 1,
+                v.item_name,
+                v.item_loc,
+                v.slot,
+                v.action_label
+            ));
+            let delta_str = format_delta_summary(cand, &p.diff_name, &p.offense);
+            lines.push(format!("     Gain  : {delta_str}"));
+            lines.push(format!(
+                "     Result: {}",
+                format_build_brief(&cand.result, &p.diff_name, &p.offense)
+            ));
+            if let Some(diff_note) = format_gear_diff_note(cand) {
+                lines.push(format!("     {diff_note}"));
+            }
+        }
+    }
+
+    if report.presets.len() > 1 {
+        let mut summary_counts: HashMap<(&str, &str, &str), usize> = HashMap::new();
+        let mut best_action: HashMap<(&str, &str, &str), (usize, &str)> = HashMap::new();
+        for p in &report.presets {
+            for (idx, cand) in p.candidates.iter().enumerate() {
+                let rank = idx + 1;
+                let v = &cand.variant;
+                let key = (v.item_name.as_str(), v.item_loc.as_str(), v.slot);
+                *summary_counts.entry(key).or_insert(0) += 1;
+                let update = best_action
+                    .get(&key)
+                    .is_none_or(|&(prev_rank, _)| rank < prev_rank);
+                if update {
+                    best_action.insert(key, (rank, v.action_label.as_str()));
+                }
+            }
+        }
+        if !summary_counts.is_empty() {
+            lines.push(String::new());
+            let summary_title = if report.no_quest {
+                "=== Overall Best Open-Socket Targets ==="
+            } else {
+                "=== Overall Best Socket Quest Targets ==="
+            };
+            lines.push(summary_title.to_owned());
+            let mut ranked_targets: Vec<((&str, &str, &str), usize)> =
+                summary_counts.into_iter().collect();
+            ranked_targets.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| best_action[&a.0].0.cmp(&best_action[&b.0].0))
+                    .then_with(|| a.0.0.cmp(b.0.0))
+            });
+            let last_cand_len = report.presets.last().map_or(0, |p| p.candidates.len());
+            for ((item_name, item_loc, slot), count) in ranked_targets.into_iter().take(5) {
+                let (best_rank, action_lbl) = best_action[&(item_name, item_loc, slot)];
+                lines.push(format!(
+                    "  - {item_name} [{item_loc}] ({slot}): top-{last_cand_len} in {count}/{} presets (best #{best_rank} with {action_lbl})",
+                    report.presets.len()
+                ));
+            }
+        }
+    }
+
+    lines.join("\n")
+}
