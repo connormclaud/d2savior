@@ -147,14 +147,14 @@ fn discover_data_dir() -> Option<PathBuf> {
         }
     }
     if let Ok(cwd) = env::current_dir() {
-        let candidate = cwd.join("d2savior/data");
+        let candidate = cwd.join("data");
         if candidate.is_dir() {
             return Some(candidate);
         }
     }
     if let Ok(exe) = env::current_exe() {
         for ancestor in exe.ancestors().skip(1) {
-            let candidate = ancestor.join("d2savior/data");
+            let candidate = ancestor.join("data");
             if candidate.is_dir() {
                 return Some(candidate);
             }

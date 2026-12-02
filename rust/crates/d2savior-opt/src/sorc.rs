@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn select_sorc_presets_on_sorc_fixture() {
         let root = repo_root();
-        let data_dir = root.join("d2savior/data");
+        let data_dir = root.join("data");
         let source = FsDataSource::new(&data_dir);
         let ctx = GameDataContext::load(&source, "enUS").unwrap();
         let formulas = SkillFormulas::load(&source).unwrap();

@@ -590,7 +590,7 @@ mod tests {
     #[test]
     fn scans_socket_quests_socketables_and_candidates() {
         let root = workspace_root();
-        let src = FsDataSource::new(root.join("d2savior/data"));
+        let src = FsDataSource::new(root.join("data"));
         let game_data = GameData::load(&src).expect("load game data");
         let formulas = SkillFormulas::load(&src).expect("load skill formulas");
         let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);

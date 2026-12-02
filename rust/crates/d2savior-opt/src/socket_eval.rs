@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn evaluates_socket_quests_and_formats_report() {
         let root = workspace_root();
-        let src = FsDataSource::new(root.join("d2savior/data"));
+        let src = FsDataSource::new(root.join("data"));
         let game_data = GameData::load(&src).expect("load game data");
         let loc_data = LocalizedData::load(&src, "enUS").expect("load localized data");
         let formulas = SkillFormulas::load(&src).expect("load skill formulas");

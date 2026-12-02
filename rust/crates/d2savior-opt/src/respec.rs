@@ -572,7 +572,7 @@ mod tests {
     #[test]
     fn respec_budget_and_skill_plan_on_sorc_and_paladin_fixtures() {
         let root = repo_root();
-        let data_dir = root.join("d2savior/data");
+        let data_dir = root.join("data");
         let source = FsDataSource::new(&data_dir);
         let gd = GameData::load(&source).unwrap();
         let tree = SkillTree::load(&source).unwrap();

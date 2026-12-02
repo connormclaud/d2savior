@@ -941,7 +941,7 @@ mod tests {
     use super::*;
 
     fn repo_data_dir() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../d2savior/data")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data")
     }
 
     #[test]

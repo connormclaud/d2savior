@@ -1332,7 +1332,7 @@ mod tests {
     #[test]
     fn formats_sorc_summary_info_find_and_list() {
         let root = repo_root();
-        let ctx = GameDataContext::load_from_dir(root.join("d2savior/data"), "enUS").unwrap();
+        let ctx = GameDataContext::load_from_dir(root.join("data"), "enUS").unwrap();
         let (sorc, _) = load_d2s(root.join("tests/fixtures/Sorc.d2s"), &ctx.game_data).unwrap();
         let resolver = ctx.resolver(sorc.version);
 

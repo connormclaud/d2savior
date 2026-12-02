@@ -100,7 +100,7 @@ mod tests {
     #[test]
     fn loads_d2s_and_d2i_fixtures() {
         let root = repo_root();
-        let gd = GameData::load_from_dir(root.join("d2savior/data")).unwrap();
+        let gd = GameData::load_from_dir(root.join("data")).unwrap();
 
         let (sorc, bytes) = load_d2s(root.join("tests/fixtures/Sorc.d2s"), &gd).unwrap();
         assert_eq!(sorc.char_name(), "Sorc");

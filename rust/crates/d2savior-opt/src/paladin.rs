@@ -866,7 +866,7 @@ mod tests {
     #[test]
     fn detects_spec_and_builds_baseline_on_smite_fixture() {
         let root = repo_root();
-        let source = FsDataSource::new(root.join("d2savior/data"));
+        let source = FsDataSource::new(root.join("data"));
         let ctx = GameDataContext::load(&source, "enUS").unwrap();
         let formulas = SkillFormulas::load(&source).unwrap();
         let (pal, _) = load_d2s(

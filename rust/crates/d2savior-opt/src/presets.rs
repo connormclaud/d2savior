@@ -23,54 +23,21 @@ pub const VALID_DIFFICULTIES: [&str; 3] = ["normal", "nightmare", "hell"];
 pub const VALID_TARGET_TYPES: [&str; 3] = ["boss", "champion", "trash"];
 
 const BUILTIN_PRESETS: [(&str, &str); 12] = [
-    (
-        "all",
-        include_str!("../../../../d2savior/optimizer/presets/all.toml"),
-    ),
-    (
-        "base",
-        include_str!("../../../../d2savior/optimizer/presets/base.toml"),
-    ),
-    (
-        "glass",
-        include_str!("../../../../d2savior/optimizer/presets/glass.toml"),
-    ),
-    (
-        "leveling",
-        include_str!("../../../../d2savior/optimizer/presets/leveling.toml"),
-    ),
-    (
-        "max-res",
-        include_str!("../../../../d2savior/optimizer/presets/max-res.toml"),
-    ),
-    (
-        "mf-pure",
-        include_str!("../../../../d2savior/optimizer/presets/mf-pure.toml"),
-    ),
-    (
-        "mf-speed",
-        include_str!("../../../../d2savior/optimizer/presets/mf-speed.toml"),
-    ),
-    (
-        "mf",
-        include_str!("../../../../d2savior/optimizer/presets/mf.toml"),
-    ),
-    (
-        "power",
-        include_str!("../../../../d2savior/optimizer/presets/power.toml"),
-    ),
-    (
-        "tz",
-        include_str!("../../../../d2savior/optimizer/presets/tz.toml"),
-    ),
+    ("all", include_str!("../presets/all.toml")),
+    ("base", include_str!("../presets/base.toml")),
+    ("glass", include_str!("../presets/glass.toml")),
+    ("leveling", include_str!("../presets/leveling.toml")),
+    ("max-res", include_str!("../presets/max-res.toml")),
+    ("mf-pure", include_str!("../presets/mf-pure.toml")),
+    ("mf-speed", include_str!("../presets/mf-speed.toml")),
+    ("mf", include_str!("../presets/mf.toml")),
+    ("power", include_str!("../presets/power.toml")),
+    ("tz", include_str!("../presets/tz.toml")),
     (
         "uber-mephisto",
-        include_str!("../../../../d2savior/optimizer/presets/uber-mephisto.toml"),
+        include_str!("../presets/uber-mephisto.toml"),
     ),
-    (
-        "uber",
-        include_str!("../../../../d2savior/optimizer/presets/uber.toml"),
-    ),
+    ("uber", include_str!("../presets/uber.toml")),
 ];
 
 /// Errors returned while loading, validating, or resolving build presets.

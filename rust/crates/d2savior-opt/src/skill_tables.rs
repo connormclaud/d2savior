@@ -1037,7 +1037,7 @@ mod tests {
     #[test]
     fn skill_formulas_and_dps_tables_match_d2r_data() {
         let root = repo_root();
-        let source = FsDataSource::new(root.join("d2savior/data"));
+        let source = FsDataSource::new(root.join("data"));
         let formulas = SkillFormulas::load(&source).unwrap();
 
         // Conviction lv 20: -125% res, -90% def (Mephisto / Endgame benchmark).

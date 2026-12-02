@@ -98,7 +98,7 @@ pub struct EmbeddedDataSource;
 
 #[cfg(feature = "embed-data")]
 static EMBEDDED_DATA_DIR: include_dir::Dir<'_> =
-    include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../../d2savior/data");
+    include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../../data");
 
 #[cfg(feature = "embed-data")]
 impl DataSource for EmbeddedDataSource {
@@ -1294,7 +1294,7 @@ mod tests {
     use super::*;
 
     fn repo_data_dir() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../d2savior/data")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data")
     }
 
     #[test]

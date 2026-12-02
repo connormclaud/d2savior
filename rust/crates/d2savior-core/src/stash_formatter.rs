@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn formats_shared_stash_fixture_summary_info_and_find() {
         let root = repo_root();
-        let ctx = GameDataContext::load_from_dir(root.join("d2savior/data"), "enUS").unwrap();
+        let ctx = GameDataContext::load_from_dir(root.join("data"), "enUS").unwrap();
         let (content, _) = load_d2i(
             root.join("tests/fixtures/ModernSharedStashSoftCoreV2.d2i"),
             &ctx.game_data,

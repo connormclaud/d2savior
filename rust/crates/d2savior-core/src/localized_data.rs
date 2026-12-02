@@ -426,7 +426,7 @@ mod tests {
     use crate::loader::FsDataSource;
 
     fn repo_data_source() -> FsDataSource {
-        FsDataSource::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../d2savior/data"))
+        FsDataSource::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../data"))
     }
 
     #[test]

@@ -272,7 +272,7 @@ mod tests {
     #[test]
     fn shared_stash_fixture_roundtrips_byte_for_byte() {
         let root = repo_root();
-        let gd = GameData::load_from_dir(root.join("d2savior/data")).unwrap();
+        let gd = GameData::load_from_dir(root.join("data")).unwrap();
         let raw = fs::read(root.join("tests/fixtures/ModernSharedStashSoftCoreV2.d2i")).unwrap();
 
         let stash = SharedStash::from_bytes(&raw, &gd).expect("stash fixture should parse");
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn corrupt_zero_tab_size_returns_error_instead_of_looping() {
         let root = repo_root();
-        let gd = GameData::load_from_dir(root.join("d2savior/data")).unwrap();
+        let gd = GameData::load_from_dir(root.join("data")).unwrap();
         let mut corrupt = vec![0u8; STASH_TAB_HEADER_SIZE];
         corrupt[0..4].copy_from_slice(&STASH_TAB_MAGIC.to_le_bytes());
         let err = SharedStash::from_bytes(&corrupt, &gd).unwrap_err();
