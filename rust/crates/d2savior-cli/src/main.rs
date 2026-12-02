@@ -55,7 +55,7 @@ pub(crate) struct CommonArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior-rs list",
+    name = "d2savior list",
     about = "List Diablo II characters in save directory"
 )]
 struct ListArgs {
@@ -65,7 +65,7 @@ struct ListArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior-rs stash",
+    name = "d2savior stash",
     about = "Display Diablo II shared stash in save directory"
 )]
 struct StashArgs {
@@ -87,7 +87,7 @@ struct StashArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior-rs",
+    name = "d2savior",
     about = "Diablo II Save and Shared Stash File Parser"
 )]
 struct ParseArgs {
@@ -479,7 +479,7 @@ fn file_mtime_secs(path: &Path) -> u32 {
 
 fn cmd_list(argv: &[OsString]) -> Result<ExitCode> {
     let args = ListArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior-rs list")).chain(argv.iter().map(OsString::as_os_str)),
+        std::iter::once(OsStr::new("d2savior list")).chain(argv.iter().map(OsString::as_os_str)),
     );
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
@@ -554,8 +554,7 @@ fn cmd_list(argv: &[OsString]) -> Result<ExitCode> {
 
 fn cmd_stash(argv: &[OsString]) -> Result<ExitCode> {
     let args = StashArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior-rs stash"))
-            .chain(argv.iter().map(OsString::as_os_str)),
+        std::iter::once(OsStr::new("d2savior stash")).chain(argv.iter().map(OsString::as_os_str)),
     );
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
@@ -585,7 +584,7 @@ fn cmd_stash(argv: &[OsString]) -> Result<ExitCode> {
 
 fn cmd_parse(argv: &[OsString]) -> Result<ExitCode> {
     let args = ParseArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior-rs")).chain(argv.iter().map(OsString::as_os_str)),
+        std::iter::once(OsStr::new("d2savior")).chain(argv.iter().map(OsString::as_os_str)),
     );
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {

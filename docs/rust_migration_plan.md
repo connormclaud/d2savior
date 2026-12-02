@@ -197,7 +197,7 @@ Strictly linear dependency chain—port one stage per commit.
 
 Only after all 4 parity checkpoints pass:
 
-- [ ] **6.1** Wire optional `embed-data` Cargo feature (default off, `--data-dir` override always supported) and rename binary to `d2savior`.
+- [x] **6.1** Wire optional `embed-data` Cargo feature (default off, `--data-dir` override always supported) and rename binary to `d2savior`.
 - [ ] **6.2** Port remaining integration/smoke tests to Rust integration tests (`tests/` in `d2savior-cli`).
 - [ ] **6.3** Update `.github/workflows/ci.yml` and `Makefile` to pure Cargo (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`).
 - [ ] **6.4** Remove PyO3 feature/dependency, `d2savior/*.py`, `pyproject.toml`, `uv.lock`, and Python test suite.

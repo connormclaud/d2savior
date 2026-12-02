@@ -1,4 +1,4 @@
-//! `d2savior-rs optimize` (`optimize`, `optimize socket`, `optimize respec`) subcommand.
+//! `d2savior optimize` (`optimize`, `optimize socket`, `optimize respec`) subcommand.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -190,7 +190,7 @@ struct SharedOptimizeArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior-rs optimize",
+    name = "d2savior optimize",
     about = "Optimize Sorceress or Paladin leveling builds across characters and shared stash (use 'optimize socket' for Larzuk's Socket Quest or 'optimize respec' for stat allocation)"
 )]
 struct OptimizeArgs {
@@ -204,7 +204,7 @@ struct OptimizeArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior-rs optimize socket",
+    name = "d2savior optimize socket",
     about = "Find the best unsocketed gear or runeword base for Larzuk's Socket Quest across characters and shared stash"
 )]
 struct OptimizeSocketArgs {
@@ -226,7 +226,7 @@ struct OptimizeSocketArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior-rs optimize respec",
+    name = "d2savior optimize respec",
     about = "Jointly optimize gear, charms, and Str/Dex/Vit stat allocation for a character respec"
 )]
 struct OptimizeRespecArgs {
@@ -725,7 +725,7 @@ fn run_profile_optimize(
 fn cmd_optimize_socket(argv: &[OsString]) -> Result<ExitCode> {
     let norm = normalize_keep_gear_argv(argv);
     let args = OptimizeSocketArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior-rs optimize socket"))
+        std::iter::once(OsStr::new("d2savior optimize socket"))
             .chain(norm.iter().map(OsString::as_os_str)),
     );
     let prep = match prepare_optimize(&args.shared, None)? {
@@ -769,7 +769,7 @@ fn cmd_optimize_socket(argv: &[OsString]) -> Result<ExitCode> {
 fn cmd_optimize_respec(argv: &[OsString]) -> Result<ExitCode> {
     let norm = normalize_keep_gear_argv(argv);
     let args = OptimizeRespecArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior-rs optimize respec"))
+        std::iter::once(OsStr::new("d2savior optimize respec"))
             .chain(norm.iter().map(OsString::as_os_str)),
     );
     let mut prep = match prepare_optimize(&args.shared, args.level)? {
@@ -820,7 +820,7 @@ pub fn cmd_optimize(argv: &[OsString]) -> Result<ExitCode> {
 
     let norm = normalize_keep_gear_argv(argv);
     let args = OptimizeArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior-rs optimize"))
+        std::iter::once(OsStr::new("d2savior optimize"))
             .chain(norm.iter().map(OsString::as_os_str)),
     );
     let prep = match prepare_optimize(&args.shared, None)? {

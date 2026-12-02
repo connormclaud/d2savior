@@ -6,7 +6,7 @@ license.workspace = true
 description = "Native CLI binary for d2savior"
 
 [[bin]]
-name = "d2savior-rs"
+name = "d2savior"
 path = "src/main.rs"
 
 [features]
