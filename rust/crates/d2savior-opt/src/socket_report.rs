@@ -15,8 +15,8 @@ pub struct SocketUpgradeResult {
     pub baseline: Option<BuildResult>,
     pub result: BuildResult,
     pub unlocked_feasibility: bool,
-    pub score_key: Vec<i64>,
-    pub extra_key: Vec<i64>,
+    pub score_key: [i64; 10],
+    pub extra_key: [i64; 9],
 }
 
 /// Socket quest evaluation results for a single build preset.
@@ -328,23 +328,25 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
     }
 
     if report.presets.len() > 1 {
-        let mut summary_counts: HashMap<(&str, &str, &str), usize> = HashMap::new();
-        let mut best_action: HashMap<(&str, &str, &str), (usize, &str)> = HashMap::new();
+        let mut target_stats: HashMap<(&str, &str, &str), (usize, usize, &str)> = HashMap::new();
         for p in &report.presets {
             for (idx, cand) in p.candidates.iter().enumerate() {
                 let rank = idx + 1;
                 let v = &cand.variant;
                 let key = (v.item_name.as_str(), v.item_loc.as_str(), v.slot);
-                *summary_counts.entry(key).or_insert(0) += 1;
-                let update = best_action
-                    .get(&key)
-                    .is_none_or(|&(prev_rank, _)| rank < prev_rank);
-                if update {
-                    best_action.insert(key, (rank, v.action_label.as_str()));
-                }
+                target_stats
+                    .entry(key)
+                    .and_modify(|(count, best_rank, best_lbl)| {
+                        *count += 1;
+                        if rank < *best_rank {
+                            *best_rank = rank;
+                            *best_lbl = v.action_label.as_str();
+                        }
+                    })
+                    .or_insert((1, rank, v.action_label.as_str()));
             }
         }
-        if !summary_counts.is_empty() {
+        if !target_stats.is_empty() {
             lines.push(String::new());
             let summary_title = if report.no_quest {
                 "=== Overall Best Open-Socket Targets ==="
@@ -352,18 +354,27 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
                 "=== Overall Best Socket Quest Targets ==="
             };
             lines.push(summary_title.to_owned());
-            let mut ranked_targets: Vec<((&str, &str, &str), usize)> =
-                summary_counts.into_iter().collect();
+            type TargetKey<'a> = (&'a str, &'a str, &'a str);
+            type TargetStats<'a> = (usize, usize, &'a str);
+            let mut ranked_targets: Vec<(TargetKey<'_>, TargetStats<'_>)> =
+                target_stats.into_iter().collect();
             ranked_targets.sort_by(|a, b| {
-                b.1.cmp(&a.1)
-                    .then_with(|| best_action[&a.0].0.cmp(&best_action[&b.0].0))
-                    .then_with(|| a.0.0.cmp(b.0.0))
+                b.1.0
+                    .cmp(&a.1.0)
+                    .then_with(|| a.1.1.cmp(&b.1.1))
+                    .then_with(|| a.0.cmp(&b.0))
             });
-            let last_cand_len = report.presets.last().map_or(0, |p| p.candidates.len());
-            for ((item_name, item_loc, slot), count) in ranked_targets.into_iter().take(5) {
-                let (best_rank, action_lbl) = best_action[&(item_name, item_loc, slot)];
+            let top_k = report
+                .presets
+                .iter()
+                .map(|p| p.candidates.len())
+                .max()
+                .unwrap_or(0);
+            for ((item_name, item_loc, slot), (count, best_rank, action_lbl)) in
+                ranked_targets.into_iter().take(5)
+            {
                 lines.push(format!(
-                    "  - {item_name} [{item_loc}] ({slot}): top-{last_cand_len} in {count}/{} presets (best #{best_rank} with {action_lbl})",
+                    "  - {item_name} [{item_loc}] ({slot}): top-{top_k} in {count}/{} presets (best #{best_rank} with {action_lbl})",
                     report.presets.len()
                 ));
             }

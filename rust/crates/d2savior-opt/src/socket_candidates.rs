@@ -136,7 +136,9 @@ pub fn get_open_socket_info(item: &D2Item) -> (u8, u8) {
     }
 
     let total = item.sockets();
-    let filled = item.gems_count().max(item.gem_items.len() as u8);
+    let filled = item
+        .gems_count()
+        .max(u8::try_from(item.gem_items.len()).unwrap_or(u8::MAX));
     let open = total.saturating_sub(filled);
     if total == 0 || open == 0 {
         return (0, 0);
@@ -235,11 +237,21 @@ pub fn extract_socketables(
     resolver: GameDataResolver<'_>,
     theoretical: bool,
 ) -> ExtractedSocketables {
+    let resolver = resolver.for_version(primary_char.version.or_default_d2r());
     let mut rune_counts: HashMap<String, usize> = HashMap::new();
     let mut gem_counts: HashMap<String, usize> = HashMap::new();
     let mut code_locs: HashMap<String, (i32, String)> = HashMap::new();
     let mut jewel_map: HashMap<(PropKey, i32), (i32, SocketableOption)> = HashMap::new();
     let mut jewel_count = 0usize;
+
+    let mut record_loc = |code: String, rank: i32, loc: String| {
+        if code_locs
+            .get(&code)
+            .is_none_or(|(prev_rank, _)| rank < *prev_rank)
+        {
+            code_locs.insert(code, (rank, loc));
+        }
+    };
 
     for entry in collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, false) {
         if matches!(
@@ -305,29 +317,19 @@ pub fn extract_socketables(
             }
         } else if is_rune_code(item_code) || RUNE_CODES_STR.contains(&code.as_str()) {
             *rune_counts.entry(code.clone()).or_insert(0) += entry.stack_count;
-            let update = code_locs
-                .get(&code)
-                .is_none_or(|(prev_rank, _)| entry.locality_rank < *prev_rank);
-            if update {
-                code_locs.insert(code, (entry.locality_rank, entry.loc));
-            }
+            record_loc(code, entry.locality_rank, entry.loc);
         } else if is_gem_code(item_code) {
             *gem_counts.entry(code.clone()).or_insert(0) += entry.stack_count;
-            let update = code_locs
-                .get(&code)
-                .is_none_or(|(prev_rank, _)| entry.locality_rank < *prev_rank);
-            if update {
-                code_locs.insert(code, (entry.locality_rank, entry.loc));
-            }
+            record_loc(code, entry.locality_rank, entry.loc);
         }
     }
 
-    let mut combined: BTreeMap<String, usize> = BTreeMap::new();
+    let mut combined: BTreeMap<&str, usize> = BTreeMap::new();
     for (k, &v) in &rune_counts {
-        combined.insert(k.clone(), v);
+        combined.insert(k.as_str(), v);
     }
     for (k, &v) in &gem_counts {
-        combined.insert(k.clone(), v);
+        combined.insert(k.as_str(), v);
     }
 
     let mut options: Vec<SocketableOption> = Vec::new();
@@ -335,16 +337,13 @@ pub fn extract_socketables(
         if count == 0 {
             continue;
         }
-        let info = resolver.data().get_item(&code);
-        let fallback = info.map_or(code.as_str(), |i| i.name.as_str());
-        let label = resolver.get_localized_item_name(&code, fallback).to_owned();
-        let loc = code_locs
-            .get(&code)
-            .map(|(_, l)| l.clone())
-            .unwrap_or_default();
+        let info = resolver.data().get_item(code);
+        let fallback = info.map_or(code, |i| i.name.as_str());
+        let label = resolver.get_localized_item_name(code, fallback).to_owned();
+        let loc = code_locs.remove(code).map(|(_, l)| l).unwrap_or_default();
         options.push(SocketableOption {
             label,
-            code,
+            code: code.to_owned(),
             loc,
             levelreq: info.map_or(0, |i| i.levelreq),
             owned: true,
@@ -454,27 +453,25 @@ fn candidate_dedup_key(
     }
 }
 
-/// Options for [`collect_eligible_items`].
-#[derive(Debug, Clone)]
+/// Options and shared extraction state for [`collect_eligible_items`].
 pub struct CollectEligibleOptions<'a> {
     pub kept_slots: &'a BTreeSet<&'static str>,
     pub ctx: &'a ExtractionContext,
+    pub formulas: &'a SkillFormulas,
+    pub set_group_ids: &'a mut HashMap<String, i32>,
+    pub global_set_cache: &'a mut GlobalSetCache,
     pub ignore_reqs: bool,
     pub no_quest: bool,
 }
 
 /// Find deduplicated, class-equippable items eligible for Larzuk or open-socket filling.
-#[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn collect_eligible_items<'a>(
     primary_char: &'a D2SStruct,
     extra_chars: &'a [D2SStruct],
     stashes: &'a [SharedStash],
     resolver: GameDataResolver<'a>,
-    formulas: &SkillFormulas,
-    set_group_ids: &mut HashMap<String, i32>,
-    global_set_cache: &mut GlobalSetCache,
-    opts: &CollectEligibleOptions<'_>,
+    opts: &mut CollectEligibleOptions<'_>,
 ) -> Vec<CandidateItem<'a>> {
     let keep_all = opts.kept_slots.len() == ALL_GEAR_SLOTS.len();
     let mut dedup: HashMap<CandidateDedupKey, CandidateItem<'a>> = HashMap::new();
@@ -535,11 +532,11 @@ pub fn collect_eligible_items<'a>(
             entry.item,
             &entry.loc,
             &entry.resolver,
-            formulas,
+            opts.formulas,
             entry.version,
             opts.ctx,
-            Some(set_group_ids),
-            Some(global_set_cache),
+            Some(&mut *opts.set_group_ids),
+            Some(&mut *opts.global_set_cache),
             &item_opts,
         ) {
             Some(ExtractedSpec::Item(spec)) => Some(*spec),
@@ -630,12 +627,12 @@ mod tests {
             &[],
             std::slice::from_ref(&stash),
             resolver,
-            &formulas,
-            &mut sg,
-            &mut gsc,
-            &CollectEligibleOptions {
+            &mut CollectEligibleOptions {
                 kept_slots: &kept,
                 ctx: &ctx,
+                formulas: &formulas,
+                set_group_ids: &mut sg,
+                global_set_cache: &mut gsc,
                 ignore_reqs: false,
                 no_quest: false,
             },

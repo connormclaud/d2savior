@@ -1,5 +1,6 @@
 //! Multi-threaded evaluation and preset orchestration for Larzuk Socket Quest optimization.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -72,23 +73,15 @@ fn slot_excluded_for_cand(cand_slot: &str, item_slot: &str) -> bool {
     }
 }
 
-fn score_tuple_to_vec(t: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) -> Vec<i64> {
-    vec![
-        i64::from(t.0),
-        i64::from(t.1),
-        i64::from(t.2),
-        i64::from(t.3),
-        i64::from(t.4),
-        i64::from(t.5),
-        i64::from(t.6),
-        i64::from(t.7),
-        i64::from(t.8),
-        i64::from(t.9),
+const fn score_tuple_to_array(t: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) -> [i64; 10] {
+    [
+        t.0 as i64, t.1 as i64, t.2 as i64, t.3 as i64, t.4 as i64, t.5 as i64, t.6 as i64,
+        t.7 as i64, t.8 as i64, t.9 as i64,
     ]
 }
 
-fn extra_improvement_key(res: &BuildResult) -> Vec<i64> {
-    vec![
+fn extra_improvement_key(res: &BuildResult) -> [i64; 9] {
+    [
         res.dps.round() as i64,
         i64::from(res.mf),
         i64::from(res.fr_raw + res.lr_raw + res.cr_raw + res.pr_raw),
@@ -144,6 +137,7 @@ fn evaluate_candidate_groups(
     let mut slots: Vec<Option<Result<Vec<BuildResult>, String>>> =
         (0..active_groups.len()).map(|_| None).collect();
 
+    let mut worker_panicked = false;
     std::thread::scope(|scope| {
         let mut handles = Vec::with_capacity(max_workers);
         for _ in 0..max_workers {
@@ -163,13 +157,24 @@ fn evaluate_candidate_groups(
             }));
         }
         for handle in handles {
-            if let Ok(local) = handle.join() {
-                for (idx, res) in local {
-                    slots[idx] = Some(res);
+            match handle.join() {
+                Ok(local) => {
+                    for (idx, res) in local {
+                        slots[idx] = Some(res);
+                    }
+                }
+                Err(_) => {
+                    worker_panicked = true;
                 }
             }
         }
     });
+
+    if worker_panicked {
+        return Err(ProfileError::Engine(
+            "socket evaluation worker thread panicked".to_owned(),
+        ));
+    }
 
     let mut out = Vec::with_capacity(active_groups.len());
     for slot in slots {
@@ -202,12 +207,12 @@ pub fn evaluate_socket_candidates_for_preset(
     let offense = c1.offense.clone();
     let has_aura = c1.skills.melee().is_some_and(|m| m.has_aura);
 
-    let (base_score, base_extra) = match &baseline {
-        Some(base) => (
-            score_tuple_to_vec(score_of_result_core(base, &c1).map_err(ProfileError::Engine)?),
+    let base_keys = match &baseline {
+        Some(base) => Some((
+            score_tuple_to_array(score_of_result_core(base, &c1).map_err(ProfileError::Engine)?),
             extra_improvement_key(base),
-        ),
-        None => (Vec::new(), Vec::new()),
+        )),
+        None => None,
     };
 
     let active_groups: Vec<(&CandidateItem<'_>, &[SocketCandidateVariant])> = candidate_groups
@@ -219,30 +224,25 @@ pub fn evaluate_socket_candidates_for_preset(
     let group_results =
         evaluate_candidate_groups(base_items, charms, &c1, baseline.as_ref(), &active_groups)?;
 
-    type SocketRankKey = (u8, Vec<i64>, Vec<i64>, u8, i32);
-    let mut wins: Vec<(SocketRankKey, SocketUpgradeResult)> = Vec::new();
+    type SocketRankKey = (u8, [i64; 10], [i64; 9], u8, Reverse<i32>);
+    let mut wins: Vec<(SocketRankKey, &SocketCandidateVariant, BuildResult)> = Vec::new();
     for (&(cand, variants), res_list) in active_groups.iter().zip(group_results) {
         let Some(res) = res_list.into_iter().next() else {
             continue;
         };
-        let by_key: HashMap<(&str, &str), &SocketCandidateVariant> = variants
-            .iter()
-            .map(|v| ((v.spec.name.as_str(), v.spec.loc.as_str()), v))
-            .collect();
-        let Some(chosen_variant) = res
-            .items
-            .iter()
-            .find_map(|it| by_key.get(&(it.name.as_str(), it.loc.as_str())).copied())
-        else {
+        let Some(chosen_variant) = res.items.iter().find_map(|it| {
+            variants
+                .iter()
+                .find(|v| v.spec.name == it.name && v.spec.loc == it.loc)
+        }) else {
             continue;
         };
 
         let cand_score =
-            score_tuple_to_vec(score_of_result_core(&res, &c1).map_err(ProfileError::Engine)?);
+            score_tuple_to_array(score_of_result_core(&res, &c1).map_err(ProfileError::Engine)?);
         let cand_extra = extra_improvement_key(&res);
-        if baseline.is_some()
-            && (cand_score.as_slice(), cand_extra.as_slice())
-                <= (base_score.as_slice(), base_extra.as_slice())
+        if let Some((base_score, base_extra)) = base_keys
+            && (cand_score, cand_extra) <= (base_score, base_extra)
         {
             continue;
         }
@@ -250,26 +250,27 @@ pub fn evaluate_socket_candidates_for_preset(
         let unlocked = baseline.is_none();
         let rank_key = (
             u8::from(unlocked),
-            cand_score.clone(),
-            cand_extra.clone(),
+            cand_score,
+            cand_extra,
             u8::from(chosen_variant.owned),
-            -cand.locality_rank,
+            Reverse(cand.locality_rank),
         );
-        wins.push((
-            rank_key,
-            SocketUpgradeResult {
-                variant: chosen_variant.clone(),
-                baseline: baseline.clone(),
-                result: res,
-                unlocked_feasibility: unlocked,
-                score_key: cand_score,
-                extra_key: cand_extra,
-            },
-        ));
+        wins.push((rank_key, chosen_variant, res));
     }
 
-    wins.sort_by(|a, b| b.0.cmp(&a.0));
-    let top_wins: Vec<SocketUpgradeResult> = wins.into_iter().take(limit).map(|(_, r)| r).collect();
+    wins.sort_by_key(|a| Reverse(a.0));
+    let top_wins: Vec<SocketUpgradeResult> = wins
+        .into_iter()
+        .take(limit)
+        .map(|(rank_key, chosen_variant, res)| SocketUpgradeResult {
+            variant: chosen_variant.clone(),
+            baseline: baseline.clone(),
+            result: res,
+            unlocked_feasibility: rank_key.0 != 0,
+            score_key: rank_key.1,
+            extra_key: rank_key.2,
+        })
+        .collect();
 
     Ok(PresetSocketReport {
         title,
@@ -333,12 +334,12 @@ pub fn optimize_socket_quests(
         extra_chars,
         stashes,
         resolver,
-        formulas,
-        &mut pool.set_group_ids,
-        &mut pool.global_set_cache,
-        &CollectEligibleOptions {
+        &mut CollectEligibleOptions {
             kept_slots: &kept_slots,
             ctx: &ctx,
+            formulas,
+            set_group_ids: &mut pool.set_group_ids,
+            global_set_cache: &mut pool.global_set_cache,
             ignore_reqs: opts.theoretical,
             no_quest: opts.no_quest,
         },

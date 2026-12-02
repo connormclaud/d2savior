@@ -154,6 +154,9 @@ impl<T> PreparedEntry<T> {
 fn pareto_prune_entries<T>(
     entries: Vec<(T, SocketCandidateVariant, usize)>,
 ) -> Vec<(T, SocketCandidateVariant)> {
+    const {
+        assert!(NUM_COMPARE_STATS <= u64::BITS as usize);
+    }
     if entries.len() <= 1 {
         return entries.into_iter().map(|(p, v, _)| (p, v)).collect();
     }
@@ -336,7 +339,7 @@ fn select_mixed_basis<'a>(
         .map(|(_, v)| v.spec.fr + v.spec.lr + v.spec.cr + v.spec.pr)
         .collect();
     for vals in [&neg_reqs, &res_sums] {
-        let floor = vals.iter().copied().min().unwrap_or(0) - 1;
+        let floor = vals.iter().copied().min().unwrap_or(0).saturating_sub(1);
         for idx in pick_best_indices(frontier_1, vals, floor) {
             add(idx);
         }
@@ -455,10 +458,8 @@ pub fn build_runeword_variants(
         for m in &rw.mods {
             extra_props.extend(ver_res.set_mod_to_properties(m));
         }
-        let parent_code = cand.item.code_str();
         for rc in &rw.rune_codes {
-            extra_props
-                .extend(ver_res.get_socket_properties_for_code(Some(parent_code.as_ref()), rc));
+            extra_props.extend(ver_res.get_socket_properties_for_code(Some(code.as_ref()), rc));
         }
 
         let loc_rw = ver_res.get_localized_runeword_name(rw.runeword_id);
@@ -742,21 +743,21 @@ pub fn build_gear_socket_variants(
         return Vec::new();
     }
 
-    let basis_list: Vec<SocketBasis<'_>> = frontier_1.iter().map(|(b, _)| b.clone()).collect();
-    let mut all_variants: Vec<SocketCandidateVariant> =
-        frontier_1.iter().map(|(_, v)| v.clone()).collect();
+    let mixed_basis = (max_sockets <= MAX_MIXED_SOCKETS)
+        .then(|| select_mixed_basis(&frontier_1, MAX_MIXED_BASIS));
+    let (basis_list, mut all_variants): (Vec<SocketBasis<'_>>, Vec<SocketCandidateVariant>) =
+        frontier_1.into_iter().unzip();
 
-    if max_sockets <= MAX_MIXED_SOCKETS {
-        let mixed_basis = select_mixed_basis(&frontier_1, MAX_MIXED_BASIS);
+    if let Some(mixed) = mixed_basis {
         all_variants.extend(expand_mixed_socket_combos(
             cand,
-            &mixed_basis,
+            &mixed,
             max_sockets,
             env,
             base_vec.as_ref(),
             base_reqs,
         ));
-        if mixed_basis.len() < basis_list.len() {
+        if mixed.len() < basis_list.len() {
             all_variants.extend(expand_homogeneous_socket_combos(
                 cand,
                 &basis_list,
@@ -810,11 +811,7 @@ pub fn build_candidate_groups<'a>(
                 usize::from(cand.open_sockets.max(1)),
                 theoretical,
             ));
-            if v.is_empty() {
-                v
-            } else {
-                pareto_prune_variants(v)
-            }
+            pareto_prune_variants(v)
         } else if is_base_quality {
             build_runeword_variants(cand, rune_counts, theoretical, env)
         } else {
@@ -879,12 +876,12 @@ mod tests {
             &[],
             std::slice::from_ref(&stash),
             resolver,
-            &formulas,
-            &mut sg,
-            &mut gsc,
-            &CollectEligibleOptions {
+            &mut CollectEligibleOptions {
                 kept_slots: &kept,
                 ctx: &ctx,
+                formulas: &formulas,
+                set_group_ids: &mut sg,
+                global_set_cache: &mut gsc,
                 ignore_reqs: false,
                 no_quest: false,
             },
