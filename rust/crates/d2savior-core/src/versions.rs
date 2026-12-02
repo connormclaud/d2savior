@@ -154,6 +154,13 @@ mod tests {
         assert!(SaveVersion::D2R_PTR24.is_ptr24_and_above());
         assert!(!SaveVersion::D2R_1X.is_d2r_3x());
         assert!(SaveVersion::D2R_3X.is_d2r_3x());
+
+        // Legacy 0x60..=0x62 boundaries and unknown fallback.
+        assert_eq!(SaveVersion::new(0x60), SaveVersion::LOD);
+        assert_eq!(SaveVersion::new(0x61), SaveVersion::D2R);
+        assert_eq!(SaveVersion::new(0x62), SaveVersion::D2R_PTR24);
+        assert_eq!(SaveVersion::new(0x60).or_default_d2r(), SaveVersion::LOD);
+        assert_eq!(SaveVersion::new(0x99).or_default_d2r(), SaveVersion::D2R_1X);
     }
 
     #[test]

@@ -735,6 +735,51 @@ mod tests {
     }
 
     #[test]
+    fn formats_special_descfunc_and_edge_case_properties() {
+        let ctx = GameDataContext::load_from_dir(repo_data_dir(), "enUS").unwrap();
+        let resolver = ctx.resolver(SaveVersion::D2R_3X);
+
+        // Negative requirement reduction.
+        let req = format_property(StatId(91), &[-15], &resolver, None);
+        assert!(req.contains("-15%"), "got: {req}");
+
+        // Percentage stat (Faster Cast Rate, stat 105).
+        let fcr = format_property(StatId(105), &[20], &resolver, None);
+        assert!(fcr.contains("+20%"), "got: {fcr}");
+
+        // Per-level scaling with and without char_level (MF per level, stat 240).
+        let mf_lvl = format_property(StatId(240), &[12], &resolver, Some(80));
+        assert!(
+            mf_lvl.contains("120") && mf_lvl.contains("Character Level"),
+            "got: {mf_lvl}"
+        );
+        let mf_no_lvl = format_property(StatId(240), &[12], &resolver, None);
+        assert!(mf_no_lvl.contains("Character Level"), "got: {mf_no_lvl}");
+
+        // Chance-to-cast on striking (stat 198): [level, skill_id, chance].
+        let ctc = format_property(StatId(198), &[10, 59, 5], &resolver, None);
+        assert!(
+            ctc.contains("5%") && ctc.contains("10") && ctc.contains("Blizzard"),
+            "got: {ctc}"
+        );
+
+        // Skill charges (stat 204): [level, skill_id, cur, max].
+        let chg = format_property(StatId(204), &[2, 54, 15, 25], &resolver, None);
+        assert!(
+            chg.contains("Teleport") && chg.contains("15") && chg.contains("25"),
+            "got: {chg}"
+        );
+
+        // Unknown stat ID falls back cleanly without panicking.
+        let unk = format_property(StatId(999), &[42], &resolver, None);
+        assert!(unk.contains("Stat999"), "got: {unk}");
+
+        // Empty params path.
+        let empty = format_property(StatId::INDESTRUCTIBLE, &[], &resolver, None);
+        assert!(!empty.is_empty());
+    }
+
+    #[test]
     fn skill_class_mapping() {
         assert_eq!(skill_class(SkillId::BLIZZARD), Some(CharClass::Sorceress));
         assert_eq!(skill_class(SkillId::SMITE), Some(CharClass::Paladin));

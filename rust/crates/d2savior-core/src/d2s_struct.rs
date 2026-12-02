@@ -1239,4 +1239,31 @@ mod tests {
             assert_eq!(reserialized, raw, "{rel} did not round-trip byte-for-byte");
         }
     }
+
+    #[test]
+    fn malformed_and_truncated_d2s_return_errors_without_panicking() {
+        let root = repo_root();
+        let gd = GameData::load_from_dir(root.join("data")).unwrap();
+
+        assert!(D2SStruct::from_bytes(&[], &gd).is_err());
+        assert!(D2SStruct::from_bytes(b"NOPE_NOT_A_D2S_FILE_AT_ALL", &gd).is_err());
+
+        let raw = fs::read(root.join("tests/fixtures/Sorc.d2s")).unwrap();
+        for &cut in &[4usize, 16, 64, 256, 512] {
+            assert!(
+                D2SStruct::from_bytes(&raw[..cut], &gd).is_err(),
+                "expected error for Sorc.d2s truncated to {cut} bytes"
+            );
+        }
+        // Truncation inside item list / trailing sections must never panic.
+        let _ = D2SStruct::from_bytes(&raw[..raw.len() / 2], &gd);
+
+        // update_checksum recalculates CRC after mutating a byte.
+        let mut mutated = raw.clone();
+        mutated[0x20] ^= 0xFF;
+        assert_ne!(calculate_checksum(&mutated), calculate_checksum(&raw));
+        let fixed = update_checksum(&mutated);
+        let stored_crc = u32::from_le_bytes(fixed[0x0C..0x10].try_into().unwrap());
+        assert_eq!(stored_crc, calculate_checksum(&fixed));
+    }
 }

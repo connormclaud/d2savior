@@ -113,4 +113,67 @@ mod tests {
         .unwrap();
         assert!(matches!(content, D2iContent::Stash(s) if s.tab_count() >= 3));
     }
+
+    #[test]
+    fn standalone_jm_d2i_roundtrips_and_error_paths_fail_cleanly() {
+        use crate::obitstream::OBitStream;
+
+        let root = repo_root();
+        let gd = GameData::load_from_dir(root.join("data")).unwrap();
+        let (sork, _) = load_d2s(root.join("tests/fixtures/sork.d2s"), &gd).unwrap();
+
+        let orig = sork
+            .item_list
+            .items
+            .iter()
+            .find(|it| it.ext_info().is_some())
+            .expect("extended item in sork.d2s");
+        let vd = gd.for_version(SaveVersion::D2R_1X);
+        let mut obs = OBitStream::new();
+        orig.write(&mut obs, SaveVersion::D2R_1X, true, vd).unwrap();
+        let item_bytes = obs.into_bytes();
+        assert!(item_bytes.starts_with(b"JM"));
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp_dir = std::env::temp_dir().join(format!("d2savior_io_test_{nanos}"));
+        fs::create_dir_all(&tmp_dir).unwrap();
+
+        let item_path = tmp_dir.join("standalone.d2i");
+        fs::write(&item_path, &item_bytes).unwrap();
+        let (loaded, _) = load_d2i(&item_path, &gd).unwrap();
+        match loaded {
+            D2iContent::Item(it) => {
+                assert_eq!(it.code(), orig.code());
+                assert_eq!(it.flags, orig.flags);
+            }
+            D2iContent::Stash(_) => panic!("expected standalone Item"),
+        }
+
+        // Truncated JM item -> BitStream error.
+        let trunc_path = tmp_dir.join("trunc.d2i");
+        fs::write(&trunc_path, b"JM\x01").unwrap();
+        assert!(matches!(
+            load_d2i(&trunc_path, &gd),
+            Err(LoadError::BitStream(_))
+        ));
+
+        // Empty stash -> EmptyStash error.
+        let empty_path = tmp_dir.join("empty.d2i");
+        fs::write(&empty_path, b"").unwrap();
+        assert!(matches!(
+            load_d2i(&empty_path, &gd),
+            Err(LoadError::EmptyStash { .. })
+        ));
+
+        // Missing file -> Io error.
+        assert!(matches!(
+            load_d2s(tmp_dir.join("does_not_exist.d2s"), &gd),
+            Err(LoadError::Io { .. })
+        ));
+
+        let _ = fs::remove_dir_all(&tmp_dir);
+    }
 }

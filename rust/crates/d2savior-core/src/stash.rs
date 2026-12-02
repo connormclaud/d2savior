@@ -296,4 +296,30 @@ mod tests {
         let err = SharedStash::from_bytes(&corrupt, &gd).unwrap_err();
         assert!(matches!(err, StashError::InvalidTabSize { size: 0 }));
     }
+
+    #[test]
+    fn truncated_and_bad_magic_stash_inputs_return_errors() {
+        let root = repo_root();
+        let gd = GameData::load_from_dir(root.join("data")).unwrap();
+
+        // Bad magic at start of stash tab.
+        let bad_magic = vec![0xABu8; STASH_TAB_HEADER_SIZE];
+        assert!(SharedStash::from_bytes(&bad_magic, &gd).is_err());
+
+        // Fewer than a full tab header yields 0 tabs without panicking.
+        let raw = fs::read(root.join("tests/fixtures/ModernSharedStashSoftCoreV2.d2i")).unwrap();
+        assert_eq!(
+            SharedStash::from_bytes(&raw[..8], &gd).unwrap().tab_count(),
+            0
+        );
+        assert_eq!(
+            SharedStash::from_bytes(&raw[..STASH_TAB_HEADER_SIZE - 1], &gd)
+                .unwrap()
+                .tab_count(),
+            0
+        );
+
+        // Truncated inside a tab body (past header) must error cleanly.
+        assert!(SharedStash::from_bytes(&raw[..STASH_TAB_HEADER_SIZE + 4], &gd).is_err());
+    }
 }
