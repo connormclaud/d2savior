@@ -5986,3 +5986,102 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         bf_105[0].without_locality_tuple()
     );
 }
+
+#[test]
+fn test_canonical_key_deduplicates_eth_and_base_variants_in_pruning_and_top_results() {
+    // Two identical copies of The Oculus (eth equipped vs non-eth mule) and two Stealth
+    // armors in different bases (Studded Leather vs Quilted Armor) must collapse to a
+    // single build so Option #2 surfaces a genuinely different loadout (Skin of the Vipermagi).
+    let mut occy_eth = mk_item(
+        "The Oculus (Swirling Crystal) (eth)",
+        "weapon",
+        30,
+        0,
+        3,
+        20,
+        50,
+    );
+    occy_eth.canonical_name = "The Oculus".to_string();
+    occy_eth.loc = "sork Equipped".to_string();
+
+    let mut occy_plain = mk_item("The Oculus (Swirling Crystal)", "weapon", 30, 0, 3, 20, 50);
+    occy_plain.canonical_name = "The Oculus".to_string();
+    occy_plain.loc = "mule_unique Stash".to_string();
+
+    let mut stealth_studded = mk_item("Stealth (Studded Leather)", "armor", 25, 25, 0, 0, 0);
+    stealth_studded.canonical_name = "Stealth".to_string();
+    stealth_studded.frw = 25;
+    stealth_studded.defense = 55;
+    stealth_studded.loc = "Stash Tab 1".to_string();
+
+    let mut stealth_quilted = mk_item("Stealth (Quilted Armor)", "armor", 25, 25, 0, 0, 0);
+    stealth_quilted.canonical_name = "Stealth".to_string();
+    stealth_quilted.frw = 25;
+    stealth_quilted.defense = 9;
+    stealth_quilted.loc = "mule_leveling Stash".to_string();
+
+    let mut viper = mk_item(
+        "Skin of the Vipermagi (Serpentskin Armor)",
+        "armor",
+        30,
+        0,
+        1,
+        30,
+        0,
+    );
+    viper.canonical_name = "Skin of the Vipermagi".to_string();
+    viper.defense = 279;
+    viper.loc = "Stash Tab 2".to_string();
+
+    let c = BuildConstraints {
+        mode: "speed".to_string(),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        limit: 3,
+        character: CharacterStats {
+            base_hell_res: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let res = optimize_builds_core(
+        &[
+            occy_eth,
+            occy_plain,
+            stealth_studded,
+            stealth_quilted,
+            viper,
+        ],
+        &[],
+        &c,
+    )
+    .expect("search ok");
+
+    // Only 2 distinct canonical armor builds (Stealth + Vipermagi) + possibly empty armor if
+    // not dominated; critically, no duplicate Oculus/Stealth variants.
+    assert!(res.len() >= 2);
+    assert_eq!(res[0].items[0].name, "The Oculus (Swirling Crystal) (eth)");
+    assert_eq!(res[0].items[3].name, "Stealth (Studded Leather)");
+    assert_eq!(
+        res[1].items[3].name,
+        "Skin of the Vipermagi (Serpentskin Armor)"
+    );
+    assert!(
+        res.iter()
+            .all(|r| r.items[0].name != "The Oculus (Swirling Crystal)"
+                && r.items[3].name != "Stealth (Quilted Armor)"),
+        "duplicate eth/base variants should not appear in Top-K"
+    );
+
+    // Fallback stripping of " (eth)" when canonical_name is unset also deduplicates.
+    let mut ring_eth = mk_item("Rare Band (eth)", "ring", 10, 0, 0, 10, 0);
+    ring_eth.loc = "sork Equipped".to_string();
+    let mut ring_plain = mk_item("Rare Band", "ring", 10, 0, 0, 10, 0);
+    ring_plain.loc = "mule Stash".to_string();
+    assert_eq!(ring_eth.canonical_key(), ring_plain.canonical_key());
+}

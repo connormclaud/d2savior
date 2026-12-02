@@ -154,6 +154,33 @@ pub fn get_item_display_name(item: &D2Item, resolver: &GameDataResolver<'_>) -> 
     base_item_name.to_owned()
 }
 
+/// Canonical item identity for optimizer deduplication: strips base-item suffixes
+/// from runewords, uniques, and sets, and omits ethereal markers.
+#[must_use]
+pub fn get_item_canonical_name(item: &D2Item, resolver: &GameDataResolver<'_>) -> String {
+    if let Some(ext) = item.ext_info() {
+        if ext.rune_id.is_some() {
+            let rw_name = resolver.get_localized_runeword_name(ext.rune_word_id());
+            if !rw_name.is_empty() {
+                return rw_name.to_owned();
+            }
+        }
+        if let Some(unique_id) = ext.unique_id() {
+            let u_name = resolver.get_localized_unique_name(unique_id);
+            if !u_name.is_empty() {
+                return u_name.to_owned();
+            }
+        }
+        if let Some(set_id) = ext.set_id() {
+            let s_name = resolver.get_localized_set_name(set_id);
+            if !s_name.is_empty() {
+                return s_name.to_owned();
+            }
+        }
+    }
+    get_item_display_name(item, resolver)
+}
+
 /// Return `true` if `item` or any of its socketed items match an already-normalized
 /// (trimmed, lowercased) non-empty `norm_pattern`.
 #[must_use]

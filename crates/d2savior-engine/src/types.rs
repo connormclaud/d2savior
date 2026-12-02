@@ -233,6 +233,7 @@ macro_rules! define_item_spec {
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
         pub struct ItemSpec {
             pub name: String,
+            pub canonical_name: String,
             pub slot: String,
             pub loc: String,
             $( pub $field: i32, )*
@@ -285,6 +286,14 @@ macro_rules! define_item_spec {
 with_stat_fields!(define_item_spec);
 
 impl ItemSpec {
+    pub fn canonical_key(&self) -> &str {
+        if self.canonical_name.is_empty() {
+            self.name.strip_suffix(" (eth)").unwrap_or(&self.name)
+        } else {
+            &self.canonical_name
+        }
+    }
+
     pub fn total_skills(&self) -> i32 {
         self.all_skills + self.class_skills
     }

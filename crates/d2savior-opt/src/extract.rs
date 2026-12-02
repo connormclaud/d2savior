@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::{CharClass, ItemLocation, StatId};
 use d2savior_core::item::D2Item;
-use d2savior_core::item_formatter::get_item_display_name;
+use d2savior_core::item_formatter::{get_item_canonical_name, get_item_display_name};
 use d2savior_core::models::ItemTypeInfo;
 use d2savior_core::property::{ScaledValue, adjust_property_values};
 use d2savior_core::property_list::ParsedProperty;
@@ -707,9 +707,12 @@ pub fn item_to_spec(
         return None;
     }
 
-    let mut display_name = match opts.name_override {
-        Some(name) => name.to_owned(),
-        None => get_item_display_name(item, resolver),
+    let (mut display_name, canonical_name) = match opts.name_override {
+        Some(name) => (name.to_owned(), name.to_owned()),
+        None => (
+            get_item_display_name(item, resolver),
+            get_item_canonical_name(item, resolver),
+        ),
     };
     if item.is_ethereal() && !display_name.ends_with(" (eth)") {
         display_name.push_str(" (eth)");
@@ -729,6 +732,7 @@ pub fn item_to_spec(
     Some(ExtractedSpec::Item(Box::new(acc.to_item_spec(
         ItemSpecMeta {
             name: display_name,
+            canonical_name,
             slot: slot.to_owned(),
             loc: loc.to_owned(),
             req_str: eff_req_str,
@@ -971,6 +975,17 @@ mod tests {
         assert!(!charms.is_empty(), "expected extracted charms");
         assert!(items.iter().any(|i| i.slot == "weapon"));
         assert!(items.iter().any(|i| i.slot == "armor"));
+        let stealths: Vec<_> = items
+            .iter()
+            .filter(|i| i.name.starts_with("Stealth ("))
+            .collect();
+        assert!(
+            stealths.len() >= 2,
+            "expected multiple Stealth bases in fixture pool"
+        );
+        for s in &stealths {
+            assert_eq!(s.canonical_key(), "Stealth");
+        }
     }
 
     #[test]

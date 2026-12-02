@@ -2,7 +2,7 @@
   No loadout found matching all constraints.
 
 === 2A. Max MF & Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C) ===
-Option #1 (evaluated 48 pruned sets):
+Option #1 (evaluated 24 pruned sets):
   DPS: 3725 (Blizz + Glacial Spike) | Skills: +1 | Blizz Avg: 1760 | CM: -120%
   FCR: 105% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 50% | MF: 77%
   Nightmare Res: F:75%(123) L:75%(117) C:75%(121) P:63%(103)
@@ -22,27 +22,7 @@ Option #1 (evaluated 48 pruned sets):
       - remove: none
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
       - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
-Option #2 (evaluated 48 pruned sets):
-  DPS: 3725 (Blizz + Glacial Spike) | Skills: +1 | Blizz Avg: 1760 | CM: -120%
-  FCR: 105% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 50% | MF: 77%
-  Nightmare Res: F:75%(123) L:75%(117) C:75%(121) P:63%(103)
-  Def: 403 (90% hit) | Block: 5% (FBR 0%, 9f)
-  Life: 967 | Mana: 247 | Charm slots: 23
-    - weapon  : Suicide Branch (Burnt Wand) (Stash Tab 3)
-    - shield  : Wall of the Eyeless (Bone Shield) (mule_unique Stash)
-    - helm    : Rockstopper (Sallet) (mule_unique Stash)
-    - armor   : Stealth (Quilted Armor) (Stash Tab 2)
-    - amulet  : Beryl Amulet of Luck (sork Stash)
-    - belt    : Arctic Binding (Light Belt) (Stash Tab 2)
-    - gloves  : Arctic Mitts (Light Gauntlets) (Stash Tab 2)
-    - boots   : Rune Nails (Rare Chain Boots) (sork Equipped)
-    - ring    : Manald Heal (Ring) (sork Equipped)
-    - ring    : Entropy Finger (Rare Ring) (sork Equipped)
-    - Charms  :
-      - remove: none
-      - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
-      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
-Option #3 (evaluated 48 pruned sets):
+Option #2 (evaluated 24 pruned sets):
   DPS: 3725 (Blizz + Glacial Spike) | Skills: +1 | Blizz Avg: 1760 | CM: -120%
   FCR: 105% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 50% | MF: 77%
   Nightmare Res: F:75%(123) L:75%(117) C:75%(121) P:63%(103)
@@ -62,9 +42,29 @@ Option #3 (evaluated 48 pruned sets):
       - remove: none
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
       - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
+Option #3 (evaluated 24 pruned sets):
+  DPS: 3725 (Blizz + Glacial Spike) | Skills: +1 | Blizz Avg: 1760 | CM: -120%
+  FCR: 105% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 50% | MF: 77%
+  Nightmare Res: F:75%(123) L:75%(117) C:75%(121) P:63%(103)
+  Def: 444 (89% hit) | Block: 5% (FBR 0%, 9f)
+  Life: 947 | Mana: 247 | Charm slots: 23
+    - weapon  : Suicide Branch (Burnt Wand) (Stash Tab 3)
+    - shield  : Wall of the Eyeless (Bone Shield) (mule_unique Stash)
+    - helm    : Rockstopper (Sallet) (mule_unique Stash)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Beryl Amulet of Luck (sork Stash)
+    - belt    : Arctic Binding (Light Belt) (Stash Tab 2)
+    - gloves  : Arctic Mitts (Light Gauntlets) (Stash Tab 2)
+    - boots   : Rune Nails (Rare Chain Boots) (sork Equipped)
+    - ring    : Triumphant Ring of the Apprentice (sork Stash)
+    - ring    : Entropy Finger (Rare Ring) (sork Equipped)
+    - Charms  :
+      - remove: none
+      - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
+      - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5]
 
 === 2B. Max MF & Boss Farm — Pure MF (63% FCR, 60% FHR, 75% F/L/C) ===
-Option #1 (evaluated 24 pruned sets):
+Option #1 (evaluated 12 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 65% (BP 63%, 9f) | FHR: 65% (BP 60%, 8f) | FRW: 50% | MF: 158%
   Nightmare Res: F:75%(115) L:75%(116) C:75%(118) P:75%(117)
@@ -84,7 +84,7 @@ Option #1 (evaluated 24 pruned sets):
       - remove: Russet Grand Charm, Jade Small Charm, Crimson Grand Charm
       - keep  : Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
       - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5]
-Option #2 (evaluated 24 pruned sets):
+Option #2 (evaluated 12 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 65% (BP 63%, 9f) | FHR: 65% (BP 60%, 8f) | FRW: 30% | MF: 158%
   Nightmare Res: F:75%(118) L:75%(116) C:75%(126) P:75%(117)
@@ -104,7 +104,7 @@ Option #2 (evaluated 24 pruned sets):
       - remove: Jade Small Charm, Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
       - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5], Small Charm of Fortune [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5]
-Option #3 (evaluated 24 pruned sets):
+Option #3 (evaluated 12 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 65% (BP 63%, 9f) | FHR: 65% (BP 60%, 8f) | FRW: 50% | MF: 158%
   Nightmare Res: F:75%(115) L:75%(116) C:75%(115) P:75%(117)
@@ -129,7 +129,7 @@ Option #3 (evaluated 24 pruned sets):
   No loadout found matching all constraints.
 
 === 4. Max Resist (63% FCR, 60% FHR, Max All Res) ===
-Option #1 (evaluated 963 pruned sets):
+Option #1 (evaluated 837 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 70% (BP 63%, 9f) | FHR: 60% (BP 60%, 8f) | FRW: 15% | MF: 50%
   Nightmare Res: F:75%(119) L:75%(127) C:90%(130) P:75%(117)
@@ -149,7 +149,7 @@ Option #1 (evaluated 963 pruned sets):
       - remove: Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
       - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5]
-Option #2 (evaluated 963 pruned sets):
+Option #2 (evaluated 837 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 70% (BP 63%, 9f) | FHR: 60% (BP 60%, 8f) | FRW: 15% | MF: 50%
   Nightmare Res: F:75%(119) L:75%(127) C:90%(130) P:75%(117)
@@ -169,7 +169,7 @@ Option #2 (evaluated 963 pruned sets):
       - remove: Azure Grand Charm, Crimson Grand Charm
       - keep  : Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
       - add   : Bronze Small Charm of Balance [Stash Tab 5], Iron Large Charm of Sustenance [Stash Tab 5], Large Charm of Balance [Stash Tab 5]
-Option #3 (evaluated 963 pruned sets):
+Option #3 (evaluated 837 pruned sets):
   DPS: 4028 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
   FCR: 70% (BP 63%, 9f) | FHR: 60% (BP 60%, 8f) | FRW: 15% | MF: 50%
   Nightmare Res: F:75%(119) L:75%(127) C:90%(130) P:75%(117)

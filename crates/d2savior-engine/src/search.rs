@@ -105,7 +105,10 @@ fn build_sig(res: &BuildResult, offense: OffenseProfile) -> BuildSig {
         if offense.uses_fcr() { res.fcr_bp } else { 0 },
         res.fhr_bp,
         res.mf,
-        res.items.iter().map(|i| i.name.clone()).collect(),
+        res.items
+            .iter()
+            .map(|i| i.canonical_key().to_string())
+            .collect(),
     )
 }
 
@@ -212,6 +215,7 @@ impl ItemPair {
             reqs.0,
             reqs.1,
         );
+        combined.canonical_name = format!("{} + {}", first.canonical_key(), second.canonical_key());
         combined.wsm = first.wsm;
         combined.wclass = first.wclass.clone();
         combined.wep_phys_2x = first.wep_phys_2x;
@@ -452,7 +456,7 @@ fn prune_slot_items(
         respec_req_eq_flags(c),
         |it| {
             (
-                &it.name,
+                it.canonical_key(),
                 it.stats().for_mode(c),
                 item_eff_reqs(it),
                 single_set_sig(it),
@@ -583,7 +587,7 @@ fn build_hands(
         req_eq_only,
         |it| {
             (
-                &it.name,
+                it.canonical_key(),
                 wep_prune_stats(it),
                 item_eff_reqs(it),
                 (
@@ -603,7 +607,7 @@ fn build_hands(
         req_eq_only,
         |it| {
             (
-                &it.name,
+                it.canonical_key(),
                 wep_prune_stats(it),
                 item_eff_reqs(it),
                 (
@@ -676,7 +680,7 @@ fn build_hands(
         req_eq_only,
         |h| {
             (
-                &h.combined.name,
+                h.combined.canonical_key(),
                 wep_prune_stats(&h.combined),
                 h.reqs,
                 (
@@ -1777,10 +1781,12 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let mut seen_rp: HashMap<RingPairDedupKey, RingPairNames> = HashMap::new();
     for rp in all_pairs {
         let comb_stats = rp.combined.stats().for_mode(&rc);
-        let name_pair = if rp.first.name <= rp.second.name {
-            (rp.first.name.clone(), rp.second.name.clone())
+        let first_key = rp.first.canonical_key();
+        let second_key = rp.second.canonical_key();
+        let name_pair = if first_key <= second_key {
+            (first_key.to_string(), second_key.to_string())
         } else {
-            (rp.second.name.clone(), rp.first.name.clone())
+            (second_key.to_string(), first_key.to_string())
         };
         let names = seen_rp
             .entry((comb_stats, rp.reqs.0, rp.reqs.1, rp.set_sig.clone()))

@@ -51,6 +51,7 @@ impl Default for ExtractionContext {
 #[derive(Debug, Clone, Default)]
 pub struct ItemSpecMeta {
     pub name: String,
+    pub canonical_name: String,
     pub slot: String,
     pub loc: String,
     pub req_str: i32,
@@ -209,6 +210,7 @@ impl PropAcc {
     pub fn to_item_spec(&self, meta: ItemSpecMeta) -> ItemSpec {
         ItemSpec {
             name: meta.name,
+            canonical_name: meta.canonical_name,
             slot: meta.slot,
             loc: meta.loc,
             all_skills: self.all_skills,
