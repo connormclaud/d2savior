@@ -2,6 +2,7 @@
 
 mod common;
 mod config;
+mod optimize;
 
 use std::env;
 use std::ffi::{OsStr, OsString};
@@ -32,21 +33,21 @@ use d2savior_core::versions::SaveVersion;
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
 
 #[derive(Debug, Args)]
-struct CommonArgs {
+pub(crate) struct CommonArgs {
     /// Path to the .d2s save file(s), directory, or .d2i stash/item file(s)
-    file_path: Vec<PathBuf>,
+    pub(crate) file_path: Vec<PathBuf>,
 
     /// Do not read from or write to the configuration file
     #[arg(long)]
-    no_config: bool,
+    pub(crate) no_config: bool,
 
     /// Set language (e.g. enUS, zhCN, zhTW)
     #[arg(long, value_name = "LANG_KEY")]
-    lang: Option<String>,
+    pub(crate) lang: Option<String>,
 
     /// Path to Diablo II game data directory (overrides default discovery / embedded data)
     #[arg(long, value_name = "DIR")]
-    data_dir: Option<PathBuf>,
+    pub(crate) data_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Parser)]
@@ -126,7 +127,7 @@ enum ParsedFile {
 }
 
 /// Write a line to stdout, returning `Ok(false)` if downstream closed the pipe (`BrokenPipe`).
-fn writeln_stdout(args: fmt::Arguments<'_>) -> io::Result<bool> {
+pub(crate) fn writeln_stdout(args: fmt::Arguments<'_>) -> io::Result<bool> {
     let mut out = io::stdout().lock();
     match out.write_fmt(args).and_then(|()| out.write_all(b"\n")) {
         Ok(()) => Ok(true),
@@ -157,6 +158,58 @@ fn discover_data_dir() -> Option<PathBuf> {
         }
     }
     None
+}
+
+pub(crate) enum CliDataSource {
+    Fs(d2savior_core::loader::FsDataSource),
+    #[cfg(feature = "embed-data")]
+    Embedded(d2savior_core::loader::EmbeddedDataSource),
+}
+
+impl d2savior_core::loader::DataSource for CliDataSource {
+    fn read_file(
+        &self,
+        rel_path: &str,
+    ) -> std::result::Result<std::borrow::Cow<'_, str>, d2savior_core::loader::DataError> {
+        match self {
+            Self::Fs(fs) => fs.read_file(rel_path),
+            #[cfg(feature = "embed-data")]
+            Self::Embedded(emb) => emb.read_file(rel_path),
+        }
+    }
+
+    fn exists(&self, rel_path: &str) -> bool {
+        match self {
+            Self::Fs(fs) => fs.exists(rel_path),
+            #[cfg(feature = "embed-data")]
+            Self::Embedded(emb) => emb.exists(rel_path),
+        }
+    }
+}
+
+pub(crate) fn open_data_source(data_dir: Option<&Path>) -> Result<CliDataSource> {
+    if let Some(dir) = data_dir {
+        return Ok(CliDataSource::Fs(d2savior_core::loader::FsDataSource::new(
+            dir,
+        )));
+    }
+    if let Some(dir) = discover_data_dir() {
+        return Ok(CliDataSource::Fs(d2savior_core::loader::FsDataSource::new(
+            dir,
+        )));
+    }
+    #[cfg(feature = "embed-data")]
+    {
+        Ok(CliDataSource::Embedded(
+            d2savior_core::loader::EmbeddedDataSource,
+        ))
+    }
+    #[cfg(not(feature = "embed-data"))]
+    {
+        anyhow::bail!(
+            "Could not locate game data directory. Pass --data-dir <PATH> or set D2SAVIOR_DATA_DIR."
+        );
+    }
 }
 
 fn load_context(data_dir: Option<&Path>, lang: Option<&str>) -> Result<GameDataContext> {
@@ -564,6 +617,7 @@ fn run() -> Result<ExitCode> {
     match argv.first().and_then(|s| s.to_str()) {
         Some("list") => cmd_list(&argv[1..]),
         Some("stash") => cmd_stash(&argv[1..]),
+        Some("optimize") => optimize::cmd_optimize(&argv[1..]),
         _ => cmd_parse(&argv),
     }
 }
