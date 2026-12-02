@@ -829,3 +829,101 @@ pub fn cmd_optimize(argv: &[OsString]) -> Result<ExitCode> {
     };
     run_profile_optimize(prep, &args.shared, args.limit, None)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os_vec(items: &[&str]) -> Vec<OsString> {
+        items.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn normalize_keep_gear_handles_bare_valid_path_and_invalid_tokens() {
+        // Bare --keep-gear before positional character name must not swallow char name.
+        assert_eq!(
+            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "smite"])),
+            os_vec(&["--keep-gear=all", "smite"])
+        );
+        // Valid slot expression is attached with '='.
+        assert_eq!(
+            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "weapon+helm", "smite"])),
+            os_vec(&["--keep-gear=weapon+helm", "smite"])
+        );
+        // .d2s path after --keep-gear is treated as positional target, not keep-gear value.
+        assert_eq!(
+            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "Sorc.d2s"])),
+            os_vec(&["--keep-gear=all", "Sorc.d2s"])
+        );
+        // Invalid '+' expression is preserved so parse_keep_gear reports a clear error.
+        assert_eq!(
+            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "foo+bar", "smite"])),
+            os_vec(&["--keep-gear", "foo+bar", "smite"])
+        );
+        // --keep-gear followed by another flag stays untouched.
+        assert_eq!(
+            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "--charm-slots", "26", "smite"])),
+            os_vec(&["--keep-gear", "--charm-slots", "26", "smite"])
+        );
+        // Tokens after `--` are never rewritten.
+        assert_eq!(
+            normalize_keep_gear_argv(&os_vec(&["--", "--keep-gear", "smite"])),
+            os_vec(&["--", "--keep-gear", "smite"])
+        );
+    }
+
+    #[test]
+    fn split_optimize_targets_separates_char_name_from_paths() {
+        let (ch, paths) = split_optimize_targets(
+            &[PathBuf::from("smite"), PathBuf::from("tests/fixtures")],
+            None,
+        );
+        assert_eq!(ch.as_deref(), Some("smite"));
+        assert_eq!(paths, vec![PathBuf::from("tests/fixtures")]);
+
+        // First .d2s file infers char stem when --char is omitted.
+        let (ch2, paths2) = split_optimize_targets(
+            &[
+                PathBuf::from("tests/fixtures/Sorc.d2s"),
+                PathBuf::from("tests/fixtures/ModernSharedStashSoftCoreV2.d2i"),
+            ],
+            None,
+        );
+        assert_eq!(ch2.as_deref(), Some("Sorc"));
+        assert_eq!(paths2.len(), 2);
+
+        // Explicit --char takes precedence over .d2s stem.
+        let (ch3, _) = split_optimize_targets(
+            &[PathBuf::from("tests/fixtures/Sorc.d2s")],
+            Some("CustomName"),
+        );
+        assert_eq!(ch3.as_deref(), Some("CustomName"));
+    }
+
+    #[test]
+    fn build_overrides_handles_flags_and_shorthands() {
+        let parsed = OptimizeArgs::parse_from([
+            "d2savior optimize",
+            "--no-cbf",
+            "--mf",
+            "--max-block",
+            "--min-block",
+            "50",
+            "--ignore-pr",
+            "--min-pr",
+            "75",
+            "--min-fr",
+            "-10",
+        ]);
+        let ov = build_overrides(&parsed.shared).expect("non-empty overrides");
+        assert_eq!(ov.require_cbf, Some(false));
+        assert_eq!(ov.allow_mf, Some(true));
+        assert_eq!(ov.min_block, Some(75)); // --max-block overrides --min-block
+        assert_eq!(ov.ignore_pr, Some(true));
+        assert_eq!(ov.min_pr, Some(0)); // --ignore-pr forces min_pr=0
+        assert_eq!(ov.min_fr, Some(-10));
+
+        let empty = OptimizeArgs::parse_from(["d2savior optimize"]);
+        assert!(build_overrides(&empty.shared).is_none());
+    }
+}
