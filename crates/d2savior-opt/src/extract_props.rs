@@ -98,6 +98,7 @@ pub struct PropAcc {
     pub ctc_decrep_pct: i32,
     pub ctc_lifetap_pct: i32,
     pub ctc_orb_dmg_2x: i32,
+    pub ctc_teleport: bool,
     pub ar: i32,
     pub ar_pct: i32,
     pub itd: i32,
@@ -267,6 +268,7 @@ impl PropAcc {
             can_zeal: meta.can_zeal,
             splash_fire: meta.splash_fire,
             splash_fire_2x: meta.splash_fire_2x,
+            ctc_teleport: self.ctc_teleport,
             cold_dmg_pct: self.cold_dmg_pct,
             global_set_bonuses: meta.global_set_bonuses,
             pct_life: self.pct_life,
@@ -747,6 +749,12 @@ pub fn apply_props_to_acc(
             142 => acc.fire_abs_pct += pval,
             187 => acc.cold_sunder += pval,
             153 if pval > 0 => acc.cbf = 1,
+            201 if prop.params.len() >= 3
+                && prop.params[1] == i64::from(SkillId::TELEPORT.raw())
+                && prop.params[2] > 0 =>
+            {
+                acc.ctc_teleport = true;
+            }
             31 if include_defense_props => acc.defense += pval,
             _ => match ctx.char_class {
                 CharClass::Sorceress => {
@@ -849,5 +857,46 @@ mod tests {
         let mut acc = PropAcc::default();
         apply_props_to_acc(&mut acc, &props, &resolver, &formulas, &ctx, false, false);
         assert_eq!(acc.psn_dps_2x, 24);
+    }
+
+    #[test]
+    fn skill_on_gethit_teleport_sets_ctc_teleport_flag() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let ctx = ExtractionContext::default();
+
+        let mut occy_acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut occy_acc,
+            &[prop(
+                StatId::SKILL_ON_GETHIT,
+                0,
+                vec![1, i64::from(SkillId::TELEPORT.raw()), 25],
+            )],
+            &resolver,
+            &formulas,
+            &ctx,
+            true,
+            false,
+        );
+        assert!(occy_acc.ctc_teleport);
+        assert!(occy_acc.to_item_spec(ItemSpecMeta::default()).ctc_teleport);
+
+        // Other CTC-when-struck skills (e.g. Static Field) must not set ctc_teleport.
+        let mut other_acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut other_acc,
+            &[prop(
+                StatId::SKILL_ON_GETHIT,
+                0,
+                vec![5, i64::from(SkillId::STATIC_FIELD.raw()), 15],
+            )],
+            &resolver,
+            &formulas,
+            &ctx,
+            true,
+            false,
+        );
+        assert!(!other_acc.ctc_teleport);
     }
 }

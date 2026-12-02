@@ -914,11 +914,17 @@ fn brute_force_top_scores(
     let offense = rc.offense;
     let require_shield = offense.requires_shield();
     let require_melee = offense.requires_melee() && !c.is_hands_fixed();
-    let norm = normalize_set_items(items, c.allow_mf, require_shield, require_melee, |slot| {
-        c.is_slot_fixed(slot)
-    });
+    let norm = normalize_set_items(
+        items,
+        c.allow_mf,
+        c.no_ctc_teleport,
+        require_shield,
+        require_melee,
+        |slot| c.is_slot_fixed(slot),
+    );
     let items = norm.as_slice();
-    let valid_item = |i: &ItemSpec| c.allow_mf || i.mf == 0;
+    let valid_item =
+        |i: &ItemSpec| (c.allow_mf || i.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
     let empty_shield = ItemSpec::empty("shield");
     let empty_weapon = ItemSpec::empty("weapon");
     let empty_ring = ItemSpec::empty("ring");
@@ -2504,9 +2510,14 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     anon_bonus.ias = 20;
     anon_a.set_bonuses = vec![(2, anon_bonus.clone())];
     anon_b.set_bonuses = vec![(2, anon_bonus)];
-    let norm = normalize_set_items(&[anon_a, anon_b, anon_shield], true, false, false, |_| {
-        false
-    });
+    let norm = normalize_set_items(
+        &[anon_a, anon_b, anon_shield],
+        true,
+        false,
+        false,
+        false,
+        |_| false,
+    );
     assert_eq!(norm.len(), 3);
     assert_eq!(norm[0].set_item_id, -1);
     assert_eq!(norm[1].set_item_id, -2);
@@ -6084,4 +6095,45 @@ fn test_canonical_key_deduplicates_eth_and_base_variants_in_pruning_and_top_resu
     let mut ring_plain = mk_item("Rare Band", "ring", 10, 0, 0, 10, 0);
     ring_plain.loc = "mule Stash".to_string();
     assert_eq!(ring_eth.canonical_key(), ring_plain.canonical_key());
+}
+
+#[test]
+fn test_no_ctc_teleport_excludes_items_with_ctc_teleport() {
+    let mut oculus = mk_item("The Oculus (Swirling Crystal)", "weapon", 30, 0, 3, 20, 50);
+    oculus.canonical_name = "The Oculus".to_string();
+    oculus.ctc_teleport = true;
+
+    let mut spirit_sword = mk_item("Spirit (Crystal Sword)", "weapon", 35, 55, 2, 0, 0);
+    spirit_sword.canonical_name = "Spirit".to_string();
+
+    let mut c = BuildConstraints {
+        mode: "speed".to_string(),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        limit: 3,
+        character: CharacterStats {
+            base_hell_res: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    // With no_ctc_teleport = false, both weapons are eligible.
+    let with_occy =
+        optimize_builds_core(&[oculus.clone(), spirit_sword.clone()], &[], &c).expect("search ok");
+    assert!(with_occy.iter().any(|r| r.items[0].name == oculus.name));
+
+    // With no_ctc_teleport = true, Oculus is excluded and Spirit is selected.
+    c.no_ctc_teleport = true;
+    let without_occy = optimize_builds_core(&[oculus, spirit_sword], &[], &c).expect("search ok");
+    assert_eq!(without_occy[0].items[0].name, "Spirit (Crystal Sword)");
+    assert!(
+        without_occy
+            .iter()
+            .all(|r| r.items[0].canonical_key() != "The Oculus")
+    );
 }

@@ -67,6 +67,7 @@ pub struct ConstraintOverrides {
     pub min_cr: Option<i32>,
     pub min_pr: Option<i32>,
     pub ignore_pr: Option<bool>,
+    pub no_ctc_teleport: Option<bool>,
     pub require_cbf: Option<bool>,
     pub min_frw: Option<i32>,
     pub min_ias: Option<i32>,
@@ -96,6 +97,9 @@ impl ConstraintOverrides {
         }
         if self.ignore_pr == Some(true) {
             tags.push("ignore-PR".to_owned());
+        }
+        if self.no_ctc_teleport == Some(true) {
+            tags.push("no-ctc-tele".to_owned());
         }
         let int_fields: [(&str, Option<i32>); 14] = [
             ("FCR", self.min_fcr),
@@ -150,6 +154,9 @@ impl ConstraintOverrides {
         if let Some(v) = self.ignore_pr {
             bc.ignore_pr = v;
         }
+        if let Some(v) = self.no_ctc_teleport {
+            bc.no_ctc_teleport = v;
+        }
         if let Some(v) = self.require_cbf {
             bc.require_cbf = v;
         }
@@ -196,6 +203,7 @@ pub struct ResolvedPreset {
     pub min_cr: i32,
     pub min_pr: i32,
     pub ignore_pr: bool,
+    pub no_ctc_teleport: bool,
     pub require_cbf: bool,
     pub min_frw: i32,
     pub min_ias: i32,
@@ -252,6 +260,9 @@ impl ResolvedPreset {
         if let Some(v) = ov.ignore_pr {
             self.ignore_pr = v;
         }
+        if let Some(v) = ov.no_ctc_teleport {
+            self.no_ctc_teleport = v;
+        }
         if let Some(v) = ov.require_cbf {
             self.require_cbf = v;
         }
@@ -295,6 +306,7 @@ impl ResolvedPreset {
             min_cr: Some(self.min_cr),
             min_pr: Some(self.min_pr),
             ignore_pr: Some(self.ignore_pr),
+            no_ctc_teleport: Some(self.no_ctc_teleport),
             require_cbf: Some(self.require_cbf),
             min_frw: Some(self.min_frw),
             min_ias: Some(self.min_ias),
@@ -455,6 +467,7 @@ struct PartialPreset {
     allow_mf: Option<bool>,
     require_cbf: Option<bool>,
     ignore_pr: Option<bool>,
+    no_ctc_teleport: Option<bool>,
     min_fcr: Option<i32>,
     min_fhr: Option<i32>,
     min_fr: Option<i32>,
@@ -508,6 +521,9 @@ impl PartialPreset {
         }
         if other.ignore_pr.is_some() {
             self.ignore_pr = other.ignore_pr;
+        }
+        if other.no_ctc_teleport.is_some() {
+            self.no_ctc_teleport = other.no_ctc_teleport;
         }
         if other.min_fcr.is_some() {
             self.min_fcr = other.min_fcr;
@@ -689,6 +705,7 @@ fn parse_section(
             "allow_mf" => out.allow_mf = Some(expect_bool(item, key, source_label)?),
             "require_cbf" => out.require_cbf = Some(expect_bool(item, key, source_label)?),
             "ignore_pr" => out.ignore_pr = Some(expect_bool(item, key, source_label)?),
+            "no_ctc_teleport" => out.no_ctc_teleport = Some(expect_bool(item, key, source_label)?),
             "min_fcr" => out.min_fcr = Some(expect_i32(item, key, source_label)?),
             "min_fhr" => out.min_fhr = Some(expect_i32(item, key, source_label)?),
             "min_fr" => out.min_fr = Some(expect_i32(item, key, source_label)?),
@@ -853,6 +870,7 @@ fn partial_to_resolved(name: String, doc: PartialPreset, class_name: &str) -> Re
         min_cr: doc.min_cr.unwrap_or(0),
         min_pr: doc.min_pr.unwrap_or(0),
         ignore_pr: doc.ignore_pr.unwrap_or(false),
+        no_ctc_teleport: doc.no_ctc_teleport.unwrap_or(false),
         require_cbf: doc.require_cbf.unwrap_or(false),
         min_frw: doc.min_frw.unwrap_or(0),
         min_ias: doc.min_ias.unwrap_or(0),
@@ -1025,6 +1043,7 @@ mod tests {
         assert_eq!(lk.len(), 1);
         assert_eq!(lk[0].mode, "speed");
         assert_eq!(lk[0].min_fcr, 105);
+        assert!(lk[0].no_ctc_teleport);
         assert_eq!(lk[0].min_fhr, 60);
         assert!(lk[0].ignore_pr);
         assert!(resolve_build_expr("lk", CharClass::Paladin, None, None, None).is_err());

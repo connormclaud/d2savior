@@ -411,6 +411,7 @@ impl SkillId {
     pub const ICE_BOLT: Self = Self(39);
     pub const FROZEN_ARMOR: Self = Self(40);
     pub const STATIC_FIELD: Self = Self(42);
+    pub const TELEPORT: Self = Self(54);
     pub const ICE_BLAST: Self = Self(45);
     pub const SHIVER_ARMOR: Self = Self(50);
     pub const GLACIAL_SPIKE: Self = Self(55);
@@ -504,6 +505,7 @@ impl StatId {
     pub const NUM_SOCKETS: Self = Self(194);
     pub const SKILL_ON_ATTACK: Self = Self(195);
     pub const SKILL_ON_HIT: Self = Self(198);
+    pub const SKILL_ON_GETHIT: Self = Self(201);
     pub const ARMOR_PER_LEVEL: Self = Self(214);
     pub const MAX_DAMAGE_PER_LEVEL: Self = Self(218);
     pub const MAX_DAMAGE_PERCENT_PER_LEVEL: Self = Self(219);

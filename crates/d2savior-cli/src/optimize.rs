@@ -476,6 +476,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_cr: shared.min_cr,
         min_pr,
         ignore_pr: shared.ignore_pr.then_some(true),
+        no_ctc_teleport: None,
         min_frw: shared.min_frw,
         min_ias: shared.min_ias,
         min_cb: shared.min_cb,

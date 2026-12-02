@@ -9,3 +9,4 @@ min_lr = 75
 min_cr = 75
 min_pr = 0
 ignore_pr = true
+no_ctc_teleport = true

@@ -251,6 +251,7 @@ macro_rules! define_item_spec {
             pub can_zeal: bool,
             pub splash_fire: bool,
             pub splash_fire_2x: i32,
+            pub ctc_teleport: bool,
         }
 
         impl ItemSpec {
@@ -689,6 +690,7 @@ pub struct BuildConstraints {
     pub min_cr: i32,
     pub min_pr: i32,
     pub ignore_pr: bool,
+    pub no_ctc_teleport: bool,
     pub max_charm_slots: i32,
     pub mode: String,
     pub limit: usize,
@@ -720,6 +722,7 @@ impl Default for BuildConstraints {
             min_cr: 75,
             min_pr: 0,
             ignore_pr: false,
+            no_ctc_teleport: false,
             max_charm_slots: 23,
             mode: String::from("power"),
             limit: 5,

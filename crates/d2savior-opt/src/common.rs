@@ -651,6 +651,7 @@ impl CharacterBaseline {
             min_cr: 0,
             min_pr: 0,
             ignore_pr: false,
+            no_ctc_teleport: false,
             max_charm_slots: self.max_charm_slots,
             mode: mode.to_owned(),
             limit,

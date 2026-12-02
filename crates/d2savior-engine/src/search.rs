@@ -695,12 +695,14 @@ fn build_hands(
 pub(crate) fn normalize_set_items(
     items: &[ItemSpec],
     allow_mf: bool,
+    no_ctc_teleport: bool,
     require_shield: bool,
     require_melee: bool,
     is_slot_fixed: impl Fn(&str) -> bool,
 ) -> Vec<ItemSpec> {
     let excluded = |it: &ItemSpec| {
         (!allow_mf && it.mf != 0)
+            || (no_ctc_teleport && it.ctc_teleport)
             || (require_shield && it.slot == "weapon2h")
             || (require_melee
                 && matches!(it.slot.as_str(), "weapon" | "weapon2h")
@@ -1698,10 +1700,12 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let offense = rc.offense;
     let mode = rc.mode;
 
-    let valid_item = |i: &ItemSpec| rc.allow_mf || i.mf == 0;
+    let valid_item =
+        |i: &ItemSpec| (rc.allow_mf || i.mf == 0) && (!rc.no_ctc_teleport || !i.ctc_teleport);
     let norm_items = normalize_set_items(
         items,
         rc.allow_mf,
+        rc.no_ctc_teleport,
         offense.requires_shield(),
         offense.requires_melee() && !rc.is_weapon_fixed(),
         |slot| rc.is_slot_fixed(slot),
