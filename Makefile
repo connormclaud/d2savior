@@ -17,6 +17,10 @@ build:
 build-embed:
 	cargo build --manifest-path rust/Cargo.toml -p d2savior-cli --release --features embed-data
 
+.PHONY: install
+install:
+	cargo install --path rust/crates/d2savior-cli --features embed-data
+
 .PHONY: test
 test:
 	cargo test --manifest-path rust/Cargo.toml --workspace
