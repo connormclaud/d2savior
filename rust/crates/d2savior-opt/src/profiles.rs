@@ -591,6 +591,39 @@ mod tests {
         assert_eq!(sorc_reports.len(), 1);
         assert!(sorc_reports[0].contains("Option #1"));
 
+        let (sork, _) =
+            load_d2s(root.join("tests/fixtures/sork.d2s"), &game_data).expect("load sork.d2s");
+        let (sork_items, sork_charms) = extract_pool(
+            &sork,
+            &[],
+            std::slice::from_ref(&stash),
+            resolver,
+            &formulas,
+            &ExtractPoolOptions::default(),
+        )
+        .expect("extract sork pool");
+        let lk_reports = sorc_profile
+            .run_optimize(
+                &sork,
+                &[],
+                std::slice::from_ref(&stash),
+                &sork_items,
+                &sork_charms,
+                resolver,
+                &formulas,
+                &OptimizeRunOptions {
+                    build: "lk",
+                    charm_slots: 28,
+                    limit: 1,
+                    ..OptimizeRunOptions::default()
+                },
+            )
+            .expect("run sorc lk optimize");
+        assert_eq!(lk_reports.len(), 1);
+        assert!(lk_reports[0].contains("Lower Kurast Runner"));
+        assert!(lk_reports[0].contains("Option #1"));
+        assert!(!lk_reports[0].contains("Cold Rupture"));
+
         let (pal, _) = load_d2s(
             root.join("tests/fixtures/paladin_snapshot/smite.d2s"),
             &game_data,

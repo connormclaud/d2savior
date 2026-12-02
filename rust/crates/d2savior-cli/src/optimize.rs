@@ -103,7 +103,7 @@ struct SharedOptimizeArgs {
     #[arg(long)]
     right_skill: Option<String>,
 
-    /// Override search mode (power, mf, max-res, leveling, leveling-res)
+    /// Override search mode (power, mf, max-res, speed, leveling, leveling-res)
     #[arg(long, value_name = "MODE")]
     mode: Option<String>,
 

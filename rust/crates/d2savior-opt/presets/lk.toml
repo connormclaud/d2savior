@@ -1,0 +1,11 @@
+title = "Lower Kurast Runner (200/105% FCR, Max FRW, 60% FHR, 75% F/L/C)"
+class = "sorceress"
+mode = "speed"
+allow_mf = true
+min_fcr = 105
+min_fhr = 60
+min_fr = 75
+min_lr = 75
+min_cr = 75
+min_pr = 0
+ignore_pr = true

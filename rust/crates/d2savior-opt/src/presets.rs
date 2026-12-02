@@ -12,7 +12,14 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 use crate::common::SUPPORTED_OPTIMIZER_CLASSES;
 
 /// Supported optimizer search mode names.
-pub const VALID_MODES: [&str; 5] = ["power", "mf", "max-res", "leveling", "leveling-res"];
+pub const VALID_MODES: [&str; 6] = [
+    "power",
+    "mf",
+    "max-res",
+    "speed",
+    "leveling",
+    "leveling-res",
+];
 /// Supported class names in presets.
 pub const VALID_CLASSES: [&str; 2] = ["sorceress", "paladin"];
 /// Supported special strategy names in presets.
@@ -22,11 +29,12 @@ pub const VALID_DIFFICULTIES: [&str; 3] = ["normal", "nightmare", "hell"];
 /// Supported target type names in presets.
 pub const VALID_TARGET_TYPES: [&str; 3] = ["boss", "champion", "trash"];
 
-const BUILTIN_PRESETS: [(&str, &str); 12] = [
+const BUILTIN_PRESETS: [(&str, &str); 13] = [
     ("all", include_str!("../presets/all.toml")),
     ("base", include_str!("../presets/base.toml")),
     ("glass", include_str!("../presets/glass.toml")),
     ("leveling", include_str!("../presets/leveling.toml")),
+    ("lk", include_str!("../presets/lk.toml")),
     ("max-res", include_str!("../presets/max-res.toml")),
     ("mf-pure", include_str!("../presets/mf-pure.toml")),
     ("mf-speed", include_str!("../presets/mf-speed.toml")),
@@ -215,7 +223,7 @@ impl ResolvedPreset {
             let mode_low = mode.trim().to_ascii_lowercase();
             if !VALID_MODES.contains(&mode_low.as_str()) {
                 return Err(PresetError::Invalid(format!(
-                    "Invalid mode '{mode}'; expected one of: leveling, leveling-res, max-res, mf, power"
+                    "Invalid mode '{mode}'; expected one of: leveling, leveling-res, max-res, mf, power, speed"
                 )));
             }
             self.mode = mode_low;
@@ -1008,9 +1016,18 @@ mod tests {
     #[test]
     fn builtin_presets_list_and_resolve_for_sorc_and_paladin() {
         let entries = list_presets(None);
-        assert!(entries.len() >= 12);
+        assert!(entries.len() >= 13);
         assert!(entries.iter().any(|e| e.name == "power"));
+        assert!(entries.iter().any(|e| e.name == "lk"));
         assert!(entries.iter().any(|e| e.name == "uber-mephisto"));
+
+        let lk = resolve_build_expr("lk", CharClass::Sorceress, None, None, None).unwrap();
+        assert_eq!(lk.len(), 1);
+        assert_eq!(lk[0].mode, "speed");
+        assert_eq!(lk[0].min_fcr, 105);
+        assert_eq!(lk[0].min_fhr, 60);
+        assert!(lk[0].ignore_pr);
+        assert!(resolve_build_expr("lk", CharClass::Paladin, None, None, None).is_err());
 
         let sorc_all = resolve_build_expr("all", CharClass::Sorceress, None, None, None).unwrap();
         assert!(sorc_all.len() >= 3);
