@@ -1,0 +1,851 @@
+//! Property accumulation and class-specific stat mapping for optimizer extraction.
+
+use d2savior_core::enums::{CharClass, SkillId, StatId};
+use d2savior_core::property::{ScaledValue, adjust_property_values};
+use d2savior_core::property_list::ParsedProperty;
+use d2savior_core::resolver::GameDataResolver;
+use engine::{CharmSpec, ItemSpec};
+
+use crate::paladin::paladin_spec_info;
+use crate::skill_tables::SkillFormulas;
+
+/// How a Paladin's aura skill ID is resolved during staffmod extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PalAuraMode {
+    /// Infer aura from `pal_spec` (matches Python sentinel `-1`).
+    #[default]
+    Auto,
+    /// Explicitly no active aura.
+    Disabled,
+    /// Specific active aura skill.
+    Skill(SkillId),
+}
+
+/// Per-character class/skill context threaded through item and charm extraction.
+#[derive(Debug, Clone)]
+pub struct ExtractionContext {
+    pub char_class: CharClass,
+    pub char_level: i32,
+    pub pal_spec: String,
+    pub pal_offense: String,
+    pub sorc_filler_id: Option<SkillId>,
+    pub sorc_armor_id: Option<SkillId>,
+    pub pal_aura: PalAuraMode,
+}
+
+impl Default for ExtractionContext {
+    fn default() -> Self {
+        Self {
+            char_class: CharClass::Sorceress,
+            char_level: 1,
+            pal_spec: String::from("leveling"),
+            pal_offense: String::from("caster"),
+            sorc_filler_id: None,
+            sorc_armor_id: None,
+            pal_aura: PalAuraMode::Auto,
+        }
+    }
+}
+
+/// Extra item metadata passed when converting [`PropAcc`] to an [`ItemSpec`].
+#[derive(Debug, Clone, Default)]
+pub struct ItemSpecMeta {
+    pub name: String,
+    pub slot: String,
+    pub loc: String,
+    pub req_str: i32,
+    pub req_dex: i32,
+    pub belt_slots: i32,
+    pub set_group: i32,
+    pub set_item_id: i32,
+    pub set_bonuses: Vec<(i32, ItemSpec)>,
+    pub global_set_bonuses: Vec<(i32, ItemSpec)>,
+    pub wsm: i32,
+    pub wclass: String,
+    pub wep_phys_2x: i32,
+    pub wep_str_pct: i32,
+    pub wep_dex_pct: i32,
+    pub can_zeal: bool,
+    pub splash_fire: bool,
+    pub splash_fire_2x: i32,
+}
+
+/// Mutable accumulator for parsed item/charm properties.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PropAcc {
+    pub all_skills: i32,
+    pub class_skills: i32,
+    pub blizz_skills: i32,
+    pub cm_skills: i32,
+    pub primary_skill: i32,
+    pub action_skill_bonus: i32,
+    pub aura_skill_bonus: i32,
+    pub off_ed: i32,
+    pub flat_phys_2x: i32,
+    pub flat_fire_2x: i32,
+    pub flat_elem_2x: i32,
+    pub cold_dmg_pct: i32,
+    pub ds: i32,
+    pub cs_oskill: i32,
+    pub ow: i32,
+    pub ed_demon: i32,
+    pub ed_undead: i32,
+    pub psn_dps_2x: i32,
+    pub pierce: i32,
+    pub ctc_static_pct: i32,
+    pub ctc_venom_dps_2x: i32,
+    pub ctc_decrep_pct: i32,
+    pub ctc_lifetap_pct: i32,
+    pub ctc_orb_dmg_2x: i32,
+    pub ar: i32,
+    pub ar_pct: i32,
+    pub itd: i32,
+    pub target_def_pct: i32,
+    pub fcr: i32,
+    pub fhr: i32,
+    pub frw: i32,
+    pub ias: i32,
+    pub cb: i32,
+    pub cbf: i32,
+    pub pdr_pct: i32,
+    pub life_leech: i32,
+    pub fr: i32,
+    pub lr: i32,
+    pub cr: i32,
+    pub pr: i32,
+    pub max_fr: i32,
+    pub max_lr: i32,
+    pub max_cr: i32,
+    pub max_pr: i32,
+    pub mf: i32,
+    pub life: i32,
+    pub life_per_lvl: i32,
+    pub mana: i32,
+    pub mana_per_lvl: i32,
+    pub vit: i32,
+    pub ene: i32,
+    pub pct_life: i32,
+    pub pct_mana: i32,
+    pub mdr: i32,
+    pub dr_flat: i32,
+    pub fire_abs_pct: i32,
+    pub light_skills: i32,
+    pub str_bonus: i32,
+    pub dex_bonus: i32,
+    pub req_pct: i32,
+    pub defense: i32,
+    pub block_pct: i32,
+    pub fbr: i32,
+    pub def_skill: i32,
+    pub cold_sunder: i32,
+}
+
+impl PropAcc {
+    /// Return `true` if any optimizer-relevant combat/defense/utility stat is non-zero.
+    #[must_use]
+    pub const fn has_useful_stats(&self) -> bool {
+        self.all_skills != 0
+            || self.class_skills != 0
+            || self.blizz_skills != 0
+            || self.cm_skills != 0
+            || self.primary_skill != 0
+            || self.action_skill_bonus != 0
+            || self.aura_skill_bonus != 0
+            || self.off_ed != 0
+            || self.flat_phys_2x != 0
+            || self.flat_fire_2x != 0
+            || self.flat_elem_2x != 0
+            || self.cold_dmg_pct != 0
+            || self.ds != 0
+            || self.cs_oskill != 0
+            || self.ow != 0
+            || self.ed_demon != 0
+            || self.ed_undead != 0
+            || self.psn_dps_2x != 0
+            || self.pierce != 0
+            || self.ctc_static_pct != 0
+            || self.ctc_venom_dps_2x != 0
+            || self.ctc_decrep_pct != 0
+            || self.ctc_lifetap_pct != 0
+            || self.ctc_orb_dmg_2x != 0
+            || self.ar != 0
+            || self.ar_pct != 0
+            || self.itd != 0
+            || self.target_def_pct != 0
+            || self.fcr != 0
+            || self.fhr != 0
+            || self.frw != 0
+            || self.ias != 0
+            || self.cb != 0
+            || self.cbf != 0
+            || self.pdr_pct != 0
+            || self.life_leech != 0
+            || self.fr != 0
+            || self.lr != 0
+            || self.cr != 0
+            || self.pr != 0
+            || self.max_fr != 0
+            || self.max_lr != 0
+            || self.max_cr != 0
+            || self.max_pr != 0
+            || self.mf != 0
+            || self.life != 0
+            || self.life_per_lvl != 0
+            || self.mana != 0
+            || self.mana_per_lvl != 0
+            || self.vit != 0
+            || self.ene != 0
+            || self.pct_life != 0
+            || self.pct_mana != 0
+            || self.mdr != 0
+            || self.dr_flat != 0
+            || self.fire_abs_pct != 0
+            || self.str_bonus != 0
+            || self.dex_bonus != 0
+    }
+
+    /// Convert accumulated stats and `meta` into an engine [`ItemSpec`].
+    #[must_use]
+    pub fn to_item_spec(&self, meta: ItemSpecMeta) -> ItemSpec {
+        ItemSpec {
+            name: meta.name,
+            slot: meta.slot,
+            loc: meta.loc,
+            all_skills: self.all_skills,
+            class_skills: self.class_skills,
+            fcr: self.fcr,
+            fhr: self.fhr,
+            frw: self.frw,
+            fr: self.fr,
+            lr: self.lr,
+            cr: self.cr,
+            pr: self.pr,
+            mf: self.mf,
+            life: self.life,
+            mana: self.mana,
+            vit: self.vit,
+            ene: self.ene,
+            pct_mana: self.pct_mana,
+            mdr: self.mdr,
+            dr_flat: self.dr_flat,
+            fire_abs_pct: self.fire_abs_pct,
+            str_bonus: self.str_bonus,
+            dex_bonus: self.dex_bonus,
+            req_str: meta.req_str,
+            req_dex: meta.req_dex,
+            max_fr: self.max_fr,
+            max_lr: self.max_lr,
+            max_cr: self.max_cr,
+            max_pr: self.max_pr,
+            life_per_lvl: self.life_per_lvl,
+            mana_per_lvl: self.mana_per_lvl,
+            blizz_skills: self.blizz_skills,
+            cm_skills: self.cm_skills,
+            defense: self.defense,
+            belt_slots: meta.belt_slots,
+            primary_skill: self.primary_skill,
+            ias: self.ias,
+            cb: self.cb,
+            cbf: self.cbf,
+            pdr_pct: self.pdr_pct,
+            life_leech: self.life_leech,
+            set_group: meta.set_group,
+            set_item_id: meta.set_item_id,
+            set_bonuses: meta.set_bonuses,
+            wsm: meta.wsm,
+            wclass: meta.wclass,
+            action_skill_bonus: self.action_skill_bonus,
+            aura_skill_bonus: self.aura_skill_bonus,
+            off_ed: self.off_ed,
+            flat_phys_2x: self.flat_phys_2x,
+            flat_elem_2x: self.flat_elem_2x,
+            wep_phys_2x: meta.wep_phys_2x,
+            wep_str_pct: meta.wep_str_pct,
+            wep_dex_pct: meta.wep_dex_pct,
+            can_zeal: meta.can_zeal,
+            splash_fire: meta.splash_fire,
+            splash_fire_2x: meta.splash_fire_2x,
+            cold_dmg_pct: self.cold_dmg_pct,
+            global_set_bonuses: meta.global_set_bonuses,
+            pct_life: self.pct_life,
+            ar: self.ar,
+            ar_pct: self.ar_pct,
+            itd: self.itd,
+            target_def_pct: self.target_def_pct,
+            flat_fire_2x: self.flat_fire_2x,
+            ds: self.ds,
+            cs_oskill: self.cs_oskill,
+            ow: self.ow,
+            ed_demon: self.ed_demon,
+            ed_undead: self.ed_undead,
+            psn_dps_2x: self.psn_dps_2x,
+            pierce: self.pierce,
+            ctc_static_pct: self.ctc_static_pct,
+            ctc_venom_dps_2x: self.ctc_venom_dps_2x,
+            ctc_decrep_pct: self.ctc_decrep_pct,
+            ctc_lifetap_pct: self.ctc_lifetap_pct,
+            ctc_orb_dmg_2x: self.ctc_orb_dmg_2x,
+            block_pct: self.block_pct,
+            fbr: self.fbr,
+            def_skill: self.def_skill,
+        }
+    }
+
+    /// Convert accumulated stats into an engine [`CharmSpec`].
+    #[must_use]
+    pub fn to_charm_spec(
+        &self,
+        name: String,
+        size: i32,
+        loc: String,
+        unique_id: Option<i32>,
+        char_class: CharClass,
+    ) -> CharmSpec {
+        CharmSpec {
+            name,
+            size,
+            loc,
+            fhr: self.fhr,
+            fr: self.fr,
+            lr: self.lr,
+            cr: self.cr,
+            pr: self.pr,
+            mf: self.mf,
+            life: self.life,
+            mana: self.mana,
+            frw: self.frw,
+            light_skills: self.light_skills,
+            str_bonus: self.str_bonus,
+            dex_bonus: self.dex_bonus,
+            skills: self.class_skills,
+            unique_id,
+            cold_sunder: self.cold_sunder != 0 && char_class == CharClass::Sorceress,
+            action_skills: self.action_skill_bonus,
+            aura_skills: self.aura_skill_bonus,
+            all_skills: self.all_skills,
+            vit: self.vit,
+            ene: self.ene,
+            ar: self.ar,
+            flat_phys_2x: self.flat_phys_2x,
+            flat_fire_2x: self.flat_fire_2x,
+            flat_elem_2x: self.flat_elem_2x,
+            psn_dps_2x: self.psn_dps_2x,
+        }
+    }
+}
+
+fn scaled_int_value(
+    stat_id: StatId,
+    pval: i64,
+    resolver: &GameDataResolver<'_>,
+    char_level: i32,
+) -> Option<i32> {
+    let mut a = [pval, 0, 0, 0];
+    let lvl = u32::try_from(char_level.max(0)).ok();
+    match adjust_property_values(stat_id, &mut a, resolver.get_stat(stat_id), lvl) {
+        Some(ScaledValue::Int(v)) => Some(v as i32),
+        _ => None,
+    }
+}
+
+fn support_aura_for_spec(pal_spec: &str) -> Option<SkillId> {
+    match pal_spec {
+        "hammer" => Some(SkillId::CONCENTRATION),
+        "smite" | "zeal" | "sacrifice" | "charge" | "leveling" => Some(SkillId::FANATICISM),
+        "vengeance" => Some(SkillId::CONVICTION),
+        _ => None,
+    }
+}
+
+fn apply_sorc_prop(
+    acc: &mut PropAcc,
+    stat_id: StatId,
+    pval: i32,
+    params: &[i64],
+    ctx: &ExtractionContext,
+) {
+    let sorc_id = i64::from(CharClass::Sorceress.raw());
+    match stat_id {
+        StatId::CLASS_SKILLS if params.len() >= 2 && params[0] == sorc_id => {
+            acc.class_skills += params[1] as i32;
+        }
+        StatId::PASSIVE_COLD_MASTERY => {
+            acc.cold_dmg_pct += pval;
+        }
+        StatId::SINGLE_SKILL if params.len() >= 2 => {
+            let sid = u16::try_from(params[0]).ok().map(SkillId);
+            let bonus = params[1] as i32;
+            if sid == Some(SkillId::BLIZZARD) {
+                acc.blizz_skills += bonus;
+            } else if sid == Some(SkillId::COLD_MASTERY) {
+                acc.cm_skills += bonus;
+            } else if ctx.sorc_filler_id.is_some() && sid == ctx.sorc_filler_id {
+                acc.action_skill_bonus += bonus;
+            }
+            if ctx.sorc_armor_id.is_some() && sid == ctx.sorc_armor_id {
+                acc.def_skill += bonus;
+            }
+        }
+        StatId::SKILL_TAB if params.len() >= 3 && params[1] == sorc_id => {
+            // Sorceress skill tab: 0=Fire, 1=Lightning, 2=Cold
+            match params[0] {
+                1 => acc.light_skills += params[2] as i32,
+                2 => acc.class_skills += params[2] as i32,
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+fn apply_paladin_staffmod(
+    acc: &mut PropAcc,
+    params: &[i64],
+    ctx: &ExtractionContext,
+    pal_primary_id: Option<SkillId>,
+    split_skills: bool,
+) {
+    let &[raw_sid, raw_bonus, ..] = params else {
+        return;
+    };
+    let sid = u16::try_from(raw_sid).ok().map(SkillId);
+    let bonus = raw_bonus as i32;
+    if sid == Some(SkillId::HOLY_SHIELD) {
+        acc.def_skill += bonus;
+    }
+    if !split_skills {
+        if pal_primary_id.is_some() && sid == pal_primary_id {
+            acc.primary_skill += bonus;
+        }
+        return;
+    }
+
+    let eff_aura_id = match ctx.pal_aura {
+        PalAuraMode::Auto => {
+            if matches!(
+                ctx.pal_spec.as_str(),
+                "holy-fire" | "holy-freeze" | "holy-shock"
+            ) {
+                pal_primary_id
+            } else {
+                support_aura_for_spec(&ctx.pal_spec)
+            }
+        }
+        PalAuraMode::Disabled => None,
+        PalAuraMode::Skill(id) => Some(id),
+    };
+
+    let is_action = (sid == Some(SkillId::ZEAL) && ctx.pal_offense == "zeal")
+        || (sid == Some(SkillId::SMITE) && ctx.pal_offense == "smite")
+        || (ctx.pal_offense == "melee"
+            && matches!(ctx.pal_spec.as_str(), "sacrifice" | "charge" | "vengeance")
+            && pal_primary_id.is_some()
+            && sid == pal_primary_id)
+        || (ctx.pal_offense == "caster" && pal_primary_id.is_some() && sid == pal_primary_id);
+
+    if is_action {
+        acc.action_skill_bonus += bonus;
+    }
+    if eff_aura_id.is_some() && sid == eff_aura_id {
+        acc.aura_skill_bonus += bonus;
+    }
+}
+
+fn apply_paladin_skill_prop(
+    acc: &mut PropAcc,
+    stat_id: StatId,
+    params: &[i64],
+    ctx: &ExtractionContext,
+    pal_primary_id: Option<SkillId>,
+    pal_tabs: &[u8],
+) -> bool {
+    let pal_id = i64::from(CharClass::Paladin.raw());
+    let split_skills = matches!(
+        ctx.pal_offense.as_str(),
+        "zeal" | "melee" | "smite" | "caster"
+    );
+    match stat_id {
+        StatId::CLASS_SKILLS if params.len() >= 2 && params[0] == pal_id => {
+            acc.class_skills += params[1] as i32;
+            true
+        }
+        StatId::SKILL_TAB if params.len() >= 3 && params[1] == pal_id => {
+            let tab = u8::try_from(params[0]).unwrap_or(u8::MAX);
+            let bonus = params[2] as i32;
+            if split_skills {
+                if tab == 0 {
+                    acc.action_skill_bonus += bonus;
+                    acc.def_skill += bonus;
+                } else if tab == 1 {
+                    acc.aura_skill_bonus += bonus;
+                }
+            } else if pal_tabs.contains(&tab) {
+                acc.class_skills += bonus;
+                if tab != 0 {
+                    acc.def_skill -= bonus;
+                }
+            } else if tab == 0 {
+                acc.def_skill += bonus;
+            }
+            true
+        }
+        StatId::ELEM_SKILL
+            if params.len() >= 2 && params[0] == 1 && ctx.pal_spec == "holy-fire" =>
+        {
+            let bonus = params[1] as i32;
+            if split_skills {
+                acc.aura_skill_bonus += bonus;
+            } else {
+                acc.class_skills += bonus;
+                acc.def_skill -= bonus;
+            }
+            true
+        }
+        StatId::SINGLE_SKILL if params.len() >= 2 => {
+            apply_paladin_staffmod(acc, params, ctx, pal_primary_id, split_skills);
+            true
+        }
+        _ => false,
+    }
+}
+
+fn apply_paladin_ctc_prop(
+    acc: &mut PropAcc,
+    params: &[i64],
+    pal_offense: &str,
+    formulas: &SkillFormulas,
+) {
+    if params.len() < 3 {
+        return;
+    }
+    let slvl = params[0] as i32;
+    let sid = u16::try_from(params[1]).ok().map(SkillId);
+    let chance = params[2] as i32;
+    if sid == Some(SkillId::LIFE_TAP) {
+        acc.ctc_lifetap_pct += chance;
+        return;
+    }
+    if !matches!(pal_offense, "zeal" | "melee" | "smite") {
+        return;
+    }
+    match sid {
+        Some(SkillId::STATIC_FIELD) => acc.ctc_static_pct += chance,
+        Some(SkillId::DECREPIFY) => acc.ctc_decrep_pct += chance,
+        Some(SkillId::VENOM) if pal_offense != "smite" => {
+            acc.ctc_venom_dps_2x = acc.ctc_venom_dps_2x.max(formulas.venom_dps_2x(slvl));
+        }
+        Some(SkillId::FROZEN_ORB) => {
+            let avg = formulas.frozen_orb_avg_dmg_2x(slvl);
+            acc.ctc_orb_dmg_2x += ((f64::from(chance) / 100.0) * f64::from(avg)).round() as i32;
+        }
+        _ => {}
+    }
+}
+
+fn apply_paladin_melee_combat_prop(
+    acc: &mut PropAcc,
+    prop: &ParsedProperty,
+    resolver: &GameDataResolver<'_>,
+    char_level: i32,
+    is_weapon: bool,
+) {
+    let stat_id = prop.stat_id;
+    let pval_i64 = prop.params.first().copied().unwrap_or(prop.value);
+    let pval = pval_i64 as i32;
+    let params = &prop.params;
+    if let Some(target) = match stat_id.raw() {
+        224 => Some(&mut acc.ar),
+        225 => Some(&mut acc.ar_pct),
+        243 => Some(&mut acc.ed_demon),
+        244 => Some(&mut acc.ed_undead),
+        248 => Some(&mut acc.ow),
+        250 => Some(&mut acc.ds),
+        218 if !is_weapon => Some(&mut acc.flat_phys_2x),
+        219 if !is_weapon => Some(&mut acc.off_ed),
+        _ => None,
+    } {
+        if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
+            *target += s;
+        }
+        return;
+    }
+
+    match stat_id {
+        StatId::MAX_DAMAGE_PERCENT | StatId::DAMAGE_PERCENT if !is_weapon => acc.off_ed += pval,
+        StatId::MIN_DAMAGE | StatId::MAX_DAMAGE if !is_weapon => acc.flat_phys_2x += pval,
+        StatId::OSKILL
+            if params.len() >= 2 && params[0] == i64::from(SkillId::CRITICAL_STRIKE.raw()) =>
+        {
+            acc.cs_oskill += params[1] as i32;
+        }
+        StatId::POISON_MIN_DAM => {
+            let rate_sum = if params.len() >= 2 {
+                params[0] + params[1]
+            } else {
+                params.first().copied().unwrap_or(0)
+            };
+            acc.psn_dps_2x += ((rate_sum as f64) * 25.0 / 256.0).round_ties_even() as i32;
+        }
+        StatId::POISON_MAX_DAM => {
+            acc.psn_dps_2x += (f64::from(pval) * 25.0 / 256.0).round_ties_even() as i32;
+        }
+        StatId::IGNORE_TARGET_AC if pval > 0 => acc.itd = 1,
+        StatId::OPEN_WOUNDS => acc.ow += pval,
+        _ => match stat_id.raw() {
+            19 => acc.ar += pval,
+            119 => acc.ar_pct += pval,
+            116 => acc.target_def_pct += pval,
+            121 => acc.ed_demon += pval,
+            122 => acc.ed_undead += pval,
+            141 => acc.ds += pval,
+            156 => acc.pierce += pval,
+            48 | 49 => acc.flat_fire_2x += pval,
+            50..=55 => acc.flat_elem_2x += pval,
+            123 | 124 if pval > 0 => acc.ar += (pval / 3).max(1),
+            _ => {}
+        },
+    }
+}
+
+fn apply_paladin_prop(
+    acc: &mut PropAcc,
+    prop: &ParsedProperty,
+    resolver: &GameDataResolver<'_>,
+    formulas: &SkillFormulas,
+    ctx: &ExtractionContext,
+    is_weapon: bool,
+) {
+    let stat_id = prop.stat_id;
+    let pval_i64 = prop.params.first().copied().unwrap_or(prop.value);
+    let pval = pval_i64 as i32;
+    let params = &prop.params;
+    match stat_id.raw() {
+        93 => {
+            acc.ias += pval;
+            return;
+        }
+        136 => {
+            acc.cb += pval;
+            return;
+        }
+        60 => {
+            acc.life_leech += pval;
+            return;
+        }
+        _ => {}
+    }
+
+    let (pal_primary_id, pal_tabs): (Option<SkillId>, &[u8]) = paladin_spec_info(&ctx.pal_spec)
+        .map_or((None, &[0, 1]), |info| (info.skill_id, info.skill_tabs));
+
+    if apply_paladin_skill_prop(acc, stat_id, params, ctx, pal_primary_id, pal_tabs) {
+        return;
+    }
+
+    if stat_id == StatId::CRUSHING_BLOW_PER_LEVEL {
+        if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
+            acc.cb += s;
+        }
+        return;
+    }
+    if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
+        apply_paladin_ctc_prop(acc, params, &ctx.pal_offense, formulas);
+        return;
+    }
+
+    match ctx.pal_offense.as_str() {
+        "zeal" | "melee" => {
+            apply_paladin_melee_combat_prop(acc, prop, resolver, ctx.char_level, is_weapon);
+        }
+        "smite" => match stat_id {
+            StatId::OPEN_WOUNDS => acc.ow += pval,
+            StatId::OPEN_WOUNDS_PER_LEVEL => {
+                if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
+                    acc.ow += s;
+                }
+            }
+            StatId::MAX_DAMAGE_PERCENT | StatId::DAMAGE_PERCENT if !is_weapon => {
+                acc.off_ed += pval;
+            }
+            StatId::MAX_DAMAGE_PERCENT_PER_LEVEL if !is_weapon => {
+                if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
+                    acc.off_ed += s;
+                }
+            }
+            StatId::NORMAL_DAMAGE => acc.flat_phys_2x += pval * 2,
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+/// Accumulate parsed item/charm properties into `acc` using class/skill `ctx`.
+pub fn apply_props_to_acc(
+    acc: &mut PropAcc,
+    props: &[ParsedProperty],
+    resolver: &GameDataResolver<'_>,
+    formulas: &SkillFormulas,
+    ctx: &ExtractionContext,
+    is_weapon: bool,
+    include_defense_props: bool,
+) {
+    for prop in props {
+        let pval_i64 = prop.params.first().copied().unwrap_or(prop.value);
+        let pval = pval_i64 as i32;
+
+        if let Some(target) = match prop.stat_id.raw() {
+            216 => Some(&mut acc.life_per_lvl),
+            217 => Some(&mut acc.mana_per_lvl),
+            220 => Some(&mut acc.str_bonus),
+            221 => Some(&mut acc.dex_bonus),
+            222 => Some(&mut acc.ene),
+            223 => Some(&mut acc.vit),
+            230 => Some(&mut acc.cr),
+            231 => Some(&mut acc.fr),
+            232 => Some(&mut acc.lr),
+            233 => Some(&mut acc.pr),
+            240 => Some(&mut acc.mf),
+            214 if include_defense_props => Some(&mut acc.defense),
+            _ => None,
+        } {
+            if let Some(s) = scaled_int_value(prop.stat_id, pval_i64, resolver, ctx.char_level) {
+                *target += s;
+            }
+            continue;
+        }
+
+        match prop.stat_id.raw() {
+            0 => acc.str_bonus += pval,
+            1 => acc.ene += pval,
+            2 => acc.dex_bonus += pval,
+            3 => acc.vit += pval,
+            7 => acc.life += pval,
+            9 => acc.mana += pval,
+            20 => acc.block_pct += pval,
+            34 => acc.dr_flat += pval,
+            35 => acc.mdr += pval,
+            36 => acc.pdr_pct += pval,
+            39 => acc.fr += pval,
+            40 => acc.max_fr += pval,
+            41 => acc.lr += pval,
+            42 => acc.max_lr += pval,
+            43 => acc.cr += pval,
+            44 => acc.max_cr += pval,
+            45 => acc.pr += pval,
+            46 => acc.max_pr += pval,
+            76 => acc.pct_life += pval,
+            77 => acc.pct_mana += pval,
+            80 => acc.mf += pval,
+            91 => acc.req_pct += pval,
+            96 => acc.frw += pval,
+            99 => acc.fhr += pval,
+            102 => acc.fbr += pval,
+            105 => acc.fcr += pval,
+            127 => acc.all_skills += pval,
+            142 => acc.fire_abs_pct += pval,
+            187 => acc.cold_sunder += pval,
+            153 if pval > 0 => acc.cbf = 1,
+            31 if include_defense_props => acc.defense += pval,
+            _ => match ctx.char_class {
+                CharClass::Sorceress => {
+                    apply_sorc_prop(acc, prop.stat_id, pval, &prop.params, ctx);
+                }
+                CharClass::Paladin => {
+                    apply_paladin_prop(acc, prop, resolver, formulas, ctx, is_weapon);
+                }
+                _ => {}
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use d2savior_core::loader::{FsDataSource, GameData};
+    use d2savior_core::versions::SaveVersion;
+
+    use super::*;
+
+    fn load_env() -> (GameData, SkillFormulas) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap();
+        let src = FsDataSource::new(root.join("data"));
+        (
+            GameData::load(&src).unwrap(),
+            SkillFormulas::load(&src).unwrap(),
+        )
+    }
+
+    fn prop(stat_id: StatId, value: i64, params: Vec<i64>) -> ParsedProperty {
+        ParsedProperty {
+            stat_id,
+            value,
+            params,
+        }
+    }
+
+    #[test]
+    fn paladin_off_weapon_ed_does_not_double_count_min_damage_percent() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 75,
+            pal_spec: "zeal".to_owned(),
+            pal_offense: "zeal".to_owned(),
+            ..ExtractionContext::default()
+        };
+
+        // Items like Frostburn / Fortitude store both stat 17 (MAX_DAMAGE_PERCENT) and stat 18 (MIN_DAMAGE_PERCENT).
+        let props = vec![
+            prop(StatId::MAX_DAMAGE_PERCENT, 57, vec![57]),
+            prop(StatId::MIN_DAMAGE_PERCENT, 57, vec![57]),
+            prop(StatId::DAMAGE_PERCENT, 10, vec![10]),
+        ];
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(&mut acc, &props, &resolver, &formulas, &ctx, false, false);
+        assert_eq!(
+            acc.off_ed, 67,
+            "stat 18 must not double-count off-weapon ED"
+        );
+
+        // On weapons, stat 17/25 are weapon-local ED (not off-weapon ED).
+        let mut wep_acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut wep_acc,
+            &props,
+            &resolver,
+            &formulas,
+            &ctx,
+            true,
+            false,
+        );
+        assert_eq!(wep_acc.off_ed, 0);
+    }
+
+    #[test]
+    fn poison_dps_uses_bankers_rounding_matching_python() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 99,
+            pal_spec: "holy-fire".to_owned(),
+            pal_offense: "melee".to_owned(),
+            ..ExtractionContext::default()
+        };
+
+        // 128 * 25.0 / 256.0 == 12.5 -> round_ties_even() == 12 (so min+max = 24, not 26).
+        let props = vec![
+            prop(StatId::POISON_MIN_DAM, 128, vec![128]),
+            prop(StatId::POISON_MAX_DAM, 128, vec![128]),
+        ];
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(&mut acc, &props, &resolver, &formulas, &ctx, false, false);
+        assert_eq!(acc.psn_dps_2x, 24);
+    }
+}

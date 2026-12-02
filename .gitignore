@@ -27,7 +27,7 @@ coverage/
 build/
 dist/
 *.egg-info/
-rust/target/
+target/
 d2savior/*.so
 d2savior/*.pyd
 d2savior/*.dylib

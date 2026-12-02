@@ -17,19 +17,22 @@ Supports both version `0x63` (v1.x) and `0x69` (v3.x / Reign of the Warlock) sav
 ## Requirements
 
 - Rust toolchain (stable, Cargo)
+- [`just`](https://github.com/casey/just) (optional task runner)
 
 ## Build & Install
 
 ```bash
 # Build release binary (loads game tables from ./data, --data-dir, or $D2SAVIOR_DATA_DIR)
-make build
-# Binary is at: rust/target/release/d2savior
+just build
+# Binary is at: target/release/d2savior
 
 # Or build a self-contained binary with game tables embedded at compile time
-make build-embed
+just build-embed
 
 # Install locally with Cargo (with embedded game data for standalone use anywhere)
-cargo install --path rust/crates/d2savior-cli --features embed-data
+just install
+# Or directly via Cargo:
+cargo install --path crates/d2savior-cli --features embed-data
 ```
 
 When built without `--features embed-data` (the default, pure MIT build), `d2savior` discovers game data in order:
@@ -173,13 +176,13 @@ When `save_dir` is not yet set in your configuration, `d2savior` saves the direc
 
 ```bash
 # Format, clippy (-D warnings), all workspace unit & golden smoke tests, and embed-data check
-make check
+just check
 
 # Run only tests
-make test
+just test
 
 # Run only format + clippy checks
-make lint
+just lint
 ```
 
 ## License

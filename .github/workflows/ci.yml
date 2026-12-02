@@ -15,10 +15,10 @@ jobs:
         with:
           components: rustfmt, clippy
       - name: Check formatting
-        run: cargo fmt --manifest-path rust/Cargo.toml -- --check
+        run: cargo fmt -- --check
       - name: Run clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Run workspace tests
-        run: cargo test --manifest-path rust/Cargo.toml --workspace --locked
+        run: cargo test --workspace --locked
       - name: Check embed-data build
-        run: cargo check --manifest-path rust/Cargo.toml -p d2savior-cli --features embed-data --locked
+        run: cargo check -p d2savior-cli --features embed-data --locked
