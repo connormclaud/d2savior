@@ -16,13 +16,113 @@ INSPECT_CASES: list[list[str]] = [
     ["tests/fixtures/Sorc.d2s"],
     ["tests/fixtures/Sorc.d2s", "--summary"],
     ["tests/fixtures/sork.d2s"],
+    ["tests/fixtures/sork.d2s", "--summary"],
+    ["--lang", "ruRU", "tests/fixtures/sork.d2s"],
     ["tests/fixtures/mule_unique.d2s"],
+    ["--summary", "--find", "Grim's Burning Dead", "tests/fixtures/mule_unique.d2s"],
     ["tests/fixtures/ModernSharedStashSoftCoreV2.d2i"],
     ["tests/fixtures/ModernSharedStashSoftCoreV2.d2i", "--summary"],
+    ["--lang", "ruRU", "tests/fixtures/ModernSharedStashSoftCoreV2.d2i"],
+    ["--summary", "--find", "Charm", "tests/fixtures/ModernSharedStashSoftCoreV2.d2i"],
+    ["--summary", "--find", "Jewel", "tests/fixtures/ModernSharedStashSoftCoreV2.d2i"],
+    ["--summary", "--find", "Titan", "tests/fixtures/ModernSharedStashSoftCoreV2.d2i"],
+    ["--summary", "--find", "Horazon", "tests/fixtures/ModernSharedStashSoftCoreV2.d2i"],
+    ["--summary", "tests/fixtures/paladin_snapshot/smite.d2s"],
     ["--lang", "zhCN", "tests/fixtures/Sorc.d2s"],
     ["--find", "Shako", "tests/fixtures"],
     ["list", "--no-config", "tests/fixtures"],
     ["stash", "--no-config", "tests/fixtures"],
+]
+
+OPTIMIZE_CASES: list[list[str]] = [
+    ["optimize", "--list-builds", "--no-config"],
+    [
+        "optimize",
+        "--no-config",
+        "tests/fixtures/sork.d2s",
+        "tests/fixtures/mule_unique.d2s",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ],
+    ["optimize", "--no-config", "-b", "leveling", "smite", "tests/fixtures/paladin_snapshot"],
+    [
+        "optimize",
+        "--no-config",
+        "-b",
+        "leveling",
+        "--limit",
+        "5",
+        "smite",
+        "tests/fixtures/paladin_snapshot",
+    ],
+    [
+        "optimize",
+        "--no-config",
+        "--keep-gear",
+        "--charm-slots",
+        "26",
+        "smite",
+        "tests/fixtures/paladin_snapshot",
+    ],
+    ["optimize", "--no-config", "-b", "max-res", "smite", "tests/fixtures/paladin_snapshot"],
+    [
+        "optimize",
+        "--no-config",
+        "--cbf",
+        "--min-frw",
+        "30",
+        "smite",
+        "tests/fixtures/paladin_snapshot",
+    ],
+    [
+        "optimize",
+        "socket",
+        "--no-config",
+        "tests/fixtures/sork.d2s",
+        "tests/fixtures/mule_unique.d2s",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ],
+    [
+        "optimize",
+        "socket",
+        "--no-config",
+        "--theoretical",
+        "tests/fixtures/sork.d2s",
+        "tests/fixtures/mule_unique.d2s",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ],
+    ["optimize", "socket", "--no-config", "smite", "tests/fixtures/paladin_snapshot"],
+    [
+        "optimize",
+        "socket",
+        "--no-config",
+        "--theoretical",
+        "smite",
+        "tests/fixtures/paladin_snapshot",
+    ],
+    [
+        "optimize",
+        "socket",
+        "--no-config",
+        "--no-quest",
+        "smite",
+        "tests/fixtures/paladin_snapshot",
+    ],
+    [
+        "optimize",
+        "respec",
+        "--no-config",
+        "-b",
+        "uber",
+        "--left-skill",
+        "smite",
+        "--right-skill",
+        "Fanaticism",
+        "--max-block",
+        "--level",
+        "79",
+        "smite",
+        "tests/fixtures/paladin_snapshot",
+    ],
 ]
 
 
@@ -78,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Diff Python d2savior vs Rust d2savior-rs output.")
     parser.add_argument(
         "--suite",
-        choices=["inspect"],
+        choices=["inspect", "optimize", "all"],
         help="Run a predefined fixture parity suite.",
     )
     parser.add_argument(
@@ -94,8 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     parsed = parser.parse_args(argv)
 
     cases: list[list[str]] = []
-    if parsed.suite == "inspect":
+    if parsed.suite in ("inspect", "all"):
         cases.extend(INSPECT_CASES)
+    if parsed.suite in ("optimize", "all"):
+        cases.extend(OPTIMIZE_CASES)
     cli_args = [a for a in parsed.args if a != "--"]
     if cli_args:
         cases.append(cli_args)

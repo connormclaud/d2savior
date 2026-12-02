@@ -584,10 +584,10 @@ fn apply_paladin_melee_combat_prop(
             } else {
                 params.first().copied().unwrap_or(0)
             };
-            acc.psn_dps_2x += ((rate_sum as f64) * 25.0 / 256.0).round() as i32;
+            acc.psn_dps_2x += ((rate_sum as f64) * 25.0 / 256.0).round_ties_even() as i32;
         }
         StatId::POISON_MAX_DAM => {
-            acc.psn_dps_2x += (f64::from(pval) * 25.0 / 256.0).round() as i32;
+            acc.psn_dps_2x += (f64::from(pval) * 25.0 / 256.0).round_ties_even() as i32;
         }
         StatId::IGNORE_TARGET_AC if pval > 0 => acc.itd = 1,
         StatId::OPEN_WOUNDS => acc.ow += pval,
