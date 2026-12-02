@@ -1,0 +1,582 @@
+//! Core Diablo II binary constants, typed enums, and skill/stat ID newtypes.
+
+use std::fmt;
+
+/// Magic header for the character player-stats section (`"gf"`).
+pub const PLAYER_STATS_MAGIC: u16 = 0x6667;
+/// Magic header for item lists (`"JM"`).
+pub const ITEM_LIST_MAGIC: u16 = 0x4D4A;
+/// Magic header for the mercenary item section (`"jf"`).
+pub const MERCENARY_MAGIC: u16 = 0x666A;
+/// Magic header for the iron golem section (`"kf"`).
+pub const GOLEM_MAGIC_1: u16 = 0x666B;
+/// Alternate magic header for the iron golem section (`"if"`).
+pub const GOLEM_MAGIC_2: u16 = 0x6669;
+/// Magic header for the Warlock demon section (`"lf"`).
+pub const DEMON_MAGIC: u16 = 0x666C;
+
+/// Bit widths for the 16 canonical character base stats (IDs 0–15).
+pub const PLAYER_STATS_BITS_COUNT: [u8; 16] =
+    [10, 10, 10, 10, 10, 8, 21, 21, 21, 21, 21, 21, 7, 32, 25, 25];
+
+/// Canonical English names for the 8 playable classes, indexed by class ID.
+pub const CLASS_NAMES: [&str; 8] = [
+    "Amazon",
+    "Sorceress",
+    "Necromancer",
+    "Paladin",
+    "Barbarian",
+    "Druid",
+    "Assassin",
+    "Warlock",
+];
+
+/// Playable Diablo II character class ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CharClass {
+    Amazon,
+    Sorceress,
+    Necromancer,
+    Paladin,
+    Barbarian,
+    Druid,
+    Assassin,
+    Warlock,
+    Unknown(u8),
+}
+
+impl CharClass {
+    /// Return the raw class ID byte stored in `.d2s` files.
+    #[must_use]
+    pub const fn raw(self) -> u8 {
+        match self {
+            Self::Amazon => 0,
+            Self::Sorceress => 1,
+            Self::Necromancer => 2,
+            Self::Paladin => 3,
+            Self::Barbarian => 4,
+            Self::Druid => 5,
+            Self::Assassin => 6,
+            Self::Warlock => 7,
+            Self::Unknown(v) => v,
+        }
+    }
+
+    /// Return the canonical English display name if this is a known class.
+    #[must_use]
+    pub const fn name(self) -> Option<&'static str> {
+        let idx = self.raw() as usize;
+        if idx < CLASS_NAMES.len() {
+            Some(CLASS_NAMES[idx])
+        } else {
+            None
+        }
+    }
+}
+
+impl From<u8> for CharClass {
+    fn from(raw: u8) -> Self {
+        match raw {
+            0 => Self::Amazon,
+            1 => Self::Sorceress,
+            2 => Self::Necromancer,
+            3 => Self::Paladin,
+            4 => Self::Barbarian,
+            5 => Self::Druid,
+            6 => Self::Assassin,
+            7 => Self::Warlock,
+            v => Self::Unknown(v),
+        }
+    }
+}
+
+impl From<CharClass> for u8 {
+    fn from(class: CharClass) -> Self {
+        class.raw()
+    }
+}
+
+impl fmt::Display for CharClass {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.name() {
+            Some(name) => f.write_str(name),
+            None => write!(f, "Unknown({})", self.raw()),
+        }
+    }
+}
+
+/// Container where a stored item resides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StoredIn {
+    Inventory,
+    Equip,
+    Trade,
+    Cube,
+    Stash,
+    Belt,
+    Unknown(u8),
+}
+
+impl StoredIn {
+    /// Return the raw 3-bit container code.
+    #[must_use]
+    pub const fn raw(self) -> u8 {
+        match self {
+            Self::Inventory => 0,
+            Self::Equip => 1,
+            Self::Trade => 2,
+            Self::Cube => 3,
+            Self::Stash => 4,
+            Self::Belt => 5,
+            Self::Unknown(v) => v,
+        }
+    }
+}
+
+impl From<u8> for StoredIn {
+    fn from(raw: u8) -> Self {
+        match raw {
+            0 => Self::Inventory,
+            1 => Self::Equip,
+            2 => Self::Trade,
+            3 => Self::Cube,
+            4 => Self::Stash,
+            5 => Self::Belt,
+            v => Self::Unknown(v),
+        }
+    }
+}
+
+impl From<StoredIn> for u8 {
+    fn from(stored: StoredIn) -> Self {
+        stored.raw()
+    }
+}
+
+impl fmt::Display for StoredIn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Inventory => f.write_str("INVENTORY"),
+            Self::Equip => f.write_str("EQUIP"),
+            Self::Trade => f.write_str("TRADE"),
+            Self::Cube => f.write_str("CUBE"),
+            Self::Stash => f.write_str("STASH"),
+            Self::Belt => f.write_str("BELT"),
+            Self::Unknown(v) => write!(f, "Unknown({})", *v as i8),
+        }
+    }
+}
+
+/// Top-level item location code in the item bitstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemLocation {
+    Stored,
+    Equipped,
+    Belt,
+    Cursor,
+    Item,
+    Socket,
+    Unknown(u8),
+}
+
+impl ItemLocation {
+    /// Return the raw 3-bit location code.
+    #[must_use]
+    pub const fn raw(self) -> u8 {
+        match self {
+            Self::Stored => 0,
+            Self::Equipped => 1,
+            Self::Belt => 2,
+            Self::Cursor => 3,
+            Self::Item => 4,
+            Self::Socket => 6,
+            Self::Unknown(v) => v,
+        }
+    }
+}
+
+impl From<u8> for ItemLocation {
+    fn from(raw: u8) -> Self {
+        match raw {
+            0 => Self::Stored,
+            1 => Self::Equipped,
+            2 => Self::Belt,
+            3 => Self::Cursor,
+            4 => Self::Item,
+            6 => Self::Socket,
+            v => Self::Unknown(v),
+        }
+    }
+}
+
+impl From<ItemLocation> for u8 {
+    fn from(loc: ItemLocation) -> Self {
+        loc.raw()
+    }
+}
+
+impl fmt::Display for ItemLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stored => f.write_str("STORED"),
+            Self::Equipped => f.write_str("EQUIPPED"),
+            Self::Belt => f.write_str("BELT"),
+            Self::Cursor => f.write_str("CURSOR"),
+            Self::Item => f.write_str("ITEM"),
+            Self::Socket => f.write_str("SOCKET"),
+            Self::Unknown(v) => write!(f, "Unknown({v})"),
+        }
+    }
+}
+
+/// Item quality tier stored as a 4-bit field in extended items.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemQuality {
+    Low,
+    Normal,
+    High,
+    Magic,
+    Set,
+    Rare,
+    Unique,
+    Crafted,
+    Unknown(u8),
+}
+
+impl ItemQuality {
+    /// Return the raw 4-bit quality code.
+    #[must_use]
+    pub const fn raw(self) -> u8 {
+        match self {
+            Self::Low => 1,
+            Self::Normal => 2,
+            Self::High => 3,
+            Self::Magic => 4,
+            Self::Set => 5,
+            Self::Rare => 6,
+            Self::Unique => 7,
+            Self::Crafted => 8,
+            Self::Unknown(v) => v,
+        }
+    }
+}
+
+impl From<u8> for ItemQuality {
+    fn from(raw: u8) -> Self {
+        match raw {
+            1 => Self::Low,
+            2 => Self::Normal,
+            3 => Self::High,
+            4 => Self::Magic,
+            5 => Self::Set,
+            6 => Self::Rare,
+            7 => Self::Unique,
+            8 => Self::Crafted,
+            v => Self::Unknown(v),
+        }
+    }
+}
+
+impl From<ItemQuality> for u8 {
+    fn from(quality: ItemQuality) -> Self {
+        quality.raw()
+    }
+}
+
+impl fmt::Display for ItemQuality {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Low => f.write_str("LOW"),
+            Self::Normal => f.write_str("NORMAL"),
+            Self::High => f.write_str("HIGH"),
+            Self::Magic => f.write_str("MAGIC"),
+            Self::Set => f.write_str("SET"),
+            Self::Rare => f.write_str("RARE"),
+            Self::Unique => f.write_str("UNIQUE"),
+            Self::Crafted => f.write_str("CRAFTED"),
+            Self::Unknown(v) => write!(f, "Unknown({v})"),
+        }
+    }
+}
+
+/// Character equipment slot ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EquipSlot {
+    Helmet,
+    Amulet,
+    Armor,
+    WeaponI,
+    ShieldI,
+    RingRight,
+    RingLeft,
+    Belt,
+    Boots,
+    Gloves,
+    WeaponII,
+    ShieldII,
+    Unknown(u8),
+}
+
+impl EquipSlot {
+    /// All 12 canonical equipment slots in display order.
+    pub const ALL: [Self; 12] = [
+        Self::Helmet,
+        Self::Amulet,
+        Self::Armor,
+        Self::WeaponI,
+        Self::ShieldI,
+        Self::RingRight,
+        Self::RingLeft,
+        Self::Belt,
+        Self::Boots,
+        Self::Gloves,
+        Self::WeaponII,
+        Self::ShieldII,
+    ];
+
+    /// Return the raw 4-bit equipped slot ID.
+    #[must_use]
+    pub const fn raw(self) -> u8 {
+        match self {
+            Self::Helmet => 1,
+            Self::Amulet => 2,
+            Self::Armor => 3,
+            Self::WeaponI => 4,
+            Self::ShieldI => 5,
+            Self::RingRight => 6,
+            Self::RingLeft => 7,
+            Self::Belt => 8,
+            Self::Boots => 9,
+            Self::Gloves => 10,
+            Self::WeaponII => 11,
+            Self::ShieldII => 12,
+            Self::Unknown(v) => v,
+        }
+    }
+}
+
+impl From<u8> for EquipSlot {
+    fn from(raw: u8) -> Self {
+        match raw {
+            1 => Self::Helmet,
+            2 => Self::Amulet,
+            3 => Self::Armor,
+            4 => Self::WeaponI,
+            5 => Self::ShieldI,
+            6 => Self::RingRight,
+            7 => Self::RingLeft,
+            8 => Self::Belt,
+            9 => Self::Boots,
+            10 => Self::Gloves,
+            11 => Self::WeaponII,
+            12 => Self::ShieldII,
+            v => Self::Unknown(v),
+        }
+    }
+}
+
+impl From<EquipSlot> for u8 {
+    fn from(slot: EquipSlot) -> Self {
+        slot.raw()
+    }
+}
+
+impl fmt::Display for EquipSlot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Helmet => f.write_str("Helmet"),
+            Self::Amulet => f.write_str("Amulet"),
+            Self::Armor => f.write_str("Armor"),
+            Self::WeaponI => f.write_str("Weapon I"),
+            Self::ShieldI => f.write_str("Shield I"),
+            Self::RingRight => f.write_str("Ring (Right)"),
+            Self::RingLeft => f.write_str("Ring (Left)"),
+            Self::Belt => f.write_str("Belt"),
+            Self::Boots => f.write_str("Boots"),
+            Self::Gloves => f.write_str("Gloves"),
+            Self::WeaponII => f.write_str("Weapon II"),
+            Self::ShieldII => f.write_str("Shield II"),
+            Self::Unknown(v) => write!(f, "Unknown({v})"),
+        }
+    }
+}
+
+/// Diablo II skill ID (matching `skills.txt`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SkillId(pub u16);
+
+impl SkillId {
+    pub const CRITICAL_STRIKE: Self = Self(9);
+    pub const EXPLODING_ARROW: Self = Self(16);
+    pub const ICE_BOLT: Self = Self(39);
+    pub const FROZEN_ARMOR: Self = Self(40);
+    pub const STATIC_FIELD: Self = Self(42);
+    pub const ICE_BLAST: Self = Self(45);
+    pub const SHIVER_ARMOR: Self = Self(50);
+    pub const GLACIAL_SPIKE: Self = Self(55);
+    pub const BLIZZARD: Self = Self(59);
+    pub const CHILLING_ARMOR: Self = Self(60);
+    pub const FROZEN_ORB: Self = Self(64);
+    pub const COLD_MASTERY: Self = Self(65);
+    pub const LIFE_TAP: Self = Self(82);
+    pub const DECREPIFY: Self = Self(87);
+    pub const SACRIFICE: Self = Self(96);
+    pub const SMITE: Self = Self(97);
+    pub const MIGHT: Self = Self(98);
+    pub const RESIST_FIRE: Self = Self(100);
+    pub const HOLY_BOLT: Self = Self(101);
+    pub const HOLY_FIRE: Self = Self(102);
+    pub const DEFIANCE: Self = Self(104);
+    pub const RESIST_COLD: Self = Self(105);
+    pub const ZEAL: Self = Self(106);
+    pub const CHARGE: Self = Self(107);
+    pub const BLESSED_AIM: Self = Self(108);
+    pub const RESIST_LIGHT: Self = Self(110);
+    pub const VENGEANCE: Self = Self(111);
+    pub const BLESSED_HAMMER: Self = Self(112);
+    pub const CONCENTRATION: Self = Self(113);
+    pub const HOLY_FREEZE: Self = Self(114);
+    pub const VIGOR: Self = Self(115);
+    pub const HOLY_SHIELD: Self = Self(117);
+    pub const HOLY_SHOCK: Self = Self(118);
+    pub const FIST_OF_THE_HEAVENS: Self = Self(121);
+    pub const FANATICISM: Self = Self(122);
+    pub const CONVICTION: Self = Self(123);
+    pub const BATTLE_ORDERS: Self = Self(149);
+    pub const VENOM: Self = Self(278);
+
+    /// Return the raw numeric skill ID.
+    #[must_use]
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+}
+
+impl From<u16> for SkillId {
+    fn from(raw: u16) -> Self {
+        Self(raw)
+    }
+}
+
+impl From<SkillId> for u16 {
+    fn from(id: SkillId) -> Self {
+        id.0
+    }
+}
+
+impl fmt::Display for SkillId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Diablo II item/character stat ID (matching `ItemStatCost.txt`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StatId(pub u16);
+
+impl StatId {
+    pub const ARMOR_PERCENT: Self = Self(16);
+    pub const MAX_DAMAGE_PERCENT: Self = Self(17);
+    pub const MIN_DAMAGE_PERCENT: Self = Self(18);
+    pub const MIN_DAMAGE: Self = Self(21);
+    pub const MAX_DAMAGE: Self = Self(22);
+    pub const SECONDARY_MIN_DAMAGE: Self = Self(23);
+    pub const SECONDARY_MAX_DAMAGE: Self = Self(24);
+    pub const DAMAGE_PERCENT: Self = Self(25);
+    pub const ARMOR_CLASS: Self = Self(31);
+    pub const POISON_MIN_DAM: Self = Self(57);
+    pub const POISON_MAX_DAM: Self = Self(58);
+    pub const POISON_LENGTH: Self = Self(59);
+    pub const CLASS_SKILLS: Self = Self(83);
+    pub const OSKILL: Self = Self(97);
+    pub const SINGLE_SKILL: Self = Self(107);
+    pub const NORMAL_DAMAGE: Self = Self(111);
+    pub const IGNORE_TARGET_AC: Self = Self(115);
+    pub const DEMON_TOHIT: Self = Self(123);
+    pub const UNDEAD_TOHIT: Self = Self(124);
+    pub const ELEM_SKILL: Self = Self(126);
+    pub const ALL_SKILLS: Self = Self(127);
+    pub const OPEN_WOUNDS: Self = Self(135);
+    pub const INDESTRUCTIBLE: Self = Self(152);
+    pub const CANNOT_BE_FROZEN: Self = Self(153);
+    pub const EXPLOSIVE_ARROW: Self = Self(158);
+    pub const SKILL_TAB: Self = Self(188);
+    pub const NUM_SOCKETS: Self = Self(194);
+    pub const SKILL_ON_ATTACK: Self = Self(195);
+    pub const SKILL_ON_HIT: Self = Self(198);
+    pub const ARMOR_PER_LEVEL: Self = Self(214);
+    pub const MAX_DAMAGE_PER_LEVEL: Self = Self(218);
+    pub const MAX_DAMAGE_PERCENT_PER_LEVEL: Self = Self(219);
+    pub const CRUSHING_BLOW_PER_LEVEL: Self = Self(247);
+    pub const OPEN_WOUNDS_PER_LEVEL: Self = Self(248);
+    pub const PASSIVE_COLD_MASTERY: Self = Self(331);
+
+    /// Return the raw numeric stat ID.
+    #[must_use]
+    pub const fn raw(self) -> u16 {
+        self.0
+    }
+}
+
+impl From<u16> for StatId {
+    fn from(raw: u16) -> Self {
+        Self(raw)
+    }
+}
+
+impl From<StatId> for u16 {
+    fn from(id: StatId) -> Self {
+        id.0
+    }
+}
+
+impl fmt::Display for StatId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn char_class_roundtrip_and_display() {
+        for (idx, expected_name) in CLASS_NAMES.iter().enumerate() {
+            let class = CharClass::from(idx as u8);
+            assert_eq!(class.raw(), idx as u8);
+            assert_eq!(class.to_string(), *expected_name);
+        }
+        let unknown = CharClass::from(99);
+        assert_eq!(unknown, CharClass::Unknown(99));
+        assert_eq!(unknown.raw(), 99);
+        assert_eq!(unknown.to_string(), "Unknown(99)");
+    }
+
+    #[test]
+    fn equip_slot_roundtrip_and_display() {
+        assert_eq!(EquipSlot::from(4), EquipSlot::WeaponI);
+        assert_eq!(EquipSlot::WeaponI.to_string(), "Weapon I");
+        assert_eq!(EquipSlot::RingRight.to_string(), "Ring (Right)");
+        assert_eq!(EquipSlot::from(0).to_string(), "Unknown(0)");
+    }
+
+    #[test]
+    fn stored_location_and_quality_roundtrip() {
+        for raw in 0..=10u8 {
+            assert_eq!(u8::from(StoredIn::from(raw)), raw);
+            assert_eq!(u8::from(ItemLocation::from(raw)), raw);
+            assert_eq!(u8::from(ItemQuality::from(raw)), raw);
+        }
+        assert_eq!(ItemLocation::from(5), ItemLocation::Unknown(5));
+        assert_eq!(ItemLocation::from(6), ItemLocation::Socket);
+        assert_eq!(ItemQuality::Unique.to_string(), "UNIQUE");
+    }
+
+    #[test]
+    fn skill_and_stat_id_constants() {
+        assert_eq!(SkillId::BLIZZARD.raw(), 59);
+        assert_eq!(StatId::ALL_SKILLS.raw(), 127);
+        assert_eq!(PLAYER_STATS_BITS_COUNT.len(), 16);
+    }
+}

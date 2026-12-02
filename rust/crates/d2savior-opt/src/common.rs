@@ -1,0 +1,720 @@
+//! Shared optimizer baselines, class validators, level requirements, and pool traversal.
+
+use std::collections::BTreeSet;
+
+use d2savior_core::constants::{Difficulty, StashTabType};
+use d2savior_core::d2s_struct::{D2SStruct, HeaderVariant};
+use d2savior_core::enums::{CharClass, EquipSlot, ItemLocation, SkillId, StatId, StoredIn};
+use d2savior_core::item::{D2Item, QualityData};
+use d2savior_core::item_name::LongName;
+use d2savior_core::resolver::GameDataResolver;
+use d2savior_core::stash::SharedStash;
+use d2savior_core::stats::collect_item_properties;
+use d2savior_core::versions::SaveVersion;
+use engine::{BuildConstraints, CharacterStats, SkillModel, TargetProfile};
+use thiserror::Error;
+
+/// Supported character classes for the build optimizer.
+pub const SUPPORTED_OPTIMIZER_CLASSES: [CharClass; 2] = [CharClass::Sorceress, CharClass::Paladin];
+
+/// All active optimizer gear slot names.
+pub const ALL_GEAR_SLOTS: [&str; 10] = [
+    "amulet", "armor", "belt", "boots", "gloves", "helm", "ring", "shield", "weapon", "weapon2h",
+];
+
+const SWAP_SLOTS_DEFAULT: [EquipSlot; 2] = [EquipSlot::WeaponII, EquipSlot::ShieldII];
+
+/// Errors returned by shared optimizer validation and parsing helpers.
+#[derive(Debug, Error)]
+pub enum CommonError {
+    #[error("Empty --keep-gear value; expected one or more of: {valid} (join with '+')")]
+    EmptyKeepGear { valid: &'static str },
+    #[error(
+        "Invalid --keep-gear group or slot '{token}'; expected one or more of: {valid} (join with '+')"
+    )]
+    InvalidKeepGear { token: String, valid: &'static str },
+    #[error("Character '{name}' is {actual}, expected {expected}")]
+    UnsupportedClass {
+        name: String,
+        actual: CharClass,
+        expected: String,
+    },
+    #[error("Unknown target_type '{raw}'; expected one of: boss, champion, trash")]
+    UnknownTargetType { raw: String },
+}
+
+const VALID_KEEP_GEAR_LIST: &str =
+    "all, weapon, jewelry, armor, helm, chest, belt, gloves, boots, amulet, ring, shield";
+
+/// Keep-gear CLI/preset specification.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum KeepGearSpec {
+    #[default]
+    None,
+    All,
+    Expr(String),
+}
+
+/// Parse a `--keep-gear` specification into the sorted set of kept optimizer slot names.
+pub fn parse_keep_gear(spec: &KeepGearSpec) -> Result<BTreeSet<&'static str>, CommonError> {
+    match spec {
+        KeepGearSpec::None => Ok(BTreeSet::new()),
+        KeepGearSpec::All => Ok(ALL_GEAR_SLOTS.into_iter().collect()),
+        KeepGearSpec::Expr(raw) => {
+            let trimmed = raw.trim().to_ascii_lowercase();
+            if trimmed.is_empty() {
+                return Err(CommonError::EmptyKeepGear {
+                    valid: VALID_KEEP_GEAR_LIST,
+                });
+            }
+            let mut slots = BTreeSet::new();
+            for part in trimmed.split('+') {
+                let token = part.trim();
+                match token {
+                    "all" => slots.extend(ALL_GEAR_SLOTS),
+                    "weapon" => slots.extend(["weapon", "weapon2h", "shield"]),
+                    "jewelry" => slots.extend(["amulet", "ring"]),
+                    "armor" => slots.extend(["helm", "armor", "belt", "gloves", "boots"]),
+                    "helm" | "helmet" => {
+                        slots.insert("helm");
+                    }
+                    "chest" | "body" => {
+                        slots.insert("armor");
+                    }
+                    "belt" => {
+                        slots.insert("belt");
+                    }
+                    "gloves" => {
+                        slots.insert("gloves");
+                    }
+                    "boots" => {
+                        slots.insert("boots");
+                    }
+                    "amulet" => {
+                        slots.insert("amulet");
+                    }
+                    "ring" | "rings" => {
+                        slots.insert("ring");
+                    }
+                    "shield" => {
+                        slots.insert("shield");
+                    }
+                    other => {
+                        return Err(CommonError::InvalidKeepGear {
+                            token: other.to_owned(),
+                            valid: VALID_KEEP_GEAR_LIST,
+                        });
+                    }
+                }
+            }
+            Ok(slots)
+        }
+    }
+}
+
+/// Resolve `(fixed_all, fixed_slots)` for [`CharacterBaseline`] / [`BuildConstraints`].
+pub fn resolve_fixed_gear(spec: &KeepGearSpec) -> Result<(bool, Vec<String>), CommonError> {
+    let kept = parse_keep_gear(spec)?;
+    if kept.len() == ALL_GEAR_SLOTS.len() {
+        return Ok((true, Vec::new()));
+    }
+    Ok((false, kept.into_iter().map(str::to_owned).collect()))
+}
+
+/// Return `(left_skill, right_skill)` for the character's currently active weapon set.
+#[must_use]
+pub fn active_skill_bindings(char_data: &D2SStruct) -> (SkillId, SkillId) {
+    let hotkeys = match &char_data.header {
+        HeaderVariant::V69(h) => &h.hotkeys,
+        HeaderVariant::Common(h) => &h.hotkeys,
+    };
+    if char_data.weapon_set == 0 {
+        (
+            SkillId(hotkeys.left_skill_1 as u16),
+            SkillId(hotkeys.right_skill_1 as u16),
+        )
+    } else {
+        (
+            SkillId(hotkeys.left_skill_2 as u16),
+            SkillId(hotkeys.right_skill_2 as u16),
+        )
+    }
+}
+
+/// Return the inactive (swap) weapon/shield [`EquipSlot`]s for the character's active weapon set.
+#[must_use]
+pub const fn inactive_weapon_slots(char_data: &D2SStruct) -> [EquipSlot; 2] {
+    if char_data.weapon_set == 0 {
+        [EquipSlot::WeaponII, EquipSlot::ShieldII]
+    } else {
+        [EquipSlot::WeaponI, EquipSlot::ShieldI]
+    }
+}
+
+/// Format a human-readable label for a slice of character classes.
+#[must_use]
+pub fn supported_classes_label(classes: &[CharClass]) -> String {
+    match classes {
+        [] => "supported".to_owned(),
+        [only] => only.to_string(),
+        [a, b] => format!("{a} or {b}"),
+        many => {
+            let head: Vec<String> = many[..many.len() - 1]
+                .iter()
+                .map(ToString::to_string)
+                .collect();
+            format!("{}, or {}", head.join(", "), many[many.len() - 1])
+        }
+    }
+}
+
+/// Return the effective character level (clamped to `>= 1`), preferring `player_stats.level()`.
+#[must_use]
+pub fn effective_char_level(char_data: &D2SStruct) -> i32 {
+    let ps_level = i32::try_from(char_data.player_stats.level()).unwrap_or(0);
+    let raw = if ps_level > 0 {
+        ps_level
+    } else {
+        i32::from(char_data.char_level())
+    };
+    raw.max(1)
+}
+
+/// Return the character's raw hard skill levels slice if valid, otherwise an empty slice.
+#[must_use]
+pub fn valid_skill_levels(char_data: &D2SStruct) -> &[u8] {
+    if char_data.skills.is_valid() {
+        &char_data.skills.skill_levels
+    } else {
+        &[]
+    }
+}
+
+/// Parse a difficulty name (`"normal"`, `"nightmare"`, `"hell"`), trimmed and case-insensitive.
+#[must_use]
+pub fn parse_difficulty(raw: &str) -> Option<Difficulty> {
+    let trimmed = raw.trim();
+    if trimmed.eq_ignore_ascii_case("normal") {
+        Some(Difficulty::Normal)
+    } else if trimmed.eq_ignore_ascii_case("nightmare") {
+        Some(Difficulty::Nightmare)
+    } else if trimmed.eq_ignore_ascii_case("hell") {
+        Some(Difficulty::Hell)
+    } else {
+        None
+    }
+}
+
+/// Convert a dash-separated identifier like `"holy-fire"` into `"Holy Fire"`.
+#[must_use]
+pub fn title_case_dashed(s: &str) -> String {
+    s.split('-')
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                None => String::new(),
+                Some(first) => {
+                    let mut out = first.to_uppercase().to_string();
+                    out.push_str(&chars.as_str().to_lowercase());
+                    out
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn validate_char_class(char_data: &D2SStruct, allowed: &[CharClass]) -> Result<(), CommonError> {
+    let actual = char_data.char_class();
+    if !allowed.contains(&actual) {
+        return Err(CommonError::UnsupportedClass {
+            name: char_data.char_name().into_owned(),
+            actual,
+            expected: supported_classes_label(allowed),
+        });
+    }
+    Ok(())
+}
+
+/// Validate that a parsed character is a Sorceress.
+pub fn validate_sorceress(char_data: &D2SStruct) -> Result<(), CommonError> {
+    validate_char_class(char_data, &[CharClass::Sorceress])
+}
+
+/// Validate that a parsed character is a Paladin.
+pub fn validate_paladin(char_data: &D2SStruct) -> Result<(), CommonError> {
+    validate_char_class(char_data, &[CharClass::Paladin])
+}
+
+/// Validate that a parsed character belongs to a supported optimizer class.
+pub fn validate_supported_class(char_data: &D2SStruct) -> Result<(), CommonError> {
+    validate_char_class(char_data, &SUPPORTED_OPTIMIZER_CLASSES)
+}
+
+fn long_name_levelreq(
+    long_name: &LongName,
+    resolver: &GameDataResolver<'_>,
+    is_crafted: bool,
+) -> i32 {
+    let mut max_req: Option<i32> = None;
+    let mut count = 0i32;
+    for pid in long_name.prefixes.into_iter().flatten() {
+        if pid != 0
+            && let Some(info) = resolver.get_magic_prefix(pid)
+        {
+            max_req = Some(max_req.map_or(info.levelreq, |m| m.max(info.levelreq)));
+            count += 1;
+        }
+    }
+    for sid in long_name.suffixes.into_iter().flatten() {
+        if sid != 0
+            && let Some(info) = resolver.get_magic_suffix(sid)
+        {
+            max_req = Some(max_req.map_or(info.levelreq, |m| m.max(info.levelreq)));
+            count += 1;
+        }
+    }
+    let Some(max_req) = max_req else {
+        return 0;
+    };
+    if is_crafted {
+        max_req + 10 + 3 * count
+    } else {
+        max_req
+    }
+}
+
+/// Compute effective level requirement across base, unique/set, affixes, runewords, and sockets.
+#[must_use]
+pub fn item_levelreq(item: &D2Item, resolver: &GameDataResolver<'_>) -> i32 {
+    let code = item.code_str();
+    let mut req = resolver
+        .data()
+        .get_item(code.trim())
+        .map_or(0, |info| info.levelreq);
+
+    if let Some(ext) = item.ext_info() {
+        match &ext.quality_data {
+            QualityData::Unique(uid) => {
+                if let Some(info) = resolver.get_unique_item(*uid) {
+                    req = req.max(info.levelreq);
+                }
+            }
+            QualityData::Set(sid) => {
+                if let Some(info) = resolver.get_set_item(*sid) {
+                    req = req.max(info.levelreq);
+                }
+            }
+            QualityData::Magic { prefix, suffix } => {
+                if *prefix != 0
+                    && let Some(info) = resolver.get_magic_prefix(*prefix)
+                {
+                    req = req.max(info.levelreq);
+                }
+                if *suffix != 0
+                    && let Some(info) = resolver.get_magic_suffix(*suffix)
+                {
+                    req = req.max(info.levelreq);
+                }
+            }
+            QualityData::Rare(ln) => {
+                req = req.max(long_name_levelreq(ln, resolver, false));
+            }
+            QualityData::Crafted(ln) => {
+                req = req.max(long_name_levelreq(ln, resolver, true));
+            }
+            _ => {}
+        }
+
+        if item.is_runeword()
+            && item.gem_items.is_empty()
+            && let Some(rw_id) = ext.rune_id.filter(|&id| id != 0)
+            && let Some(rw_info) = resolver.get_runeword(rw_id)
+        {
+            for rune_code in &rw_info.rune_codes {
+                if let Some(rune_item) = resolver.data().get_item(rune_code.trim()) {
+                    req = req.max(rune_item.levelreq);
+                }
+            }
+        }
+    }
+
+    for gem in &item.gem_items {
+        req = req.max(item_levelreq(gem, resolver));
+    }
+    req
+}
+
+/// Return `bo_oskill + all_skills` if `item` grants Battle Orders, else `None`.
+#[must_use]
+pub fn item_cta_bo(
+    item: &D2Item,
+    resolver: &GameDataResolver<'_>,
+    version: SaveVersion,
+) -> Option<i32> {
+    let mut bo_oskill: Option<i32> = None;
+    let mut all_skills = 0i32;
+    for prop in collect_item_properties(item, resolver, version, None, false) {
+        if prop.stat_id == StatId::OSKILL
+            && prop.params.len() >= 2
+            && prop.params[0] == i64::from(SkillId::BATTLE_ORDERS.raw())
+        {
+            bo_oskill = Some(bo_oskill.unwrap_or(0) + prop.params[1] as i32);
+        } else if prop.stat_id == StatId::ALL_SKILLS {
+            let val = prop.params.first().copied().unwrap_or(prop.value) as i32;
+            all_skills += val;
+        }
+    }
+    bo_oskill.map(|bo| bo + all_skills)
+}
+
+/// Format a character item's human-readable location label.
+#[must_use]
+pub fn format_item_location(char_name: &str, item: &D2Item, swap_slots: [EquipSlot; 2]) -> String {
+    if item.location == ItemLocation::Equipped {
+        let slot = EquipSlot::from(item.position);
+        if swap_slots.contains(&slot) {
+            return format!("{char_name} Swap");
+        }
+        return format!("{char_name} Equipped");
+    }
+    match item.stored_in {
+        StoredIn::Stash => format!("{char_name} Stash"),
+        StoredIn::Inventory => format!("{char_name} Inv"),
+        _ => char_name.to_owned(),
+    }
+}
+
+/// Return per-character locality rank (0 equipped, 1 swap, 2 inv, 3 stash, 4 other).
+#[must_use]
+pub fn char_item_locality_rank(item: &D2Item, swap_slots: [EquipSlot; 2]) -> i32 {
+    if item.location == ItemLocation::Equipped {
+        let slot = EquipSlot::from(item.position);
+        return if swap_slots.contains(&slot) { 1 } else { 0 };
+    }
+    match item.stored_in {
+        StoredIn::Inventory => 2,
+        StoredIn::Stash => 3,
+        _ => 4,
+    }
+}
+
+/// An item yielded from a character or shared stash during pool traversal.
+#[derive(Debug, Clone)]
+pub struct PoolItem<'a> {
+    pub item: &'a D2Item,
+    pub loc: String,
+    pub version: SaveVersion,
+    pub resolver: GameDataResolver<'a>,
+    pub locality_rank: i32,
+    pub stack_count: usize,
+    pub is_primary: bool,
+    pub is_active_primary: bool,
+    pub is_stash: bool,
+    pub source_idx: usize,
+}
+
+fn collect_char_pool_items<'a>(
+    out: &mut Vec<PoolItem<'a>>,
+    ch: &'a D2SStruct,
+    is_primary: bool,
+    source_idx: usize,
+    resolver: GameDataResolver<'a>,
+    skip_swap_cta: bool,
+) {
+    let ver = ch.version.or_default_d2r();
+    let ver_res = resolver.for_version(ver);
+    let char_name = ch.char_name();
+    let swap_slots = inactive_weapon_slots(ch);
+    let has_swap_cta = skip_swap_cta
+        && ch.item_list.items.iter().any(|it| {
+            it.location == ItemLocation::Equipped
+                && swap_slots.contains(&EquipSlot::from(it.position))
+                && item_cta_bo(it, &ver_res, ver).is_some()
+        });
+    let rank_offset = if is_primary { 0 } else { 100 };
+
+    for it in &ch.item_list.items {
+        let is_swap = it.location == ItemLocation::Equipped
+            && swap_slots.contains(&EquipSlot::from(it.position));
+        if has_swap_cta && is_swap {
+            continue;
+        }
+        let is_active_primary = is_primary && it.location == ItemLocation::Equipped && !is_swap;
+        out.push(PoolItem {
+            item: it,
+            loc: format_item_location(&char_name, it, swap_slots),
+            version: ver,
+            resolver: ver_res,
+            locality_rank: rank_offset + char_item_locality_rank(it, swap_slots),
+            stack_count: 1,
+            is_primary,
+            is_active_primary,
+            is_stash: false,
+            source_idx,
+        });
+    }
+}
+
+/// Collect items across `primary_char`, `stashes`, and `extra_chars` with locality metadata.
+#[must_use]
+pub fn collect_pool_items<'a>(
+    primary_char: Option<&'a D2SStruct>,
+    extra_chars: &'a [D2SStruct],
+    stashes: &'a [SharedStash],
+    resolver: GameDataResolver<'a>,
+    skip_swap_cta: bool,
+) -> Vec<PoolItem<'a>> {
+    let mut out = Vec::new();
+    if let Some(primary) = primary_char {
+        collect_char_pool_items(&mut out, primary, true, 0, resolver, skip_swap_cta);
+    }
+
+    for (stash_idx, stash) in stashes.iter().enumerate() {
+        let stash_source_idx = 1 + stash_idx;
+        for (idx, tab) in stash.tabs.iter().enumerate() {
+            let tab_num = idx + 1;
+            let ver = tab.item_format.or_default_d2r();
+            let ver_res = resolver.for_version(ver);
+            let loc = format!("Stash Tab {tab_num}");
+            let is_adv = tab.tab_type == StashTabType::Advanced;
+            for it in tab.items() {
+                let cnt = if is_adv {
+                    usize::from(it.stash_stack_size())
+                } else {
+                    1
+                };
+                if is_adv && cnt == 0 {
+                    continue;
+                }
+                out.push(PoolItem {
+                    item: it,
+                    loc: loc.clone(),
+                    version: ver,
+                    resolver: ver_res,
+                    locality_rank: 10 + tab_num as i32,
+                    stack_count: cnt,
+                    is_primary: false,
+                    is_active_primary: false,
+                    is_stash: true,
+                    source_idx: stash_source_idx,
+                });
+            }
+        }
+    }
+
+    let extra_base_idx = 1 + stashes.len();
+    for (i, ch) in extra_chars.iter().enumerate() {
+        collect_char_pool_items(
+            &mut out,
+            ch,
+            false,
+            extra_base_idx + i,
+            resolver,
+            skip_swap_cta,
+        );
+    }
+    out
+}
+
+/// Return max Battle Orders bonus (`oskill + all_skills`) from any CTA in pool, else `default`.
+#[must_use]
+pub fn detect_cta_bo_bonus(
+    primary_char: Option<&D2SStruct>,
+    extra_chars: &[D2SStruct],
+    stashes: &[SharedStash],
+    resolver: GameDataResolver<'_>,
+    max_level: Option<i32>,
+    default: i32,
+) -> i32 {
+    let mut best: Option<i32> = None;
+    for entry in collect_pool_items(primary_char, extra_chars, stashes, resolver, false) {
+        if let Some(max_lvl) = max_level
+            && item_levelreq(entry.item, &entry.resolver) > max_lvl
+        {
+            continue;
+        }
+        if let Some(bonus) = item_cta_bo(entry.item, &entry.resolver, entry.version) {
+            best = Some(best.map_or(bonus, |b| b.max(bonus)));
+        }
+    }
+    best.unwrap_or(default)
+}
+
+/// Normalized target monster class for DPS/hit-chance evaluation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TargetType {
+    Trash,
+    Champion,
+    Boss,
+}
+
+impl TargetType {
+    /// Parse a target type string (`"trash"`, `"champion"`, or `"boss"`).
+    pub fn parse(raw: &str) -> Result<Self, CommonError> {
+        let norm = raw.trim().to_ascii_lowercase();
+        match norm.as_str() {
+            "trash" => Ok(Self::Trash),
+            "champion" => Ok(Self::Champion),
+            "boss" => Ok(Self::Boss),
+            _ => Err(CommonError::UnknownTargetType {
+                raw: raw.to_owned(),
+            }),
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Trash => "trash",
+            Self::Champion => "champion",
+            Self::Boss => "boss",
+        }
+    }
+}
+
+/// Synthesized monster stats `(target_def, target_ar, target_lvl, target_hp)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonsterStats {
+    pub target_def: i32,
+    pub target_ar: i32,
+    pub target_lvl: i32,
+    pub target_hp: i32,
+}
+
+/// Synthesize `(target_def, target_ar, target_lvl, target_hp)` for `difficulty` and `target_type`.
+#[must_use]
+pub fn synthesize_monster_stats(
+    difficulty: Difficulty,
+    target_type: TargetType,
+    char_level: i32,
+) -> MonsterStats {
+    let clvl = char_level.max(1);
+    let (base_def, min_lvl, base_ar, base_hp) = match difficulty {
+        Difficulty::Normal => (6, 1, 16, 15),
+        Difficulty::Nightmare => (12, 36, 30, 45),
+        Difficulty::Hell => (20, 67, 52, 100),
+    };
+    let target_def = match target_type {
+        TargetType::Boss => (base_def * 3 / 2) * clvl,
+        TargetType::Trash | TargetType::Champion => base_def * clvl,
+    };
+    let eff_lvl = min_lvl.max(clvl);
+    let mlvl_offset = match target_type {
+        TargetType::Trash => 0,
+        TargetType::Champion => 2,
+        TargetType::Boss => 3,
+    };
+    let target_lvl = (eff_lvl + mlvl_offset).min(99);
+    let ar_mult = match target_type {
+        TargetType::Trash => 1.0_f64,
+        TargetType::Champion => 1.5_f64,
+        TargetType::Boss => 1.8_f64,
+    };
+    let target_ar = ((f64::from(base_ar) * ar_mult).round() as i32) * eff_lvl;
+    let hp_mult = match target_type {
+        TargetType::Trash => 1,
+        TargetType::Champion => 3,
+        TargetType::Boss => 10,
+    };
+    let target_hp = base_hp * clvl * hp_mult;
+
+    MonsterStats {
+        target_def,
+        target_ar,
+        target_lvl,
+        target_hp,
+    }
+}
+
+/// Baseline character stats and limits shared across constraint builders.
+#[derive(Debug, Clone)]
+pub struct CharacterBaseline {
+    pub character: CharacterStats,
+    pub target: TargetProfile,
+    pub skills: SkillModel,
+    pub max_charm_slots: i32,
+    pub fixed_gear: bool,
+    pub fixed_slots: Vec<String>,
+}
+
+impl CharacterBaseline {
+    /// Construct a [`BuildConstraints`] seeded with this baseline and `mode` / `limit`.
+    #[must_use]
+    pub fn build_constraints(&self, mode: &str, limit: usize) -> BuildConstraints {
+        BuildConstraints {
+            allow_mf: true,
+            min_fcr: 0,
+            min_fhr: 0,
+            min_fr: 0,
+            min_lr: 0,
+            min_cr: 0,
+            min_pr: 0,
+            ignore_pr: false,
+            max_charm_slots: self.max_charm_slots,
+            mode: mode.to_owned(),
+            limit,
+            fixed_gear: self.fixed_gear,
+            fixed_slots: self.fixed_slots.clone(),
+            offense: String::from("caster"),
+            require_cbf: false,
+            min_frw: 0,
+            min_ias: 0,
+            min_cb: 0,
+            min_ll: 0,
+            min_pdr: 0,
+            min_mf: 0,
+            min_dps: 0,
+            min_block: 0,
+            character: self.character.clone(),
+            target: self.target.clone(),
+            skills: self.skills.clone(),
+        }
+    }
+}
+
+/// Default swap slots (`WeaponII`, `ShieldII`) for callers without a `D2SStruct`.
+#[must_use]
+pub const fn default_swap_slots() -> [EquipSlot; 2] {
+    SWAP_SLOTS_DEFAULT
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keep_gear_parsing_and_aliases() {
+        assert_eq!(
+            resolve_fixed_gear(&KeepGearSpec::None).unwrap(),
+            (false, Vec::new())
+        );
+        assert_eq!(
+            resolve_fixed_gear(&KeepGearSpec::All).unwrap(),
+            (true, Vec::new())
+        );
+        assert_eq!(
+            resolve_fixed_gear(&KeepGearSpec::Expr("weapon+helmet+body".to_owned())).unwrap(),
+            (
+                false,
+                vec![
+                    "armor".to_owned(),
+                    "helm".to_owned(),
+                    "shield".to_owned(),
+                    "weapon".to_owned(),
+                    "weapon2h".to_owned(),
+                ]
+            )
+        );
+        assert!(parse_keep_gear(&KeepGearSpec::Expr("bogus".to_owned())).is_err());
+    }
+
+    #[test]
+    fn synthesize_monster_stats_matches_python() {
+        let hell_boss = synthesize_monster_stats(Difficulty::Hell, TargetType::Boss, 85);
+        assert_eq!(hell_boss.target_def, 30 * 85);
+        assert_eq!(hell_boss.target_lvl, 88);
+        assert_eq!(hell_boss.target_ar, 94 * 85);
+        assert_eq!(hell_boss.target_hp, 100 * 85 * 10);
+    }
+}

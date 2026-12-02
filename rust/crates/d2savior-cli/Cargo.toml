@@ -1,0 +1,22 @@
+[package]
+name = "d2savior-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native CLI binary for d2savior"
+
+[[bin]]
+name = "d2savior"
+path = "src/main.rs"
+
+[features]
+default = []
+embed-data = ["d2savior-core/embed-data"]
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+d2savior-core = { path = "../d2savior-core" }
+d2savior-opt = { path = "../d2savior-opt" }
+directories = "6"
+toml_edit = "0.22"

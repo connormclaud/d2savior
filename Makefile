@@ -1,48 +1,30 @@
-export UV_OFFLINE ?= 1
+CARGO := cargo --manifest-path rust/Cargo.toml
 
 .PHONY: format
 format:
-	uv run ruff format .
-	uv run ruff check --fix .
+	cargo fmt --manifest-path rust/Cargo.toml
 
 .PHONY: lint
 lint:
-	uv run ruff format --check .
-	uv run ruff check .
+	cargo fmt --manifest-path rust/Cargo.toml -- --check
+	cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 
-.PHONY: typecheck
-typecheck:
-	uv run ty check d2savior tests
+.PHONY: build
+build:
+	cargo build --manifest-path rust/Cargo.toml -p d2savior-cli --release
+
+.PHONY: build-embed
+build-embed:
+	cargo build --manifest-path rust/Cargo.toml -p d2savior-cli --release --features embed-data
+
+.PHONY: test
+test:
+	cargo test --manifest-path rust/Cargo.toml --workspace
 
 .PHONY: check
-check: lint typecheck tests-no-native tests
-
-.PHONY: tests
-tests:
-	uv run pytest tests/ -v
-
-.PHONY: tests-no-native
-tests-no-native:
-	uv run python -c 'import sys, pytest; sys.modules["d2savior._native"] = None; sys.exit(pytest.main(["tests/", "-v"]))'
-
-.PHONY: test_bits
-test_bits:
-	uv run pytest tests/test_bits_stream.py -v
-
-.PHONY: test_struct
-test_struct:
-	uv run pytest tests/test_d2s_struct.py -v
-
-.PHONY: build-rust
-build-rust:
-	cargo build --manifest-path rust/Cargo.toml --release
-	uv run python -c 'import shutil, sys; src, dst = {"darwin": ("lib_native.dylib", "_native.abi3.so"), "win32": ("_native.dll", "_native.pyd")}.get(sys.platform, ("lib_native.so", "_native.abi3.so")); shutil.copy2(f"rust/target/release/{src}", f"d2savior/{dst}")'
-
-.PHONY: test-rust
-test-rust:
-	cargo test --manifest-path rust/Cargo.toml --no-default-features
+check: lint test
+	cargo check --manifest-path rust/Cargo.toml -p d2savior-cli --features embed-data
 
 .PHONY: clean
 clean:
-	@find . -name '__pycache__' -type d -prune -exec rm -rf {} +
-	@rm -rf build/ dist/ .pytest_cache/ .ruff_cache/
+	cargo clean --manifest-path rust/Cargo.toml

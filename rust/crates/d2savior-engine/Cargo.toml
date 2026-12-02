@@ -1,0 +1,8 @@
+[package]
+name = "d2savior-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Optimizer search and evaluation engine for d2savior"
+
+[dependencies]

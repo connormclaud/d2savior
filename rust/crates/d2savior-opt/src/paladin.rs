@@ -1,0 +1,891 @@
+//! Paladin leveling presets, spec detection, and breakpoint trade-off search.
+
+use d2savior_core::constants::CLASS_SKILL_BASES;
+use d2savior_core::d2s_struct::D2SStruct;
+use d2savior_core::enums::{CharClass, SkillId};
+use d2savior_core::resolver::GameDataResolver;
+use d2savior_core::stash::SharedStash;
+use d2savior_core::stats::{
+    compute_anya_resist_bonus, compute_paladin_passive_max_res, current_difficulty,
+    difficulty_resist_penalty,
+};
+use engine::{
+    BuildConstraints, BuildResult, CasterSkillModel, CharacterStats, CharmSpec, ItemSpec,
+    MeleeSkillModel, SkillModel, TargetProfile,
+};
+use thiserror::Error;
+
+use crate::common::{
+    CharacterBaseline, CommonError, KeepGearSpec, TargetType, active_skill_bindings,
+    detect_cta_bo_bonus, effective_char_level, parse_difficulty, resolve_fixed_gear,
+    synthesize_monster_stats, title_case_dashed, validate_paladin,
+};
+use crate::leveling_probe::{
+    LevelingProbeConfig, collect_leveling_alternatives, format_opt1_label, probe_leveling_opt1,
+};
+use crate::presets::{ConstraintOverrides, ResolvedPreset};
+use crate::respec::RespecBudget;
+use crate::skill_tables::{DEFAULT_MAX_SKILL_BONUS, SkillFormulas, SkillOverride};
+
+/// Paladin FHR breakpoint -> frames table.
+pub const PALADIN_FHR_FRAMES: [(i32, i32); 7] =
+    [(0, 9), (7, 8), (15, 7), (27, 6), (48, 5), (86, 4), (200, 3)];
+
+/// Paladin FCR breakpoint -> frames table.
+pub const PALADIN_FCR_FRAMES: [(i32, i32); 7] = [
+    (0, 15),
+    (9, 14),
+    (18, 13),
+    (30, 12),
+    (48, 11),
+    (75, 10),
+    (125, 9),
+];
+
+/// Paladin FCR breakpoints (sorted ascending).
+pub const PALADIN_FCR_BPS: [i32; 7] = [0, 9, 18, 30, 48, 75, 125];
+/// Paladin FHR breakpoints (sorted ascending).
+pub const PALADIN_FHR_BPS: [i32; 7] = [0, 7, 15, 27, 48, 86, 200];
+
+const fn pal_offset(skill: SkillId) -> usize {
+    (skill.raw() - CLASS_SKILL_BASES[CharClass::Paladin.raw() as usize]) as usize
+}
+
+// Paladin skill array offsets relative to CLASS_SKILL_BASES[CharClass::Paladin] (96).
+const PAL_SACRIFICE: usize = pal_offset(SkillId::SACRIFICE);
+const PAL_SMITE: usize = pal_offset(SkillId::SMITE);
+const PAL_MIGHT: usize = pal_offset(SkillId::MIGHT);
+const PAL_RESIST_FIRE: usize = pal_offset(SkillId::RESIST_FIRE);
+const PAL_HOLY_BOLT: usize = pal_offset(SkillId::HOLY_BOLT);
+const PAL_HOLY_FIRE: usize = pal_offset(SkillId::HOLY_FIRE);
+const PAL_DEFIANCE: usize = pal_offset(SkillId::DEFIANCE);
+const PAL_RESIST_COLD: usize = pal_offset(SkillId::RESIST_COLD);
+const PAL_ZEAL: usize = pal_offset(SkillId::ZEAL);
+const PAL_CHARGE: usize = pal_offset(SkillId::CHARGE);
+const PAL_BLESSED_AIM: usize = pal_offset(SkillId::BLESSED_AIM);
+const PAL_RESIST_LIGHT: usize = pal_offset(SkillId::RESIST_LIGHT);
+const PAL_VENGEANCE: usize = pal_offset(SkillId::VENGEANCE);
+const PAL_BLESSED_HAMMER: usize = pal_offset(SkillId::BLESSED_HAMMER);
+const PAL_CONCENTRATION: usize = pal_offset(SkillId::CONCENTRATION);
+const PAL_HOLY_FREEZE: usize = pal_offset(SkillId::HOLY_FREEZE);
+const PAL_VIGOR: usize = pal_offset(SkillId::VIGOR);
+const PAL_HOLY_SHIELD: usize = pal_offset(SkillId::HOLY_SHIELD);
+const PAL_HOLY_SHOCK: usize = pal_offset(SkillId::HOLY_SHOCK);
+const PAL_FOH: usize = pal_offset(SkillId::FIST_OF_THE_HEAVENS);
+const PAL_FANATICISM: usize = pal_offset(SkillId::FANATICISM);
+
+/// Metadata for a recognized Paladin build specialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaladinSpecInfo {
+    pub spec: &'static str,
+    pub skill_id: Option<SkillId>,
+    pub skill_name: Option<&'static str>,
+    pub skill_tabs: &'static [u8],
+}
+
+/// Look up [`PaladinSpecInfo`] by canonical spec name.
+#[must_use]
+pub fn paladin_spec_info(spec: &str) -> Option<PaladinSpecInfo> {
+    match spec {
+        "holy-fire" => Some(PaladinSpecInfo {
+            spec: "holy-fire",
+            skill_id: Some(SkillId::HOLY_FIRE),
+            skill_name: Some("Holy Fire"),
+            skill_tabs: &[1],
+        }),
+        "holy-freeze" => Some(PaladinSpecInfo {
+            spec: "holy-freeze",
+            skill_id: Some(SkillId::HOLY_FREEZE),
+            skill_name: Some("Holy Freeze"),
+            skill_tabs: &[1],
+        }),
+        "holy-shock" => Some(PaladinSpecInfo {
+            spec: "holy-shock",
+            skill_id: Some(SkillId::HOLY_SHOCK),
+            skill_name: Some("Holy Shock"),
+            skill_tabs: &[1],
+        }),
+        "hammer" => Some(PaladinSpecInfo {
+            spec: "hammer",
+            skill_id: Some(SkillId::BLESSED_HAMMER),
+            skill_name: Some("Blessed Hammer"),
+            skill_tabs: &[0],
+        }),
+        "foh" => Some(PaladinSpecInfo {
+            spec: "foh",
+            skill_id: Some(SkillId::FIST_OF_THE_HEAVENS),
+            skill_name: Some("Fist of the Heavens"),
+            skill_tabs: &[0],
+        }),
+        "holy-bolt" => Some(PaladinSpecInfo {
+            spec: "holy-bolt",
+            skill_id: Some(SkillId::HOLY_BOLT),
+            skill_name: Some("Holy Bolt"),
+            skill_tabs: &[0],
+        }),
+        "smite" => Some(PaladinSpecInfo {
+            spec: "smite",
+            skill_id: Some(SkillId::SMITE),
+            skill_name: Some("Smite"),
+            skill_tabs: &[0],
+        }),
+        "zeal" => Some(PaladinSpecInfo {
+            spec: "zeal",
+            skill_id: Some(SkillId::ZEAL),
+            skill_name: Some("Zeal"),
+            skill_tabs: &[0],
+        }),
+        "vengeance" => Some(PaladinSpecInfo {
+            spec: "vengeance",
+            skill_id: Some(SkillId::VENGEANCE),
+            skill_name: Some("Vengeance"),
+            skill_tabs: &[0],
+        }),
+        "charge" => Some(PaladinSpecInfo {
+            spec: "charge",
+            skill_id: Some(SkillId::CHARGE),
+            skill_name: Some("Charge"),
+            skill_tabs: &[0],
+        }),
+        "sacrifice" => Some(PaladinSpecInfo {
+            spec: "sacrifice",
+            skill_id: Some(SkillId::SACRIFICE),
+            skill_name: Some("Sacrifice"),
+            skill_tabs: &[0],
+        }),
+        "leveling" => Some(PaladinSpecInfo {
+            spec: "leveling",
+            skill_id: None,
+            skill_name: None,
+            skill_tabs: &[0, 1],
+        }),
+        _ => None,
+    }
+}
+
+/// Errors returned while building Paladin optimizer baselines or running leveling probes.
+#[derive(Debug, Error)]
+pub enum PaladinError {
+    #[error(transparent)]
+    Common(#[from] CommonError),
+    #[error(
+        "Unknown Paladin spec '{spec}'; expected one of: holy-fire, holy-freeze, holy-shock, hammer, foh, holy-bolt, smite, zeal, vengeance, charge, sacrifice, leveling"
+    )]
+    UnknownSpec { spec: String },
+    #[error("Unknown difficulty '{raw}'; expected normal, nightmare, or hell")]
+    UnknownDifficulty { raw: String },
+    #[error("Optimizer engine error: {0}")]
+    Engine(String),
+}
+
+const fn is_elemental_aura_skill(id: SkillId) -> bool {
+    matches!(
+        id,
+        SkillId::HOLY_FIRE | SkillId::HOLY_FREEZE | SkillId::HOLY_SHOCK
+    )
+}
+
+/// Return engine OffenseProfile name (`"smite"`, `"caster"`, `"zeal"`, or `"melee"`).
+#[must_use]
+pub fn paladin_offense_profile(
+    spec: &str,
+    char_data: Option<&D2SStruct>,
+    left_skill: Option<SkillOverride>,
+    right_skill: Option<SkillOverride>,
+) -> &'static str {
+    if left_skill == Some(SkillOverride::Skill(SkillId::SMITE)) || spec == "smite" {
+        return "smite";
+    }
+    if matches!(spec, "hammer" | "foh" | "holy-bolt") {
+        return "caster";
+    }
+    if spec == "zeal" {
+        return "zeal";
+    }
+    if matches!(
+        spec,
+        "holy-fire" | "holy-freeze" | "holy-shock" | "leveling"
+    ) && let Some(cd) = char_data
+    {
+        let skills: &[u8] = if cd.skills.is_valid() {
+            &cd.skills.skill_levels
+        } else {
+            &[]
+        };
+        let has_smite = skills.get(PAL_SMITE).copied().unwrap_or(0) > 0;
+        let has_zeal = skills.get(PAL_ZEAL).copied().unwrap_or(0) > 0;
+        let (active_left, active_right) = active_skill_bindings(cd);
+        let eff_left = match left_skill {
+            Some(ov) => ov.skill_id(),
+            None => (active_left.raw() != 0).then_some(active_left),
+        };
+        let eff_right = match right_skill {
+            Some(ov) => ov.skill_id(),
+            None => (active_right.raw() != 0).then_some(active_right),
+        };
+        let has_bindings = left_skill.is_some()
+            || right_skill.is_some()
+            || active_left.raw() != 0
+            || active_right.raw() != 0;
+        if has_bindings {
+            if has_smite && (eff_left == Some(SkillId::SMITE) || eff_right == Some(SkillId::SMITE))
+            {
+                return "smite";
+            }
+            if has_zeal && (eff_left == Some(SkillId::ZEAL) || eff_right == Some(SkillId::ZEAL)) {
+                return "zeal";
+            }
+            return "melee";
+        }
+        if has_zeal {
+            return "zeal";
+        }
+    }
+    "melee"
+}
+
+/// Infer the primary Paladin leveling specialization from allocated hard skill points.
+#[must_use]
+pub fn detect_paladin_spec(
+    char_data: &D2SStruct,
+    left_skill: Option<SkillOverride>,
+    right_skill: Option<SkillOverride>,
+) -> &'static str {
+    if !char_data.skills.is_valid() {
+        return "leveling";
+    }
+    let s = &char_data.skills.skill_levels;
+    let (active_left, active_right) = active_skill_bindings(char_data);
+
+    let right_is_ele = right_skill
+        .and_then(SkillOverride::skill_id)
+        .is_some_and(is_elemental_aura_skill);
+    if left_skill == Some(SkillOverride::Skill(SkillId::SMITE)) && !right_is_ele {
+        return "smite";
+    }
+    if right_skill == Some(SkillOverride::Disabled) {
+        let eff_left = match left_skill {
+            Some(ov) => ov.skill_id(),
+            None => Some(active_left),
+        };
+        return match eff_left {
+            Some(SkillId::SMITE) => "smite",
+            Some(SkillId::ZEAL) => "zeal",
+            _ => "leveling",
+        };
+    }
+    if let Some(SkillOverride::Skill(rs)) = right_skill {
+        match rs {
+            SkillId::HOLY_FIRE => return "holy-fire",
+            SkillId::HOLY_FREEZE => return "holy-freeze",
+            SkillId::HOLY_SHOCK => return "holy-shock",
+            _ => {}
+        }
+    }
+
+    let pts = |idx: usize| i32::from(s[idx]);
+    let candidates: [(i32, i32, &'static str, SkillId); 11] = [
+        (
+            pts(PAL_HOLY_FIRE),
+            pts(PAL_HOLY_FIRE) + pts(PAL_RESIST_FIRE),
+            "holy-fire",
+            SkillId::HOLY_FIRE,
+        ),
+        (
+            pts(PAL_HOLY_FREEZE),
+            pts(PAL_HOLY_FREEZE) + pts(PAL_RESIST_COLD),
+            "holy-freeze",
+            SkillId::HOLY_FREEZE,
+        ),
+        (
+            pts(PAL_HOLY_SHOCK),
+            pts(PAL_HOLY_SHOCK) + pts(PAL_RESIST_LIGHT),
+            "holy-shock",
+            SkillId::HOLY_SHOCK,
+        ),
+        (
+            pts(PAL_BLESSED_HAMMER),
+            pts(PAL_BLESSED_HAMMER)
+                + pts(PAL_CONCENTRATION)
+                + pts(PAL_BLESSED_AIM)
+                + pts(PAL_VIGOR),
+            "hammer",
+            SkillId::BLESSED_HAMMER,
+        ),
+        (
+            pts(PAL_FOH),
+            pts(PAL_FOH) + pts(PAL_HOLY_BOLT),
+            "foh",
+            SkillId::FIST_OF_THE_HEAVENS,
+        ),
+        (
+            pts(PAL_HOLY_BOLT),
+            pts(PAL_HOLY_BOLT) + pts(PAL_FOH),
+            "holy-bolt",
+            SkillId::HOLY_BOLT,
+        ),
+        (
+            pts(PAL_SMITE),
+            pts(PAL_SMITE) + pts(PAL_FANATICISM) + pts(PAL_HOLY_SHIELD),
+            "smite",
+            SkillId::SMITE,
+        ),
+        (
+            pts(PAL_ZEAL),
+            pts(PAL_ZEAL) + pts(PAL_SACRIFICE) + pts(PAL_FANATICISM),
+            "zeal",
+            SkillId::ZEAL,
+        ),
+        (
+            pts(PAL_VENGEANCE),
+            pts(PAL_VENGEANCE)
+                + pts(PAL_RESIST_FIRE)
+                + pts(PAL_RESIST_COLD)
+                + pts(PAL_RESIST_LIGHT),
+            "vengeance",
+            SkillId::VENGEANCE,
+        ),
+        (
+            pts(PAL_CHARGE),
+            pts(PAL_CHARGE) + pts(PAL_VIGOR) + pts(PAL_MIGHT),
+            "charge",
+            SkillId::CHARGE,
+        ),
+        (
+            pts(PAL_SACRIFICE),
+            pts(PAL_SACRIFICE) + pts(PAL_FANATICISM),
+            "sacrifice",
+            SkillId::SACRIFICE,
+        ),
+    ];
+
+    let eff_left = match left_skill {
+        Some(ov) => ov.skill_id(),
+        None => Some(active_left),
+    };
+    let eff_right = match right_skill {
+        Some(ov) => ov.skill_id(),
+        None => Some(active_right),
+    };
+
+    let mut best_key = (0i32, 0i32, 0u8);
+    let mut best_spec = "leveling";
+    for (p, syn, name, sid) in candidates {
+        let bound = u8::from(eff_left == Some(sid) || eff_right == Some(sid));
+        let key = (p, syn, bound);
+        if key > best_key {
+            best_key = key;
+            best_spec = name;
+        }
+    }
+    if best_key.0 > 0 {
+        best_spec
+    } else {
+        "leveling"
+    }
+}
+
+/// Return `(skill_name, allocated_hard_points)` for a Paladin spec.
+#[must_use]
+pub fn paladin_primary_skill_info(
+    char_data: &D2SStruct,
+    spec: &str,
+) -> (Option<&'static str>, i32) {
+    let Some(info) = paladin_spec_info(spec) else {
+        return (None, 0);
+    };
+    let (Some(sid), Some(name)) = (info.skill_id, info.skill_name) else {
+        return (None, 0);
+    };
+    if !char_data.skills.is_valid() {
+        return (Some(name), 0);
+    }
+    let pal_base = CLASS_SKILL_BASES[usize::from(CharClass::Paladin.raw())];
+    let pts = sid
+        .raw()
+        .checked_sub(pal_base)
+        .and_then(|off| char_data.skills.skill_levels.get(usize::from(off)))
+        .map_or(0, |&v| i32::from(v));
+    (Some(name), pts)
+}
+
+/// Shared options for constructing Paladin baselines and presets.
+#[derive(Debug, Clone)]
+pub struct PaladinOptions<'a> {
+    pub spec: Option<&'a str>,
+    pub max_charm_slots: i32,
+    pub limit: usize,
+    pub bo_base_bonus: Option<i32>,
+    pub keep_equipped: KeepGearSpec,
+    pub targets: i32,
+    pub target_type: TargetType,
+    pub left_skill: Option<SkillOverride>,
+    pub right_skill: Option<SkillOverride>,
+    pub char_level_override: Option<i32>,
+    pub respec: Option<RespecBudget>,
+    pub difficulty: Option<&'a str>,
+    pub enemy_conviction: i32,
+}
+
+impl Default for PaladinOptions<'_> {
+    fn default() -> Self {
+        Self {
+            spec: None,
+            max_charm_slots: 23,
+            limit: 3,
+            bo_base_bonus: None,
+            keep_equipped: KeepGearSpec::None,
+            targets: 1,
+            target_type: TargetType::Champion,
+            left_skill: None,
+            right_skill: None,
+            char_level_override: None,
+            respec: None,
+            difficulty: None,
+            enemy_conviction: 0,
+        }
+    }
+}
+
+/// Output of [`build_paladin_baseline`].
+#[derive(Debug, Clone)]
+pub struct PaladinBaseline {
+    pub baseline: CharacterBaseline,
+    pub char_level: i32,
+    pub diff_name: String,
+    pub resolved_spec: &'static str,
+}
+
+/// Construct a [`PaladinBaseline`] from save data, pool, and options.
+pub fn build_paladin_baseline(
+    char_data: &D2SStruct,
+    extra_chars: &[D2SStruct],
+    stashes: &[SharedStash],
+    resolver: GameDataResolver<'_>,
+    formulas: &SkillFormulas,
+    opts: &PaladinOptions<'_>,
+) -> Result<PaladinBaseline, PaladinError> {
+    validate_paladin(char_data)?;
+
+    let resolved_spec: &'static str = match opts.spec {
+        Some(s) => {
+            let low = s.to_ascii_lowercase();
+            paladin_spec_info(&low)
+                .ok_or(PaladinError::UnknownSpec { spec: low })?
+                .spec
+        }
+        None => detect_paladin_spec(char_data, opts.left_skill, opts.right_skill),
+    };
+
+    let eff_level_override = match (opts.respec, opts.char_level_override) {
+        (Some(r), None) => Some(r.char_level),
+        (_, lvl) => lvl,
+    };
+    let char_level = eff_level_override.unwrap_or_else(|| effective_char_level(char_data));
+
+    let diff = match opts.difficulty {
+        Some(raw) => parse_difficulty(raw).ok_or_else(|| PaladinError::UnknownDifficulty {
+            raw: raw.to_owned(),
+        })?,
+        None => current_difficulty(char_data),
+    };
+    let diff_name = if opts.enemy_conviction > 0 {
+        format!("{diff} (Conviction Lv{})", opts.enemy_conviction)
+    } else {
+        diff.to_string()
+    };
+
+    let conv_eff = formulas.compute_conviction_effect(opts.enemy_conviction);
+    let base_res =
+        difficulty_resist_penalty(char_data, Some(diff)) + compute_anya_resist_bonus(char_data);
+    let pal_max = compute_paladin_passive_max_res(char_data);
+
+    let bo_base_bonus = opts.bo_base_bonus.unwrap_or_else(|| {
+        detect_cta_bo_bonus(
+            Some(char_data),
+            extra_chars,
+            stashes,
+            resolver,
+            Some(char_level),
+            0,
+        )
+    });
+
+    let offense = paladin_offense_profile(
+        resolved_spec,
+        Some(char_data),
+        opts.left_skill,
+        opts.right_skill,
+    );
+    let pal_skills: &[u8] = if char_data.skills.is_valid() {
+        &char_data.skills.skill_levels
+    } else {
+        &[]
+    };
+    let holy_shield_base_lvl = i32::from(pal_skills.get(PAL_HOLY_SHIELD).copied().unwrap_or(0));
+    let defiance_base_lvl = i32::from(pal_skills.get(PAL_DEFIANCE).copied().unwrap_or(0));
+
+    let skill_model = if matches!(offense, "zeal" | "melee" | "smite") {
+        let t = formulas.build_paladin_dps_tables(
+            char_data,
+            resolved_spec,
+            offense,
+            opts.right_skill,
+            DEFAULT_MAX_SKILL_BONUS,
+        );
+        SkillModel::Melee(MeleeSkillModel {
+            aura_hit_dmg: t.aura_hit_dmg,
+            aura_pulse_dps: t.aura_pulse_dps,
+            action_ed: t.action_ed,
+            action_hits: t.action_hits,
+            has_aura: t.has_aura,
+            aura_is_fire: t.aura_is_fire,
+            action_ar_pct: t.action_ar_pct,
+            aura_ar_pct: t.aura_ar_pct,
+            aura_target_def_pct: t.aura_target_def_pct,
+            holy_shield_base_lvl,
+            defiance_base_lvl,
+            aura_ed: t.aura_ed,
+            aura_ias: t.aura_ias,
+        })
+    } else {
+        let t = formulas.build_paladin_caster_dps_tables(
+            char_data,
+            resolved_spec,
+            opts.right_skill,
+            DEFAULT_MAX_SKILL_BONUS,
+        );
+        SkillModel::Caster(CasterSkillModel {
+            blizz_base_lvl: 0,
+            blizz_syn_pts: 0,
+            cm_base_lvl: 0,
+            holy_shield_base_lvl,
+            defiance_base_lvl,
+            spell_dmg: t.spell_dmg,
+            spell_aura_mult: t.spell_aura_mult,
+            spell_is_aoe: t.spell_is_aoe,
+            spell_cooldown_frames: t.spell_cooldown_frames,
+            ..CasterSkillModel::default()
+        })
+    };
+
+    let monster = synthesize_monster_stats(diff, opts.target_type, char_level);
+    let (fixed_all, fixed_slots) = resolve_fixed_gear(&opts.keep_equipped)?;
+    let ps = &char_data.player_stats;
+
+    let baseline = CharacterBaseline {
+        character: CharacterStats {
+            char_class: CharClass::Paladin.raw(),
+            char_level,
+            base_life: opts
+                .respec
+                .map_or(ps.max_life() as i32, |r| r.zero_vit_life),
+            base_mana: opts
+                .respec
+                .map_or(ps.max_mana() as i32, |r| r.zero_ene_mana),
+            base_str: opts.respec.map_or(ps.strength() as i32, |r| r.start_str),
+            base_dex: opts.respec.map_or(ps.dexterity() as i32, |r| r.start_dex),
+            base_hell_res: base_res,
+            enemy_ele_res_penalty: -conv_eff.ele_res_reduction,
+            enemy_def_pct: -conv_eff.def_reduction_pct,
+            base_max_fr: pal_max.fire,
+            base_max_lr: pal_max.lightning,
+            base_max_cr: pal_max.cold,
+            base_max_pr: 0,
+            bo_base_bonus,
+            use_bo: bo_base_bonus > 0,
+            respec_stat_budget: opts.respec.map_or(-1, |r| r.stat_budget),
+            start_str: opts.respec.map_or(0, |r| r.start_str),
+            start_dex: opts.respec.map_or(0, |r| r.start_dex),
+            start_vit: opts.respec.map_or(0, |r| r.start_vit),
+            start_ene: opts.respec.map_or(0, |r| r.start_ene),
+            zero_vit_life: opts.respec.map_or(0, |r| r.zero_vit_life),
+        },
+        target: TargetProfile {
+            targets: opts.targets.max(1),
+            target_type: opts.target_type.as_str().to_owned(),
+            target_def: monster.target_def,
+            target_ar: monster.target_ar,
+            target_lvl: monster.target_lvl,
+            target_hp: monster.target_hp,
+        },
+        skills: skill_model,
+        max_charm_slots: opts.max_charm_slots,
+        fixed_gear: fixed_all,
+        fixed_slots,
+    };
+
+    Ok(PaladinBaseline {
+        baseline,
+        char_level,
+        diff_name,
+        resolved_spec,
+    })
+}
+
+/// Output of [`build_paladin_preset_constraints`].
+#[derive(Debug, Clone)]
+pub struct PaladinPresetConstraints {
+    pub title: String,
+    pub constraints: BuildConstraints,
+    pub resolved_spec: &'static str,
+    pub diff_name: String,
+}
+
+/// Build a [`BuildConstraints`] profile from a resolved TOML preset for a Paladin.
+pub fn build_paladin_preset_constraints(
+    char_data: &D2SStruct,
+    preset: &ResolvedPreset,
+    extra_chars: &[D2SStruct],
+    stashes: &[SharedStash],
+    resolver: GameDataResolver<'_>,
+    formulas: &SkillFormulas,
+    opts: &PaladinOptions<'_>,
+) -> Result<PaladinPresetConstraints, PaladinError> {
+    let eff_targets = opts.targets.max(1);
+    let mut base_opts = opts.clone();
+    base_opts.targets = eff_targets;
+    base_opts.difficulty = preset.difficulty.as_deref().or(opts.difficulty);
+    base_opts.enemy_conviction = preset.enemy_conviction;
+
+    let pb = build_paladin_baseline(
+        char_data,
+        extra_chars,
+        stashes,
+        resolver,
+        formulas,
+        &base_opts,
+    )?;
+    let offense = paladin_offense_profile(
+        pb.resolved_spec,
+        Some(char_data),
+        opts.left_skill,
+        opts.right_skill,
+    );
+
+    let mut constraints = pb.baseline.build_constraints(&preset.mode, opts.limit);
+    preset.apply_to_constraints(&mut constraints);
+    constraints.offense = offense.to_owned();
+
+    let target_type_str = opts.target_type.as_str();
+    let target_type_part = if opts.target_type != TargetType::Champion {
+        format!(", {target_type_str}")
+    } else {
+        String::new()
+    };
+
+    let title = if let Some(preset_title) = &preset.title {
+        let mut extra = Vec::new();
+        if eff_targets > 1 {
+            extra.push(format!("{eff_targets} targets"));
+        }
+        if opts.target_type != TargetType::Champion {
+            extra.push(target_type_str.to_owned());
+        }
+        if extra.is_empty() {
+            preset_title.clone()
+        } else {
+            format!("{preset_title} [{}]", extra.join(", "))
+        }
+    } else if preset.mode == "max-res" && preset.name == "max-res" {
+        format!(
+            "Paladin Max Resist (lvl {}, {}{target_type_part})",
+            pb.char_level, pb.diff_name
+        )
+    } else {
+        let mode_label = if preset.mode == "max-res" {
+            "Max Resist".to_owned()
+        } else {
+            title_case_dashed(&preset.mode)
+        };
+        let name_part = if preset.name == "leveling" || preset.name == preset.mode {
+            String::new()
+        } else {
+            format!(" — {}", preset.name)
+        };
+        let target_suffix = if eff_targets > 1 {
+            format!(", {eff_targets} targets")
+        } else {
+            String::new()
+        };
+        format!(
+            "Paladin {mode_label}{name_part} (lvl {}, {}{target_suffix}{target_type_part})",
+            pb.char_level, pb.diff_name
+        )
+    };
+
+    Ok(PaladinPresetConstraints {
+        title,
+        constraints,
+        resolved_spec: pb.resolved_spec,
+        diff_name: pb.diff_name,
+    })
+}
+
+/// Output of [`optimize_paladin_leveling`].
+#[derive(Debug, Clone)]
+pub struct PaladinLevelingResult {
+    pub title: String,
+    pub alternatives: Vec<(String, BuildResult)>,
+    pub resolved_spec: &'static str,
+    pub diff_name: String,
+}
+
+/// Optimize Paladin leveling gear and inventory charms across breakpoint/resist trade-offs.
+#[allow(clippy::too_many_arguments)]
+pub fn optimize_paladin_leveling(
+    char_data: &D2SStruct,
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    extra_chars: &[D2SStruct],
+    stashes: &[SharedStash],
+    resolver: GameDataResolver<'_>,
+    formulas: &SkillFormulas,
+    opts: &PaladinOptions<'_>,
+    overrides: Option<&ConstraintOverrides>,
+    title: Option<&str>,
+) -> Result<PaladinLevelingResult, PaladinError> {
+    let eff_targets = opts.targets.max(1);
+    let pb = build_paladin_baseline(char_data, extra_chars, stashes, resolver, formulas, opts)?;
+    let offense = paladin_offense_profile(
+        pb.resolved_spec,
+        Some(char_data),
+        opts.left_skill,
+        opts.right_skill,
+    );
+    let is_caster = offense == "caster";
+    let is_smite = offense == "smite";
+
+    let (skill_name, _) = paladin_primary_skill_info(char_data, pb.resolved_spec);
+    let spec_label = skill_name.map_or_else(|| title_case_dashed(pb.resolved_spec), str::to_owned);
+    let target_suffix = if eff_targets > 1 {
+        format!(", {eff_targets} targets")
+    } else {
+        String::new()
+    };
+    let target_type_str = opts.target_type.as_str();
+    let target_type_part = if opts.target_type != TargetType::Champion {
+        format!(", {target_type_str}")
+    } else {
+        String::new()
+    };
+
+    let eff_title = if let Some(t) = title {
+        let mut extra = Vec::new();
+        if eff_targets > 1 {
+            extra.push(format!("{eff_targets} targets"));
+        }
+        if opts.target_type != TargetType::Champion {
+            extra.push(target_type_str.to_owned());
+        }
+        if extra.is_empty() {
+            t.to_owned()
+        } else {
+            format!("{t} [{}]", extra.join(", "))
+        }
+    } else {
+        format!(
+            "Paladin Leveling — {spec_label} (lvl {}, {}{target_suffix}{target_type_part})",
+            pb.char_level, pb.diff_name
+        )
+    };
+
+    if opts.limit == 0 {
+        return Ok(PaladinLevelingResult {
+            title: eff_title,
+            alternatives: Vec::new(),
+            resolved_spec: pb.resolved_spec,
+            diff_name: pb.diff_name,
+        });
+    }
+
+    let cfg = LevelingProbeConfig {
+        offense,
+        is_caster,
+        is_smite,
+        fcr_bps: &PALADIN_FCR_BPS,
+        fhr_bps: &PALADIN_FHR_BPS,
+        fhr_frames: &PALADIN_FHR_FRAMES,
+        fcr_frames: &PALADIN_FCR_FRAMES,
+    };
+
+    let Some(opt1) = probe_leveling_opt1(items, charms, &pb.baseline, &cfg, overrides)
+        .map_err(PaladinError::Engine)?
+    else {
+        return Ok(PaladinLevelingResult {
+            title: eff_title,
+            alternatives: Vec::new(),
+            resolved_spec: pb.resolved_spec,
+            diff_name: pb.diff_name,
+        });
+    };
+
+    if opts.limit == 1 {
+        let label = format_opt1_label(&opt1, &PALADIN_FHR_FRAMES, is_caster);
+        return Ok(PaladinLevelingResult {
+            title: eff_title,
+            alternatives: vec![(label, opt1)],
+            resolved_spec: pb.resolved_spec,
+            diff_name: pb.diff_name,
+        });
+    }
+
+    let collected = collect_leveling_alternatives(
+        items,
+        charms,
+        &pb.baseline,
+        opt1,
+        opts.limit,
+        &cfg,
+        overrides,
+    )
+    .map_err(PaladinError::Engine)?;
+
+    Ok(PaladinLevelingResult {
+        title: eff_title,
+        alternatives: collected,
+        resolved_spec: pb.resolved_spec,
+        diff_name: pb.diff_name,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use d2savior_core::io::load_d2s;
+    use d2savior_core::loader::FsDataSource;
+    use d2savior_core::resolver::GameDataContext;
+
+    use super::*;
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    }
+
+    #[test]
+    fn detects_spec_and_builds_baseline_on_smite_fixture() {
+        let root = repo_root();
+        let source = FsDataSource::new(root.join("data"));
+        let ctx = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let (pal, _) = load_d2s(
+            root.join("tests/fixtures/paladin_snapshot/smite.d2s"),
+            &ctx.game_data,
+        )
+        .unwrap();
+        let resolver = ctx.resolver(pal.version);
+
+        let pb = build_paladin_baseline(
+            &pal,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &PaladinOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(pb.baseline.character.char_class, CharClass::Paladin.raw());
+        assert!(pb.char_level >= 1);
+    }
+}

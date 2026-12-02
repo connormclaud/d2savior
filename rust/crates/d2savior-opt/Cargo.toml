@@ -1,0 +1,12 @@
+[package]
+name = "d2savior-opt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Build optimizer orchestration, item extraction, presets, and reporting for d2savior"
+
+[dependencies]
+d2savior-core = { path = "../d2savior-core" }
+engine = { package = "d2savior-engine", path = "../d2savior-engine" }
+thiserror = "2"
+toml_edit = "0.22"
