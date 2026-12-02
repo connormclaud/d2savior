@@ -14,12 +14,11 @@ impl Hasher for FxHasher {
     fn write(&mut self, bytes: &[u8]) {
         const K: u64 = 0x517c_c1b7_2722_0a95;
         let mut h = self.0;
-        let mut chunks = bytes.chunks_exact(8);
-        for chunk in &mut chunks {
-            let word = u64::from_ne_bytes(chunk.try_into().unwrap());
+        let (chunks, rem) = bytes.as_chunks::<8>();
+        for &chunk in chunks {
+            let word = u64::from_ne_bytes(chunk);
             h = (h.rotate_left(5) ^ word).wrapping_mul(K);
         }
-        let rem = chunks.remainder();
         if !rem.is_empty() {
             let mut tail = 0u64;
             for &b in rem {
@@ -440,6 +439,7 @@ impl PureDpsSolver {
         self.item_indices.is_empty()
     }
 
+    #[allow(clippy::type_complexity)]
     pub(super) fn build<'a>(
         pool: &[&'a CharmSpec],
         pure_indices: &[usize],
@@ -678,13 +678,8 @@ impl PureDpsSolver {
             for s in 1..=lim {
                 let mut best = out[s - 1];
                 for st in &self.pareto_by_slot[s] {
-                    let v = fast.eval_dps_with_cth(
-                        &mut cth,
-                        st.phys_2x,
-                        st.elem_2x,
-                        st.fire_2x,
-                        st.psn_2x,
-                    );
+                    let v = fast
+                        .eval_dps_with_cth(&mut cth, st.phys_2x, st.elem_2x, st.fire_2x, st.psn_2x);
                     if v > best.0 {
                         best = (v, st.picks);
                     }
@@ -705,13 +700,8 @@ impl PureDpsSolver {
                         fallback = fast.eval_cth_no_psn(st.ar);
                         &mut fallback
                     };
-                    let v = fast.eval_dps_with_cth(
-                        cth_ref,
-                        st.phys_2x,
-                        st.elem_2x,
-                        st.fire_2x,
-                        st.psn_2x,
-                    );
+                    let v = fast
+                        .eval_dps_with_cth(cth_ref, st.phys_2x, st.elem_2x, st.fire_2x, st.psn_2x);
                     if v > best.0 {
                         best = (v, st.picks);
                     }

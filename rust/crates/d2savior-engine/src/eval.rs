@@ -1,21 +1,9 @@
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
 use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
-use crate::stats::{compute_effective_gear_stats_and_reqs, equipped_hand_weapon, Stats};
+use crate::stats::{Stats, compute_effective_gear_stats_and_reqs, equipped_hand_weapon};
 use crate::types::{
-    BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
-    ItemSpec, ResolvedConstraints, SkillModel, BASE_MAX_RES, HARD_MAX_PDR_PCT, HARD_MAX_RES,
+    BASE_MAX_RES, BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats,
+    CharmSpec, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, ResolvedConstraints, SkillModel,
 };
-
-#[cfg(feature = "python")]
-#[pyfunction]
-pub fn class_breakpoints(char_class: u8) -> PyResult<(Vec<i32>, Vec<i32>)> {
-    let class = CharClass::from_id(char_class).map_err(PyValueError::new_err)?;
-    Ok((class.fcr_bps().to_vec(), class.fhr_bps().to_vec()))
-}
 
 fn bp_tier(val: i32, bps: &[i32]) -> i32 {
     let mut best = 0;
@@ -60,11 +48,6 @@ fn blizzard_damage_split(
 }
 
 /// Calculate (un-synergized avg, synergized Blizz avg, Cold Mastery pierce %) from base levels + `+skills`.
-#[cfg_attr(feature = "python", pyfunction)]
-#[cfg_attr(
-    feature = "python",
-    pyo3(signature = (skills, blizz_base = 20, syn_pts = 54, cm_base = 20))
-)]
 pub fn blizzard_damage_with_base(
     skills: i32,
     blizz_base: i32,
@@ -75,7 +58,6 @@ pub fn blizzard_damage_with_base(
 }
 
 /// Calculate (un-synergized avg, synergized lvl-20 Blizz + 54 hard syn pts avg, Cold Mastery pierce %).
-#[cfg_attr(feature = "python", pyfunction)]
 pub fn blizzard_damage(skills: i32) -> (f64, f64, i32) {
     blizzard_damage_with_base(skills, 20, 54, 20)
 }
@@ -448,7 +430,10 @@ pub(crate) fn eval_build_summary_with_reqs(
                 } else if let Some(min_tdex) =
                     min_dex_for_block(c.min_block, pre_shield_block, c.character.char_level)
                 {
-                    (true, (min_tdex - (c.character.start_dex + bonus_dex)).max(0))
+                    (
+                        true,
+                        (min_tdex - (c.character.start_dex + bonus_dex)).max(0),
+                    )
                 } else {
                     (false, 0)
                 }
@@ -516,7 +501,13 @@ pub(crate) fn eval_build_summary_with_reqs(
         } else {
             0
         };
-        blizzard_damage_split(blizz_eff, blizz_base_lvl, blizz_syn_pts, cm_eff, cm_base_lvl)
+        blizzard_damage_split(
+            blizz_eff,
+            blizz_base_lvl,
+            blizz_syn_pts,
+            cm_eff,
+            cm_base_lvl,
+        )
     } else {
         (0.0, 0.0, 0)
     };
@@ -752,72 +743,6 @@ pub fn evaluate_build_core(
     };
     let rc = ResolvedConstraints::resolve(&c)?;
     Ok(eval_build_core(&item_refs, &charm_refs, &rc, 1))
-}
-
-/// Evaluate a concrete list of equipped items and inventory charms.
-#[cfg(feature = "python")]
-#[pyfunction]
-#[pyo3(signature = (
-    items,
-    charms,
-    base_life = 0,
-    base_mana = 0,
-    base_hell_res = -100,
-    bo_base_bonus = 4,
-    blizz_base_lvl = 20,
-    blizz_syn_pts = 54,
-    cm_base_lvl = 20,
-    char_class = 1,
-    use_bo = true,
-    base_max_fr = 0,
-    base_max_lr = 0,
-    base_max_cr = 0,
-    base_max_pr = 0,
-    constraints = None,
-))]
-#[allow(clippy::too_many_arguments)]
-pub fn evaluate_build(
-    items: Vec<ItemSpec>,
-    charms: Vec<CharmSpec>,
-    base_life: i32,
-    base_mana: i32,
-    base_hell_res: i32,
-    bo_base_bonus: i32,
-    blizz_base_lvl: i32,
-    blizz_syn_pts: i32,
-    cm_base_lvl: i32,
-    char_class: u8,
-    use_bo: bool,
-    base_max_fr: i32,
-    base_max_lr: i32,
-    base_max_cr: i32,
-    base_max_pr: i32,
-    constraints: Option<BuildConstraints>,
-) -> PyResult<BuildResult> {
-    if let Some(c) = constraints.as_ref() {
-        let rc = ResolvedConstraints::resolve(c).map_err(PyValueError::new_err)?;
-        let item_refs: Vec<&ItemSpec> = items.iter().collect();
-        let charm_refs: Vec<&CharmSpec> = charms.iter().collect();
-        return Ok(eval_build_core(&item_refs, &charm_refs, &rc, 1));
-    }
-    evaluate_build_core(
-        &items,
-        &charms,
-        base_life,
-        base_mana,
-        base_hell_res,
-        bo_base_bonus,
-        blizz_base_lvl,
-        blizz_syn_pts,
-        cm_base_lvl,
-        char_class,
-        use_bo,
-        base_max_fr,
-        base_max_lr,
-        base_max_cr,
-        base_max_pr,
-    )
-    .map_err(PyValueError::new_err)
 }
 
 #[cfg(test)]

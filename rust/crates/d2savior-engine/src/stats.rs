@@ -155,11 +155,10 @@ impl Stats {
         let offense = c.offense;
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);
         let caster_dps = offense.uses_caster_dps(c);
-        let need_caster_dps = (mode == SearchMode::Power || is_leveling || c.min_dps > 0) && caster_dps;
+        let need_caster_dps =
+            (mode == SearchMode::Power || is_leveling || c.min_dps > 0) && caster_dps;
         let need_melee_dps = (is_leveling || c.min_dps > 0) && offense.uses_dps_tables(c);
-        if !(c.min_fcr > 0
-            || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps)))
-        {
+        if !(c.min_fcr > 0 || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps))) {
             self.fcr = 0;
         }
         if mode == SearchMode::Power && c.min_fhr <= 0 {
@@ -248,9 +247,7 @@ impl Stats {
         if !(is_leveling || c.min_frw > 0) {
             self.frw = 0;
         }
-        if !((is_leveling && offense != OffenseProfile::Caster)
-            || need_melee_dps
-            || c.min_ias > 0)
+        if !((is_leveling && offense != OffenseProfile::Caster) || need_melee_dps || c.min_ias > 0)
         {
             self.ias = 0;
         }
@@ -302,14 +299,12 @@ pub(crate) fn equipped_hand_weapon(items: &[&ItemSpec]) -> HandWeapon {
 }
 
 pub(crate) fn eff_req(req: i32, self_bonus: i32) -> i32 {
-    if req > 0 {
-        req + self_bonus
-    } else {
-        0
-    }
+    if req > 0 { req + self_bonus } else { 0 }
 }
 
-pub(crate) fn compute_effective_gear_stats_and_reqs(items: &[&ItemSpec]) -> (Stats, i32, (i32, i32)) {
+pub(crate) fn compute_effective_gear_stats_and_reqs(
+    items: &[&ItemSpec],
+) -> (Stats, i32, (i32, i32)) {
     if items.iter().all(|it| it.set_group == 0) {
         let mut gear = Stats::default();
         let mut all_sk_non_wep = 0;

@@ -1,11 +1,6 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
 use crate::charms::CharmSolver;
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
@@ -14,13 +9,13 @@ use crate::eval::{
     compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs, min_dex_for_block,
     res_caps,
 };
-use crate::objective::{score_eval_summary, BuildScore, ScoreTuple};
+use crate::objective::{BuildScore, ScoreTuple, score_eval_summary};
 use crate::stats::{
-    compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon, SetBonusSig, Stats,
+    SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
 use crate::types::{
-    BuildConstraints, BuildResult, CharClass, CharmSpec, ItemSpec, ResolvedConstraints, SearchMode,
-    HARD_MAX_PDR_PCT,
+    BuildConstraints, BuildResult, CharClass, CharmSpec, HARD_MAX_PDR_PCT, ItemSpec,
+    ResolvedConstraints, SearchMode,
 };
 
 const SINGLE_SLOTS: [&str; 6] = ["helm", "armor", "amulet", "belt", "gloves", "boots"];
@@ -259,9 +254,7 @@ impl ItemPair {
 }
 
 fn dominates_empty(stats: Stats, norm_reqs: (i32, i32)) -> bool {
-    stats.dominates(Stats::default())
-        && norm_reqs == (0, 0)
-        && stats != Stats::default()
+    stats.dominates(Stats::default()) && norm_reqs == (0, 0) && stats != Stats::default()
 }
 
 fn item_sort_key(
@@ -747,12 +740,12 @@ pub(crate) fn normalize_set_items(
                 let max_pcs = group_seen
                     .get(&cloned.set_group)
                     .map_or(0, |s| s.len() as i32);
-                cloned
-                    .set_bonuses
-                    .retain(|(req, b)| *req >= 2 && *req <= max_pcs && b.stats() != Stats::default());
-                cloned
-                    .global_set_bonuses
-                    .retain(|(req, b)| *req >= 2 && *req <= max_pcs && b.stats() != Stats::default());
+                cloned.set_bonuses.retain(|(req, b)| {
+                    *req >= 2 && *req <= max_pcs && b.stats() != Stats::default()
+                });
+                cloned.global_set_bonuses.retain(|(req, b)| {
+                    *req >= 2 && *req <= max_pcs && b.stats() != Stats::default()
+                });
             }
         }
         if !is_slot_fixed(&cloned.slot)
@@ -1287,7 +1280,8 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         0
                     };
                     let base_inv_str = (final_req_str - leaf.str_bonus).max(0);
-                    let base_inv_dex = (final_req_dex.max(block_dex_target) - leaf.dex_bonus).max(0);
+                    let base_inv_dex =
+                        (final_req_dex.max(block_dex_target) - leaf.dex_bonus).max(0);
                     let over = base_inv_str + base_inv_dex - self.c.character.respec_stat_budget;
                     let max_c_str = self.ch.str_bonus.min(base_inv_str);
                     let max_c_dex = self.ch.dex_bonus.min(base_inv_dex);
@@ -1384,7 +1378,10 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             let mut score = score_eval_summary(&sum, &self.c);
             let items_ref = items_ref_opt
                 .unwrap_or_else(|| leaf_items_ref(hand, self.groups, &self.chosen_slots, rp));
-            score.locality = items_ref.iter().map(|it| item_locality_score(&it.loc)).sum();
+            score.locality = items_ref
+                .iter()
+                .map(|it| item_locality_score(&it.loc))
+                .sum();
             let min_dps_f = self.c.min_dps as f64;
             let need_dps_refine = if offense.uses_dps_tables(&self.c) {
                 matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
@@ -1437,9 +1434,8 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         if self.check_interrupted() {
             return;
         }
-        let possible_g = cur.g_two
-            | (cur.g_one & self.global_sets.suf_one[idx])
-            | self.global_sets.suf_two[idx];
+        let possible_g =
+            cur.g_two | (cur.g_one & self.global_sets.suf_one[idx]) | self.global_sets.suf_two[idx];
         let ub = cur
             .acc
             .add(self.suf[idx])
@@ -1517,7 +1513,8 @@ fn build_score_of_result(res: &BuildResult, c: &ResolvedConstraints<'_>) -> Buil
     let has_shield = item_refs
         .iter()
         .any(|it| it.slot == "shield" && it.name != "(empty)");
-    let sum = eval_build_summary_with_reqs(gear, all_sk_non_wep, hw, has_shield, &charm_refs, reqs, c);
+    let sum =
+        eval_build_summary_with_reqs(gear, all_sk_non_wep, hw, has_shield, &charm_refs, reqs, c);
     let mut score = score_eval_summary(&sum, c);
     score.locality = item_refs
         .iter()
@@ -1561,22 +1558,17 @@ fn run_search_pass<'b, 's>(
             .enumerate()
             .map(|(h_idx, h)| {
                 let (h_one, h_two) = pool.global_sets.hand_masks[h_idx];
-                let possible_h = h_two
-                    | (h_one & pool.global_sets.suf_one[1])
-                    | pool.global_sets.suf_two[1];
+                let possible_h =
+                    h_two | (h_one & pool.global_sets.suf_one[1]) | pool.global_sets.suf_two[1];
                 let mut ub_h = tail_ub
                     .add(h.max_stats)
                     .add(pool.global_sets.ub_for_mask(possible_h));
                 if c.character.is_respec() {
                     let budget = c.character.respec_stat_budget;
                     let max_reqs = merge_reqs(h.max_reqs, pool.suf_max_reqs[1]);
-                    ub_h.str_bonus = ub_h
-                        .str_bonus
-                        .max(max_reqs.0)
-                        .min(ub_h.str_bonus + budget);
+                    ub_h.str_bonus = ub_h.str_bonus.max(max_reqs.0).min(ub_h.str_bonus + budget);
                     let max_block_dex = if c.min_block > 0 {
-                        let has_shield =
-                            h.second.slot == "shield" && h.second.name != "(empty)";
+                        let has_shield = h.second.slot == "shield" && h.second.name != "(empty)";
                         if has_shield {
                             let (_, _, hs_block_min) = compute_holy_shield(
                                 c.class,
@@ -1604,9 +1596,7 @@ fn run_search_pass<'b, 's>(
                         .max(max_block_dex)
                         .min(ub_h.dex_bonus + budget);
                 }
-                OffenseProfile::dps_bucket(
-                    c.offense.compute_dps(h.first.hand_weapon(), ub_h, &c).0,
-                )
+                OffenseProfile::dps_bucket(c.offense.compute_dps(h.first.hand_weapon(), ub_h, &c).0)
             })
             .collect();
         if matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) {
@@ -1809,9 +1799,9 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         .unwrap_or(0)
         .min(0);
     for k in (0..groups.len()).rev() {
-        let slot_max = groups[k]
-            .iter()
-            .fold(Stats::default(), |acc, it| acc.max_each(it.max_total_stats()));
+        let slot_max = groups[k].iter().fold(Stats::default(), |acc, it| {
+            acc.max_each(it.max_total_stats())
+        });
         let slot_max_reqs = groups[k]
             .iter()
             .fold((0, 0), |acc, it| merge_reqs(acc, item_max_eff_reqs(it)));
@@ -1859,76 +1849,17 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
                 && (rc.min_dps <= 0 || b.dps >= rc.min_dps as f64)
         })
         .map(|b| build_score_of_result(b, &rc));
-    let (results, has_cold_sunder) = run_search_pass(
-        &pool,
-        rc,
-        strict_floor,
-        should_stop.as_mut().map(|f| &mut **f),
-    )?;
-    if results.is_empty()
-        && strict_floor.is_none()
-        && has_cold_sunder
-        && rc.min_cr > RELAXED_MIN_CR
+    let (results, has_cold_sunder) =
+        run_search_pass(&pool, rc, strict_floor, should_stop.as_deref_mut())?;
+    if results.is_empty() && strict_floor.is_none() && has_cold_sunder && rc.min_cr > RELAXED_MIN_CR
     {
         let mut relaxed = c.clone();
         relaxed.min_cr = RELAXED_MIN_CR;
         let relaxed_rc = rc.with_raw(&relaxed);
         let relaxed_floor = baseline.map(|b| build_score_of_result(b, &relaxed_rc));
-        return Ok(run_search_pass(
-            &pool,
-            relaxed_rc,
-            relaxed_floor,
-            should_stop.as_mut().map(|f| &mut **f),
-        )?
-        .0);
+        return Ok(run_search_pass(&pool, relaxed_rc, relaxed_floor, should_stop)?.0);
     }
     Ok(results)
-}
-
-/// Compute the Rust build score tuple (excluding locality) for a `BuildResult`.
-#[cfg(feature = "python")]
-#[pyfunction]
-pub fn score_of_result(res: &BuildResult, constraints: &BuildConstraints) -> PyResult<ScoreTuple> {
-    score_of_result_core(res, constraints).map_err(PyValueError::new_err)
-}
-
-/// Find top-ranked builds satisfying `constraints` using branch-and-bound DFS in Rust.
-#[cfg(feature = "python")]
-#[pyfunction]
-#[pyo3(signature = (items, charms, constraints, baseline = None))]
-pub fn optimize_builds(
-    py: Python<'_>,
-    items: Vec<ItemSpec>,
-    charms: Vec<CharmSpec>,
-    constraints: BuildConstraints,
-    baseline: Option<BuildResult>,
-) -> PyResult<Vec<BuildResult>> {
-    let mut signal_err: Option<PyErr> = None;
-    let res = py.allow_threads(|| {
-        let mut check_signals = || {
-            Python::with_gil(|py| match py.check_signals() {
-                Ok(()) => false,
-                Err(err) => {
-                    signal_err = Some(err);
-                    true
-                }
-            })
-        };
-        optimize_builds_with_baseline_interruptible(
-            &items,
-            &charms,
-            &constraints,
-            baseline.as_ref(),
-            Some(&mut check_signals),
-        )
-    });
-    match res {
-        Ok(builds) => Ok(builds),
-        Err(SearchError::InvalidConstraints(msg)) => Err(PyValueError::new_err(msg)),
-        Err(SearchError::Interrupted) => Err(signal_err.unwrap_or_else(|| {
-            pyo3::exceptions::PyKeyboardInterrupt::new_err("search interrupted")
-        })),
-    }
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use crate::eval::{
     EvalSummary, base_res_caps, compute_holy_shield, eval_build_summary_with_reqs,
     min_dex_for_block, res_caps,
 };
-use crate::objective::{score_eval_summary, BuildScore};
+use crate::objective::{BuildScore, score_eval_summary};
 use crate::stats::Stats;
 use crate::types::{CharClass, CharmSpec, ResolvedConstraints, SearchMode};
 
@@ -34,28 +34,30 @@ impl<'a> CharmSolver<'a> {
         let caster_mode = offense.uses_caster_dps(&self.c);
         let min_dps_f = self.c.min_dps as f64;
         let min_dps_ub_f = min_dps_f - 1e-6;
-        let respec_max_min_tdex = if self.c.character.is_respec()
-            && self.c.min_block > 0
-            && has_shield
-        {
-            let (hs_base, def_base) = (
-                self.c.skills.holy_shield_base_lvl(),
-                self.c.skills.defiance_base_lvl(),
-            );
-            let (_, _, hs_block_min) = compute_holy_shield(
-                self.c.class,
-                true,
-                hs_base,
-                def_base,
-                gear.total_skills() + gear.def_skill,
-            );
-            let shield_block_min =
-                (gear.block_pct + self.c.class.class_block_bonus() + hs_block_min).max(0);
-            min_dex_for_block(self.c.min_block, shield_block_min, self.c.character.char_level)
+        let respec_max_min_tdex =
+            if self.c.character.is_respec() && self.c.min_block > 0 && has_shield {
+                let (hs_base, def_base) = (
+                    self.c.skills.holy_shield_base_lvl(),
+                    self.c.skills.defiance_base_lvl(),
+                );
+                let (_, _, hs_block_min) = compute_holy_shield(
+                    self.c.class,
+                    true,
+                    hs_base,
+                    def_base,
+                    gear.total_skills() + gear.def_skill,
+                );
+                let shield_block_min =
+                    (gear.block_pct + self.c.class.class_block_bonus() + hs_block_min).max(0);
+                min_dex_for_block(
+                    self.c.min_block,
+                    shield_block_min,
+                    self.c.character.char_level,
+                )
                 .unwrap_or(0)
-        } else {
-            0
-        };
+            } else {
+                0
+            };
         let dps_leaf = if self.c.character.is_respec() {
             Stats {
                 str_bonus: leaf.str_bonus.max(reqs.0),
@@ -111,7 +113,9 @@ impl<'a> CharmSolver<'a> {
         let cbf_val = i32::from(leaf.cbf > 0);
         if is_leveling && let Some(cut) = cutoff {
             let ub_res_vals = [ub_leaf.fr, ub_leaf.lr, ub_leaf.cr, ub_leaf.pr];
-            let max_res_base: i32 = (0..res_axes).map(|r| ub_res_vals[r].min(base_caps[r])).sum();
+            let max_res_base: i32 = (0..res_axes)
+                .map(|r| ub_res_vals[r].min(base_caps[r]))
+                .sum();
             let global_top3 = match self.c.mode {
                 SearchMode::Leveling => (global_ub_bucket, max_res_base, cbf_val),
                 SearchMode::LevelingRes => (max_res_base, global_ub_bucket, cbf_val),
@@ -294,16 +298,18 @@ impl<'a> CharmSolver<'a> {
             } else {
                 0
             };
-            let mut s_req =
-                min_slots_for_val(&dps.nd_fhr_at, st.c.min_fhr - (leaf.fhr + cur.fhr + rem_fhr))
-                    .max(min_slots_for_val(
-                        &dps.nd_frw_at,
-                        st.c.min_frw - (leaf.frw + cur.frw + rem_frw),
-                    ))
-                    .max(min_slots_for_val(
-                        &dps.nd_mf_at,
-                        st.c.min_mf - (leaf.mf + cur.mf + rem_mf),
-                    ));
+            let mut s_req = min_slots_for_val(
+                &dps.nd_fhr_at,
+                st.c.min_fhr - (leaf.fhr + cur.fhr + rem_fhr),
+            )
+            .max(min_slots_for_val(
+                &dps.nd_frw_at,
+                st.c.min_frw - (leaf.frw + cur.frw + rem_frw),
+            ))
+            .max(min_slots_for_val(
+                &dps.nd_mf_at,
+                st.c.min_mf - (leaf.mf + cur.mf + rem_mf),
+            ));
             if s_req > rem_slots {
                 return;
             }
@@ -380,8 +386,7 @@ impl<'a> CharmSolver<'a> {
                     let mut sum_r = 0i32;
                     for r in 0..st.res_axes {
                         let cap_r = st.base_caps[r];
-                        sum_r +=
-                            (leaf_res[r] + cur.res[r] + rem_r_full[r] + nd_res[r]).min(cap_r);
+                        sum_r += (leaf_res[r] + cur.res[r] + rem_r_full[r] + nd_res[r]).min(cap_r);
                     }
                     if sum_r >= target_res_base {
                         s_req_res = s as i32;
@@ -420,10 +425,9 @@ impl<'a> CharmSolver<'a> {
                     } else {
                         st.reqs
                     };
-                    let Some(mut cand_charms) =
-                        mut_ctx
-                            .non_dps_solver
-                            .solve_with_budget(leaf_d, charm_reqs, rem_slots, 0)
+                    let Some(mut cand_charms) = mut_ctx
+                        .non_dps_solver
+                        .solve_with_budget(leaf_d, charm_reqs, rem_slots, 0)
                     else {
                         return;
                     };
@@ -666,8 +670,12 @@ impl<'a> CharmSolver<'a> {
             let rem_dex = ub_rem_at(g_idx, sp.dex_bonus, &dps.order_dex, dps_rem_slots);
             let rem_ar = eval_sorted_ub(&dps.order_ar, g_idx, dps_rem_slots);
             let rem_all_sk = ub_rem_at(g_idx, sp.all_skills, &dps.order_all_skills, dps_rem_slots);
-            let rem_cls_sk =
-                ub_rem_at(g_idx, sp.class_skills, &dps.order_class_skills, dps_rem_slots);
+            let rem_cls_sk = ub_rem_at(
+                g_idx,
+                sp.class_skills,
+                &dps.order_class_skills,
+                dps_rem_slots,
+            );
             let rem_act_sk = ub_rem_at(
                 g_idx,
                 sp.action_skills,
@@ -755,13 +763,9 @@ impl<'a> CharmSolver<'a> {
             }
             if st.is_leveling {
                 let best_top2 = (mut_ctx.best_score.primary, mut_ctx.best_score.secondary);
-                let Some(req_bkt) = required_dps_bucket(
-                    st.c.mode,
-                    ub_res_base,
-                    st.cbf_val,
-                    st.cutoff,
-                    best_top2,
-                ) else {
+                let Some(req_bkt) =
+                    required_dps_bucket(st.c.mode, ub_res_base, st.cbf_val, st.cutoff, best_top2)
+                else {
                     return;
                 };
                 if req_bkt > 0 && ub_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt) {
@@ -773,7 +777,8 @@ impl<'a> CharmSolver<'a> {
                     SearchMode::LevelingRes => (ub_res_base, ub_bucket, st.cbf_val),
                     _ => return,
                 };
-                if st.cutoff.is_some_and(|cut| ub_top3 < cut) || (ub_top3.0, ub_top3.1) < best_top2 {
+                if st.cutoff.is_some_and(|cut| ub_top3 < cut) || (ub_top3.0, ub_top3.1) < best_top2
+                {
                     return;
                 }
             }
@@ -816,7 +821,8 @@ impl<'a> CharmSolver<'a> {
                         && stats.psn_dps_2x == 0
                         && !dps.group_has_util[g_idx]
                         && (stats.str_bonus <= 0
-                            || (st.base_fast.str_pct == 0 && leaf.str_bonus + cur.str_bonus >= st.reqs.0))
+                            || (st.base_fast.str_pct == 0
+                                && leaf.str_bonus + cur.str_bonus >= st.reqs.0))
                         && stats.dex_bonus <= 0;
                     if !skip_multi {
                         let max_k = ((dps_rem_slots / size).min(members.len() as i32)).max(0);

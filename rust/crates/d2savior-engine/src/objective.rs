@@ -1,5 +1,5 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::eval::{base_res_caps, res_caps, EvalSummary};
+use crate::eval::{EvalSummary, base_res_caps, res_caps};
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, ResolvedConstraints, SearchMode};
 
@@ -74,7 +74,15 @@ impl BuildScore {
             primary,
             secondary,
             tertiary,
-            tiebreakers: [tb0, i32::MAX, i32::MAX, i32::MAX, i32::MAX, i32::MAX, i32::MAX],
+            tiebreakers: [
+                tb0,
+                i32::MAX,
+                i32::MAX,
+                i32::MAX,
+                i32::MAX,
+                i32::MAX,
+                i32::MAX,
+            ],
             locality: i32::MAX,
         }
     }
@@ -118,10 +126,7 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
     } else {
         s.pr.min(caps.3.min(bc.3))
     };
-    s.fr.min(caps.0.min(bc.0))
-        + s.lr.min(caps.1.min(bc.1))
-        + s.cr.min(caps.2.min(bc.2))
-        + pr_term
+    s.fr.min(caps.0.min(bc.0)) + s.lr.min(caps.1.min(bc.1)) + s.cr.min(caps.2.min(bc.2)) + pr_term
 }
 
 impl SearchMode {

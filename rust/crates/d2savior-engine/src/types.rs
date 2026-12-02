@@ -1,8 +1,5 @@
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
-use crate::stats::{with_stat_fields, SetBonusSig, Stats};
+use crate::stats::{SetBonusSig, Stats, with_stat_fields};
 
 pub(crate) const BASE_MAX_RES: i32 = 75;
 pub(crate) const HARD_MAX_RES: i32 = 95;
@@ -231,7 +228,6 @@ impl<'a> ResolvedConstraints<'a> {
 macro_rules! define_item_spec {
     ($( $field:ident => $combine:ident ),* $(,)?) => {
         /// Item specification passed between Python (`d2savior`) and Rust.
-        #[cfg_attr(feature = "python", pyclass(get_all, set_all))]
         #[derive(Clone, Debug, Default, PartialEq, Eq)]
         pub struct ItemSpec {
             pub name: String,
@@ -281,90 +277,6 @@ macro_rules! define_item_spec {
             }
         }
 
-        #[cfg(feature = "python")]
-        #[pymethods]
-        impl ItemSpec {
-            #[new]
-            #[pyo3(signature = (
-                name,
-                slot,
-                loc = String::new(),
-                $( $field = 0, )*
-                req_str = 0,
-                req_dex = 0,
-                set_group = 0,
-                set_item_id = 0,
-                set_bonuses = Vec::new(),
-                global_set_bonuses = Vec::new(),
-                wsm = 0,
-                wclass = String::new(),
-                wep_phys_2x = 0,
-                wep_str_pct = 0,
-                wep_dex_pct = 0,
-                can_zeal = false,
-                splash_fire = false,
-                splash_fire_2x = 0,
-            ))]
-            #[allow(clippy::too_many_arguments)]
-            pub fn new(
-                name: String,
-                slot: String,
-                loc: String,
-                $( $field: i32, )*
-                req_str: i32,
-                req_dex: i32,
-                set_group: i32,
-                set_item_id: i32,
-                set_bonuses: Vec<(i32, ItemSpec)>,
-                global_set_bonuses: Vec<(i32, ItemSpec)>,
-                wsm: i32,
-                wclass: String,
-                wep_phys_2x: i32,
-                wep_str_pct: i32,
-                wep_dex_pct: i32,
-                can_zeal: bool,
-                splash_fire: bool,
-                splash_fire_2x: i32,
-            ) -> Self {
-                Self {
-                    name,
-                    slot,
-                    loc,
-                    $( $field, )*
-                    req_str,
-                    req_dex,
-                    set_group,
-                    set_item_id,
-                    set_bonuses,
-                    global_set_bonuses,
-                    wsm,
-                    wclass,
-                    wep_phys_2x,
-                    wep_str_pct,
-                    wep_dex_pct,
-                    can_zeal,
-                    splash_fire,
-                    splash_fire_2x,
-                }
-            }
-
-            #[getter]
-            pub fn skills(&self) -> i32 {
-                self.total_skills()
-            }
-
-            fn __repr__(&self) -> String {
-                format!(
-                    "ItemSpec(name={:?}, slot={:?}, skills={}, fcr={}, fhr={}, mf={})",
-                    self.name,
-                    self.slot,
-                    self.total_skills(),
-                    self.fcr,
-                    self.fhr,
-                    self.mf
-                )
-            }
-        }
     };
 }
 
@@ -497,7 +409,6 @@ pub(crate) use with_charm_direct_stats;
 macro_rules! define_charm_spec {
     ($( $field:ident ),* $(,)?) => {
         /// Charm specification passed between Python (`d2savior`) and Rust.
-        #[cfg_attr(feature = "python", pyclass(get_all, eq, hash, frozen))]
         #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
         pub struct CharmSpec {
             pub name: String,
@@ -533,68 +444,12 @@ macro_rules! define_charm_spec {
             }
         }
 
-        #[cfg(feature = "python")]
-        #[pymethods]
-        impl CharmSpec {
-            #[new]
-            #[pyo3(signature = (
-                name,
-                size,
-                loc = String::new(),
-                $( $field = 0, )*
-                light_skills = 0,
-                skills = 0,
-                action_skills = 0,
-                aura_skills = 0,
-                unique_id = None,
-                cold_sunder = false,
-            ))]
-            #[allow(clippy::too_many_arguments)]
-            pub fn new(
-                name: String,
-                size: i32,
-                loc: String,
-                $( $field: i32, )*
-                light_skills: i32,
-                skills: i32,
-                action_skills: i32,
-                aura_skills: i32,
-                unique_id: Option<i32>,
-                cold_sunder: bool,
-            ) -> Self {
-                Self {
-                    name,
-                    size,
-                    loc,
-                    $( $field, )*
-                    light_skills,
-                    skills,
-                    action_skills,
-                    aura_skills,
-                    unique_id,
-                    cold_sunder,
-                }
-            }
-
-            fn __repr__(&self) -> String {
-                format!(
-                    "CharmSpec(name={:?}, size={}, skills={}, fhr={}, mf={}, life={})",
-                    self.name,
-                    self.size,
-                    self.general_skills(),
-                    self.fhr,
-                    self.mf,
-                    self.life
-                )
-            }
-        }
     };
 }
 
 with_charm_direct_stats!(define_charm_spec);
 
 /// Character baseline stats and passive modifiers.
-#[cfg_attr(feature = "python", pyclass(get_all, eq, frozen))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterStats {
     pub char_class: u8,
@@ -683,85 +538,7 @@ impl Default for CharacterStats {
     }
 }
 
-#[cfg(feature = "python")]
-#[pymethods]
-impl CharacterStats {
-    #[new]
-    #[pyo3(signature = (
-        char_class = 1,
-        char_level = 1,
-        base_life = 0,
-        base_mana = 0,
-        base_str = 0,
-        base_dex = 0,
-        base_hell_res = -100,
-        enemy_ele_res_penalty = 0,
-        enemy_def_pct = 0,
-        base_max_fr = 0,
-        base_max_lr = 0,
-        base_max_cr = 0,
-        base_max_pr = 0,
-        bo_base_bonus = 4,
-        use_bo = true,
-        respec_stat_budget = -1,
-        start_str = 0,
-        start_dex = 0,
-        start_vit = 0,
-        start_ene = 0,
-        zero_vit_life = 0,
-    ))]
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        char_class: u8,
-        char_level: i32,
-        base_life: i32,
-        base_mana: i32,
-        base_str: i32,
-        base_dex: i32,
-        base_hell_res: i32,
-        enemy_ele_res_penalty: i32,
-        enemy_def_pct: i32,
-        base_max_fr: i32,
-        base_max_lr: i32,
-        base_max_cr: i32,
-        base_max_pr: i32,
-        bo_base_bonus: i32,
-        use_bo: bool,
-        respec_stat_budget: i32,
-        start_str: i32,
-        start_dex: i32,
-        start_vit: i32,
-        start_ene: i32,
-        zero_vit_life: i32,
-    ) -> Self {
-        Self {
-            char_class,
-            char_level,
-            base_life,
-            base_mana,
-            base_str,
-            base_dex,
-            base_hell_res,
-            enemy_ele_res_penalty,
-            enemy_def_pct,
-            base_max_fr,
-            base_max_lr,
-            base_max_cr,
-            base_max_pr,
-            bo_base_bonus,
-            use_bo,
-            respec_stat_budget,
-            start_str,
-            start_dex,
-            start_vit,
-            start_ene,
-            zero_vit_life,
-        }
-    }
-}
-
 /// Target monster stats for hit, damage, and survivability calculations.
-#[cfg_attr(feature = "python", pyclass(get_all, eq, frozen))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetProfile {
     pub targets: i32,
@@ -785,39 +562,7 @@ impl Default for TargetProfile {
     }
 }
 
-#[cfg(feature = "python")]
-#[pymethods]
-impl TargetProfile {
-    #[new]
-    #[pyo3(signature = (
-        targets = 1,
-        target_type = String::from("champion"),
-        target_def = 180,
-        target_ar = 0,
-        target_lvl = 0,
-        target_hp = 0,
-    ))]
-    pub fn new(
-        targets: i32,
-        target_type: String,
-        target_def: i32,
-        target_ar: i32,
-        target_lvl: i32,
-        target_hp: i32,
-    ) -> Self {
-        Self {
-            targets,
-            target_type,
-            target_def,
-            target_ar,
-            target_lvl,
-            target_hp,
-        }
-    }
-}
-
 /// Sorceress / caster skill progression tables and cold-armor / Holy Shield baseline.
-#[cfg_attr(feature = "python", pyclass(get_all, eq, frozen))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct CasterSkillModel {
     pub blizz_base_lvl: i32,
@@ -857,64 +602,7 @@ impl Default for CasterSkillModel {
     }
 }
 
-#[cfg(feature = "python")]
-#[pymethods]
-impl CasterSkillModel {
-    #[new]
-    #[pyo3(signature = (
-        blizz_base_lvl = 20,
-        blizz_syn_pts = 54,
-        cm_base_lvl = 20,
-        blizz_dmg = Vec::new(),
-        filler_dmg = Vec::new(),
-        filler_is_aoe = false,
-        cold_armor_kind = 0,
-        cold_armor_base_lvl = 0,
-        holy_shield_base_lvl = 0,
-        defiance_base_lvl = 0,
-        spell_dmg = Vec::new(),
-        spell_aura_mult = Vec::new(),
-        spell_is_aoe = false,
-        spell_cooldown_frames = 0,
-    ))]
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        blizz_base_lvl: i32,
-        blizz_syn_pts: i32,
-        cm_base_lvl: i32,
-        blizz_dmg: Vec<f64>,
-        filler_dmg: Vec<f64>,
-        filler_is_aoe: bool,
-        cold_armor_kind: u8,
-        cold_armor_base_lvl: i32,
-        holy_shield_base_lvl: i32,
-        defiance_base_lvl: i32,
-        spell_dmg: Vec<f64>,
-        spell_aura_mult: Vec<f64>,
-        spell_is_aoe: bool,
-        spell_cooldown_frames: i32,
-    ) -> Self {
-        Self {
-            blizz_base_lvl,
-            blizz_syn_pts,
-            cm_base_lvl,
-            blizz_dmg,
-            filler_dmg,
-            filler_is_aoe,
-            cold_armor_kind,
-            cold_armor_base_lvl,
-            holy_shield_base_lvl,
-            defiance_base_lvl,
-            spell_dmg,
-            spell_aura_mult,
-            spell_is_aoe,
-            spell_cooldown_frames,
-        }
-    }
-}
-
 /// Paladin / melee-aura skill progression tables and shield-defense baseline.
-#[cfg_attr(feature = "python", pyclass(get_all, eq, frozen))]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeleeSkillModel {
     pub aura_hit_dmg: Vec<f64>,
@@ -932,62 +620,8 @@ pub struct MeleeSkillModel {
     pub aura_ias: Vec<i32>,
 }
 
-#[cfg(feature = "python")]
-#[pymethods]
-impl MeleeSkillModel {
-    #[new]
-    #[pyo3(signature = (
-        aura_hit_dmg = Vec::new(),
-        aura_pulse_dps = Vec::new(),
-        action_ed = Vec::new(),
-        action_hits = Vec::new(),
-        has_aura = false,
-        aura_is_fire = false,
-        action_ar_pct = Vec::new(),
-        aura_ar_pct = Vec::new(),
-        aura_target_def_pct = Vec::new(),
-        holy_shield_base_lvl = 0,
-        defiance_base_lvl = 0,
-        aura_ed = Vec::new(),
-        aura_ias = Vec::new(),
-    ))]
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        aura_hit_dmg: Vec<f64>,
-        aura_pulse_dps: Vec<f64>,
-        action_ed: Vec<i32>,
-        action_hits: Vec<i32>,
-        has_aura: bool,
-        aura_is_fire: bool,
-        action_ar_pct: Vec<i32>,
-        aura_ar_pct: Vec<i32>,
-        aura_target_def_pct: Vec<i32>,
-        holy_shield_base_lvl: i32,
-        defiance_base_lvl: i32,
-        aura_ed: Vec<i32>,
-        aura_ias: Vec<i32>,
-    ) -> Self {
-        Self {
-            aura_hit_dmg,
-            aura_pulse_dps,
-            action_ed,
-            action_hits,
-            has_aura,
-            aura_is_fire,
-            action_ar_pct,
-            aura_ar_pct,
-            aura_target_def_pct,
-            holy_shield_base_lvl,
-            defiance_base_lvl,
-            aura_ed,
-            aura_ias,
-        }
-    }
-}
-
 /// Class-specific skill model attached to `BuildConstraints`.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "python", derive(FromPyObject, IntoPyObject))]
 pub enum SkillModel {
     Caster(CasterSkillModel),
     Melee(MeleeSkillModel),
@@ -1034,7 +668,6 @@ impl SkillModel {
 }
 
 /// Search constraints, character baseline, target profile, and skill model.
-#[cfg_attr(feature = "python", pyclass(get_all, frozen))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildConstraints {
     pub allow_mf: bool,
@@ -1098,104 +731,6 @@ impl Default for BuildConstraints {
     }
 }
 
-#[cfg(feature = "python")]
-#[pymethods]
-impl BuildConstraints {
-    #[new]
-    #[pyo3(signature = (
-        allow_mf = true,
-        min_fcr = 105,
-        min_fhr = 86,
-        min_fr = 75,
-        min_lr = 75,
-        min_cr = 75,
-        min_pr = 0,
-        ignore_pr = false,
-        max_charm_slots = 23,
-        mode = String::from("power"),
-        limit = 5,
-        fixed_gear = false,
-        fixed_slots = Vec::new(),
-        offense = String::from("caster"),
-        require_cbf = false,
-        min_frw = 0,
-        min_ias = 0,
-        min_cb = 0,
-        min_ll = 0,
-        min_pdr = 0,
-        min_mf = 0,
-        min_dps = 0,
-        min_block = 0,
-        character = None,
-        target = None,
-        skills = None,
-    ))]
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        allow_mf: bool,
-        min_fcr: i32,
-        min_fhr: i32,
-        min_fr: i32,
-        min_lr: i32,
-        min_cr: i32,
-        min_pr: i32,
-        ignore_pr: bool,
-        max_charm_slots: i32,
-        mode: String,
-        limit: usize,
-        fixed_gear: bool,
-        fixed_slots: Vec<String>,
-        offense: String,
-        require_cbf: bool,
-        min_frw: i32,
-        min_ias: i32,
-        min_cb: i32,
-        min_ll: i32,
-        min_pdr: i32,
-        min_mf: i32,
-        min_dps: i32,
-        min_block: i32,
-        character: Option<CharacterStats>,
-        target: Option<TargetProfile>,
-        skills: Option<SkillModel>,
-    ) -> Self {
-        Self {
-            allow_mf,
-            min_fcr,
-            min_fhr,
-            min_fr,
-            min_lr,
-            min_cr,
-            min_pr,
-            ignore_pr,
-            max_charm_slots,
-            mode,
-            limit,
-            fixed_gear,
-            fixed_slots,
-            offense,
-            require_cbf,
-            min_frw,
-            min_ias,
-            min_cb,
-            min_ll,
-            min_pdr,
-            min_mf,
-            min_dps,
-            min_block,
-            character: character.unwrap_or_default(),
-            target: target.unwrap_or_default(),
-            skills: skills.unwrap_or_default(),
-        }
-    }
-
-    pub fn with_limit(&self, limit: usize) -> Self {
-        let mut cloned = self.clone();
-        cloned.limit = limit;
-        cloned
-    }
-}
-
 impl BuildConstraints {
     pub fn is_slot_fixed(&self, slot: &str) -> bool {
         self.fixed_gear || self.fixed_slots.iter().any(|s| s == slot)
@@ -1219,7 +754,6 @@ impl BuildConstraints {
 }
 
 /// Evaluated loadout result returned to Python.
-#[cfg_attr(feature = "python", pyclass(get_all))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildResult {
     pub skills: i32,
@@ -1285,27 +819,6 @@ pub struct BuildResult {
     pub items: Vec<ItemSpec>,
     pub charms: Vec<CharmSpec>,
     pub evaluated_candidates: usize,
-}
-
-#[cfg(feature = "python")]
-#[pymethods]
-impl BuildResult {
-    fn __repr__(&self) -> String {
-        format!(
-            "BuildResult(skills=+{}, fcr={}%(BP {}), fhr={}%(BP {}), mf={}%, res={}/{}/{}/{}, life_bo={})",
-            self.skills,
-            self.fcr,
-            self.fcr_bp,
-            self.fhr,
-            self.fhr_bp,
-            self.mf,
-            self.fr,
-            self.lr,
-            self.cr,
-            self.pr,
-            self.life_bo
-        )
-    }
 }
 
 #[cfg(test)]

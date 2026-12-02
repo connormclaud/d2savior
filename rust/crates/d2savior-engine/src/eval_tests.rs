@@ -85,7 +85,10 @@ fn test_bo_skips_per_level_life_mana_and_vit_ene() {
 #[test]
 fn test_blizzard_damage_with_custom_base_skills() {
     let (base_d, syn_d, cm_d) = blizzard_damage(5);
-    assert_eq!((base_d, syn_d, cm_d), blizzard_damage_with_base(5, 20, 54, 20));
+    assert_eq!(
+        (base_d, syn_d, cm_d),
+        blizzard_damage_with_base(5, 20, 54, 20)
+    );
 
     // 20 Blizzard, 35 synergy hard pts, 10 Cold Mastery, +5 skills -> blizz=25, cm=15
     let (base_c, syn_c, cm_c) = blizzard_damage_with_base(5, 20, 35, 10);
@@ -180,10 +183,13 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
     assert_eq!(res.mana_bo, 50 + 10 + 10);
     assert_eq!(res.blizz_avg, 0.0);
     assert_eq!(res.cm_pierce, 0);
-    assert_eq!((res.max_fr, res.max_lr, res.max_cr, res.max_pr), (77, 76, 75, 75));
+    assert_eq!(
+        (res.max_fr, res.max_lr, res.max_cr, res.max_pr),
+        (77, 76, 75, 75)
+    );
 
-    let err = evaluate_build_core(&[], &[], 0, 0, -100, 4, 20, 54, 20, 99, true, 0, 0, 0, 0)
-        .unwrap_err();
+    let err =
+        evaluate_build_core(&[], &[], 0, 0, -100, 4, 20, 54, 20, 99, true, 0, 0, 0, 0).unwrap_err();
     assert!(err.contains("unsupported char_class 99"));
 }
 
@@ -422,7 +428,10 @@ fn test_ar_and_chance_to_hit_scaling() {
     let res_itd_champ = eval_build_core(&[&wep_itd], &[], &c_base, 1);
     let expected_cth_champ: f64 = 127.0 / (127.0 + 300.0);
     assert_eq!(res_itd_champ.ar, 127);
-    assert_eq!(res_itd_champ.cth, (expected_cth_champ * 100.0).round() as i32);
+    assert_eq!(
+        res_itd_champ.cth,
+        (expected_cth_champ * 100.0).round() as i32
+    );
     assert!((res_itd_champ.dps - 100.0 * expected_cth_champ * zeal_eff_rate).abs() < 1e-6);
 
     let res_itd_boss = eval_build_core(&[&wep_itd], &[], &c_boss, 1);
@@ -801,7 +810,15 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     assert!(!res_bow.has_shield);
     assert!(!res_bow.hs_active);
     assert_eq!(res_bow.defense, 300 + 115 / 4);
-    assert_eq!((res_bow.block_pct, res_bow.fbr, res_bow.fbr_bp, res_bow.fbr_frames), (0, 0, 0, 0));
+    assert_eq!(
+        (
+            res_bow.block_pct,
+            res_bow.fbr,
+            res_bow.fbr_bp,
+            res_bow.fbr_frames
+        ),
+        (0, 0, 0, 0)
+    );
 
     // 2. Sorceress Cold Armors (Frozen=1, Shiver=2, Chilling=3), FBR table, and enemy_cth clamp [5, 95].
     let mut storm = mk_test_item("Stormshield", "shield", 0, 0, 0, 0, 0);
@@ -833,7 +850,10 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     // ca_slvl = 1 + 2 + 1 = 4 -> Shiver ED = 45 + 18 = 63%; base = 425 -> 425*163/100 = 692
     assert_eq!(res_sorc.defense, 692);
     assert_eq!(res_sorc.block_pct, (67 * 85) / 160);
-    assert_eq!((res_sorc.fbr, res_sorc.fbr_bp, res_sorc.fbr_frames), (35, 27, 6));
+    assert_eq!(
+        (res_sorc.fbr, res_sorc.fbr_bp, res_sorc.fbr_frames),
+        (35, 27, 6)
+    );
 
     // Clamp checks: huge defense -> 5% hit, tiny defense & huge AR -> 95% hit.
     let mut huge_armor = armor.clone();
@@ -934,7 +954,7 @@ fn test_smite_dps_and_crushing_blow() {
         name: "Captain's GC of Maiming".into(),
         size: 3,
         action_skills: 1,
-        flat_phys_2x: 40, // +20 MaxDmg ignored by Smite
+        flat_phys_2x: 40,  // +20 MaxDmg ignored by Smite
         flat_fire_2x: 100, // ignored by Smite
         ar: 200,           // ignored by Smite
         ..Default::default()
@@ -996,8 +1016,12 @@ fn test_smite_dps_and_crushing_blow() {
         cbf: 1,
         ..Default::default()
     };
-    let res_champ_cbf =
-        eval_build_core(&[&grief, &shield, &armor, &cbf_ring], &[&combat_gc], &c_champ, 1);
+    let res_champ_cbf = eval_build_core(
+        &[&grief, &shield, &armor, &cbf_ring],
+        &[&combat_gc],
+        &c_champ,
+        1,
+    );
     assert!((res_champ_cbf.raw_dps - res_champ_cbf.dps).abs() < 1e-6);
     assert!((res_champ_cbf.dps - expected_champ_raw).abs() < 1e-6);
 

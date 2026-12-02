@@ -1,8 +1,8 @@
 use super::*;
 use crate::stats::equipped_hand_weapon;
 use crate::types::{
-    mk_test_item as mk_item, test_constraints, CasterSkillModel, CharClass, CharacterStats,
-    MeleeSkillModel, SkillModel, TargetProfile,
+    CasterSkillModel, CharClass, CharacterStats, MeleeSkillModel, SkillModel, TargetProfile,
+    mk_test_item as mk_item, test_constraints,
 };
 
 #[test]
@@ -150,7 +150,10 @@ fn test_mf_charms_do_not_starve_resistances() {
         ..test_constraints()
     };
     let res = optimize_builds_core(&items, &charms, &c_mf).unwrap();
-    assert!(!res.is_empty(), "MF charms must not fill all slots before res targets");
+    assert!(
+        !res.is_empty(),
+        "MF charms must not fill all slots before res targets"
+    );
     assert!(res[0].lr >= 75);
     // 2 slots for Amber SCs + 21 remaining slots filled with 7% MF SCs = 147 charm MF + 110 Skullder = 257
     assert_eq!(res[0].mf, 257);
@@ -316,10 +319,7 @@ fn test_bounded_top_results_caps_memory_and_keeps_distinct_top_k() {
     assert_eq!(top2[1].items[4].name, "SameAmu");
     assert_eq!(top2[1].items[4].life, 40);
 
-    let c_unlim = BuildConstraints {
-        limit: 0,
-        ..c_lim2
-    };
+    let c_unlim = BuildConstraints { limit: 0, ..c_lim2 };
     let all = optimize_builds_core(&items, &[], &c_unlim).unwrap();
     assert_eq!(all.len(), 3);
     assert_eq!(all[0].items, top2[0].items);
@@ -455,7 +455,10 @@ fn test_max_res_build_mode_prioritizes_max_effective_resistances() {
     };
     let res_power = optimize_builds_core(&items, &charms, &c_power).unwrap();
     assert_eq!(res_power[0].items[3].name, "Chains of Honor");
-    assert_eq!(res_power[0].fr + res_power[0].lr + res_power[0].cr + res_power[0].pr, 300);
+    assert_eq!(
+        res_power[0].fr + res_power[0].lr + res_power[0].cr + res_power[0].pr,
+        300
+    );
 
     let c_maxres = BuildConstraints {
         mode: "max-res".to_string(),
@@ -466,7 +469,15 @@ fn test_max_res_build_mode_prioritizes_max_effective_resistances() {
     assert!(res_maxres[0].fr + res_maxres[0].lr + res_maxres[0].cr + res_maxres[0].pr > 300);
     // Gear gives -70 + 30+30+30+35+20+20 = 95 base FR/CR, 130 LR/PR? Wait: Tiara 30 + Amu 30 + Belt 30 + Boots 35 + Rings 40 = 165 -> 95 raw;
     // shield + gloves only 35 LR/PR & 30 CR; 4x Shimmering SC (+20) pushes FR capped 90, LR 90, CR 90, PR 90!
-    assert_eq!((res_maxres[0].fr, res_maxres[0].lr, res_maxres[0].cr, res_maxres[0].pr), (90, 90, 90, 90));
+    assert_eq!(
+        (
+            res_maxres[0].fr,
+            res_maxres[0].lr,
+            res_maxres[0].cr,
+            res_maxres[0].pr
+        ),
+        (90, 90, 90, 90)
+    );
 }
 
 #[test]
@@ -549,7 +560,15 @@ fn test_dominated_items_do_not_inflate_evaluated_candidates() {
     let mut noisy_items = base_items.clone();
     // Add strictly dominated helms and extra redundant/dominated rings.
     for i in 0..8 {
-        noisy_items.push(mk_item(&format!("Trash Helm {i}"), "helm", 10, 0, 1, 15, 10));
+        noisy_items.push(mk_item(
+            &format!("Trash Helm {i}"),
+            "helm",
+            10,
+            0,
+            1,
+            15,
+            10,
+        ));
         noisy_items.push(mk_item(&format!("Bad Ring {i}"), "ring", 0, 0, 0, 10, 0));
     }
     // Add extra identical-stat SoJ copies beyond limit.max(2).
@@ -717,10 +736,7 @@ fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
         .collect();
     parity_items.push(dup_eq);
     parity_items.push(dup_stash);
-    let c_parity = BuildConstraints {
-        limit: 1,
-        ..c
-    };
+    let c_parity = BuildConstraints { limit: 1, ..c };
     let opt_parity = optimize_builds_core(&parity_items, &[], &c_parity).unwrap();
     let bf_parity = brute_force_top_scores(&parity_items, &[], &c_parity, SearchMode::Mf);
     let mut opt_score = validate_and_score_result(&opt_parity[0], &c_parity, SearchMode::Mf);
@@ -773,8 +789,15 @@ fn test_ring_pruning_keeps_single_dominated_partner_and_drops_double_dominated()
             ..test_constraints()
         };
         let res = optimize_builds_core(&items, &[], &c).unwrap();
-        assert_eq!(res.len(), 1, "limit={limit} must keep Ring B as partner for Ring A");
-        let ring_names: HashSet<&str> = res[0].items[8..10].iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(
+            res.len(),
+            1,
+            "limit={limit} must keep Ring B as partner for Ring A"
+        );
+        let ring_names: HashSet<&str> = res[0].items[8..10]
+            .iter()
+            .map(|i| i.name.as_str())
+            .collect();
         assert_eq!(ring_names, HashSet::from(["Ring A", "Ring B"]));
     }
 
@@ -891,13 +914,9 @@ fn brute_force_top_scores(
     let offense = rc.offense;
     let require_shield = offense.requires_shield();
     let require_melee = offense.requires_melee() && !c.is_hands_fixed();
-    let norm = normalize_set_items(
-        items,
-        c.allow_mf,
-        require_shield,
-        require_melee,
-        |slot| c.is_slot_fixed(slot),
-    );
+    let norm = normalize_set_items(items, c.allow_mf, require_shield, require_melee, |slot| {
+        c.is_slot_fixed(slot)
+    });
     let items = norm.as_slice();
     let valid_item = |i: &ItemSpec| c.allow_mf || i.mf == 0;
     let empty_shield = ItemSpec::empty("shield");
@@ -998,7 +1017,11 @@ fn brute_force_top_scores(
     let mut best_by_sig: HashMap<BuildSig, BuildScore> = HashMap::new();
     let mut idxs = vec![0usize; groups.len()];
     loop {
-        let slot_items: Vec<&ItemSpec> = groups.iter().enumerate().map(|(g, v)| &v[idxs[g]]).collect();
+        let slot_items: Vec<&ItemSpec> = groups
+            .iter()
+            .enumerate()
+            .map(|(g, v)| &v[idxs[g]])
+            .collect();
         for (h1, h2) in &hand_pairs {
             for ri in 0..rings.len() {
                 for rj in (ri + 1)..rings.len() {
@@ -1098,11 +1121,14 @@ fn brute_force_top_scores(
                         }
                         let score = score_eval_summary(&sum, &rc);
                         let eff_fcr_bp = if offense.uses_fcr() { sum.fcr_bp } else { 0 };
-                        let sig = (sum.skills, eff_fcr_bp, sum.fhr_bp, sum.mf, item_names.clone());
-                        if best_for_gear
-                            .as_ref()
-                            .is_none_or(|(_, best)| score > *best)
-                        {
+                        let sig = (
+                            sum.skills,
+                            eff_fcr_bp,
+                            sum.fhr_bp,
+                            sum.mf,
+                            item_names.clone(),
+                        );
+                        if best_for_gear.as_ref().is_none_or(|(_, best)| score > *best) {
                             best_for_gear = Some((sig, score));
                         }
                     }
@@ -1129,18 +1155,21 @@ fn brute_force_top_scores(
             }
             idxs[pos] = 0;
             if pos == 0 {
-        let mut scores: Vec<BuildScore> = best_by_sig.into_values().collect();
-        scores.sort_by_key(|&s| Reverse(s));
-        if c.limit > 0 {
-            scores.truncate(c.limit);
-        }
-        return scores;
+                let mut scores: Vec<BuildScore> = best_by_sig.into_values().collect();
+                scores.sort_by_key(|&s| Reverse(s));
+                if c.limit > 0 {
+                    scores.truncate(c.limit);
+                }
+                return scores;
             }
         }
     }
 }
 
-fn gen_random_case(rng: &mut SplitMix64, seed_idx: usize) -> (Vec<ItemSpec>, Vec<CharmSpec>, BuildConstraints, SearchMode) {
+fn gen_random_case(
+    rng: &mut SplitMix64,
+    seed_idx: usize,
+) -> (Vec<ItemSpec>, Vec<CharmSpec>, BuildConstraints, SearchMode) {
     let mut items = Vec::new();
     for &slot in TEST_EQUIP_SLOTS {
         let count = rng.gen_range(1, 3) as usize;
@@ -1504,9 +1533,21 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
     for seed_idx in 0..60 {
         let mut items = Vec::new();
         for &slot in TEST_EQUIP_SLOTS {
-            let count = if slot == "armor" || slot == "helm" { 2 } else { 1 };
+            let count = if slot == "armor" || slot == "helm" {
+                2
+            } else {
+                1
+            };
             for j in 0..count {
-                let mut it = mk_item(&format!("{slot}_{j}"), slot, 0, 0, rng.gen_range(0, 2), 0, 0);
+                let mut it = mk_item(
+                    &format!("{slot}_{j}"),
+                    slot,
+                    0,
+                    0,
+                    rng.gen_range(0, 2),
+                    0,
+                    0,
+                );
                 it.fr = rng.gen_range(20, 60);
                 it.lr = rng.gen_range(20, 60);
                 it.cr = rng.gen_range(30, 95);
@@ -1533,7 +1574,11 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
                 str_bonus: if is_sunder { 10 } else { rng.pick(&[0, 5]) },
                 fr: if is_sunder { 0 } else { rng.gen_range(0, 18) },
                 lr: if is_sunder { 0 } else { rng.gen_range(0, 18) },
-                cr: if is_sunder { -rng.pick(&[30, 40, 70]) } else { rng.gen_range(0, 22) },
+                cr: if is_sunder {
+                    -rng.pick(&[30, 40, 70])
+                } else {
+                    rng.gen_range(0, 22)
+                },
                 pr: if is_sunder { 0 } else { rng.gen_range(0, 18) },
                 fhr: rng.pick(&[0, 5]),
                 ..Default::default()
@@ -1643,7 +1688,11 @@ fn test_cold_sunder_forced_with_min_cr_fallback_and_max_res_optional() {
             .any(|ch| ch.name == "Cold Rupture")
     );
     assert_eq!(res_fallback_pow[0].cr, 5);
-    assert!(res_fallback_pow[0].fr >= 75 && res_fallback_pow[0].lr >= 75 && res_fallback_pow[0].pr >= 75);
+    assert!(
+        res_fallback_pow[0].fr >= 75
+            && res_fallback_pow[0].lr >= 75
+            && res_fallback_pow[0].pr >= 75
+    );
 
     let c_mf = BuildConstraints {
         mode: "mf".to_string(),
@@ -1978,13 +2027,29 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
     let slots = ["helm", "armor", "belt", "gloves", "boots", "amulet"];
     for seed_idx in 0..40 {
         let mut items = Vec::new();
-        let mut w1 = mk_item(&format!("wep_{seed_idx}"), "weapon", 0, 0, rng.pick(&[0, 1]), 10, 0);
+        let mut w1 = mk_item(
+            &format!("wep_{seed_idx}"),
+            "weapon",
+            0,
+            0,
+            rng.pick(&[0, 1]),
+            10,
+            0,
+        );
         w1.wclass = "1hs".to_string();
         w1.wep_phys_2x = 60;
         w1.can_zeal = true;
         w1.ias = rng.pick(&[0, 20]);
         items.push(w1);
-        let mut s1 = mk_item(&format!("shd_{seed_idx}"), "shield", 10, 0, 0, rng.gen_range(15, 35), 0);
+        let mut s1 = mk_item(
+            &format!("shd_{seed_idx}"),
+            "shield",
+            10,
+            0,
+            0,
+            rng.gen_range(15, 35),
+            0,
+        );
         s1.max_fr = rng.pick(&[0, 5]);
         items.push(s1);
 
@@ -2007,8 +2072,24 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
                 items.push(it);
             }
         }
-        items.push(mk_item(&format!("pm_r0_{seed_idx}"), "ring", 0, 0, 0, 15, 0));
-        items.push(mk_item(&format!("pm_r1_{seed_idx}"), "ring", 10, 0, 1, 10, 0));
+        items.push(mk_item(
+            &format!("pm_r0_{seed_idx}"),
+            "ring",
+            0,
+            0,
+            0,
+            15,
+            0,
+        ));
+        items.push(mk_item(
+            &format!("pm_r1_{seed_idx}"),
+            "ring",
+            10,
+            0,
+            1,
+            10,
+            0,
+        ));
 
         let include_skill_charm = seed_idx % 2 == 0;
         let charms: Vec<CharmSpec> = (0..5)
@@ -2063,11 +2144,27 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
                 ..Default::default()
             },
             skills: SkillModel::Melee(MeleeSkillModel {
-                aura_hit_dmg: if uses_dps { vec![100.0, 120.0, 140.0] } else { Vec::new() },
-                aura_pulse_dps: if uses_dps { vec![20.0, 25.0, 30.0] } else { Vec::new() },
-                action_ed: if uses_dps { vec![0, 20, 40] } else { Vec::new() },
+                aura_hit_dmg: if uses_dps {
+                    vec![100.0, 120.0, 140.0]
+                } else {
+                    Vec::new()
+                },
+                aura_pulse_dps: if uses_dps {
+                    vec![20.0, 25.0, 30.0]
+                } else {
+                    Vec::new()
+                },
+                action_ed: if uses_dps {
+                    vec![0, 20, 40]
+                } else {
+                    Vec::new()
+                },
                 action_hits: if uses_dps { vec![1, 2, 3] } else { Vec::new() },
-                action_ar_pct: if uses_dps { vec![0, 10, 20] } else { Vec::new() },
+                action_ar_pct: if uses_dps {
+                    vec![0, 10, 20]
+                } else {
+                    Vec::new()
+                },
                 aura_ar_pct: if uses_dps { vec![0, 0, 0] } else { Vec::new() },
                 has_aura: uses_dps,
                 ..Default::default()
@@ -2082,7 +2179,11 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
             .collect();
         let full_parity = uses_dps || mode == SearchMode::Leveling || !include_skill_charm;
         if full_parity {
-            let top3 = |v: &[BuildScore]| v.iter().map(|s| (s.primary, s.secondary, s.tertiary)).collect::<Vec<_>>();
+            let top3 = |v: &[BuildScore]| {
+                v.iter()
+                    .map(|s| (s.primary, s.secondary, s.tertiary))
+                    .collect::<Vec<_>>()
+            };
             if top3(&actual) != top3(&expected) {
                 mismatches.push(format!("seed={seed_idx} ({mode_str}/{offense_str}): actual={actual:?} expected={expected:?}"));
             }
@@ -2133,7 +2234,8 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
                 it.req_str = rng.pick(&[0, 45, 75]);
                 it.req_dex = rng.pick(&[0, 20]);
                 it.defense = rng.gen_range(5, 80);
-                if matches!(slot, "gloves" | "belt" | "helm") && j == 0 && rng.gen_range(0, 2) == 0 {
+                if matches!(slot, "gloves" | "belt" | "helm") && j == 0 && rng.gen_range(0, 2) == 0
+                {
                     it.set_group = 1;
                     it.set_item_id = match slot {
                         "gloves" => 101,
@@ -2151,7 +2253,15 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
                 items.push(it);
             }
         }
-        items.push(mk_item(&format!("w2h_{seed_idx}"), "weapon2h", 0, 0, 1, 10, 0));
+        items.push(mk_item(
+            &format!("w2h_{seed_idx}"),
+            "weapon2h",
+            0,
+            0,
+            1,
+            10,
+            0,
+        ));
         items.push(mk_item(&format!("r0_{seed_idx}"), "ring", 10, 0, 0, 15, 0));
         let mut r1 = mk_item(&format!("r1_{seed_idx}"), "ring", 0, 0, 1, 10, 0);
         if rng.gen_range(0, 2) == 0 {
@@ -2394,7 +2504,9 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     anon_bonus.ias = 20;
     anon_a.set_bonuses = vec![(2, anon_bonus.clone())];
     anon_b.set_bonuses = vec![(2, anon_bonus)];
-    let norm = normalize_set_items(&[anon_a, anon_b, anon_shield], true, false, false, |_| false);
+    let norm = normalize_set_items(&[anon_a, anon_b, anon_shield], true, false, false, |_| {
+        false
+    });
     assert_eq!(norm.len(), 3);
     assert_eq!(norm[0].set_item_id, -1);
     assert_eq!(norm[1].set_item_id, -2);
@@ -2438,12 +2550,7 @@ fn test_power_mode_pruning_respects_primary_skill_bonus() {
         },
         ..Default::default()
     };
-    let res = optimize_builds_core(
-        &[w_fast, w_str, helm_incumbent, helm_high],
-        &[],
-        &c,
-    )
-    .unwrap();
+    let res = optimize_builds_core(&[w_fast, w_str, helm_incumbent, helm_high], &[], &c).unwrap();
     assert_eq!(res.len(), 1);
     assert_eq!(res[0].items[2].name, "High Primary Helm");
     assert_eq!(res[0].skills + res[0].primary_skill_bonus, 6);
@@ -2529,7 +2636,10 @@ fn test_non_caster_offense_zeroes_fcr_weight_against_manald_heal() {
     )
     .unwrap();
     assert_eq!(res.len(), 1);
-    let ring_names: Vec<&str> = res[0].items[8..10].iter().map(|i| i.name.as_str()).collect();
+    let ring_names: Vec<&str> = res[0].items[8..10]
+        .iter()
+        .map(|i| i.name.as_str())
+        .collect();
     assert!(ring_names.contains(&"Beast Gyre"));
     assert!(ring_names.contains(&"Angelic Halo"));
     assert!(!ring_names.contains(&"Manald Heal"));
@@ -2537,7 +2647,8 @@ fn test_non_caster_offense_zeroes_fcr_weight_against_manald_heal() {
     // 2. When resists are already capped (75/75/75/75), Angelic Halo (+20 Life, 0 FCR)
     //    is treated as stat-equivalent to Manald Heal (+20 Life, +10 FCR) for melee.
     let armor_capped = mk_item("Smoke", "armor", 0, 0, 0, 75, 0);
-    let res_capped = optimize_builds_core(&[armor_capped, angelic_halo, manald_a], &[], &c).unwrap();
+    let res_capped =
+        optimize_builds_core(&[armor_capped, angelic_halo, manald_a], &[], &c).unwrap();
     assert_eq!(res_capped.len(), 1);
 }
 
@@ -2773,16 +2884,21 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
         ..Default::default()
     };
     let rc = ResolvedConstraints::resolve(&c).unwrap();
-    let (bow_dps, _, _, _, bow_zeal) =
-        OffenseProfile::Zeal.compute_dps(bow.hand_weapon(), s, &rc);
+    let (bow_dps, _, _, _, bow_zeal) = OffenseProfile::Zeal.compute_dps(bow.hand_weapon(), s, &rc);
     let (flail_dps, _, _, _, flail_zeal) =
         OffenseProfile::Zeal.compute_dps(fast_1h.hand_weapon(), s, &rc);
     let (thrust_dps, _, _, _, thrust_zeal) =
         OffenseProfile::Zeal.compute_dps(thrust_1h.hand_weapon(), s, &rc);
     assert!(!bow_zeal);
     assert!(flail_zeal && thrust_zeal);
-    assert!(flail_dps > thrust_dps, "1hs F_last=15 must out-DPS 1ht F_last=17");
-    assert!(flail_dps > bow_dps, "1h Zeal must out-DPS bow Attack fallback");
+    assert!(
+        flail_dps > thrust_dps,
+        "1hs F_last=15 must out-DPS 1ht F_last=17"
+    );
+    assert!(
+        flail_dps > bow_dps,
+        "1h Zeal must out-DPS bow Attack fallback"
+    );
 
     // 3. Verify Zeal cycle IAS BP and rollback/last frames (1hs wsm=0 @ 40% IAS -> BP 32%, 6/11f).
     let sword = ItemSpec {
@@ -2985,7 +3101,10 @@ fn sorc_blizzard_caster_dps_cold_pct_fcr_and_brute_force_parity() {
             ..Default::default()
         };
         let d = OffenseProfile::Caster.compute_caster_dps(sf, &c);
-        assert!(d >= prev_dps, "caster DPS must be monotone in FCR: {d} < {prev_dps} at {fcr}");
+        assert!(
+            d >= prev_dps,
+            "caster DPS must be monotone in FCR: {d} < {prev_dps} at {fcr}"
+        );
         prev_dps = d;
     }
 }
@@ -3126,7 +3245,11 @@ fn test_hard_constraint_floors_and_brute_force_parity() {
         min_frw: 60,
         ..base_c
     };
-    assert!(optimize_builds_core(&items, &charms, &c3).unwrap().is_empty());
+    assert!(
+        optimize_builds_core(&items, &charms, &c3)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -3314,7 +3437,8 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
         },
         ..Default::default()
     };
-    let res_jew = optimize_builds_core(&[helm_plain, helm_good, ring_plain_req], &[], &c_jew).unwrap();
+    let res_jew =
+        optimize_builds_core(&[helm_plain, helm_good, ring_plain_req], &[], &c_jew).unwrap();
     assert_eq!(res_jew.len(), 1);
     let names_jew: Vec<&str> = res_jew[0].items.iter().map(|i| i.name.as_str()).collect();
     assert!(names_jew.contains(&"Plain Ring"));
@@ -3394,7 +3518,11 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     };
     let res_caster = optimize_builds_core(&pool, &[], &c_caster).unwrap();
     assert_eq!(res_caster.len(), 1);
-    let names_caster: Vec<&str> = res_caster[0].items.iter().map(|i| i.name.as_str()).collect();
+    let names_caster: Vec<&str> = res_caster[0]
+        .items
+        .iter()
+        .map(|i| i.name.as_str())
+        .collect();
     assert!(names_caster.contains(&"Plain Shield"));
     assert!(names_caster.contains(&"Caster Wand"));
     assert!(!names_caster.contains(&"Big 2H Sword"));
@@ -3454,15 +3582,28 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
         ..test_constraints()
     };
     let rc_power = ResolvedConstraints::resolve(&c_power).unwrap();
-    let pruned_pow = prune_slot_items(vec![base_item.clone(), noisy_power.clone()], false, &rc_power);
+    let pruned_pow = prune_slot_items(
+        vec![base_item.clone(), noisy_power.clone()],
+        false,
+        &rc_power,
+    );
     assert_eq!(pruned_pow.len(), 1);
     assert_eq!(pruned_pow[0].name, "Base Helm");
 
     // Enabling active constraint/filler_dmg/cold_dmg_pct/cm_skills/mana must keep distinct items.
     for mut c_keep in [
-        BuildConstraints { min_mf: 10, ..c_power.clone() },
-        BuildConstraints { min_fhr: 10, ..c_power.clone() },
-        BuildConstraints { require_cbf: true, ..c_power.clone() },
+        BuildConstraints {
+            min_mf: 10,
+            ..c_power.clone()
+        },
+        BuildConstraints {
+            min_fhr: 10,
+            ..c_power.clone()
+        },
+        BuildConstraints {
+            require_cbf: true,
+            ..c_power.clone()
+        },
         BuildConstraints {
             skills: SkillModel::Caster(CasterSkillModel {
                 filler_dmg: vec![50.0; 5],
@@ -3473,7 +3614,11 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     ] {
         c_keep.limit = 1;
         let rc_keep = ResolvedConstraints::resolve(&c_keep).unwrap();
-        let kept = prune_slot_items(vec![base_item.clone(), noisy_power.clone()], false, &rc_keep);
+        let kept = prune_slot_items(
+            vec![base_item.clone(), noisy_power.clone()],
+            false,
+            &rc_keep,
+        );
         assert_eq!(kept.len(), 2);
     }
     let mut cold_helm = base_item.clone();
@@ -3642,7 +3787,12 @@ fn test_smite_pdr_cap_at_50_ties_and_breaks_on_frw() {
     assert_eq!(res[0].pdr_pct, 50);
     assert_eq!(res[0].frw, 20);
     assert_eq!(
-        res[0].items.iter().find(|it| it.slot == "belt").unwrap().name,
+        res[0]
+            .items
+            .iter()
+            .find(|it| it.slot == "belt")
+            .unwrap()
+            .name,
         "Verdungo + FRW"
     );
 
@@ -3681,7 +3831,12 @@ fn test_pct_life_breaks_life_bo_tie_and_is_not_pareto_pruned() {
     assert_eq!(res[0].life_no_bo, 1050);
     assert_eq!(res[0].life_bo, 1050);
     assert_eq!(
-        res[0].items.iter().find(|it| it.slot == "helm").unwrap().name,
+        res[0]
+            .items
+            .iter()
+            .find(|it| it.slot == "helm")
+            .unwrap()
+            .name,
         "Jah Helm"
     );
 }
@@ -3781,7 +3936,13 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
         ..c.clone()
     };
     let res_wep_trash = optimize_builds_core(
-        &[plain_wep.clone(), eth_wep.clone(), itd_wep.clone(), plain_amu.clone(), plain_ring.clone()],
+        &[
+            plain_wep.clone(),
+            eth_wep.clone(),
+            itd_wep.clone(),
+            plain_amu.clone(),
+            plain_ring.clone(),
+        ],
         &charms,
         &c_trash,
     )
@@ -3829,16 +3990,17 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
 
 #[test]
 fn test_ar_charms_brute_force_parity_all_cases() {
-    let assert_bf_parity = |items: &[ItemSpec], charms: &[CharmSpec], c: &BuildConstraints, mode: SearchMode| {
-        let opt = optimize_builds_core(items, charms, c).unwrap();
-        let bf = brute_force_top_scores(items, charms, c, mode);
-        assert!(!opt.is_empty(), "optimize returned no builds");
-        assert!(!bf.is_empty(), "brute force returned no builds");
-        let mut top_sc = validate_and_score_result(&opt[0], c, mode);
-        top_sc.locality = 0;
-        assert_eq!(top_sc, bf[0]);
-        opt
-    };
+    let assert_bf_parity =
+        |items: &[ItemSpec], charms: &[CharmSpec], c: &BuildConstraints, mode: SearchMode| {
+            let opt = optimize_builds_core(items, charms, c).unwrap();
+            let bf = brute_force_top_scores(items, charms, c, mode);
+            assert!(!opt.is_empty(), "optimize returned no builds");
+            assert!(!bf.is_empty(), "brute force returned no builds");
+            let mut top_sc = validate_and_score_result(&opt[0], c, mode);
+            top_sc.locality = 0;
+            assert_eq!(top_sc, bf[0]);
+            opt
+        };
 
     let sword = ItemSpec {
         name: "Test Sword".into(),
@@ -3900,13 +4062,23 @@ fn test_ar_charms_brute_force_parity_all_cases() {
             ..Default::default()
         },
     ];
-    let opt1 = assert_bf_parity(std::slice::from_ref(&sword), &charms_case1, &c_base, SearchMode::Leveling);
+    let opt1 = assert_bf_parity(
+        std::slice::from_ref(&sword),
+        &charms_case1,
+        &c_base,
+        SearchMode::Leveling,
+    );
     assert_eq!(opt1[0].charms[0].name, "Steel GC");
     let c_lres = BuildConstraints {
         mode: "leveling-res".into(),
         ..c_base.clone()
     };
-    let opt1_lres = assert_bf_parity(std::slice::from_ref(&sword), &charms_case1, &c_lres, SearchMode::LevelingRes);
+    let opt1_lres = assert_bf_parity(
+        std::slice::from_ref(&sword),
+        &charms_case1,
+        &c_lres,
+        SearchMode::LevelingRes,
+    );
     assert_eq!(opt1_lres[0].charms[0].name, "Steel GC");
 
     // 2. Uncapped res in SearchMode::Leveling: +AR charm beats +Res charm on primary `dps_bucket`.
@@ -3932,7 +4104,12 @@ fn test_ar_charms_brute_force_parity_all_cases() {
             ..Default::default()
         },
     ];
-    let opt2 = assert_bf_parity(std::slice::from_ref(&sword), &charms_case2, &c_uncapped, SearchMode::Leveling);
+    let opt2 = assert_bf_parity(
+        std::slice::from_ref(&sword),
+        &charms_case2,
+        &c_uncapped,
+        SearchMode::Leveling,
+    );
     assert_eq!(opt2[0].charms[0].name, "Fine SC");
 
     // 3. Hybrid +FHR/+AR Steel LC of Balance beats Balance SC + Vita SC when max_charm_slots=2.
@@ -3962,7 +4139,12 @@ fn test_ar_charms_brute_force_parity_all_cases() {
             ..Default::default()
         },
     ];
-    let opt3 = assert_bf_parity(std::slice::from_ref(&sword), &charms_case3, &c_fhr, SearchMode::Leveling);
+    let opt3 = assert_bf_parity(
+        std::slice::from_ref(&sword),
+        &charms_case3,
+        &c_fhr,
+        SearchMode::Leveling,
+    );
     assert_eq!(opt3[0].charms.len(), 1);
     assert_eq!(opt3[0].charms[0].name, "Steel LC of Balance");
 
@@ -4001,7 +4183,8 @@ fn test_ar_charms_brute_force_parity_all_cases() {
     );
     assert_eq!(opt4_itd[0].charms[0].name, "Vita SC 20");
     // Under default target_type="champion", ITD=1 is disabled so +18 AR advances dps_bucket and Fine SC 18 wins.
-    let opt4_itd_champ = assert_bf_parity(&[sword_itd], &charms_case4, &c_1slot, SearchMode::Leveling);
+    let opt4_itd_champ =
+        assert_bf_parity(&[sword_itd], &charms_case4, &c_1slot, SearchMode::Leveling);
     assert_eq!(opt4_itd_champ[0].charms[0].name, "Fine SC 18");
     // Same-bucket test without ITD: at high AR (ar=1000, target_def=100 -> cth ~ 91%), +18 AR (<0.2% DPS)
     // stays in the same 2% dps_bucket so Vita SC 20 wins.
@@ -4014,7 +4197,12 @@ fn test_ar_charms_brute_force_parity_all_cases() {
         },
         ..c_1slot.clone()
     };
-    let opt4_same = assert_bf_parity(&[sword_high_ar], &charms_case4, &c_high_ar, SearchMode::Leveling);
+    let opt4_same = assert_bf_parity(
+        &[sword_high_ar],
+        &charms_case4,
+        &c_high_ar,
+        SearchMode::Leveling,
+    );
     assert_eq!(opt4_same[0].charms[0].name, "Vita SC 20");
 
     // 5. +Dex charm advances dps_bucket via Dex->AR over +Life filler charms.
@@ -4520,8 +4708,14 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 8. Invalid mode, offense, char_class, or target_type yields an error.
     for bad in [
-        BuildConstraints { mode: "bogus".to_string(), ..c_mf.clone() },
-        BuildConstraints { offense: "smite".to_string(), ..c_mf.clone() },
+        BuildConstraints {
+            mode: "bogus".to_string(),
+            ..c_mf.clone()
+        },
+        BuildConstraints {
+            offense: "smite".to_string(),
+            ..c_mf.clone()
+        },
         BuildConstraints {
             character: CharacterStats {
                 char_class: 99,
@@ -4698,15 +4892,30 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
         &c,
     )
     .unwrap();
-    assert!(res_with_pr[0].items.iter().any(|it| it.name == "Poison Armor"));
+    assert!(
+        res_with_pr[0]
+            .items
+            .iter()
+            .any(|it| it.name == "Poison Armor")
+    );
 
     // With ignore_pr=true, both armors tie on F/L/C res_base (225), so IAS Armor wins on DPS
     // and Vita SC beats Emerald SC instead of wasting charm slots on PR.
     c.ignore_pr = true;
     let res_ignore_pr =
         optimize_builds_core(&[sword, pr_armor, ias_armor], &[pr_sc, life_sc], &c).unwrap();
-    assert!(res_ignore_pr[0].items.iter().any(|it| it.name == "IAS Armor"));
-    assert!(res_ignore_pr[0].charms.iter().any(|ch| ch.name == "Vita SC"));
+    assert!(
+        res_ignore_pr[0]
+            .items
+            .iter()
+            .any(|it| it.name == "IAS Armor")
+    );
+    assert!(
+        res_ignore_pr[0]
+            .charms
+            .iter()
+            .any(|ch| ch.name == "Vita SC")
+    );
 }
 
 #[test]
@@ -4882,7 +5091,12 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         }),
         ..Default::default()
     };
-    let sorc_base = optimize_builds_core(&[mf_wand.clone()], &[skiller_gc.clone(), mf_sc_sorc.clone()], &sorc_c).unwrap();
+    let sorc_base = optimize_builds_core(
+        std::slice::from_ref(&mf_wand),
+        &[skiller_gc.clone(), mf_sc_sorc.clone()],
+        &sorc_c,
+    )
+    .unwrap();
     assert!(sorc_base[0].charms.iter().any(|ch| ch.name == "MF SC"));
     let base_caster_dps = sorc_base[0].dps;
 
@@ -4953,7 +5167,12 @@ fn test_min_block_filters_gear_preserves_block_stats_and_uses_dex_charms() {
     assert_eq!(with_dex.len(), 1);
     assert_eq!(with_dex[0].block_pct, 75);
     assert!(with_dex[0].hs_active);
-    assert!(with_dex[0].items.iter().any(|it| it.name == "Sacred Targe Spirit"));
+    assert!(
+        with_dex[0]
+            .items
+            .iter()
+            .any(|it| it.name == "Sacred Targe Spirit")
+    );
     assert!(with_dex[0].charms.iter().any(|ch| ch.name == "Dex SC"));
 
     // Impossible min_block > 75 yields empty result.
@@ -5015,12 +5234,7 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
         ..Default::default()
     };
 
-    let items = vec![
-        sword.clone(),
-        st.clone(),
-        monarch.clone(),
-        str_ring.clone(),
-    ];
+    let items = vec![sword.clone(), st.clone(), monarch.clone(), str_ring.clone()];
     let res = optimize_builds_core(&items, &[], &c).unwrap();
     assert_eq!(res.len(), 2);
     let best = &res[0];
@@ -5052,9 +5266,11 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
     // but a +10 Str charm rescues the build!
     c.character.respec_stat_budget = 110;
     c.limit = 1;
-    assert!(optimize_builds_core(&[sword.clone(), st.clone(), str_ring.clone()], &[], &c)
-        .unwrap()
-        .is_empty());
+    assert!(
+        optimize_builds_core(&[sword.clone(), st.clone(), str_ring.clone()], &[], &c)
+            .unwrap()
+            .is_empty()
+    );
     let str_charm = CharmSpec {
         name: "Large Charm of Strength".to_string(),
         size: 2,
@@ -5062,9 +5278,12 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
         loc: "inv".to_string(),
         ..Default::default()
     };
-    let rescued =
-        optimize_builds_core(&[sword.clone(), st.clone(), str_ring.clone()], &[str_charm], &c)
-            .unwrap();
+    let rescued = optimize_builds_core(
+        &[sword.clone(), st.clone(), str_ring.clone()],
+        &[str_charm],
+        &c,
+    )
+    .unwrap();
     assert_eq!(rescued.len(), 1);
     assert_eq!(rescued[0].block_pct, 75);
     assert_eq!(rescued[0].alloc_str, 66); // 86 - 10 (ring) - 10 (charm)
@@ -5184,8 +5403,7 @@ fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
     c_pow.max_charm_slots = 3;
     let mut off_gc_life = charms[1].clone();
     off_gc_life.life = 45;
-    let pow_res =
-        optimize_builds_core(&items, &[off_gc_life, charms[0].clone()], &c_pow).unwrap();
+    let pow_res = optimize_builds_core(&items, &[off_gc_life, charms[0].clone()], &c_pow).unwrap();
     assert!(!pow_res.is_empty());
     assert_eq!(pow_res[0].charms.len(), 1);
     assert_eq!(pow_res[0].charms[0].name, "Combat GC");
@@ -5243,7 +5461,15 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
     .into_iter()
     .enumerate()
     {
-        let mut w = mk_item(&format!("Wep{i}"), "weapon", 0, 0, if i == 0 { 2 } else { 0 }, 0, 0);
+        let mut w = mk_item(
+            &format!("Wep{i}"),
+            "weapon",
+            0,
+            0,
+            if i == 0 { 2 } else { 0 },
+            0,
+            0,
+        );
         w.wsm = wsm;
         w.ias = ias;
         w.cb = cb;
@@ -5252,15 +5478,20 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
         items.push(w);
     }
     // Shields (with Smite base dmg & block)
-    for (i, (smite_2x, blk, res, req_str)) in [
-        (92, 60, 45, 86),
-        (92, 52, 35, 142),
-        (56, 55, 20, 115),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (smite_2x, blk, res, req_str)) in
+        [(92, 60, 45, 86), (92, 52, 35, 142), (56, 55, 20, 115)]
+            .into_iter()
+            .enumerate()
     {
-        let mut s = mk_item(&format!("Shield{i}"), "shield", 0, 0, if i == 0 { 2 } else { 1 }, 0, 0);
+        let mut s = mk_item(
+            &format!("Shield{i}"),
+            "shield",
+            0,
+            0,
+            if i == 0 { 2 } else { 1 },
+            0,
+            0,
+        );
         s.flat_phys_2x = smite_2x;
         s.block_pct = blk;
         s.fr = res;
@@ -5279,8 +5510,20 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
             it.fr = 15 + (3 - i) * 5;
             it.lr = 10 + i * 5;
             it.cr = 10 + i * 4;
-            it.cb = if i == 0 { 15 } else if i == 1 { 10 } else { 0 };
-            it.ias = if i == 0 { 20 } else if i == 2 { 10 } else { 0 };
+            it.cb = if i == 0 {
+                15
+            } else if i == 1 {
+                10
+            } else {
+                0
+            };
+            it.ias = if i == 0 {
+                20
+            } else if i == 2 {
+                10
+            } else {
+                0
+            };
             it.str_bonus = i * 5;
             it.life = (3 - i) * 15;
             items.push(it);
@@ -5368,7 +5611,9 @@ fn test_optimize_builds_interruptible_stops_early() {
     c.limit = 1;
 
     let mut items: Vec<ItemSpec> = Vec::new();
-    for slot in ["weapon", "shield", "helm", "armor", "amulet", "belt", "gloves", "boots", "ring"] {
+    for slot in [
+        "weapon", "shield", "helm", "armor", "amulet", "belt", "gloves", "boots", "ring",
+    ] {
         for i in 0..5 {
             let mut it = mk_item(&format!("{slot}{i}"), slot, i * 5, i * 5, 0, 0, 0);
             it.fr = 5 + i * 3;

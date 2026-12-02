@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::eval::{base_res_caps, res_caps};
+use crate::stats::Stats;
 #[cfg(test)]
 use crate::stats::compute_effective_gear_stats;
-use crate::stats::Stats;
 #[cfg(test)]
 use crate::types::ItemSpec;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, ResolvedConstraints, SearchMode};

@@ -1,6 +1,6 @@
 use super::*;
-use crate::dps::{holy_shield_smite_dmg_2x, HandWeapon, OffenseProfile, WeaponClass};
-use crate::stats::{equipped_hand_weapon, Stats};
+use crate::dps::{HandWeapon, OffenseProfile, WeaponClass, holy_shield_smite_dmg_2x};
+use crate::stats::{Stats, equipped_hand_weapon};
 
 #[test]
 fn test_build_constraints_default_matches_expected() {
@@ -15,7 +15,11 @@ fn test_build_constraints_default_matches_expected() {
     assert_eq!(d.character.bo_base_bonus, 4);
     let caster = d.skills.caster().expect("default skills should be Caster");
     assert_eq!(
-        (caster.blizz_base_lvl, caster.blizz_syn_pts, caster.cm_base_lvl),
+        (
+            caster.blizz_base_lvl,
+            caster.blizz_syn_pts,
+            caster.cm_base_lvl
+        ),
         (20, 54, 20)
     );
     assert_eq!(d.limit, 5);
@@ -85,7 +89,10 @@ fn test_char_class_and_offense_profile_parsing_and_scoring() {
     assert!(smite.requires_shield());
     assert!(!OffenseProfile::Melee.requires_shield());
     assert_eq!(OffenseProfile::Caster.score(3, 50, 50), 3);
-    assert_eq!(OffenseProfile::Melee.score(2, 100, 40), 2 * 20 + (80 * 3) / 2);
+    assert_eq!(
+        OffenseProfile::Melee.score(2, 100, 40),
+        2 * 20 + (80 * 3) / 2
+    );
     assert_eq!(OffenseProfile::Zeal.score(2, 18, 40), 2 * 20 + (18 * 3) / 2);
     assert_eq!(smite.score(2, 100, 120), 100 * 4 + 80 * 2 + 20);
 }
@@ -147,11 +154,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
         splash_fire: false,
         splash_fire_2x: 0,
     };
-    let deltas = [
-        (0, 0, 0, 0, 0),
-        (120, 15, 22, 18, 40),
-        (5000, 40, 0, 10, 0),
-    ];
+    let deltas = [(0, 0, 0, 0, 0), (120, 15, 22, 18, 40), (5000, 40, 0, 10, 0)];
 
     let scenarios = [
         // 1. Bow + splash_fire + aura_is_fire + pierce + decrep + ow + poison/venom + cb + static + orb
@@ -407,7 +410,12 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
     let (_, exp_ias, exp_disp, exp_last, exp_zeal) =
         OffenseProfile::Zeal.attack_rate_and_frames(sword, itd_stats.ias, 3, 0);
     assert_eq!(
-        (itd.ias_bp, itd.display_frames, itd.last_frames, itd.used_zeal),
+        (
+            itd.ias_bp,
+            itd.display_frames,
+            itd.last_frames,
+            itd.used_zeal
+        ),
         (exp_ias, exp_disp, exp_last, exp_zeal)
     );
     assert!(itd.used_zeal);
@@ -508,21 +516,27 @@ fn test_stats_combine_and_itemspec_roundtrip() {
     assert!(added.dominates(b));
     assert!(a.dominates(a));
     assert!(!a.dominates(b));
-    assert!(!Stats {
-        all_skills: added.all_skills - 1,
-        ..added
-    }
-    .dominates(added));
-    assert!(!Stats {
-        ctc_venom_dps_2x: added.ctc_venom_dps_2x - 1,
-        ..added
-    }
-    .dominates(added));
-    assert!(!Stats {
-        belt_slots: added.belt_slots - 1,
-        ..added
-    }
-    .dominates(added));
+    assert!(
+        !Stats {
+            all_skills: added.all_skills - 1,
+            ..added
+        }
+        .dominates(added)
+    );
+    assert!(
+        !Stats {
+            ctc_venom_dps_2x: added.ctc_venom_dps_2x - 1,
+            ..added
+        }
+        .dominates(added)
+    );
+    assert!(
+        !Stats {
+            belt_slots: added.belt_slots - 1,
+            ..added
+        }
+        .dominates(added)
+    );
 
     // ItemSpec::from_stats -> ItemSpec::stats round-trips all stats and sets reqs/defaults.
     let item = ItemSpec::from_stats(

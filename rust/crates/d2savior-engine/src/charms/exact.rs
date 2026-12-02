@@ -638,8 +638,7 @@ impl<'a> CharmSolver<'a> {
             leaf_res[2].saturating_sub(mins[2]).min(-self.sum_neg[2]),
             leaf_res[3].saturating_sub(mins[3]).min(-self.sum_neg[3]),
         ];
-        let uses_room_in_cache =
-            is_res_mode(self.c.mode) || self.c.mode == SearchMode::Leveling;
+        let uses_room_in_cache = is_res_mode(self.c.mode) || self.c.mode == SearchMode::Leveling;
         let room = if is_res_mode(self.c.mode) {
             let opt_caps = res_opt_caps(caps, self.c.mode, &self.c);
             [
@@ -724,11 +723,9 @@ impl<'a> CharmSolver<'a> {
                 eval_sorted_ub(&self.non_dps.order_skills, 0, slot_budget)
             }
             SearchMode::Mf => eval_sorted_ub(&self.non_dps.order_mf, 0, slot_budget),
-            SearchMode::MaxRes | SearchMode::LevelingRes => {
-                (0..self.res_main_axes())
-                    .map(|r| room[r].max(0).min(self.ub.res[r]))
-                    .sum()
-            }
+            SearchMode::MaxRes | SearchMode::LevelingRes => (0..self.res_main_axes())
+                .map(|r| room[r].max(0).min(self.ub.res[r]))
+                .sum(),
         };
         if ub_main < min_main_needed {
             record_failed_floor(&mut self.failed_floor);

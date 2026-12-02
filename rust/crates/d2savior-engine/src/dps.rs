@@ -242,10 +242,8 @@ impl OffenseProfile {
         }
         let cold_mult = 1.0 + s.cold_dmg_pct.max(0) as f64 / 100.0;
         let eff_blizz = (s.all_skills + s.class_skills + s.blizz_skills).max(0) as usize;
-        let blizz_per_cast = caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)]
-            * cold_mult
-            * 3.0
-            * targets;
+        let blizz_per_cast =
+            caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)] * cold_mult * 3.0 * targets;
 
         let (cast_f, action_f) = Self::sorc_cast_and_action_frames(s.fcr);
         let cd_ready = action_f + 45;
@@ -264,7 +262,8 @@ impl OffenseProfile {
         // vs over-cast (k_over fillers, cycle = (1 + k_over) * cast_f). Strictly monotone in FCR.
         let rem = (cd_ready - cast_f).max(0);
         let k_idle = rem / cast_f;
-        let dps_idle = (blizz_per_cast + k_idle as f64 * filler_per_cast) * (25.0 / cd_ready as f64);
+        let dps_idle =
+            (blizz_per_cast + k_idle as f64 * filler_per_cast) * (25.0 / cd_ready as f64);
 
         let k_over = (rem + cast_f - 1) / cast_f;
         let cycle_over = (1 + k_over) * cast_f;
@@ -423,7 +422,13 @@ impl OffenseProfile {
         c: &ResolvedConstraints<'_>,
     ) -> (f64, i32, i32, i32, bool) {
         let d = self.compute_dps_detailed(hand, s, c);
-        (d.eff_dps, d.ias_bp, d.display_frames, d.last_frames, d.used_zeal)
+        (
+            d.eff_dps,
+            d.ias_bp,
+            d.display_frames,
+            d.last_frames,
+            d.used_zeal,
+        )
     }
 
     pub(crate) fn compute_eff_dps(
@@ -456,8 +461,10 @@ impl OffenseProfile {
         let aura_is_fire = !is_smite && melee.is_some_and(|m| m.aura_is_fire);
         let holy_shield_base_lvl = c.skills.holy_shield_base_lvl();
 
-        let eff_action = (leaf.all_skills + leaf.class_skills + leaf.action_skill_bonus).max(0) as usize;
-        let eff_aura = (leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus).max(0) as usize;
+        let eff_action =
+            (leaf.all_skills + leaf.class_skills + leaf.action_skill_bonus).max(0) as usize;
+        let eff_aura =
+            (leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus).max(0) as usize;
 
         let hits = if action_hits.is_empty() {
             1
@@ -500,8 +507,7 @@ impl OffenseProfile {
             (1.0 / 3.0, 1.0 / 3.0)
         };
         let base_ed_int = action_ed + aura_ed + leaf.off_ed;
-        let ed_du =
-            leaf.ed_demon.max(0) as f64 * demon_w + leaf.ed_undead.max(0) as f64 * undead_w;
+        let ed_du = leaf.ed_demon.max(0) as f64 * demon_w + leaf.ed_undead.max(0) as f64 * undead_w;
         let eff_ed = (stat_ed + base_ed_int).max(0) as f64 + ed_du;
 
         let crit_mult = if is_smite {
@@ -575,8 +581,9 @@ impl OffenseProfile {
             (TargetType::Trash, true) | (_, false) => 0.125,
             (_, true) => 0.0625,
         };
-        let d_cb_hit =
-            (leaf.cb.clamp(0, 100) as f64 / 100.0) * cb_frac * (0.5 * c.target.target_hp.max(0) as f64);
+        let d_cb_hit = (leaf.cb.clamp(0, 100) as f64 / 100.0)
+            * cb_frac
+            * (0.5 * c.target.target_hp.max(0) as f64);
 
         let p_ow = leaf.ow.clamp(0, 100) as f64 / 100.0;
         let ow_target_mult = if matches!(target_type, TargetType::Trash) {
@@ -638,11 +645,9 @@ impl OffenseProfile {
         };
 
         let hs_dmg_2x = if is_smite && holy_shield_base_lvl > 0 {
-            let hs_slvl = (holy_shield_base_lvl
-                + leaf.all_skills
-                + leaf.class_skills
-                + leaf.def_skill)
-                .max(1);
+            let hs_slvl =
+                (holy_shield_base_lvl + leaf.all_skills + leaf.class_skills + leaf.def_skill)
+                    .max(1);
             holy_shield_smite_dmg_2x(hs_slvl)
         } else {
             0
@@ -690,7 +695,11 @@ impl OffenseProfile {
             flat_fire_2x_0: if is_smite { 0 } else { leaf.flat_fire_2x },
             flat_elem_2x_0: if is_smite { 0 } else { leaf.flat_elem_2x },
             psn_2x_0: if is_smite { 0 } else { leaf.psn_dps_2x },
-            ctc_venom_2x: if is_smite { 0 } else { leaf.ctc_venom_dps_2x.max(0) },
+            ctc_venom_2x: if is_smite {
+                0
+            } else {
+                leaf.ctc_venom_dps_2x.max(0)
+            },
             base_direct_non_phys,
             base_auto_hit,
             base_aura_pulse_dps: d_aura_pulse * targets,
@@ -901,8 +910,7 @@ impl FastLeafDps {
     ) -> EvalCore {
         if self.is_smite {
             let phys_avg = self.phys_2x_0.max(0) as f64 / 2.0;
-            let direct_hit =
-                phys_avg * self.phys_scale * c.decrep_mult + self.base_direct_non_phys;
+            let direct_hit = phys_avg * self.phys_scale * c.decrep_mult + self.base_direct_non_phys;
             let eff_dps = direct_hit * self.eff_rate + c.d_ow_dps;
             return EvalCore {
                 cth: 1.0,

@@ -656,9 +656,13 @@ fn test_leveling_res_caps_at_75_and_paladin_never_forces_sunder() {
     };
     for mode in [SearchMode::LevelingRes, SearchMode::Leveling] {
         let mut s = new_solver(&pal_pool, &c_passive_fr, mode);
-        let pick_75 = s.solve(&[], leaf_75_fr, (0, 0)).expect("should pick Ruby SC below 85 FR");
+        let pick_75 = s
+            .solve(&[], leaf_75_fr, (0, 0))
+            .expect("should pick Ruby SC below 85 FR");
         assert_eq!(pick_75[0].name, "Ruby SC");
-        let pick_85 = s.solve(&[], leaf_85_fr, (0, 0)).expect("should pick Vita SC at 85 FR");
+        let pick_85 = s
+            .solve(&[], leaf_85_fr, (0, 0))
+            .expect("should pick Vita SC at 85 FR");
         assert_eq!(pick_85[0].name, "Vita SC");
     }
 }
@@ -799,9 +803,11 @@ fn test_sunder_forwards_min_main_needed_and_non_res_cache_tailors_filler() {
         ..Default::default()
     };
     let mut single_solver = new_solver(&single_pool, &c_single, SearchMode::Mf);
-    assert!(single_solver
-        .solve_with_min_main(leaf_ok, (0, 0), 13)
-        .is_none());
+    assert!(
+        single_solver
+            .solve_with_min_main(leaf_ok, (0, 0), 13)
+            .is_none()
+    );
     let hit_exact = single_solver
         .solve_with_min_main(leaf_ok, (0, 0), 12)
         .expect("5 (sunder) + 7 (SC) = 12 meets min_main_needed=12");
@@ -837,9 +843,11 @@ fn test_sunder_forwards_min_main_needed_and_non_res_cache_tailors_filler() {
     ];
     let multi_pool: Vec<&CharmSpec> = multi_pool_charms.iter().collect();
     let mut multi_solver = new_solver(&multi_pool, &c_single, SearchMode::Mf);
-    assert!(multi_solver
-        .solve_with_min_main(leaf_ok, (0, 0), 13)
-        .is_none());
+    assert!(
+        multi_solver
+            .solve_with_min_main(leaf_ok, (0, 0), 13)
+            .is_none()
+    );
     let multi_hit = multi_solver
         .solve_with_min_main(leaf_ok, (0, 0), 12)
         .expect("should allow tied main score when CR tiebreaker wins");
@@ -891,7 +899,9 @@ fn test_sunder_forwards_min_main_needed_and_non_res_cache_tailors_filler() {
         pr: 75,
         ..Default::default()
     };
-    let chosen_a = mf_solver.solve_with_min_main(leaf_pr_capped, (0, 0), 0).unwrap();
+    let chosen_a = mf_solver
+        .solve_with_min_main(leaf_pr_capped, (0, 0), 0)
+        .unwrap();
     assert!(chosen_a.iter().any(|ch| ch.name == "Vita SC"));
 
     let leaf_pr_low = Stats {
@@ -901,7 +911,9 @@ fn test_sunder_forwards_min_main_needed_and_non_res_cache_tailors_filler() {
         pr: 65,
         ..Default::default()
     };
-    let chosen_b = mf_solver.solve_with_min_main(leaf_pr_low, (0, 0), 0).unwrap();
+    let chosen_b = mf_solver
+        .solve_with_min_main(leaf_pr_low, (0, 0), 0)
+        .unwrap();
     assert!(chosen_b.iter().any(|ch| ch.name == "Emerald SC"));
 }
 
@@ -983,7 +995,11 @@ fn test_pure_axis_dp_completes_multi_stat_deficits_and_prunes_joint_slot_exhaust
     c_tight.max_charm_slots = 4;
     let mut solver_tight = new_solver(&pool, &c_tight, SearchMode::Power);
     assert!(solver_tight.non_dps.groups.is_empty());
-    assert!(solver_tight.solve_with_min_main(leaf, (100, 0), 0).is_none());
+    assert!(
+        solver_tight
+            .solve_with_min_main(leaf, (100, 0), 0)
+            .is_none()
+    );
 }
 
 #[test]
@@ -1050,7 +1066,9 @@ fn test_mixed_hybrid_and_pure_charms_requires_hybrid_to_fit_slots() {
         ..Default::default()
     };
     let mut solver_tight = new_solver(&pool, &c_tight, SearchMode::Power);
-    let chosen_tight = solver_tight.solve_with_min_main(leaf_tight, (0, 0), 0).unwrap();
+    let chosen_tight = solver_tight
+        .solve_with_min_main(leaf_tight, (0, 0), 0)
+        .unwrap();
     assert!(chosen_tight.iter().any(|ch| ch.name == "Hybrid FR/LR SC"));
     assert!(chosen_tight.iter().any(|ch| ch.name == "Balance SC"));
     assert_eq!(chosen_tight.iter().map(|ch| ch.size).sum::<i32>(), 3);
@@ -1065,8 +1083,13 @@ fn test_mixed_hybrid_and_pure_charms_requires_hybrid_to_fit_slots() {
         ..Default::default()
     };
     let mut solver_skill = new_solver(&pool, &c_skill, SearchMode::Power);
-    let chosen_skill = solver_skill.solve_with_min_main(leaf_skill, (0, 0), 0).unwrap();
-    assert_eq!(chosen_skill.iter().map(|ch| ch.skills_total()).sum::<i32>(), 1);
+    let chosen_skill = solver_skill
+        .solve_with_min_main(leaf_skill, (0, 0), 0)
+        .unwrap();
+    assert_eq!(
+        chosen_skill.iter().map(|ch| ch.skills_total()).sum::<i32>(),
+        1
+    );
     assert!(chosen_skill.iter().any(|ch| ch.name == "Cold Skiller GC"));
     assert!(chosen_skill.iter().any(|ch| ch.name == "Hybrid FR/LR SC"));
     assert!(chosen_skill.iter().any(|ch| ch.name == "Balance SC"));
@@ -1148,8 +1171,14 @@ fn test_multi_sunder_and_res_modes_keep_res_charms_in_dfs_and_respect_active_axe
         cr: 110,
         ..Default::default()
     };
-    let chosen_4 = sunder_solver.solve_with_min_main(leaf_need_4, (0, 0), 0).unwrap();
-    assert!(chosen_4.iter().any(|ch| ch.name == "Cold Rupture -75 (2x1)"));
+    let chosen_4 = sunder_solver
+        .solve_with_min_main(leaf_need_4, (0, 0), 0)
+        .unwrap();
+    assert!(
+        chosen_4
+            .iter()
+            .any(|ch| ch.name == "Cold Rupture -75 (2x1)")
+    );
     assert_eq!(chosen_4.iter().map(|ch| ch.size).sum::<i32>(), 6);
 
     // Leaf CR=115: -70 (3x1, budget=3) needs 30 CR -> fits in 3 slots with top 3 life SCs.
@@ -1159,10 +1188,20 @@ fn test_multi_sunder_and_res_modes_keep_res_charms_in_dfs_and_respect_active_axe
         cr: 115,
         ..Default::default()
     };
-    let chosen_3 = sunder_solver.solve_with_min_main(leaf_need_3, (0, 0), 0).unwrap();
-    assert!(chosen_3.iter().any(|ch| ch.name == "Cold Rupture -70 (3x1)"));
+    let chosen_3 = sunder_solver
+        .solve_with_min_main(leaf_need_3, (0, 0), 0)
+        .unwrap();
+    assert!(
+        chosen_3
+            .iter()
+            .any(|ch| ch.name == "Cold Rupture -70 (3x1)")
+    );
     assert_eq!(
-        chosen_3.iter().filter(|ch| !ch.cold_sunder).map(|ch| ch.life).sum::<i32>(),
+        chosen_3
+            .iter()
+            .filter(|ch| !ch.cold_sunder)
+            .map(|ch| ch.life)
+            .sum::<i32>(),
         45
     );
 
@@ -1241,7 +1280,11 @@ fn test_multi_sunder_and_res_modes_keep_res_charms_in_dfs_and_respect_active_axe
         assert!(chosen.iter().any(|ch| ch.name == "Balance SC"));
         assert!(chosen.iter().any(|ch| ch.name == "FRW SC"));
         assert!(chosen.iter().any(|ch| ch.name == "MF SC"));
-        assert!(chosen.iter().any(|ch| ch.name == "Ruby SC" || ch.name == "Sapphire SC"));
+        assert!(
+            chosen
+                .iter()
+                .any(|ch| ch.name == "Ruby SC" || ch.name == "Sapphire SC")
+        );
     }
 
     // Part B2: PureAxisDp breaks equal-gain ties on `skills_total()` before life in MaxRes / LevelingRes.
@@ -1326,10 +1369,9 @@ fn test_multi_sunder_and_res_modes_keep_res_charms_in_dfs_and_respect_active_axe
 
 #[test]
 fn test_ub_main_counts_action_and_aura_skills_total() {
-    for (name, action_skills, aura_skills) in [
-        ("Paladin Combat GC", 1, 0),
-        ("Offensive Aura GC", 0, 1),
-    ] {
+    for (name, action_skills, aura_skills) in
+        [("Paladin Combat GC", 1, 0), ("Offensive Aura GC", 0, 1)]
+    {
         let charms = [
             CharmSpec {
                 name: "Ruby SC".to_string(),
@@ -1391,10 +1433,7 @@ fn test_ub_main_counts_action_and_aura_skills_total() {
         assert!(fresh_solver.solve_with_min_main(leaf, (0, 0), 2).is_none());
         let picked_min1 = fresh_solver.solve_with_min_main(leaf, (0, 0), 1).unwrap();
         assert_eq!(
-            picked_min1
-                .iter()
-                .map(|ch| ch.skills_total())
-                .sum::<i32>(),
+            picked_min1.iter().map(|ch| ch.skills_total()).sum::<i32>(),
             1
         );
         assert!(picked_min1.iter().any(|ch| ch.name == name));
@@ -1847,7 +1886,8 @@ fn test_caster_and_smite_do_not_pick_ar_dex_filler_charms() {
                 .expect("feasible charm loadout");
             let has_steel_dex = picked.iter().any(|ch| ch.name == steel_dex.name);
             assert_eq!(
-                has_steel_dex, expect_steel_dex,
+                has_steel_dex,
+                expect_steel_dex,
                 "profile={profile}, mode={mode}: picked={:?}",
                 picked.iter().map(|ch| &ch.name).collect::<Vec<_>>()
             );
