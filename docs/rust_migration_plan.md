@@ -184,7 +184,7 @@ Strictly linear dependency chain—port one stage per commit.
 - [x] **5.1 (L12)** `d2savior/optimizer/socket_candidates.py` (475 LOC) → `opt::socket_candidates`
 - [x] **5.2 (L13)** `d2savior/optimizer/socket_variants.py` (706 LOC) → `opt::socket_variants`
 - [x] **5.3 (L14)** `d2savior/optimizer/socket_report.py` (252 LOC) → `opt::socket_report`
-- [ ] **5.4 (L15)** `d2savior/optimizer/socket_eval.py` (309 LOC) → `opt::socket_eval` + port `tests/test_optimize_socket.py`
+- [x] **5.4 (L15)** `d2savior/optimizer/socket_eval.py` (309 LOC) → `opt::socket_eval` + port `tests/test_optimize_socket.py`
 - [ ] **5.5 (L16–18)** `d2savior/optimizer/__init__.py` (164 LOC) + `d2savior/cli_optimize.py` (643 LOC) → wire `optimize` subcommand into `d2savior-cli`
 - [ ] **5.6 (Review Gate)** Clean subagent idiomatic-Rust review of Phase 5 modules; address findings before Phase 6.
 
