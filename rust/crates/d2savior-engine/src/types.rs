@@ -151,6 +151,7 @@ pub(crate) enum SearchMode {
     Power,
     Mf,
     MaxRes,
+    Speed,
     Leveling,
     LevelingRes,
 }
@@ -161,10 +162,11 @@ impl SearchMode {
             "power" => Ok(Self::Power),
             "mf" => Ok(Self::Mf),
             "max-res" => Ok(Self::MaxRes),
+            "speed" => Ok(Self::Speed),
             "leveling" => Ok(Self::Leveling),
             "leveling-res" => Ok(Self::LevelingRes),
             other => Err(format!(
-                "invalid mode '{other}'; expected 'power', 'mf', 'max-res', 'leveling', or 'leveling-res'"
+                "invalid mode '{other}'; expected 'power', 'mf', 'max-res', 'speed', 'leveling', or 'leveling-res'"
             )),
         }
     }

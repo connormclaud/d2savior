@@ -5744,3 +5744,245 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     // Defense reflects Holy Shield (+55% at slvl 1 + 2 skills = +85% -> 100 + 85 - 90 = 95%)
     assert!(opt[0].defense < opt[0].gear_defense + 200 / 4);
 }
+
+#[test]
+fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force() {
+    let mut c = BuildConstraints {
+        mode: "speed".to_string(),
+        offense: "caster".to_string(),
+        min_fcr: 105,
+        min_fhr: 60,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 0,
+        ignore_pr: true,
+        max_charm_slots: 5,
+        limit: 5,
+        character: CharacterStats {
+            char_class: 1, // Sorceress
+            char_level: 90,
+            base_life: 900,
+            base_mana: 400,
+            base_str: 156,
+            base_dex: 50,
+            base_hell_res: -70,
+            bo_base_bonus: 4,
+            use_bo: true,
+            ..CharacterStats::default()
+        },
+        ..BuildConstraints::default()
+    };
+
+    let items = vec![
+        ItemSpec {
+            name: "Wizspike".into(),
+            slot: "weapon".into(),
+            fcr: 50,
+            fr: 75,
+            lr: 75,
+            cr: 75,
+            pr: 75,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Hoto".into(),
+            slot: "weapon".into(),
+            all_skills: 3,
+            fcr: 40,
+            fr: 40,
+            lr: 40,
+            cr: 40,
+            pr: 40,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Spirit Monarch".into(),
+            slot: "shield".into(),
+            all_skills: 2,
+            fcr: 35,
+            fhr: 55,
+            lr: 35,
+            cr: 35,
+            pr: 35,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Griffons".into(),
+            slot: "helm".into(),
+            all_skills: 1,
+            fcr: 25,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Shako".into(),
+            slot: "helm".into(),
+            all_skills: 2,
+            life: 135,
+            pdr_pct: 10,
+            mf: 50,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Vipermagi".into(),
+            slot: "armor".into(),
+            all_skills: 1,
+            fcr: 30,
+            fr: 35,
+            lr: 35,
+            cr: 35,
+            pr: 35,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Enigma".into(),
+            slot: "armor".into(),
+            all_skills: 2,
+            frw: 45,
+            pdr_pct: 8,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Magefist".into(),
+            slot: "gloves".into(),
+            fcr: 20,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Arachnid Mesh".into(),
+            slot: "belt".into(),
+            all_skills: 1,
+            fcr: 20,
+            belt_slots: 16,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Caster Ammy".into(),
+            slot: "amulet".into(),
+            all_skills: 2,
+            fcr: 10,
+            fr: 20,
+            lr: 20,
+            cr: 20,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Cats Eye".into(),
+            slot: "amulet".into(),
+            frw: 30,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "FCR Ring A".into(),
+            slot: "ring".into(),
+            fcr: 10,
+            fr: 20,
+            lr: 20,
+            cr: 20,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "FCR Ring B".into(),
+            slot: "ring".into(),
+            fcr: 10,
+            fr: 20,
+            lr: 20,
+            cr: 20,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Aldurs Boots".into(),
+            slot: "boots".into(),
+            frw: 40,
+            fr: 50,
+            life: 50,
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "War Travs".into(),
+            slot: "boots".into(),
+            frw: 25,
+            mf: 50,
+            ..Default::default()
+        },
+    ];
+    let charms = vec![
+        CharmSpec {
+            name: "Cold Rupture".into(),
+            size: 3,
+            cr: -75,
+            cold_sunder: true,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "FHR SC".into(),
+            size: 1,
+            fhr: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Inertia SC A".into(),
+            size: 1,
+            frw: 3,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Inertia SC B".into(),
+            size: 1,
+            frw: 3,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "AllRes SC".into(),
+            size: 1,
+            fr: 5,
+            lr: 5,
+            cr: 5,
+            pr: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Vita SC".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+    ];
+
+    // 1. 200% FCR is reachable (Wizspike 50 + Spirit 35 + Griffons 25 + Vipermagi 30 + Magefist 20 + Arach 20 + Ammy 10 + 2x FCR Ring 20 = 210,
+    //    or Cats Eye + Wizspike 50 + Spirit 35 + Griffons 25 + Viper 30 + Magefist 20 + Arach 20 + 2x Ring 20 = 200 FCR + 30 FRW!).
+    let opt = optimize_builds_core(&items, &charms, &c).expect("search ok");
+    let bf_scores = brute_force_top_scores(&items, &charms, &c, SearchMode::Speed);
+    assert!(!opt.is_empty());
+    assert_eq!(opt.len(), bf_scores.len().min(c.limit));
+    let rc = ResolvedConstraints::resolve(&c).expect("valid");
+    for (o, &bf_sc) in opt.iter().zip(bf_scores.iter()) {
+        assert_eq!(
+            score_of_result_core(o, &rc).expect("score ok"),
+            bf_sc.without_locality_tuple()
+        );
+    }
+    assert_eq!(opt[0].fcr_bp, 200);
+    // Cats Eye (30) + Aldurs (40) + 2x Inertia SC (6) = 76 FRW!
+    assert_eq!(opt[0].frw, 76);
+    assert!(!opt[0].charms.iter().any(|ch| ch.cold_sunder));
+
+    // 2. Without Wizspike/Griffons, gracefully falls back to 105% FCR and maximizes FRW (Enigma 45 + Cats Eye 30 + Aldurs 40 + 6 = 121 FRW).
+    let items_105: Vec<ItemSpec> = items
+        .into_iter()
+        .filter(|it| it.name != "Wizspike" && it.name != "Griffons")
+        .collect();
+    c.min_fr = 20;
+    c.min_lr = 20;
+    c.min_cr = 20;
+    let opt_105 = optimize_builds_core(&items_105, &charms, &c).expect("search 105 ok");
+    let bf_105 = brute_force_top_scores(&items_105, &charms, &c, SearchMode::Speed);
+    assert!(!opt_105.is_empty());
+    assert_eq!(opt_105[0].fcr_bp, 105);
+    assert_eq!(opt_105[0].frw, 121);
+    let rc_105 = ResolvedConstraints::resolve(&c).expect("valid");
+    assert_eq!(
+        score_of_result_core(&opt_105[0], &rc_105).expect("score ok"),
+        bf_105[0].without_locality_tuple()
+    );
+}

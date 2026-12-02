@@ -1898,3 +1898,73 @@ fn test_caster_and_smite_do_not_pick_ar_dex_filler_charms() {
         }
     }
 }
+
+#[test]
+fn test_speed_mode_maximizes_frw_and_skips_cold_sunder_and_skillers() {
+    let sunder = CharmSpec {
+        name: "Cold Rupture".to_string(),
+        size: 3,
+        cr: -70,
+        cold_sunder: true,
+        ..Default::default()
+    };
+    let skiller = CharmSpec {
+        name: "Cold Skiller".to_string(),
+        size: 3,
+        skills: 1,
+        ..Default::default()
+    };
+    let frw_sc = CharmSpec {
+        name: "Inertia SC".to_string(),
+        size: 1,
+        frw: 3,
+        ..Default::default()
+    };
+    let frw_gc = CharmSpec {
+        name: "Inertia GC".to_string(),
+        size: 3,
+        frw: 7,
+        ..Default::default()
+    };
+    let res_sc = CharmSpec {
+        name: "Ruby SC".to_string(),
+        size: 1,
+        fr: 11,
+        ..Default::default()
+    };
+    let life_sc = CharmSpec {
+        name: "Vita SC".to_string(),
+        size: 1,
+        life: 20,
+        ..Default::default()
+    };
+    let pool = vec![&sunder, &skiller, &frw_sc, &frw_gc, &res_sc, &life_sc];
+    let c = BuildConstraints {
+        mode: "speed".to_string(),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        max_charm_slots: 5,
+        ..Default::default()
+    };
+    let mut solver = new_solver(&pool, &c, SearchMode::Speed);
+    assert!(!solver.has_cold_sunder());
+    let leaf = Stats {
+        fr: 65,
+        lr: 75,
+        cr: 75,
+        pr: 0,
+        ..Default::default()
+    };
+    let picked = solver
+        .solve(&[], leaf, (0, 0))
+        .expect("feasible speed charm loadout");
+    assert!(!picked.iter().any(|ch| ch.cold_sunder));
+    assert!(!picked.iter().any(|ch| ch.name == "Cold Skiller"));
+    // Needs Ruby SC (1 slot, +11 FR), leaving 4 slots: Inertia GC (3 slots, 7 FRW) + Inertia SC (1 slot, 3 FRW) = 10 FRW.
+    let total_frw: i32 = picked.iter().map(|ch| ch.frw).sum();
+    assert_eq!(total_frw, 10);
+}

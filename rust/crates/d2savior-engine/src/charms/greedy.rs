@@ -323,6 +323,30 @@ pub(super) fn greedy_fill_remaining(
     if mode == SearchMode::Mf {
         pick_ordered(state, mf_indices);
         pick_ordered(state, sk_indices);
+    } else if mode == SearchMode::Speed {
+        let mut frw_indices: Vec<usize> = (0..pool.len())
+            .filter(|&i| state.can_pick(i) && pool[i].frw > 0)
+            .collect();
+        frw_indices.sort_by(|&a, &b| {
+            let ca = pool[a];
+            let cb = pool[b];
+            let eff = (cb.frw * ca.size.max(1)).cmp(&(ca.frw * cb.size.max(1)));
+            eff.then_with(|| {
+                (
+                    cb.frw,
+                    charm_eff_life(cb, class),
+                    cb.all_skills,
+                    cb.fr + cb.lr + cb.cr,
+                )
+                    .cmp(&(
+                        ca.frw,
+                        charm_eff_life(ca, class),
+                        ca.all_skills,
+                        ca.fr + ca.lr + ca.cr,
+                    ))
+            })
+        });
+        pick_ordered(state, frw_indices);
     } else {
         pick_ordered(state, sk_indices);
     }
@@ -452,6 +476,7 @@ fn greedy_charms_pass_indices(
 
     let (mf_w, sk_w) = match mode {
         SearchMode::Mf => (0.05, 0.02),
+        SearchMode::Speed => (0.0, 0.0),
         _ => (0.0, 0.2),
     };
     let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.min_pr];

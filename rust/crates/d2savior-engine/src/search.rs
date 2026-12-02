@@ -293,6 +293,15 @@ fn item_sort_key(
             raw_def,
             locality,
         ),
+        SearchMode::Speed => (
+            eff_fcr,
+            s.frw,
+            s.fhr,
+            s.pdr_pct,
+            s.res_sum(),
+            raw_def,
+            locality,
+        ),
         SearchMode::Leveling => (
             offense.score_stats(*s),
             s.res_sum(),
@@ -1243,7 +1252,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
 
             let min_main_needed = self.top_results.kth_cutoff().map_or(0, |cut| {
-                mode.min_charm_main_needed(leaf, self.ch, cut.primary, &self.c)
+                mode.min_charm_main_needed(leaf, self.ch, cut.primary, cut.secondary, &self.c)
             });
             let is_respec = self.c.character.is_respec();
             let charm_reqs = if is_respec {

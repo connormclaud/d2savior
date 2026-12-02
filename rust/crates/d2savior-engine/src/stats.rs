@@ -235,16 +235,20 @@ impl Stats {
                 self.target_def_pct = 0;
             }
         }
+        if mode == SearchMode::Speed && c.min_dps <= 0 {
+            self.blizz_skills = 0;
+            self.primary_skill = 0;
+        }
         if !(mode == SearchMode::Mf || c.min_mf > 0 || !c.allow_mf) {
             self.mf = 0;
         }
-        if mode != SearchMode::Power {
+        if !matches!(mode, SearchMode::Power | SearchMode::Speed) {
             self.mana = 0;
             self.mana_per_lvl = 0;
             self.ene = 0;
             self.pct_mana = 0;
         }
-        if !(is_leveling || c.min_frw > 0) {
+        if !(is_leveling || mode == SearchMode::Speed || c.min_frw > 0) {
             self.frw = 0;
         }
         if !((is_leveling && offense != OffenseProfile::Caster) || need_melee_dps || c.min_ias > 0)
@@ -261,7 +265,10 @@ impl Stats {
         if !(is_leveling || need_melee_dps || c.require_cbf) {
             self.cbf = 0;
         }
-        if !((mode == SearchMode::Leveling && offense == OffenseProfile::Smite) || c.min_pdr > 0) {
+        if !((mode == SearchMode::Leveling && offense == OffenseProfile::Smite)
+            || mode == SearchMode::Speed
+            || c.min_pdr > 0)
+        {
             self.pdr_pct = 0;
         }
         if c.min_ll <= 0 {

@@ -5,7 +5,7 @@ use crate::types::{
     CharmSpec, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, ResolvedConstraints, SkillModel,
 };
 
-fn bp_tier(val: i32, bps: &[i32]) -> i32 {
+pub(crate) fn bp_tier(val: i32, bps: &[i32]) -> i32 {
     let mut best = 0;
     for &b in bps {
         if val >= b {

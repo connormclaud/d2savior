@@ -1,5 +1,5 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::eval::{EvalSummary, base_res_caps, res_caps};
+use crate::eval::{EvalSummary, base_res_caps, bp_tier, res_caps};
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, ResolvedConstraints, SearchMode};
 
@@ -207,6 +207,21 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
+            SearchMode::Speed => BuildScore {
+                primary: eff_fcr_bp,
+                secondary: sum.frw,
+                tertiary: sum.life_bo,
+                tiebreakers: [
+                    sum.fhr_bp,
+                    sum.pdr_pct,
+                    sum.pr,
+                    sum.mana_bo,
+                    sum.belt_slots,
+                    sum.gear_defense,
+                    0,
+                ],
+                locality: 0,
+            },
             SearchMode::Leveling => BuildScore {
                 primary: off,
                 secondary: res_base,
@@ -300,6 +315,14 @@ impl SearchMode {
                 capped_res_sum(ub_ch.fr, ub_ch.lr, ub_ch.cr, ub_ch.pr, caps),
                 ub_ch.primary_power_skills_for(offense, has_aura),
             ),
+            SearchMode::Speed => {
+                let fcr_bp_ub = if offense.uses_fcr() {
+                    bp_tier(ub_ch.fcr, c.class.fcr_bps())
+                } else {
+                    0
+                };
+                BuildScore::ub_prefix2(fcr_bp_ub, ub_ch.frw)
+            }
             SearchMode::Leveling => {
                 let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
                 BuildScore::ub_prefix4(off_ub, res_base, cbf_ub, life_ub)
@@ -311,12 +334,13 @@ impl SearchMode {
         }
     }
 
-    /// Lower bound on the charm solver's primary-axis contribution needed to reach `cut_primary`.
+    /// Lower bound on the charm solver's primary-axis contribution needed to reach `(cut_primary, cut_secondary)`.
     pub(crate) fn min_charm_main_needed(
         self,
         leaf: Stats,
         ch: Stats,
         cut_primary: i32,
+        cut_secondary: i32,
         c: &ResolvedConstraints<'_>,
     ) -> i32 {
         let offense = c.offense;
@@ -332,6 +356,20 @@ impl SearchMode {
                 (cut_primary - cur_sum).max(0)
             }
             SearchMode::Mf => (cut_primary - leaf.mf).max(0),
+            SearchMode::Speed => {
+                let leaf_fcr_bp = if offense.uses_fcr() {
+                    bp_tier(leaf.fcr, c.class.fcr_bps())
+                } else {
+                    0
+                };
+                if leaf_fcr_bp > cut_primary {
+                    0
+                } else if leaf_fcr_bp == cut_primary {
+                    (cut_secondary - leaf.frw).max(0)
+                } else {
+                    i32::MAX
+                }
+            }
             SearchMode::Power => {
                 if offense.uses_caster_dps(c) {
                     let max_k = (ch.all_skills

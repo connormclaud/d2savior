@@ -81,6 +81,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
         SearchMode::Power,
         SearchMode::Mf,
         SearchMode::MaxRes,
+        SearchMode::Speed,
         SearchMode::Leveling,
         SearchMode::LevelingRes,
     ];
@@ -146,6 +147,8 @@ fn min_charm_main_needed_matches_each_mode() {
         all_skills: 3,
         class_skills: 2,
         mf: 120,
+        fcr: 75,
+        frw: 40,
         fr: 80,
         lr: 70,
         cr: 60,
@@ -160,17 +163,43 @@ fn min_charm_main_needed_matches_each_mode() {
 
     // Power (non-caster-dps): cur_sk = 3 + 2 = 5
     assert_eq!(
-        SearchMode::Power.min_charm_main_needed(leaf, ch, 8, &rc_base.with_mode(SearchMode::Power)),
+        SearchMode::Power.min_charm_main_needed(
+            leaf,
+            ch,
+            8,
+            0,
+            &rc_base.with_mode(SearchMode::Power)
+        ),
         3
     );
     assert_eq!(
-        SearchMode::Power.min_charm_main_needed(leaf, ch, 4, &rc_base.with_mode(SearchMode::Power)),
+        SearchMode::Power.min_charm_main_needed(
+            leaf,
+            ch,
+            4,
+            0,
+            &rc_base.with_mode(SearchMode::Power)
+        ),
         0
     );
     // Mf: leaf.mf = 120
     assert_eq!(
-        SearchMode::Mf.min_charm_main_needed(leaf, ch, 155, &rc_base.with_mode(SearchMode::Mf)),
+        SearchMode::Mf.min_charm_main_needed(leaf, ch, 155, 0, &rc_base.with_mode(SearchMode::Mf)),
         35
+    );
+    // Speed: Paladin fcr=75 -> fcr_bp=75, frw=40
+    let rc_speed = rc_base.with_mode(SearchMode::Speed);
+    assert_eq!(
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 48, 99, &rc_speed),
+        0
+    );
+    assert_eq!(
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 75, 55, &rc_speed),
+        15
+    );
+    assert_eq!(
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 125, 0, &rc_speed),
+        i32::MAX
     );
     // MaxRes: caps = (80, 75, 75, 75), cur_sum = 80 + 70 + 60 + 50 = 260
     assert_eq!(
@@ -178,6 +207,7 @@ fn min_charm_main_needed_matches_each_mode() {
             leaf,
             ch,
             285,
+            0,
             &rc_base.with_mode(SearchMode::MaxRes)
         ),
         25
@@ -188,6 +218,7 @@ fn min_charm_main_needed_matches_each_mode() {
             leaf,
             ch,
             285,
+            0,
             &rc_base.with_mode(SearchMode::LevelingRes)
         ),
         30
@@ -198,6 +229,7 @@ fn min_charm_main_needed_matches_each_mode() {
             leaf,
             ch,
             999,
+            0,
             &rc_base.with_mode(SearchMode::Leveling)
         ),
         0
