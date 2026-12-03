@@ -712,10 +712,13 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
     // Loadout A: needs Fire Res (FR=64, LR=75, CR=75, PR=75) -> must pick Ruby SC (+11 FR -> 75),
     // not Vita SC (+20 Life).
     let item_need_fr = ItemSpec {
-        fr: 64,
-        lr: 75,
-        cr: 75,
-        pr: 75,
+        stats: Stats {
+            fr: 64,
+            lr: 75,
+            cr: 75,
+            pr: 75,
+            ..Default::default()
+        },
         ..ItemSpec::empty(Slot::Armor)
     };
     let leaf_fr = item_need_fr.stats();
@@ -728,10 +731,13 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
     // Loadout B: evaluated on the SAME CharmSolver instance, needs Lightning Res
     // (FR=75, LR=64, CR=75, PR=75) -> must NOT reuse cached Ruby SC from Loadout A!
     let item_need_lr = ItemSpec {
-        fr: 75,
-        lr: 64,
-        cr: 75,
-        pr: 75,
+        stats: Stats {
+            fr: 75,
+            lr: 64,
+            cr: 75,
+            pr: 75,
+            ..Default::default()
+        },
         ..ItemSpec::empty(Slot::Armor)
     };
     let leaf_lr = item_need_lr.stats();
@@ -743,10 +749,13 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
 
     // Loadout C: already capped at 75/75/75/75 -> picks Vita SC (+20 Life).
     let item_capped = ItemSpec {
-        fr: 75,
-        lr: 75,
-        cr: 75,
-        pr: 75,
+        stats: Stats {
+            fr: 75,
+            lr: 75,
+            cr: 75,
+            pr: 75,
+            ..Default::default()
+        },
         ..ItemSpec::empty(Slot::Armor)
     };
     let leaf_capped = item_capped.stats();

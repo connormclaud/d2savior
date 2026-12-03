@@ -71,8 +71,6 @@ macro_rules! with_stat_fields {
     };
 }
 
-pub(crate) use with_stat_fields;
-
 macro_rules! stat_combine {
     (add, $a:expr, $b:expr) => {
         $a + $b
@@ -321,10 +319,10 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
         for &it in items {
             gear = gear.add(it.stats());
             if !it.is_weapon_or_shield() {
-                all_sk_non_wep += it.all_skills;
+                all_sk_non_wep += it.stats.all_skills;
             }
-            req_str = req_str.max(eff_req(it.req_str, it.str_bonus));
-            req_dex = req_dex.max(eff_req(it.req_dex, it.dex_bonus));
+            req_str = req_str.max(eff_req(it.req_str, it.stats.str_bonus));
+            req_dex = req_dex.max(eff_req(it.req_dex, it.stats.dex_bonus));
         }
         return (gear, all_sk_non_wep, (req_str, req_dex));
     }
@@ -381,8 +379,8 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
         if !it.is_weapon_or_shield() {
             all_sk_non_wep += eff.all_skills;
         }
-        req_str = req_str.max(eff_req(it.req_str, it.str_bonus + bonus.str_bonus));
-        req_dex = req_dex.max(eff_req(it.req_dex, it.dex_bonus + bonus.dex_bonus));
+        req_str = req_str.max(eff_req(it.req_str, it.stats.str_bonus + bonus.str_bonus));
+        req_dex = req_dex.max(eff_req(it.req_dex, it.stats.dex_bonus + bonus.dex_bonus));
     }
     for (group, cnt) in &counts {
         if *cnt < 2 {

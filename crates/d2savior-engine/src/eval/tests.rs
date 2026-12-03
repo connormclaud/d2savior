@@ -36,13 +36,13 @@ fn test_blizzard_damage_scaling() {
 #[test]
 fn test_bo_skips_per_level_life_mana_and_vit_ene() {
     let mut shako = mk_test_item("Harlequin Crest", "helm", 0, 0, 2, 0, 50);
-    shako.life = 50;
-    shako.life_per_lvl = 133;
-    shako.mana = 40;
-    shako.mana_per_lvl = 133;
-    shako.vit = 10;
-    shako.ene = 15;
-    shako.pct_mana = 25;
+    shako.stats.life = 50;
+    shako.stats.life_per_lvl = 133;
+    shako.stats.mana = 40;
+    shako.stats.mana_per_lvl = 133;
+    shako.stats.vit = 10;
+    shako.stats.ene = 15;
+    shako.stats.pct_mana = 25;
 
     let items = [shako];
     let charms = [CharmSpec {
@@ -126,7 +126,7 @@ fn test_blizzard_damage_with_custom_base_skills() {
 
     // Staffmod +2 Blizzard on orb still produces Blizzard damage even with 0 hard points
     let mut orb = mk_test_item("Staffmod Orb", "weapon", 20, 0, 0, 0, 0);
-    orb.blizz_skills = 2;
+    orb.stats.blizz_skills = 2;
     c_noblizz.character.base_hell_res = 0;
     let res_staff = eval_build_core(&[&circlet, &orb], &[], &c_noblizz, 1);
     assert!(res_staff.blizz_avg > 0.0);
@@ -136,15 +136,15 @@ fn test_blizzard_damage_with_custom_base_skills() {
 #[test]
 fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
     let mut armor = mk_test_item("Paladin Armor", "armor", 30, 27, 1, 20, 0);
-    armor.class_skills = 1;
-    armor.primary_skill = 3;
-    armor.vit = 10;
-    armor.ene = 7;
-    armor.ias = 20;
-    armor.cb = 15;
-    armor.cbf = 1;
-    armor.pdr_pct = 10;
-    armor.life_leech = 5;
+    armor.stats.class_skills = 1;
+    armor.stats.primary_skill = 3;
+    armor.stats.vit = 10;
+    armor.stats.ene = 7;
+    armor.stats.ias = 20;
+    armor.stats.cb = 15;
+    armor.stats.cbf = 1;
+    armor.stats.pdr_pct = 10;
+    armor.stats.life_leech = 5;
 
     let c = BuildConstraints {
         character: CharacterStats {
@@ -209,11 +209,11 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
 #[test]
 fn test_pdr_pct_capped_at_50() {
     let mut helm = mk_test_item("Shako", "helm", 0, 0, 0, 0, 0);
-    helm.pdr_pct = 10;
+    helm.stats.pdr_pct = 10;
     let mut armor = mk_test_item("Shaftstop", "armor", 0, 0, 0, 0, 0);
-    armor.pdr_pct = 30;
+    armor.stats.pdr_pct = 30;
     let mut shield = mk_test_item("Stormshield", "shield", 0, 0, 0, 0, 0);
-    shield.pdr_pct = 35;
+    shield.stats.pdr_pct = 35;
 
     let res_over = eval_build_core(
         &[&helm, &armor, &shield],
@@ -292,10 +292,10 @@ fn test_charm_vit_ene_and_all_skills_bo_scaling() {
 #[test]
 fn test_pct_life_scales_bo_able_life_only() {
     let mut helm = mk_test_item("Jah Shako", "helm", 0, 0, 0, 0, 0);
-    helm.life = 100;
-    helm.pct_life = 5;
-    helm.vit = 10; // +20 non-BO-able life on Sorc
-    helm.life_per_lvl = 80; // non-BO-able
+    helm.stats.life = 100;
+    helm.stats.pct_life = 5;
+    helm.stats.vit = 10; // +20 non-BO-able life on Sorc
+    helm.stats.life_per_lvl = 80; // non-BO-able
 
     let c_bo = BuildConstraints {
         character: CharacterStats {
@@ -341,8 +341,8 @@ fn test_ar_and_chance_to_hit_scaling() {
         ..Default::default()
     };
     let mut ring_ar = mk_test_item("AR Ring", "ring", 0, 0, 0, 0, 0);
-    ring_ar.ar = 200;
-    ring_ar.ar_pct = 20;
+    ring_ar.stats.ar = 200;
+    ring_ar.stats.ar_pct = 20;
     let charm_ar = CharmSpec {
         name: "Fine SC".into(),
         size: 1,
@@ -350,9 +350,9 @@ fn test_ar_and_chance_to_hit_scaling() {
         ..Default::default()
     };
     let mut wep_itd = sword.clone();
-    wep_itd.itd = 1;
+    wep_itd.stats.itd = 1;
     let mut wep_eth = sword.clone();
-    wep_eth.target_def_pct = 50;
+    wep_eth.stats.target_def_pct = 50;
 
     let c_base = BuildConstraints {
         offense: OffenseProfile::Zeal,
@@ -400,7 +400,7 @@ fn test_ar_and_chance_to_hit_scaling() {
     // stacking multiplicatively with -50% (Conviction at +1 aura):
     // eff_dr = 300 * 0.5 * 0.75 = 112.5 -> CTH = 579 / (579 + 112.5) = 579 / 691.5 (~84%).
     let mut ring_sk = ring_ar.clone();
-    ring_sk.aura_skill_bonus = 1;
+    ring_sk.stats.aura_skill_bonus = 1;
     let res_eth_conv_champ = eval_build_core(&[&wep_eth, &ring_sk], &[&charm_ar], &c_base, 1);
     // +1 aura gives aura_ar_pct=60% => total_ar_pct = 20 + 10 + 60 = 90 => 305 * 190 / 100 = 579.
     assert_eq!(res_eth_conv_champ.ar, 579);
@@ -514,7 +514,10 @@ fn test_ar_and_chance_to_hit_scaling() {
     let cbf_ring = ItemSpec {
         name: "Raven Frost".into(),
         slot: Slot::Ring,
-        cbf: 1,
+        stats: Stats {
+            cbf: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let res_exp_cbf = eval_build_core(&[&bow, &cbf_ring], &[], &c_exp, 1);
@@ -531,13 +534,16 @@ fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200, // 100 avg
         can_zeal: true,
-        itd: 1,
+        stats: Stats {
+            itd: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    sword.cs_oskill = 1; // +1 Critical Strike oskill -> 16%
-    sword.ds = 25; // 25% Deadly Strike
-    sword.ed_demon = 300;
-    sword.ed_undead = 150;
+    sword.stats.cs_oskill = 1; // +1 Critical Strike oskill -> 16%
+    sword.stats.ds = 25; // 25% Deadly Strike
+    sword.stats.ed_demon = 300;
+    sword.stats.ed_undead = 150;
 
     let anni = CharmSpec {
         name: "Anni".into(),
@@ -614,18 +620,21 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         wclass: Some(WeaponClass::TwoHandSwing),
         wep_phys_2x: 0,
         can_zeal: true,
-        itd: 1,
+        stats: Stats {
+            itd: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    wep.cb = 100;
-    wep.ow = 100;
-    wep.psn_dps_2x = 100; // 50 dps
-    wep.ctc_venom_dps_2x = 400; // 200 dps
-    wep.ctc_static_pct = 50;
-    wep.ctc_orb_dmg_2x = 200; // 100 avg orb
+    wep.stats.cb = 100;
+    wep.stats.ow = 100;
+    wep.stats.psn_dps_2x = 100; // 50 dps
+    wep.stats.ctc_venom_dps_2x = 400; // 200 dps
+    wep.stats.ctc_static_pct = 50;
+    wep.stats.ctc_orb_dmg_2x = 200; // 100 avg orb
 
     let mut armor = mk_test_item("Treachery", "armor", 0, 0, 0, 0, 0);
-    armor.ctc_venom_dps_2x = 300; // non-stacking max -> stays 400 from wep
+    armor.stats.ctc_venom_dps_2x = 300; // non-stacking max -> stays 400 from wep
 
     let c_trash = BuildConstraints {
         offense: OffenseProfile::Melee,
@@ -690,10 +699,13 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
-        itd: 1,
+        stats: Stats {
+            itd: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    lawbringer.ctc_decrep_pct = 100; // 1.5x phys
+    lawbringer.stats.ctc_decrep_pct = 100; // 1.5x phys
     let res_dec = eval_build_core(&[&lawbringer], &[], &c_trash, 1);
     let dec_rate = 25.0 / f64::from(res_dec.ias_frames);
     assert!((res_dec.raw_dps - 100.0 * 1.5 * dec_rate).abs() < 1e-6);
@@ -706,11 +718,14 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         wep_phys_2x: 0,
         splash_fire: true,
         splash_fire_2x: 20, // 10 avg skill splash
-        itd: 1,
+        stats: Stats {
+            itd: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    kuko.flat_fire_2x = 40; // 20 avg gear fire -> * targets
-    kuko.pierce = 100;
+    kuko.stats.flat_fire_2x = 40; // 20 avg gear fire -> * targets
+    kuko.stats.pierce = 100;
     let c_ea = BuildConstraints {
         target: TargetProfile {
             targets: 10, // capped at 1 + 4 = 5 pierce hits
@@ -739,13 +754,13 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
 fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     // 1. Paladin with shield + Holy Shield + Defiance + Combat charm/staffmod + FBR.
     let mut hoz = mk_test_item("Herald of Zakarum", "shield", 0, 0, 2, 0, 0);
-    hoz.defense = 500;
-    hoz.block_pct = 52; // 22 base (Gilded) + 30 HoZ
-    hoz.fbr = 30;
-    hoz.def_skill = 2; // +2 Combat or Holy Shield -> with 2 pal_skills = +4 total
+    hoz.stats.defense = 500;
+    hoz.stats.block_pct = 52; // 22 base (Gilded) + 30 HoZ
+    hoz.stats.fbr = 30;
+    hoz.stats.def_skill = 2; // +2 Combat or Holy Shield -> with 2 pal_skills = +4 total
     let mut armor = mk_test_item("Armor", "armor", 0, 0, 1, 0, 0);
-    armor.defense = 300;
-    armor.fbr = 60; // total fbr = 90 -> BP 86, 1f with Holy Shield
+    armor.stats.defense = 300;
+    armor.stats.fbr = 60; // total fbr = 90 -> BP 86, 1f with Holy Shield
 
     let c_pal = BuildConstraints {
         offense: OffenseProfile::Melee,
@@ -835,11 +850,11 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
 
     // 2. Sorceress Cold Armors (Frozen=1, Shiver=2, Chilling=3), FBR table, and enemy_cth clamp [5, 95].
     let mut storm = mk_test_item("Stormshield", "shield", 0, 0, 0, 0, 0);
-    storm.defense = 400;
-    storm.block_pct = 47; // 22 base + 25 mod -> +20 Sorc = 67%
-    storm.fbr = 35; // Sorc BP 27, 6f
+    storm.stats.defense = 400;
+    storm.stats.block_pct = 47; // 22 base + 25 mod -> +20 Sorc = 67%
+    storm.stats.fbr = 35; // Sorc BP 27, 6f
     let mut orb = mk_test_item("Orb", "weapon", 0, 0, 2, 0, 0);
-    orb.def_skill = 1;
+    orb.stats.def_skill = 1;
     let c_sorc = BuildConstraints {
         character: CharacterStats {
             char_class: CharClass::Sorceress,
@@ -870,7 +885,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
 
     // Clamp checks: huge defense -> 5% hit, tiny defense & huge AR -> 95% hit.
     let mut huge_armor = armor.clone();
-    huge_armor.defense = 1_000_000;
+    huge_armor.stats.defense = 1_000_000;
     let res_min_cth = eval_build_core(&[&huge_armor], &[], &c_sorc, 1);
     assert_eq!(res_min_cth.enemy_cth, 5);
     let res_max_cth = eval_build_core(
@@ -903,8 +918,8 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     };
     let plain_orb = mk_test_item("Plain Orb", "weapon", 0, 0, 2, 0, 0);
     let mut snowclash = mk_test_item("Snowclash", "belt", 0, 0, 0, 0, 0);
-    snowclash.defense = 100;
-    snowclash.def_skill = 2; // +2 Chilling Armor
+    snowclash.stats.defense = 100;
+    snowclash.stats.def_skill = 2; // +2 Chilling Armor
     let res_snow = eval_build_core(&[&snowclash, &plain_orb], &[], &c_zero_ca, 1);
     // ca_slvl = 0 + 2 (orb sorc_skills) + 2 (Snowclash) = 4 -> Chilling ED = 60 + 9*3 = 87%
     assert_eq!(res_snow.defense, 187);
@@ -919,12 +934,12 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
         ..Default::default()
     };
     let mut set_helm = mk_test_item("Set Helm", "helm", 0, 0, 0, 0, 0);
-    set_helm.defense = 100;
+    set_helm.stats.defense = 100;
     set_helm.set_group = SetId::new(1);
     set_helm.set_item_id = 1;
     set_helm.set_bonuses = vec![(2, set_bonus)];
     let mut set_gloves = mk_test_item("Set Gloves", "gloves", 0, 0, 0, 0, 0);
-    set_gloves.defense = 20;
+    set_gloves.stats.defense = 20;
     set_gloves.set_group = SetId::new(1);
     set_gloves.set_item_id = 2;
     let res_set = eval_build_core(&[&set_helm, &set_gloves], &[], &c_zero_ca, 1);
@@ -939,31 +954,34 @@ fn test_smite_dps_and_crushing_blow() {
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
         wsm: -30,
-        ias: 35,
         wep_phys_2x: 999, // ignored by Smite
-        can_zeal: true,
-        flat_phys_2x: 760, // +380 Damage
-        flat_fire_2x: 200, // ignored by Smite
-        ed_demon: 350,     // ignored by Smite
-        ed_undead: 200,    // ignored by Smite
-        ds: 20,            // ignored by Smite
-        ar: 500,           // ignored by Smite
-        itd: 1,            // ignored by Smite
+        can_zeal: true,   // +380 Damage
+        stats: Stats {
+            ias: 35,
+            flat_phys_2x: 760,
+            flat_fire_2x: 200, // ignored by Smite
+            ed_demon: 350,     // ignored by Smite
+            ed_undead: 200,    // ignored by Smite
+            ds: 20,            // ignored by Smite
+            ar: 500,           // ignored by Smite
+            itd: 1,            // ignored by Smite
+            ..Default::default()
+        },
         ..Default::default()
     };
-    grief.psn_dps_2x = 100; // ignored by Smite
-    grief.ctc_venom_dps_2x = 300; // ignored by Smite
+    grief.stats.psn_dps_2x = 100; // ignored by Smite
+    grief.stats.ctc_venom_dps_2x = 300; // ignored by Smite
 
     let mut shield = mk_test_item("Sacred Targe", "shield", 0, 0, 1, 0, 0);
-    shield.flat_phys_2x = 92; // 22-70 avg 46
-    shield.cb = 50;
-    shield.ow = 50;
-    shield.action_skill_bonus = 1;
-    shield.def_skill = 1;
+    shield.stats.flat_phys_2x = 92; // 22-70 avg 46
+    shield.stats.cb = 50;
+    shield.stats.ow = 50;
+    shield.stats.action_skill_bonus = 1;
+    shield.stats.def_skill = 1;
 
     let mut armor = mk_test_item("Fortitude", "armor", 0, 0, 0, 0, 0);
-    armor.off_ed = 300;
-    armor.ctc_decrep_pct = 100;
+    armor.stats.off_ed = 300;
+    armor.stats.ctc_decrep_pct = 100;
 
     let combat_gc = CharmSpec {
         name: "Captain's GC of Maiming".into(),
@@ -1028,7 +1046,10 @@ fn test_smite_dps_and_crushing_blow() {
     let cbf_ring = ItemSpec {
         name: "Raven Frost".into(),
         slot: Slot::Ring,
-        cbf: 1,
+        stats: Stats {
+            cbf: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let res_champ_cbf = eval_build_core(
@@ -1059,23 +1080,32 @@ fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
     let weapon = ItemSpec {
         name: "Spirit Sword".into(),
         slot: Slot::Weapon,
-        all_skills: 2,
-        fcr: 35,
+        stats: Stats {
+            all_skills: 2,
+            fcr: 35,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let shield = ItemSpec {
         name: "Spirit ST".into(),
         slot: Slot::Shield,
-        all_skills: 2,
-        fcr: 35,
-        block_pct: 60,
-        defense: 150,
+        stats: Stats {
+            all_skills: 2,
+            fcr: 35,
+            block_pct: 60,
+            defense: 150,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let ammy = ItemSpec {
         name: "FCR Ammy".into(),
-        slot: Slot::Amulet,
-        fcr: 55, // total 125 FCR -> 9f cast, 6f action
+        slot: Slot::Amulet, // total 125 FCR -> 9f cast, 6f action
+        stats: Stats {
+            fcr: 55,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let combat_gc = CharmSpec {
@@ -1142,17 +1172,23 @@ fn test_enemy_conviction_ele_res_and_defense() {
     let shield = ItemSpec {
         name: "Herald of Zakarum".into(),
         slot: Slot::Shield,
-        defense: 500,
-        fr: 200,
-        lr: 200,
-        cr: 200,
-        pr: 150,
+        stats: Stats {
+            defense: 500,
+            fr: 200,
+            lr: 200,
+            cr: 200,
+            pr: 150,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let armor = ItemSpec {
         name: "Armor".into(),
         slot: Slot::Armor,
-        defense: 500,
+        stats: Stats {
+            defense: 500,
+            ..Default::default()
+        },
         ..Default::default()
     };
     // Hell (-100) + Conviction Lv20 (-125 ele res, -90% skill_armor_percent), no Holy Shield:

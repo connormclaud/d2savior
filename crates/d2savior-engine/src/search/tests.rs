@@ -63,12 +63,12 @@ fn test_optimize_builds_basic() {
 fn test_str_dex_requirements() {
     let mut high_dex_wep = mk_item("High Dex Blade", "weapon", 50, 0, 3, 20, 0);
     high_dex_wep.req_dex = 42;
-    high_dex_wep.dex_bonus = 15; // self dex cannot equip itself!
+    high_dex_wep.stats.dex_bonus = 15; // self dex cannot equip itself!
 
     let base_wep = mk_item("Low Dex Wand", "weapon", 30, 0, 1, 20, 0);
 
     let mut dex_belt = mk_item("Dex Belt", "belt", 0, 0, 0, 20, 0);
-    dex_belt.dex_bonus = 20;
+    dex_belt.stats.dex_bonus = 20;
 
     let items = vec![
         high_dex_wep,
@@ -117,9 +117,9 @@ fn test_mf_charms_do_not_starve_resistances() {
     ];
     // Spirit/Trangs/Aldurs lack LR: 35 (shield) + 30 (gloves) + 40 (boots) removed from LR
     // -> gear LR = 20 + 30 + 30 + 10 + 10 = 100 -> -70 + 100 = 30, or keep Spirit LR=25 -> 55 LR (needs +20).
-    items[1].lr = 25;
-    items[6].lr = 0;
-    items[7].lr = 0;
+    items[1].stats.lr = 25;
+    items[6].stats.lr = 0;
+    items[7].stats.lr = 0;
 
     let mut charms: Vec<CharmSpec> = (0..25)
         .map(|i| CharmSpec {
@@ -242,18 +242,18 @@ fn test_cold_skiller_charms_count_toward_skills() {
 fn test_result_and_ring_pair_deduplication_preserves_distinct_slots() {
     let mut ring_plain = mk_item("Ring Plain", "ring", 10, 0, 0, 20, 0);
     let mut ring_soj = mk_item("SoJ", "ring", 0, 0, 1, 0, 0);
-    ring_soj.all_skills = 1;
-    ring_soj.class_skills = 0;
-    ring_soj.mana = 20;
-    ring_soj.pct_mana = 25;
+    ring_soj.stats.all_skills = 1;
+    ring_soj.stats.class_skills = 0;
+    ring_soj.stats.mana = 20;
+    ring_soj.stats.pct_mana = 25;
 
     let mut ring_caster = mk_item("Ring Caster", "ring", 0, 0, 1, 0, 0);
-    ring_caster.all_skills = 0;
-    ring_caster.class_skills = 1;
-    ring_caster.mana = 0;
-    ring_caster.pct_mana = 0;
+    ring_caster.stats.all_skills = 0;
+    ring_caster.stats.class_skills = 1;
+    ring_caster.stats.mana = 0;
+    ring_caster.stats.pct_mana = 0;
 
-    ring_plain.life = 0;
+    ring_plain.stats.life = 0;
     let items = vec![
         mk_item("Spirit Sword", "weapon", 35, 55, 2, 0, 0),
         mk_item("Spirit Shield", "shield", 35, 55, 2, 35, 0),
@@ -285,13 +285,13 @@ fn test_result_and_ring_pair_deduplication_preserves_distinct_slots() {
 #[test]
 fn test_bounded_top_results_caps_memory_and_keeps_distinct_top_k() {
     let mut amu_dup1 = mk_item("SameAmu", "amulet", 10, 0, 1, 30, 0);
-    amu_dup1.life = 10;
+    amu_dup1.stats.life = 10;
     let mut amu_dup2 = mk_item("SameAmu", "amulet", 10, 0, 1, 30, 0);
-    amu_dup2.life = 40;
+    amu_dup2.stats.life = 40;
     let mut amu_best = mk_item("BestAmu", "amulet", 10, 0, 2, 30, 0);
-    amu_best.life = 50;
+    amu_best.stats.life = 50;
     let mut amu_mid = mk_item("MidAmu", "amulet", 10, 0, 1, 30, 0);
-    amu_mid.life = 25;
+    amu_mid.stats.life = 25;
 
     let items = vec![
         mk_item("Spirit Sword", "weapon", 35, 55, 2, 0, 0),
@@ -318,7 +318,7 @@ fn test_bounded_top_results_caps_memory_and_keeps_distinct_top_k() {
     assert_eq!(top2.len(), 2);
     assert_eq!(top2[0].items[4].name, "BestAmu");
     assert_eq!(top2[1].items[4].name, "SameAmu");
-    assert_eq!(top2[1].items[4].life, 40);
+    assert_eq!(top2[1].items[4].stats.life, 40);
 
     let c_unlim = BuildConstraints { limit: 0, ..c_lim2 };
     let all = optimize_builds_core(&items, &[], &c_unlim).unwrap();
@@ -333,19 +333,19 @@ fn test_bounded_top_results_caps_memory_and_keeps_distinct_top_k() {
 #[test]
 fn test_max_resistance_cap_allows_above_75_up_to_95() {
     let mut hotspur = mk_item("Hotspur", "boots", 0, 0, 0, 0, 0);
-    hotspur.fr = 45;
-    hotspur.max_fr = 15;
+    hotspur.stats.fr = 45;
+    hotspur.stats.max_fr = 15;
 
     let mut guardian = mk_item("Guardian Angel", "armor", 0, 0, 0, 0, 0);
-    guardian.max_fr = 15;
-    guardian.max_lr = 15;
-    guardian.max_cr = 15;
-    guardian.max_pr = 15;
+    guardian.stats.max_fr = 15;
+    guardian.stats.max_lr = 15;
+    guardian.stats.max_cr = 15;
+    guardian.stats.max_pr = 15;
 
     let mut shield = mk_item("Spirit Shield", "shield", 35, 55, 2, 35, 0);
-    shield.fr = 0;
+    shield.stats.fr = 0;
     let mut gloves = mk_item("Trangs", "gloves", 20, 0, 0, 30, 0);
-    gloves.fr = 0;
+    gloves.stats.fr = 0;
 
     let items = vec![
         mk_item("Spirit Sword", "weapon", 35, 55, 2, 0, 0),
@@ -403,10 +403,10 @@ fn test_max_resistance_cap_allows_above_75_up_to_95() {
 #[test]
 fn test_max_res_build_mode_prioritizes_max_effective_resistances() {
     let mut guardian = mk_item("Guardian Angel", "armor", 0, 0, 0, 0, 0);
-    guardian.max_fr = 15;
-    guardian.max_lr = 15;
-    guardian.max_cr = 15;
-    guardian.max_pr = 15;
+    guardian.stats.max_fr = 15;
+    guardian.stats.max_lr = 15;
+    guardian.stats.max_cr = 15;
+    guardian.stats.max_pr = 15;
 
     let coh = mk_item("Chains of Honor", "armor", 0, 0, 2, 65, 25);
 
@@ -599,12 +599,12 @@ fn test_dominated_items_do_not_inflate_evaluated_candidates() {
 #[test]
 fn test_blizz_and_cm_single_skills_rank_and_damage() {
     let mut orb_blizz = mk_item("Sorc +2/+3 Blizz Orb", "weapon", 30, 0, 0, 20, 0);
-    orb_blizz.class_skills = 2;
-    orb_blizz.blizz_skills = 3;
-    orb_blizz.cm_skills = 1;
+    orb_blizz.stats.class_skills = 2;
+    orb_blizz.stats.blizz_skills = 3;
+    orb_blizz.stats.cm_skills = 1;
 
     let mut orb_plain = mk_item("Sorc +3 Orb", "weapon", 30, 0, 0, 20, 0);
-    orb_plain.class_skills = 3;
+    orb_plain.stats.class_skills = 3;
 
     let items = vec![
         orb_plain,
@@ -638,24 +638,24 @@ fn test_blizz_and_cm_single_skills_rank_and_damage() {
 #[test]
 fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
     let mut heavy = mk_item("Goldwrap (Heavy Belt)", "belt", 0, 0, 0, 0, 30);
-    heavy.defense = 35;
-    heavy.belt_slots = 12;
+    heavy.stats.defense = 35;
+    heavy.stats.belt_slots = 12;
     heavy.req_str = 45;
 
     let mut battle = mk_item("Goldwrap (Battle Belt)", "belt", 0, 0, 0, 0, 30);
-    battle.defense = 89;
-    battle.belt_slots = 16;
+    battle.stats.defense = 89;
+    battle.stats.belt_slots = 16;
     battle.req_str = 88;
 
     let mut heavy_low_def = mk_item("Goldwrap (Heavy Belt)", "belt", 0, 0, 0, 0, 30);
-    heavy_low_def.defense = 25;
-    heavy_low_def.belt_slots = 12;
+    heavy_low_def.stats.defense = 25;
+    heavy_low_def.stats.belt_slots = 12;
     heavy_low_def.req_str = 45;
 
     let mut tal_belt = mk_item("Tal Belt", "belt", 0, 0, 0, 0, 15);
-    tal_belt.dex_bonus = 20;
-    tal_belt.belt_slots = 16;
-    tal_belt.defense = 37;
+    tal_belt.stats.dex_bonus = 20;
+    tal_belt.stats.belt_slots = 16;
+    tal_belt.stats.defense = 37;
     tal_belt.req_str = 46;
 
     let mut monarch = mk_item("Spirit Shield", "shield", 35, 55, 2, 35, 0);
@@ -711,8 +711,8 @@ fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
 
     // Higher defense on a distinct belt with strictly worse MF must NOT block Pareto domination.
     let mut high_def_distinct = mk_item("High Def Sash", "belt", 0, 0, 0, 0, 10);
-    high_def_distinct.defense = 999;
-    high_def_distinct.belt_slots = 12;
+    high_def_distinct.stats.defense = 999;
+    high_def_distinct.stats.belt_slots = 12;
     high_def_distinct.req_str = 0;
     let mut dom_items = items;
     dom_items.push(high_def_distinct);
@@ -723,13 +723,13 @@ fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
     // BuildScore ranks gear_defense ahead of locality.
     let mut dup_eq = mk_item("Goldwrap (Heavy Belt)", "belt", 0, 0, 0, 0, 30);
     dup_eq.loc = "Hero Equipped".to_string();
-    dup_eq.defense = 30;
-    dup_eq.belt_slots = 12;
+    dup_eq.stats.defense = 30;
+    dup_eq.stats.belt_slots = 12;
     dup_eq.req_str = 45;
     let mut dup_stash = mk_item("Goldwrap (Heavy Belt)", "belt", 0, 0, 0, 0, 30);
     dup_stash.loc = "Stash Tab 1".to_string();
-    dup_stash.defense = 55;
-    dup_stash.belt_slots = 12;
+    dup_stash.stats.defense = 55;
+    dup_stash.stats.belt_slots = 12;
     dup_stash.req_str = 45;
     let mut parity_items: Vec<ItemSpec> = dom_items
         .into_iter()
@@ -750,19 +750,19 @@ fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
 #[test]
 fn test_ring_pruning_keeps_single_dominated_partner_and_drops_double_dominated() {
     let mut ring_a = mk_item("Ring A", "ring", 10, 0, 0, 0, 0);
-    ring_a.life = 0;
+    ring_a.stats.life = 0;
     let mut ring_b = mk_item("Ring B", "ring", 9, 0, 0, 0, 0);
-    ring_b.life = 0;
+    ring_b.stats.life = 0;
     let mut ring_c = mk_item("Ring C", "ring", 8, 0, 0, 0, 0);
-    ring_c.life = 0;
+    ring_c.stats.life = 0;
     let mut ring_d = mk_item("Ring D", "ring", 7, 0, 0, 0, 0);
-    ring_d.life = 0;
+    ring_d.stats.life = 0;
     let mut ring_fr = mk_item("Ring FR", "ring", 0, 0, 0, 0, 0);
-    ring_fr.fr = 30;
-    ring_fr.life = 0;
+    ring_fr.stats.fr = 30;
+    ring_fr.stats.life = 0;
     let mut ring_lr = mk_item("Ring LR", "ring", 0, 0, 0, 0, 0);
-    ring_lr.lr = 30;
-    ring_lr.life = 0;
+    ring_lr.stats.lr = 30;
+    ring_lr.stats.life = 0;
 
     // Rest of gear provides 86 FCR (35 + 31 + 20 = 86), so only Ring A (10) + Ring B (9) reaches 105 FCR.
     let items = vec![
@@ -921,7 +921,7 @@ fn brute_force_top_scores(
     );
     let items = norm.as_slice();
     let valid_item =
-        |i: &ItemSpec| (c.allow_mf || i.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
+        |i: &ItemSpec| (c.allow_mf || i.stats.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
     let empty_shield = ItemSpec::empty(Slot::Shield);
     let empty_weapon = ItemSpec::empty(Slot::Weapon);
     let empty_ring = ItemSpec::empty(Slot::Ring);
@@ -1186,20 +1186,20 @@ fn gen_random_case(
                 rng.gen_range(0, 25),
                 rng.pick(&[0, 0, 15, 35]),
             );
-            it.blizz_skills = rng.pick(&[0, 0, 1]);
-            it.life = rng.pick(&[0, 20, 40]);
-            it.mana = rng.pick(&[0, 20, 50]);
-            it.str_bonus = rng.pick(&[0, 0, 10, 20]);
-            it.dex_bonus = rng.pick(&[0, 0, 10]);
+            it.stats.blizz_skills = rng.pick(&[0, 0, 1]);
+            it.stats.life = rng.pick(&[0, 20, 40]);
+            it.stats.mana = rng.pick(&[0, 20, 50]);
+            it.stats.str_bonus = rng.pick(&[0, 0, 10, 20]);
+            it.stats.dex_bonus = rng.pick(&[0, 0, 10]);
             it.req_str = rng.pick(&[0, 45, 88, 120]);
             it.req_dex = rng.pick(&[0, 0, 25, 45]);
-            it.fr += rng.gen_range(0, 15);
-            it.lr += rng.gen_range(0, 15);
-            it.pr += rng.gen_range(0, 15);
+            it.stats.fr += rng.gen_range(0, 15);
+            it.stats.lr += rng.gen_range(0, 15);
+            it.stats.pr += rng.gen_range(0, 15);
             if slot == "belt" {
-                it.belt_slots = rng.pick(&[8, 12, 16]);
+                it.stats.belt_slots = rng.pick(&[8, 12, 16]);
             }
-            it.defense = rng.gen_range(10, 100);
+            it.stats.defense = rng.gen_range(10, 100);
             items.push(it);
         }
     }
@@ -1214,12 +1214,12 @@ fn gen_random_case(
             rng.gen_range(0, 15),
             rng.pick(&[0, 10, 25]),
         );
-        r.str_bonus = rng.pick(&[0, 10, 20]);
-        r.dex_bonus = rng.pick(&[0, 10]);
-        r.fr += rng.gen_range(0, 20);
-        r.lr += rng.gen_range(0, 20);
-        r.pr += rng.gen_range(0, 20);
-        r.life = rng.pick(&[0, 15, 30]);
+        r.stats.str_bonus = rng.pick(&[0, 10, 20]);
+        r.stats.dex_bonus = rng.pick(&[0, 10]);
+        r.stats.fr += rng.gen_range(0, 20);
+        r.stats.lr += rng.gen_range(0, 20);
+        r.stats.pr += rng.gen_range(0, 20);
+        r.stats.life = rng.pick(&[0, 15, 30]);
         items.push(r);
     }
 
@@ -1371,7 +1371,7 @@ fn test_two_handed_weapon_competes_and_excludes_bo_all_skills() {
     mang_song.req_str = 44;
 
     let mut weak_orb = mk_item("Weak Orb", "weapon", 20, 0, 2, 0, 0);
-    weak_orb.class_skills = 0;
+    weak_orb.stats.class_skills = 0;
     let weak_shield = mk_item("Weak Shield", "shield", 20, 0, 2, 10, 0);
 
     let items = vec![
@@ -1460,18 +1460,18 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
     let mut base = Vec::new();
     let mut a1 = mk_item("Armor CapCR", "armor", 0, 0, 1, 0, 0);
     a1.req_str = 10;
-    a1.fr = 55;
-    a1.lr = 75;
-    a1.cr = 75;
-    a1.pr = 75;
+    a1.stats.fr = 55;
+    a1.stats.lr = 75;
+    a1.stats.cr = 75;
+    a1.stats.pr = 75;
     base.push(a1);
 
     let mut a2 = mk_item("Armor OverCR", "armor", 0, 0, 0, 0, 0);
     a2.req_str = 10;
-    a2.fr = 55;
-    a2.lr = 75;
-    a2.cr = 100;
-    a2.pr = 75;
+    a2.stats.fr = 55;
+    a2.stats.lr = 75;
+    a2.stats.cr = 100;
+    a2.stats.pr = 75;
     base.push(a2);
 
     let charms = vec![
@@ -1550,11 +1550,11 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
                     0,
                     0,
                 );
-                it.fr = rng.gen_range(20, 60);
-                it.lr = rng.gen_range(20, 60);
-                it.cr = rng.gen_range(30, 95);
-                it.pr = rng.gen_range(20, 60);
-                it.str_bonus = rng.pick(&[0, 10]);
+                it.stats.fr = rng.gen_range(20, 60);
+                it.stats.lr = rng.gen_range(20, 60);
+                it.stats.cr = rng.gen_range(30, 95);
+                it.stats.pr = rng.gen_range(20, 60);
+                it.stats.str_bonus = rng.pick(&[0, 10]);
                 if slot == "helm" {
                     it.req_str = rng.pick(&[0, 10]);
                 }
@@ -1619,19 +1619,19 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
 #[test]
 fn test_cold_sunder_forced_with_min_cr_fallback_and_max_res_optional() {
     let mut armor_hi_skill = mk_item("HighSkill Armor", "armor", 30, 0, 2, 0, 0);
-    armor_hi_skill.fr = 150;
-    armor_hi_skill.lr = 150;
-    armor_hi_skill.cr = 150;
-    armor_hi_skill.pr = 150;
+    armor_hi_skill.stats.fr = 150;
+    armor_hi_skill.stats.lr = 150;
+    armor_hi_skill.stats.cr = 150;
+    armor_hi_skill.stats.pr = 150;
 
     let mut armor_cr = mk_item("ColdRes Armor", "armor", 30, 0, 1, 0, 0);
-    armor_cr.fr = 150;
-    armor_cr.lr = 150;
-    armor_cr.cr = 220; // With base_hell_res=-70 and sunder -75 => cr_raw = 75!
-    armor_cr.pr = 150;
+    armor_cr.stats.fr = 150;
+    armor_cr.stats.lr = 150;
+    armor_cr.stats.cr = 220; // With base_hell_res=-70 and sunder -75 => cr_raw = 75!
+    armor_cr.stats.pr = 150;
 
     let mut shield = mk_item("Spirit Shield", "shield", 35, 60, 2, 0, 0);
-    shield.mf = 0;
+    shield.stats.mf = 0;
     let wep = mk_item("Hoto", "weapon", 40, 0, 3, 0, 0);
     let items = vec![wep, shield, armor_hi_skill.clone(), armor_cr];
 
@@ -1724,32 +1724,32 @@ fn test_cold_sunder_forced_with_min_cr_fallback_and_max_res_optional() {
 #[test]
 fn test_leveling_res_and_smite_modes_and_require_shield() {
     let mut darkglow = mk_item("Darkglow", "armor", 0, 0, 0, 0, 0);
-    darkglow.max_fr = 5;
-    darkglow.max_lr = 5;
-    darkglow.max_cr = 5;
-    darkglow.max_pr = 5;
+    darkglow.stats.max_fr = 5;
+    darkglow.stats.max_lr = 5;
+    darkglow.stats.max_cr = 5;
+    darkglow.stats.max_pr = 5;
 
     let mut spirit_shroud = mk_item("The Spirit Shroud", "armor", 0, 0, 1, 0, 0);
-    spirit_shroud.cbf = 1;
+    spirit_shroud.stats.cbf = 1;
 
     let mut smoke = mk_item("Smoke", "armor", 0, 20, 0, 50, 0);
-    smoke.defense = 400;
+    smoke.stats.defense = 400;
 
     let mut goblin_toe = mk_item("Goblin Toe", "boots", 0, 0, 0, 0, 0);
-    goblin_toe.cb = 25;
+    goblin_toe.stats.cb = 25;
 
     let mut black_flail = mk_item("Black", "weapon", 0, 0, 0, 0, 0);
-    black_flail.ias = 15;
-    black_flail.cb = 40;
+    black_flail.stats.ias = 15;
+    black_flail.stats.cb = 40;
 
     let mut kinemil = mk_item("Kinemil's Awl", "weapon2h", 0, 0, 0, 0, 0);
-    kinemil.primary_skill = 6;
+    kinemil.stats.primary_skill = 6;
 
     let mut pal_shield = mk_item("Rondache", "shield", 0, 0, 0, 44, 0);
-    pal_shield.fr = 44;
-    pal_shield.lr = 44;
-    pal_shield.cr = 44;
-    pal_shield.pr = 44;
+    pal_shield.stats.fr = 44;
+    pal_shield.stats.lr = 44;
+    pal_shield.stats.cr = 44;
+    pal_shield.stats.pr = 44;
 
     let items = vec![
         darkglow,
@@ -1815,29 +1815,32 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
     let mut black = mk_item("Black", "weapon", 0, 0, 0, 0, 0);
     black.wclass = Some(WeaponClass::OneHandSwing);
     black.wsm = 0;
-    black.ias = 15;
-    black.cb = 40;
+    black.stats.ias = 15;
+    black.stats.cb = 40;
 
     let mut grief = mk_item("Grief", "weapon", 0, 0, 0, 0, 0);
     grief.wclass = Some(WeaponClass::OneHandSwing);
     grief.wsm = -30;
-    grief.ias = 35;
-    grief.flat_phys_2x = 760; // +380 Grief Damage
+    grief.stats.ias = 35;
+    grief.stats.flat_phys_2x = 760; // +380 Grief Damage
 
     let mut kinemil = mk_item("Kinemil's Awl", "weapon2h", 0, 0, 0, 0, 0);
-    kinemil.primary_skill = 6;
-    kinemil.cb = 100;
+    kinemil.stats.primary_skill = 6;
+    kinemil.stats.cb = 100;
 
     let mut rondache = mk_item("Rondache", "shield", 0, 0, 0, 35, 0);
-    rondache.flat_phys_2x = 10; // 5 avg shield smite dmg
+    rondache.stats.flat_phys_2x = 10; // 5 avg shield smite dmg
 
     let mut sacred_targe = mk_item("Sacred Targe", "shield", 0, 0, 0, 35, 0);
-    sacred_targe.flat_phys_2x = 92; // 22-70 -> 46 avg shield smite dmg
+    sacred_targe.stats.flat_phys_2x = 92; // 22-70 -> 46 avg shield smite dmg
 
     let goblin_toe = ItemSpec {
         name: "Goblin Toe".to_string(),
         slot: Slot::Boots,
-        cb: 25,
+        stats: Stats {
+            cb: 25,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let plain_boots = mk_item("Plain Boots", "boots", 0, 0, 0, 0, 0);
@@ -1922,23 +1925,23 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
 #[test]
 fn test_leveling_and_dps_tables_optimize_against_passive_max_res_cap_ignoring_item_max_res() {
     let mut darkglow = mk_item("Darkglow", "armor", 0, 0, 0, 0, 0);
-    darkglow.max_fr = 5;
-    darkglow.max_lr = 5;
-    darkglow.max_cr = 5;
-    darkglow.max_pr = 5;
+    darkglow.stats.max_fr = 5;
+    darkglow.stats.max_lr = 5;
+    darkglow.stats.max_cr = 5;
+    darkglow.stats.max_pr = 5;
 
     let mut shroud = mk_item("The Spirit Shroud", "armor", 0, 0, 1, 0, 0);
-    shroud.cbf = 1;
+    shroud.stats.cbf = 1;
 
     let mut sword = mk_item("Test Sword", "weapon", 0, 0, 0, 0, 0);
     sword.wclass = Some(WeaponClass::OneHandSwing);
     sword.wep_phys_2x = 80;
 
     let mut shield = mk_item("Rondache", "shield", 0, 0, 0, 35, 0);
-    shield.fr = 35;
-    shield.lr = 35;
-    shield.cr = 35;
-    shield.pr = 35;
+    shield.stats.fr = 35;
+    shield.stats.lr = 35;
+    shield.stats.cr = 35;
+    shield.stats.pr = 35;
 
     let items = vec![
         darkglow,
@@ -2041,7 +2044,7 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
         w1.wclass = Some(WeaponClass::OneHandSwing);
         w1.wep_phys_2x = 60;
         w1.can_zeal = true;
-        w1.ias = rng.pick(&[0, 20]);
+        w1.stats.ias = rng.pick(&[0, 20]);
         items.push(w1);
         let mut s1 = mk_item(
             &format!("shd_{seed_idx}"),
@@ -2052,7 +2055,7 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
             rng.gen_range(15, 35),
             0,
         );
-        s1.max_fr = rng.pick(&[0, 5]);
+        s1.stats.max_fr = rng.pick(&[0, 5]);
         items.push(s1);
 
         for &slot in &slots {
@@ -2066,11 +2069,11 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
                     rng.gen_range(5, 30),
                     0,
                 );
-                it.max_fr = rng.pick(&[0, 5]);
-                it.ias = rng.pick(&[0, 10]);
-                it.cb = rng.pick(&[0, 15]);
-                it.cbf = rng.pick(&[0, 1]);
-                it.life = rng.pick(&[0, 20]);
+                it.stats.max_fr = rng.pick(&[0, 5]);
+                it.stats.ias = rng.pick(&[0, 10]);
+                it.stats.cb = rng.pick(&[0, 15]);
+                it.stats.cbf = rng.pick(&[0, 1]);
+                it.stats.life = rng.pick(&[0, 20]);
                 items.push(it);
             }
         }
@@ -2221,21 +2224,21 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
                     rng.gen_range(0, 25),
                     0,
                 );
-                it.class_skills = rng.pick(&[0, 0, 1]);
-                it.primary_skill = rng.pick(&[0, 0, 2, 4]);
-                it.ias = rng.pick(&[0, 10, 20]);
-                it.cb = rng.pick(&[0, 15, 25]);
-                it.cbf = rng.pick(&[0, 0, 1]);
-                it.pdr_pct = rng.pick(&[0, 10]);
-                it.life_leech = rng.pick(&[0, 5]);
-                it.max_fr = rng.pick(&[0, 0, 5]);
-                it.frw = rng.pick(&[0, 10, 20]);
-                it.life = rng.pick(&[0, 20]);
-                it.str_bonus = rng.pick(&[0, 10]);
-                it.dex_bonus = rng.pick(&[0, 10]);
+                it.stats.class_skills = rng.pick(&[0, 0, 1]);
+                it.stats.primary_skill = rng.pick(&[0, 0, 2, 4]);
+                it.stats.ias = rng.pick(&[0, 10, 20]);
+                it.stats.cb = rng.pick(&[0, 15, 25]);
+                it.stats.cbf = rng.pick(&[0, 0, 1]);
+                it.stats.pdr_pct = rng.pick(&[0, 10]);
+                it.stats.life_leech = rng.pick(&[0, 5]);
+                it.stats.max_fr = rng.pick(&[0, 0, 5]);
+                it.stats.frw = rng.pick(&[0, 10, 20]);
+                it.stats.life = rng.pick(&[0, 20]);
+                it.stats.str_bonus = rng.pick(&[0, 10]);
+                it.stats.dex_bonus = rng.pick(&[0, 10]);
                 it.req_str = rng.pick(&[0, 45, 75]);
                 it.req_dex = rng.pick(&[0, 20]);
-                it.defense = rng.gen_range(5, 80);
+                it.stats.defense = rng.gen_range(5, 80);
                 if matches!(slot, "gloves" | "belt" | "helm") && j == 0 && rng.gen_range(0, 2) == 0
                 {
                     it.set_group = SetId::new(1);
@@ -2409,29 +2412,29 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     };
 
     let mut sigon_gloves = mk_item("Sigon's Gage", "gloves", 0, 0, 0, 0, 0);
-    sigon_gloves.str_bonus = 10;
+    sigon_gloves.stats.str_bonus = 10;
     sigon_gloves.set_group = SetId::new(10);
     sigon_gloves.set_item_id = 35;
     sigon_gloves.set_bonuses = vec![(2, b2_ias)];
 
     let mut sigon_belt = mk_item("Sigon's Wrap", "belt", 0, 0, 0, 0, 0);
-    sigon_belt.fr = 20;
-    sigon_belt.life = 20;
+    sigon_belt.stats.fr = 20;
+    sigon_belt.stats.life = 20;
     sigon_belt.set_group = SetId::new(10);
     sigon_belt.set_item_id = 39;
 
     let mut sigon_boots = mk_item("Sigon's Sabot", "boots", 0, 0, 0, 0, 0);
-    sigon_boots.frw = 20;
-    sigon_boots.cr = 40;
+    sigon_boots.stats.frw = 20;
+    sigon_boots.stats.cr = 40;
     sigon_boots.set_group = SetId::new(10);
     sigon_boots.set_item_id = 38;
     sigon_boots.set_bonuses = vec![(3, b3_mf)];
 
     let mut magefist = mk_item("Magefist", "gloves", 20, 0, 0, 0, 0);
-    magefist.class_skills = 1;
+    magefist.stats.class_skills = 1;
 
     let mut halo_1 = mk_item("Angelic Halo A", "ring", 0, 0, 0, 0, 0);
-    halo_1.life = 20;
+    halo_1.stats.life = 20;
     halo_1.set_group = SetId::new(20);
     halo_1.set_item_id = 52;
     let angel_b2 = Stats {
@@ -2443,7 +2446,7 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
         ..Default::default()
     };
     let mut halo_2 = mk_item("Angelic Halo B", "ring", 0, 0, 0, 0, 0);
-    halo_2.life = 20;
+    halo_2.stats.life = 20;
     halo_2.set_group = SetId::new(20);
     halo_2.set_item_id = 52;
     halo_2.set_bonuses = vec![(2, halo_b2)];
@@ -2509,10 +2512,10 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     // 4. Synthetic set items with default `set_item_id == 0` receive distinct negative IDs in
     //    `normalize_set_items` so `single_set_sig` / `pair_set_sig` do not prune one against another.
     let mut anon_a = mk_item("Anon Set Weapon A", "weapon", 0, 0, 0, 0, 0);
-    anon_a.life = 10;
+    anon_a.stats.life = 10;
     anon_a.set_group = SetId::new(99);
     let mut anon_b = mk_item("Anon Set Weapon B", "weapon", 0, 0, 0, 0, 0);
-    anon_b.life = 5;
+    anon_b.stats.life = 5;
     anon_b.set_group = SetId::new(99);
     let mut anon_shield = mk_item("Anon Set Shield", "shield", 0, 0, 0, 0, 0);
     anon_shield.set_group = SetId::new(99);
@@ -2542,9 +2545,9 @@ fn test_power_mode_pruning_respects_primary_skill_bonus() {
     // and `item_sort_key` so branches achieving higher `eff_primary` via `primary_skill`
     // are not unsoundly pruned once an incumbent has `primary_skill > 0`.
     let mut helm_incumbent = mk_item("Incumbent Helm", "helm", 0, 0, 2, 0, 0);
-    helm_incumbent.primary_skill = 2; // eff_primary = 4, req_str = 0
+    helm_incumbent.stats.primary_skill = 2; // eff_primary = 4, req_str = 0
     let mut helm_high = mk_item("High Primary Helm", "helm", 0, 0, 0, 0, 0);
-    helm_high.primary_skill = 6; // eff_primary = 6, req_str = 50
+    helm_high.stats.primary_skill = 6; // eff_primary = 6, req_str = 50
     helm_high.req_str = 50;
 
     // Two weapons tried at depth 0:
@@ -2554,7 +2557,7 @@ fn test_power_mode_pruning_respects_primary_skill_bonus() {
     // prune before reaching `helm_high` (total eff_primary = 6)!
     let w_fast = mk_item("Fast Weapon", "weapon", 0, 0, 1, 0, 0);
     let mut w_str = mk_item("Strength Weapon", "weapon", 0, 0, 0, 0, 0);
-    w_str.str_bonus = 50;
+    w_str.stats.str_bonus = 50;
 
     let c = BuildConstraints {
         mode: SearchMode::Power,
@@ -2586,13 +2589,13 @@ fn test_prune_candidates_does_not_crowd_out_distinct_names_with_duplicate_rolls(
     // and prune "Tarnhelm" when `limit == 2`, because all "Harlequin Crest" builds with equal
     // `(skills, fcr_bp, fhr_bp, mf)` collapse to 1 `BuildSig` in `TopResults`.
     let mut shako_a = mk_item("Harlequin Crest", "helm", 0, 0, 2, 0, 50);
-    shako_a.defense = 141;
-    shako_a.life = 10;
+    shako_a.stats.defense = 141;
+    shako_a.stats.life = 10;
     let mut shako_b = mk_item("Harlequin Crest", "helm", 0, 0, 2, 0, 50);
-    shako_b.defense = 130;
-    shako_b.life = 20;
+    shako_b.stats.defense = 130;
+    shako_b.stats.life = 20;
     let mut tarnhelm = mk_item("Tarnhelm", "helm", 0, 0, 1, 0, 40);
-    tarnhelm.defense = 10;
+    tarnhelm.stats.defense = 10;
 
     let c = BuildConstraints {
         mode: SearchMode::Mf,
@@ -2622,16 +2625,16 @@ fn test_non_caster_offense_zeroes_fcr_weight_against_manald_heal() {
     // +10% FCR, 20% Mana Regen, 5% Mana Leech) does not beat resist/stat rings like Beast Gyre
     // (+29% LR, +16% CR, +10% FCR) or Angelic Halo (+20 Life, 0% FCR).
     let mut manald_a = mk_item("Manald Heal", "ring", 10, 0, 0, 0, 0);
-    manald_a.life = 20;
+    manald_a.stats.life = 20;
     let mut manald_b = mk_item("Manald Heal", "ring", 10, 0, 0, 0, 0);
-    manald_b.life = 20;
+    manald_b.stats.life = 20;
 
     let mut beast_gyre = mk_item("Beast Gyre", "ring", 10, 0, 0, 0, 0);
-    beast_gyre.lr = 29;
-    beast_gyre.cr = 16;
+    beast_gyre.stats.lr = 29;
+    beast_gyre.stats.cr = 16;
 
     let mut angelic_halo = mk_item("Angelic Halo", "ring", 0, 0, 0, 0, 0);
-    angelic_halo.life = 20;
+    angelic_halo.stats.life = 20;
 
     let c = BuildConstraints {
         offense: OffenseProfile::Melee,
@@ -2684,7 +2687,7 @@ fn test_locality_tiebreaker_order_equipped_inv_stash_shared_mule() {
     let mk_ring = |name: &str, loc: &str| {
         let mut r = mk_item(name, "ring", 0, 0, 0, 0, 0);
         r.loc = loc.to_string();
-        r.life = 20;
+        r.stats.life = 20;
         r
     };
 
@@ -2751,39 +2754,48 @@ fn test_locality_tiebreaker_order_equipped_inv_stash_shared_mule() {
 fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let kinemil = ItemSpec {
         name: "Kinemil's Awl".to_string(),
-        slot: Slot::Weapon2h,
-        aura_skill_bonus: 6,
-        flat_elem_2x: 44, // 6-38 fire
-        wep_phys_2x: 68,  // ~34 avg
+        slot: Slot::Weapon2h, // 6-38 fire
+        wep_phys_2x: 68,      // ~34 avg
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: 0,
         wclass: Some(WeaponClass::TwoHandSwing),
         can_zeal: true,
+        stats: Stats {
+            aura_skill_bonus: 6,
+            flat_elem_2x: 44,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let fast_1h = ItemSpec {
         name: "Fast Flail".to_string(),
         slot: Slot::Weapon,
-        ias: 20,
         wep_phys_2x: 25,
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: -10,
         wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: true,
+        stats: Stats {
+            ias: 20,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let thrust_1h = ItemSpec {
         name: "Thrust Spear".to_string(),
         slot: Slot::Weapon,
-        ias: 20,
         wep_phys_2x: 25,
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: -10,
         wclass: Some(WeaponClass::OneHandThrust),
         can_zeal: true,
+        stats: Stats {
+            ias: 20,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let bow = ItemSpec {
@@ -2800,22 +2812,31 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let shield = ItemSpec {
         name: "Res Shield".to_string(),
         slot: Slot::Shield,
-        fr: 40,
-        lr: 40,
-        cr: 40,
-        pr: 40,
+        stats: Stats {
+            fr: 40,
+            lr: 40,
+            cr: 40,
+            pr: 40,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let gloves_ias = ItemSpec {
         name: "IAS Gloves".to_string(),
         slot: Slot::Gloves,
-        ias: 20,
+        stats: Stats {
+            ias: 20,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let helm_sk = ItemSpec {
         name: "Skill Helm".to_string(),
         slot: Slot::Helm,
-        all_skills: 1,
+        stats: Stats {
+            all_skills: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let charms = vec![
@@ -2943,18 +2964,24 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
     let spirit = ItemSpec {
         name: "Spirit".into(),
         slot: Slot::Weapon,
-        all_skills: 2,
         wclass: Some(WeaponClass::OneHandSwing),
         wsm: 0,
         wep_phys_2x: 34,
         wep_str_pct: 100,
         can_zeal: true,
+        stats: Stats {
+            all_skills: 2,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let shield = ItemSpec {
         name: "Sigon's Guard".into(),
         slot: Slot::Shield,
-        all_skills: 1,
+        stats: Stats {
+            all_skills: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let raven_claw = ItemSpec {
@@ -3045,10 +3072,10 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
 fn sorc_blizzard_caster_dps_cold_pct_fcr_and_brute_force_parity() {
     use crate::types::mk_test_item;
     let mut fathom = mk_test_item("Death's Fathom", "weapon", 20, 0, 3, 20, 0);
-    fathom.cold_dmg_pct = 25;
+    fathom.stats.cold_dmg_pct = 25;
     let hoto = mk_test_item("Heart of the Oak", "weapon", 40, 0, 3, 35, 0);
     let mut nightwing = mk_test_item("Nightwing's Veil", "helm", 0, 0, 2, 0, 0);
-    nightwing.cold_dmg_pct = 15;
+    nightwing.stats.cold_dmg_pct = 15;
     let shako = mk_test_item("Harlequin Crest", "helm", 0, 0, 2, 0, 50);
     let spirit = mk_test_item("Spirit", "shield", 35, 55, 2, 35, 0);
     let viper = mk_test_item("Skin of the Vipermagi", "armor", 30, 0, 1, 30, 0);
@@ -3135,32 +3162,32 @@ fn sorc_blizzard_caster_dps_cold_pct_fcr_and_brute_force_parity() {
 #[test]
 fn test_hard_constraint_floors_and_brute_force_parity() {
     let mut ring_cbf = mk_item("Raven Frost", "ring", 0, 0, 0, 0, 0);
-    ring_cbf.cbf = 1;
+    ring_cbf.stats.cbf = 1;
     let mut ring_ll = mk_item("BK Ring", "ring", 1, 0, 0, 0, 0);
-    ring_ll.life_leech = 5;
+    ring_ll.stats.life_leech = 5;
     let mut ring_plain = mk_item("SOJ", "ring", 1, 0, 0, 0, 0);
-    ring_plain.mana = 50;
+    ring_plain.stats.mana = 50;
 
     let mut helm_cb = mk_item("G-Face", "helm", 0, 0, 30, 0, 0);
-    helm_cb.cb = 35;
+    helm_cb.stats.cb = 35;
     let mut helm_pdr = mk_item("Shako", "helm", 2, 0, 0, 0, 50);
-    helm_pdr.pdr_pct = 10;
+    helm_pdr.stats.pdr_pct = 10;
 
     let mut gloves_ias = mk_item("Laying of Hands", "gloves", 0, 0, 0, 0, 0);
-    gloves_ias.ias = 20;
+    gloves_ias.stats.ias = 20;
     let mut gloves_plain = mk_item("Magefist", "gloves", 0, 20, 0, 0, 0);
-    gloves_plain.life = 20;
+    gloves_plain.stats.life = 20;
 
     let mut belt_ias = mk_item("Goldwrap", "belt", 0, 0, 0, 0, 30);
-    belt_ias.ias = 10;
+    belt_ias.stats.ias = 10;
     let mut belt_pdr = mk_item("String of Ears", "belt", 0, 0, 0, 0, 0);
-    belt_pdr.pdr_pct = 15;
-    belt_pdr.life_leech = 7;
+    belt_pdr.stats.pdr_pct = 15;
+    belt_pdr.stats.life_leech = 7;
 
     let mut boots_frw = mk_item("Natalya's Soul", "boots", 0, 0, 0, 0, 0);
-    boots_frw.frw = 40;
+    boots_frw.stats.frw = 40;
     let mut boots_mf = mk_item("War Traveler", "boots", 0, 0, 0, 0, 50);
-    boots_mf.frw = 25;
+    boots_mf.stats.frw = 25;
 
     let items = vec![
         ring_cbf,
@@ -3312,7 +3339,7 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
     sigon_wrap.global_set_bonuses = global_bonuses;
 
     let mut bloodletter = mk_item("Bloodletter", "weapon", 0, 0, 0, 0, 0);
-    bloodletter.life_leech = 8;
+    bloodletter.stats.life_leech = 8;
 
     let alt_shield = mk_item("Rhyme", "shield", 0, 0, 0, 0, 0);
     let alt_gloves = mk_item("Magefist", "gloves", 0, 20, 0, 0, 0);
@@ -3476,20 +3503,26 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let big_2h = ItemSpec {
         name: "Big 2H Sword".to_string(),
         slot: Slot::Weapon2h,
-        all_skills: 5,
         wep_phys_2x: 200,
         wep_str_pct: 100,
         wclass: Some(WeaponClass::TwoHandSwing),
         can_zeal: true,
+        stats: Stats {
+            all_skills: 5,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let caster_wand = ItemSpec {
         name: "Caster Wand".to_string(),
         slot: Slot::Weapon,
-        all_skills: 3,
         wep_phys_2x: 10,
         wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: false,
+        stats: Stats {
+            all_skills: 3,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let melee_flail = ItemSpec {
@@ -3558,12 +3591,15 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     let base_item = ItemSpec {
         name: "Base Helm".to_string(),
         slot: Slot::Helm,
-        all_skills: 2,
-        fcr: 20,
-        fr: 20,
-        life: 40,
-        defense: 100,
-        belt_slots: 12,
+        stats: Stats {
+            all_skills: 2,
+            fcr: 20,
+            fr: 20,
+            life: 40,
+            defense: 100,
+            belt_slots: 12,
+            ..Default::default()
+        },
         ..Default::default()
     };
 
@@ -3571,27 +3607,27 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     //    when unconstrained, while keeping cold_dmg_pct, cm_skills, mana*, life*, belt_slots.
     let mut noisy_power = base_item.clone();
     noisy_power.name = "Noisy Power Helm".to_string();
-    noisy_power.life = 30;
-    noisy_power.defense = 999;
-    noisy_power.block_pct = 20;
-    noisy_power.fbr = 30;
-    noisy_power.def_skill = 3;
-    noisy_power.mf = 50;
-    noisy_power.fhr = 20;
-    noisy_power.frw = 30;
-    noisy_power.ias = 20;
-    noisy_power.cb = 15;
-    noisy_power.cbf = 1;
-    noisy_power.pdr_pct = 8;
-    noisy_power.life_leech = 7;
-    noisy_power.mdr = 12;
-    noisy_power.dr_flat = 10;
-    noisy_power.fire_abs_pct = 15;
-    noisy_power.off_ed = 40;
-    noisy_power.flat_phys_2x = 20;
-    noisy_power.flat_elem_2x = 20;
-    noisy_power.action_skill_bonus = 2;
-    noisy_power.aura_skill_bonus = 2;
+    noisy_power.stats.life = 30;
+    noisy_power.stats.defense = 999;
+    noisy_power.stats.block_pct = 20;
+    noisy_power.stats.fbr = 30;
+    noisy_power.stats.def_skill = 3;
+    noisy_power.stats.mf = 50;
+    noisy_power.stats.fhr = 20;
+    noisy_power.stats.frw = 30;
+    noisy_power.stats.ias = 20;
+    noisy_power.stats.cb = 15;
+    noisy_power.stats.cbf = 1;
+    noisy_power.stats.pdr_pct = 8;
+    noisy_power.stats.life_leech = 7;
+    noisy_power.stats.mdr = 12;
+    noisy_power.stats.dr_flat = 10;
+    noisy_power.stats.fire_abs_pct = 15;
+    noisy_power.stats.off_ed = 40;
+    noisy_power.stats.flat_phys_2x = 20;
+    noisy_power.stats.flat_elem_2x = 20;
+    noisy_power.stats.action_skill_bonus = 2;
+    noisy_power.stats.aura_skill_bonus = 2;
 
     let c_power = BuildConstraints {
         mode: SearchMode::Power,
@@ -3644,8 +3680,8 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     }
     let mut cold_helm = base_item.clone();
     cold_helm.name = "Cold Helm".to_string();
-    cold_helm.life = 30;
-    cold_helm.cold_dmg_pct = 15;
+    cold_helm.stats.life = 30;
+    cold_helm.stats.cold_dmg_pct = 15;
     assert_eq!(
         prune_slot_items(vec![base_item.clone(), cold_helm], false, rc_power).len(),
         2
@@ -3654,15 +3690,15 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     // 2. MaxRes + Caster: zeroes mana*, cold_dmg_pct, cm_skills, mf, mdr, etc.
     let mut noisy_res = base_item.clone();
     noisy_res.name = "Noisy Res Helm".to_string();
-    noisy_res.life = 30;
-    noisy_res.mana = 100;
-    noisy_res.mana_per_lvl = 50;
-    noisy_res.ene = 20;
-    noisy_res.pct_mana = 25;
-    noisy_res.cold_dmg_pct = 20;
-    noisy_res.cm_skills = 2;
-    noisy_res.mf = 40;
-    noisy_res.mdr = 10;
+    noisy_res.stats.life = 30;
+    noisy_res.stats.mana = 100;
+    noisy_res.stats.mana_per_lvl = 50;
+    noisy_res.stats.ene = 20;
+    noisy_res.stats.pct_mana = 25;
+    noisy_res.stats.cold_dmg_pct = 20;
+    noisy_res.stats.cm_skills = 2;
+    noisy_res.stats.mf = 40;
+    noisy_res.stats.mdr = 10;
     let c_max_res = BuildConstraints {
         mode: SearchMode::MaxRes,
         min_fcr: 0,
@@ -3680,15 +3716,15 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     // 3. Mf + Caster: zeroes ias, cb, cbf, mdr, dr_flat, fire_abs_pct, mana, cold_dmg_pct, while keeping mf.
     let mut noisy_mf = base_item.clone();
     noisy_mf.name = "Noisy MF Helm".to_string();
-    noisy_mf.life = 30;
-    noisy_mf.ias = 30;
-    noisy_mf.cb = 35;
-    noisy_mf.cbf = 1;
-    noisy_mf.mdr = 10;
-    noisy_mf.dr_flat = 10;
-    noisy_mf.fire_abs_pct = 10;
-    noisy_mf.mana = 80;
-    noisy_mf.cold_dmg_pct = 15;
+    noisy_mf.stats.life = 30;
+    noisy_mf.stats.ias = 30;
+    noisy_mf.stats.cb = 35;
+    noisy_mf.stats.cbf = 1;
+    noisy_mf.stats.mdr = 10;
+    noisy_mf.stats.dr_flat = 10;
+    noisy_mf.stats.fire_abs_pct = 10;
+    noisy_mf.stats.mana = 80;
+    noisy_mf.stats.cold_dmg_pct = 15;
     let c_mf = BuildConstraints {
         mode: SearchMode::Mf,
         limit: 1,
@@ -3703,11 +3739,14 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     let mdr_only = ItemSpec {
         name: "MDR Only".to_string(),
         slot: Slot::Helm,
-        mdr: 15,
-        defense: 500,
-        block_pct: 20,
-        fbr: 30,
-        def_skill: 2,
+        stats: Stats {
+            mdr: 15,
+            defense: 500,
+            block_pct: 20,
+            fbr: 30,
+            def_skill: 2,
+            ..Default::default()
+        },
         ..Default::default()
     };
     assert_eq!(empty_dominators(&[mdr_only], rc_power), 0);
@@ -3715,8 +3754,8 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     // 5. Leveling + Smite preserves pdr_pct, cb, ias, cbf, frw.
     let mut smite_extra = base_item.clone();
     smite_extra.name = "Smite Helm".to_string();
-    smite_extra.life = 30;
-    smite_extra.pdr_pct = 8;
+    smite_extra.stats.life = 30;
+    smite_extra.stats.pdr_pct = 8;
     let c_smite = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Smite,
@@ -3738,13 +3777,13 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
 fn test_item_sort_key_uses_for_mode_so_higher_locality_duplicate_wins() {
     let mut belt_mule = mk_item("Arachnid Mesh", "belt", 20, 20, 1, 0, 0);
     belt_mule.loc = "mule Stash".to_string();
-    belt_mule.cold_dmg_pct = 15;
+    belt_mule.stats.cold_dmg_pct = 15;
     let mut belt_eq = mk_item("Arachnid Mesh", "belt", 0, 0, 1, 0, 0);
     belt_eq.loc = "Equipped".to_string();
 
     let mut ring_mule = mk_item("SoJ", "ring", 20, 20, 1, 0, 0);
     ring_mule.loc = "mule Stash".to_string();
-    ring_mule.cold_dmg_pct = 15;
+    ring_mule.stats.cold_dmg_pct = 15;
     let mut ring_eq = mk_item("SoJ", "ring", 0, 0, 1, 0, 0);
     ring_eq.loc = "Equipped".to_string();
 
@@ -3784,13 +3823,13 @@ fn test_item_sort_key_uses_for_mode_so_higher_locality_duplicate_wins() {
 #[test]
 fn test_smite_pdr_cap_at_50_ties_and_breaks_on_frw() {
     let mut shield = mk_item("Stormshield", "shield", 0, 0, 0, 0, 0);
-    shield.pdr_pct = 35;
+    shield.stats.pdr_pct = 35;
     let mut belt_overcap = mk_item("Overcap Belt", "belt", 0, 0, 0, 0, 0);
-    belt_overcap.pdr_pct = 30;
-    belt_overcap.frw = 0;
+    belt_overcap.stats.pdr_pct = 30;
+    belt_overcap.stats.frw = 0;
     let mut belt_capped_frw = mk_item("Verdungo + FRW", "belt", 0, 0, 0, 0, 0);
-    belt_capped_frw.pdr_pct = 15;
-    belt_capped_frw.frw = 20;
+    belt_capped_frw.stats.pdr_pct = 15;
+    belt_capped_frw.stats.frw = 20;
 
     let mut c = BuildConstraints {
         mode: SearchMode::Leveling,
@@ -3835,7 +3874,7 @@ fn test_smite_pdr_cap_at_50_ties_and_breaks_on_frw() {
 fn test_pct_life_breaks_life_bo_tie_and_is_not_pareto_pruned() {
     let helm_plain = mk_item("Plain Helm", "helm", 0, 0, 0, 0, 0);
     let mut helm_jah = mk_item("Jah Helm", "helm", 0, 0, 0, 0, 0);
-    helm_jah.pct_life = 5;
+    helm_jah.stats.pct_life = 5;
 
     let c = BuildConstraints {
         mode: SearchMode::Power,
@@ -3884,12 +3923,12 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     };
     let mut eth_wep = plain_wep.clone();
     eth_wep.name = "Eth Sword".into();
-    eth_wep.target_def_pct = 25;
+    eth_wep.stats.target_def_pct = 25;
     eth_wep.wep_phys_2x = 76; // slightly lower raw dmg, higher CTH
 
     let mut itd_wep = plain_wep.clone();
     itd_wep.name = "ITD Sword".into();
-    itd_wep.itd = 1;
+    itd_wep.stats.itd = 1;
     itd_wep.wep_phys_2x = 70; // lowest raw dmg, but 95% CTH
 
     let plain_amu = mk_item("Plain Amulet", "amulet", 0, 0, 0, 0, 0);
@@ -4181,7 +4220,7 @@ fn test_ar_charms_brute_force_parity_all_cases() {
 
     // 4. ITD=1 and same-dps_bucket +AR: Vita SC (+20 life) beats Fine SC (+18 AR) on life_bo tiebreak.
     let mut sword_itd = sword.clone();
-    sword_itd.itd = 1;
+    sword_itd.stats.itd = 1;
     let c_1slot = BuildConstraints {
         max_charm_slots: 1,
         ..c_base.clone()
@@ -4220,7 +4259,7 @@ fn test_ar_charms_brute_force_parity_all_cases() {
     // Same-bucket test without ITD: at high AR (ar=1000, target_def=100 -> cth ~ 91%), +18 AR (<0.2% DPS)
     // stays in the same 2% dps_bucket so Vita SC 20 wins.
     let mut sword_high_ar = sword.clone();
-    sword_high_ar.ar = 1000;
+    sword_high_ar.stats.ar = 1000;
     let c_high_ar = BuildConstraints {
         target: TargetProfile {
             target_def: 100,
@@ -4274,14 +4313,17 @@ fn test_damage_charms_and_combat_stats_brute_force_parity() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 40,
         can_zeal: true,
-        ar: 200,
+        stats: Stats {
+            ar: 200,
+            ..Default::default()
+        },
         ..Default::default()
     };
-    sword.cs_oskill = 1;
+    sword.stats.cs_oskill = 1;
 
     let mut lifetap_gloves = mk_item("Dracul's Grasp", "gloves", 0, 0, 0, 0, 0);
-    lifetap_gloves.ow = 25;
-    lifetap_gloves.ctc_lifetap_pct = 10; // provides 5 effective leech for min_ll
+    lifetap_gloves.stats.ow = 25;
+    lifetap_gloves.stats.ctc_lifetap_pct = 10; // provides 5 effective leech for min_ll
     let plain_gloves = mk_item("Plain Gloves", "gloves", 0, 0, 0, 0, 0);
 
     let charms = vec![
@@ -4445,7 +4487,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
 
     // 3. Candidate tying BuildScore (overcap resist beyond 75) is still accepted so Python's extra key can rank it.
     let mut tie_helm = mk_item("Lore [+Ral]", "helm", 0, 0, 1, 30, 0);
-    tie_helm.fr = 60;
+    tie_helm.stats.fr = 60;
     let mut tie_pool: Vec<ItemSpec> = base_items
         .iter()
         .filter(|it| it.slot != Slot::Helm)
@@ -4483,7 +4525,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
 
     // A +35 CR helm (+5 CR over Lore) gives CR = 70 (< 75) and ties relaxed score -> pass 2 returns it.
     let mut um_helm = mk_item("Lore [+Ral-Cold]", "helm", 0, 0, 1, 30, 0);
-    um_helm.cr = 35;
+    um_helm.stats.cr = 35;
     let mut um_pool: Vec<ItemSpec> = base_items
         .iter()
         .filter(|it| it.slot != Slot::Helm)
@@ -4502,7 +4544,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
 
     // Huge CR unlock on helm meets strict min_cr = 75 -> pass 1 succeeds even though strict_floor was None.
     let mut strict_unlock_helm = mk_item("Kira's", "helm", 0, 0, 0, 30, 0);
-    strict_unlock_helm.cr = 100;
+    strict_unlock_helm.stats.cr = 100;
     let mut unlock_pool: Vec<ItemSpec> = base_items
         .iter()
         .filter(|it| it.slot != Slot::Helm)
@@ -4527,7 +4569,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     let mut w_eq = mk_item("Sword", "weapon", 0, 0, 1, 75, 0);
     w_eq.loc = "Equipped".to_string();
-    w_eq.blizz_skills = 2;
+    w_eq.stats.blizz_skills = 2;
     let mut w_stash = w_eq.clone();
     w_stash.loc = "Stash".to_string();
 
@@ -4557,9 +4599,9 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 3. base_max_fr cap is respected in leveling-res.
     let mut helm_75 = mk_item("Helm75", "helm", 0, 0, 0, 75, 0);
-    helm_75.fr = 75;
+    helm_75.stats.fr = 75;
     let mut helm_80 = mk_item("Helm80", "helm", 0, 0, 0, 75, 0);
-    helm_80.fr = 80;
+    helm_80.stats.fr = 80;
     let c_pal_res = BuildConstraints {
         offense: OffenseProfile::Melee,
         mode: SearchMode::LevelingRes,
@@ -4586,8 +4628,8 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 4. DPS table mode uses OffenseProfile::dps_bucket, while Smite uses OffenseProfile::score.
     let mut smite_wep = mk_item("Scepter", "weapon", 0, 0, 1, 0, 0);
-    smite_wep.ias = 20;
-    smite_wep.cb = 25;
+    smite_wep.stats.ias = 20;
+    smite_wep.stats.cb = 25;
     let shield = mk_item("Shield", "shield", 0, 0, 0, 0, 0);
     let c_smite = BuildConstraints {
         offense: OffenseProfile::Smite,
@@ -4649,7 +4691,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 5. Power mode: caster DPS vs non-DPS eff_primary and pr >= base_max_pr tertiary.
     let mut blizz_orb = mk_item("Orb", "weapon", 37, 0, 1, 75, 0);
-    blizz_orb.blizz_skills = 2;
+    blizz_orb.stats.blizz_skills = 2;
     let mut c_power_nodps = BuildConstraints {
         mode: SearchMode::Power,
         min_fcr: 0,
@@ -4681,7 +4723,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 6. Max-res mode uses raw resistance sum as tiebreakers[2] (tuple index 5).
     let mut over_helm = mk_item("OverHelm", "helm", 0, 0, 0, 75, 0);
-    over_helm.fr = 85;
+    over_helm.stats.fr = 85;
     let c_max_res = BuildConstraints {
         mode: SearchMode::MaxRes,
         min_fcr: 0,
@@ -4706,9 +4748,9 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 7. Leveling melee without DPS tables uses OffenseProfile::Melee.score and aura_skill_bonus.
     let mut melee_wep = mk_item("MeleeWep", "weapon", 0, 0, 1, 0, 0);
-    melee_wep.aura_skill_bonus = 2;
-    melee_wep.action_skill_bonus = 5;
-    melee_wep.ias = 20;
+    melee_wep.stats.aura_skill_bonus = 2;
+    melee_wep.stats.action_skill_bonus = 5;
+    melee_wep.stats.ias = 20;
     let c_melee = BuildConstraints {
         offense: OffenseProfile::Melee,
         mode: SearchMode::Leveling,
@@ -4752,27 +4794,39 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
-        itd: 1,
+        stats: Stats {
+            itd: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let cbf_armor = ItemSpec {
         name: "CBF Armor".into(),
         slot: Slot::Armor,
-        cbf: 1,
+        stats: Stats {
+            cbf: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     // +10% off-weapon ED without CBF is weaker than 0% ED with CBF (0.85 * 1.10 = 0.935 < 1.0).
     let ed10_armor = ItemSpec {
         name: "Small ED Armor".into(),
         slot: Slot::Armor,
-        off_ed: 10,
+        stats: Stats {
+            off_ed: 10,
+            ..Default::default()
+        },
         ..Default::default()
     };
     // +30% off-weapon ED without CBF overcomes the 15% chill penalty (0.85 * 1.30 = 1.105 > 1.0).
     let ed30_armor = ItemSpec {
         name: "Big ED Armor".into(),
         slot: Slot::Armor,
-        off_ed: 30,
+        stats: Stats {
+            off_ed: 30,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let c = BuildConstraints {
@@ -4827,26 +4881,35 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
-        itd: 1,
+        stats: Stats {
+            itd: 1,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let pr_armor = ItemSpec {
         name: "Poison Armor".into(),
         slot: Slot::Armor,
-        fr: 75,
-        lr: 75,
-        cr: 75,
-        pr: 75,
+        stats: Stats {
+            fr: 75,
+            lr: 75,
+            cr: 75,
+            pr: 75,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let ias_armor = ItemSpec {
         name: "IAS Armor".into(),
         slot: Slot::Armor,
-        fr: 75,
-        lr: 75,
-        cr: 75,
-        pr: 0,
-        ias: 20,
+        stats: Stats {
+            fr: 75,
+            lr: 75,
+            cr: 75,
+            pr: 0,
+            ias: 20,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let pr_sc = CharmSpec {
@@ -4938,8 +5001,11 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 100,
         can_zeal: true,
-        itd: 1,
-        mf: 50,
+        stats: Stats {
+            itd: 1,
+            mf: 50,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let strong_sword = ItemSpec {
@@ -4948,18 +5014,24 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 240,
         can_zeal: true,
-        itd: 1,
-        mf: 0,
+        stats: Stats {
+            itd: 1,
+            mf: 0,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let res_armor = ItemSpec {
         name: "Res Armor".into(),
         slot: Slot::Armor,
-        fr: 60,
-        lr: 60,
-        cr: 60,
-        pr: 60,
-        mf: 40,
+        stats: Stats {
+            fr: 60,
+            lr: 60,
+            cr: 60,
+            pr: 60,
+            mf: 40,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let fire_sc = CharmSpec {
@@ -5060,7 +5132,10 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     let mf_wand = ItemSpec {
         name: "MF Wand".into(),
         slot: Slot::Weapon,
-        mf: 50,
+        stats: Stats {
+            mf: 50,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let skiller_gc = CharmSpec {
@@ -5122,10 +5197,10 @@ fn test_min_block_filters_gear_preserves_block_stats_and_uses_dex_charms() {
     let wand = crate::types::mk_test_item("Caster Sword", "weapon", 0, 0, 2, 0, 0);
     let mut low_block_shield =
         crate::types::mk_test_item("Low Block Spirit", "shield", 0, 0, 2, 0, 0);
-    low_block_shield.block_pct = 20; // +30 Pal +14 HS(1) = 64 -> at clvl 50, dex 100: 64*85/100 = 54%
+    low_block_shield.stats.block_pct = 20; // +30 Pal +14 HS(1) = 64 -> at clvl 50, dex 100: 64*85/100 = 54%
     let mut high_block_shield =
         crate::types::mk_test_item("Sacred Targe Spirit", "shield", 0, 0, 1, 0, 0);
-    high_block_shield.block_pct = 60; // +30 Pal +23 HS(4) = 113 -> at clvl 50, dex 80: 113*65/100 = 73%; +5 dex -> 75%
+    high_block_shield.stats.block_pct = 60; // +30 Pal +23 HS(4) = 113 -> at clvl 50, dex 80: 113*65/100 = 73%; +5 dex -> 75%
     let mut dex_sc = CharmSpec {
         name: "Dex SC".to_string(),
         size: 1,
@@ -5199,12 +5274,12 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
     sword.req_str = 48;
     let mut st = crate::types::mk_test_item("Spirit Sacred Targe", "shield", 35, 55, 2, 35, 0);
     st.req_str = 86;
-    st.block_pct = 60;
+    st.stats.block_pct = 60;
     let mut monarch = crate::types::mk_test_item("Spirit Monarch", "shield", 35, 55, 2, 35, 0);
     monarch.req_str = 156;
-    monarch.block_pct = 42;
+    monarch.stats.block_pct = 42;
     let mut str_ring = crate::types::mk_test_item("Str Ring", "ring", 10, 0, 0, 0, 0);
-    str_ring.str_bonus = 10;
+    str_ring.stats.str_bonus = 10;
 
     // Level 55 Paladin: start stats 25/20/25/15, 270 stat points (54*5), zero_vit_life = 55 + 54*2 = 163.
     let mut c = BuildConstraints {
@@ -5371,7 +5446,7 @@ fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
     let wep_fcr = mk_item("Fast Wand", "weapon", 50, 0, 0, 0, 0);
     let wep_sk = mk_item("Skill Wand", "weapon", 0, 0, 1, 0, 0);
     let mut shield = mk_item("Spirit ST", "shield", 75, 0, 2, 0, 0);
-    shield.block_pct = 60;
+    shield.stats.block_pct = 60;
     let combat_gc = CharmSpec {
         name: "Combat GC".into(),
         size: 3,
@@ -5480,8 +5555,8 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
             0,
         );
         w.wsm = wsm;
-        w.ias = ias;
-        w.cb = cb;
+        w.stats.ias = ias;
+        w.stats.cb = cb;
         w.req_str = req_str;
         w.req_dex = req_dex;
         items.push(w);
@@ -5501,12 +5576,12 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
             0,
             0,
         );
-        s.flat_phys_2x = smite_2x;
-        s.block_pct = blk;
-        s.fr = res;
-        s.lr = res;
-        s.cr = res;
-        s.pr = res;
+        s.stats.flat_phys_2x = smite_2x;
+        s.stats.block_pct = blk;
+        s.stats.fr = res;
+        s.stats.lr = res;
+        s.stats.cr = res;
+        s.stats.pr = res;
         s.req_str = req_str;
         items.push(s);
     }
@@ -5516,35 +5591,35 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
             let mut it = mk_item(&format!("{slot}{i}"), slot, 0, 0, i32::from(i == 0), 0, 0);
             it.req_str = 40 + i * 25;
             it.req_dex = if i % 2 == 0 { 0 } else { 30 + i * 15 };
-            it.fr = 15 + (3 - i) * 5;
-            it.lr = 10 + i * 5;
-            it.cr = 10 + i * 4;
-            it.cb = if i == 0 {
+            it.stats.fr = 15 + (3 - i) * 5;
+            it.stats.lr = 10 + i * 5;
+            it.stats.cr = 10 + i * 4;
+            it.stats.cb = if i == 0 {
                 15
             } else if i == 1 {
                 10
             } else {
                 0
             };
-            it.ias = if i == 0 {
+            it.stats.ias = if i == 0 {
                 20
             } else if i == 2 {
                 10
             } else {
                 0
             };
-            it.str_bonus = i * 5;
-            it.life = (3 - i) * 15;
+            it.stats.str_bonus = i * 5;
+            it.stats.life = (3 - i) * 15;
             items.push(it);
         }
     }
     for i in 0..4 {
         let mut r = mk_item(&format!("Ring{i}"), "ring", 0, 0, 0, 0, 0);
-        r.fr = 15 + i * 3;
-        r.lr = 15 + (3 - i) * 3;
-        r.str_bonus = i * 4;
-        r.dex_bonus = (3 - i) * 5;
-        r.cbf = i32::from(i == 0);
+        r.stats.fr = 15 + i * 3;
+        r.stats.lr = 15 + (3 - i) * 3;
+        r.stats.str_bonus = i * 4;
+        r.stats.dex_bonus = (3 - i) * 5;
+        r.stats.cbf = i32::from(i == 0);
         items.push(r);
     }
     let charms = vec![
@@ -5625,9 +5700,9 @@ fn test_optimize_builds_interruptible_stops_early() {
     ] {
         for i in 0..5 {
             let mut it = mk_item(&format!("{slot}{i}"), slot, i * 5, i * 5, 0, 0, 0);
-            it.fr = 5 + i * 3;
-            it.lr = 20 - i * 3;
-            it.cr = 10 + (i % 3) * 4;
+            it.stats.fr = 5 + i * 3;
+            it.stats.lr = 20 - i * 3;
+            it.stats.cr = 10 + (i % 3) * 4;
             it.req_str = 20 + i * 10;
             items.push(it);
         }
@@ -5680,11 +5755,11 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     let mut set_armor = mk_item("Set Armor", "armor", 0, 0, 1, 0, 0);
     set_armor.set_group = SetId::new(1);
     set_armor.set_item_id = 1;
-    set_armor.defense = 500;
-    set_armor.fr = 200;
-    set_armor.lr = 200;
-    set_armor.cr = 200;
-    set_armor.pr = 100;
+    set_armor.stats.defense = 500;
+    set_armor.stats.fr = 200;
+    set_armor.stats.lr = 200;
+    set_armor.stats.cr = 200;
+    set_armor.stats.pr = 100;
 
     let b2 = Stats {
         fr: 50,
@@ -5697,22 +5772,22 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     let mut set_gloves = mk_item("Set Gloves", "gloves", 0, 0, 0, 0, 0);
     set_gloves.set_group = SetId::new(1);
     set_gloves.set_item_id = 2;
-    set_gloves.defense = 50;
+    set_gloves.stats.defense = 50;
     set_gloves.set_bonuses = vec![(2, b2)];
 
     let mut alt_armor = mk_item("Alt Armor", "armor", 0, 0, 2, 0, 0);
-    alt_armor.defense = 400;
-    alt_armor.fr = 260;
-    alt_armor.lr = 260;
-    alt_armor.cr = 260;
-    alt_armor.pr = 150;
+    alt_armor.stats.defense = 400;
+    alt_armor.stats.fr = 260;
+    alt_armor.stats.lr = 260;
+    alt_armor.stats.cr = 260;
+    alt_armor.stats.pr = 150;
 
     let mut shield = mk_item("HoZ", "shield", 0, 0, 0, 0, 0);
-    shield.defense = 500;
-    shield.fr = 40;
-    shield.lr = 40;
-    shield.cr = 40;
-    shield.pr = 0;
+    shield.stats.defense = 500;
+    shield.stats.fr = 40;
+    shield.stats.lr = 40;
+    shield.stats.cr = 40;
+    shield.stats.pr = 0;
 
     let items = vec![set_armor, set_gloves, alt_armor, shield];
     let charms = vec![
@@ -5790,131 +5865,176 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         ItemSpec {
             name: "Wizspike".into(),
             slot: Slot::Weapon,
-            fcr: 50,
-            fr: 75,
-            lr: 75,
-            cr: 75,
-            pr: 75,
+            stats: Stats {
+                fcr: 50,
+                fr: 75,
+                lr: 75,
+                cr: 75,
+                pr: 75,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Hoto".into(),
             slot: Slot::Weapon,
-            all_skills: 3,
-            fcr: 40,
-            fr: 40,
-            lr: 40,
-            cr: 40,
-            pr: 40,
+            stats: Stats {
+                all_skills: 3,
+                fcr: 40,
+                fr: 40,
+                lr: 40,
+                cr: 40,
+                pr: 40,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Spirit Monarch".into(),
             slot: Slot::Shield,
-            all_skills: 2,
-            fcr: 35,
-            fhr: 55,
-            lr: 35,
-            cr: 35,
-            pr: 35,
+            stats: Stats {
+                all_skills: 2,
+                fcr: 35,
+                fhr: 55,
+                lr: 35,
+                cr: 35,
+                pr: 35,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Griffons".into(),
             slot: Slot::Helm,
-            all_skills: 1,
-            fcr: 25,
+            stats: Stats {
+                all_skills: 1,
+                fcr: 25,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Shako".into(),
             slot: Slot::Helm,
-            all_skills: 2,
-            life: 135,
-            pdr_pct: 10,
-            mf: 50,
+            stats: Stats {
+                all_skills: 2,
+                life: 135,
+                pdr_pct: 10,
+                mf: 50,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Vipermagi".into(),
             slot: Slot::Armor,
-            all_skills: 1,
-            fcr: 30,
-            fr: 35,
-            lr: 35,
-            cr: 35,
-            pr: 35,
+            stats: Stats {
+                all_skills: 1,
+                fcr: 30,
+                fr: 35,
+                lr: 35,
+                cr: 35,
+                pr: 35,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Enigma".into(),
             slot: Slot::Armor,
-            all_skills: 2,
-            frw: 45,
-            pdr_pct: 8,
+            stats: Stats {
+                all_skills: 2,
+                frw: 45,
+                pdr_pct: 8,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Magefist".into(),
             slot: Slot::Gloves,
-            fcr: 20,
+            stats: Stats {
+                fcr: 20,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Arachnid Mesh".into(),
             slot: Slot::Belt,
-            all_skills: 1,
-            fcr: 20,
-            belt_slots: 16,
+            stats: Stats {
+                all_skills: 1,
+                fcr: 20,
+                belt_slots: 16,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Caster Ammy".into(),
             slot: Slot::Amulet,
-            all_skills: 2,
-            fcr: 10,
-            fr: 20,
-            lr: 20,
-            cr: 20,
+            stats: Stats {
+                all_skills: 2,
+                fcr: 10,
+                fr: 20,
+                lr: 20,
+                cr: 20,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Cats Eye".into(),
             slot: Slot::Amulet,
-            frw: 30,
+            stats: Stats {
+                frw: 30,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "FCR Ring A".into(),
             slot: Slot::Ring,
-            fcr: 10,
-            fr: 20,
-            lr: 20,
-            cr: 20,
+            stats: Stats {
+                fcr: 10,
+                fr: 20,
+                lr: 20,
+                cr: 20,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "FCR Ring B".into(),
             slot: Slot::Ring,
-            fcr: 10,
-            fr: 20,
-            lr: 20,
-            cr: 20,
+            stats: Stats {
+                fcr: 10,
+                fr: 20,
+                lr: 20,
+                cr: 20,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "Aldurs Boots".into(),
             slot: Slot::Boots,
-            frw: 40,
-            fr: 50,
-            life: 50,
+            stats: Stats {
+                frw: 40,
+                fr: 50,
+                life: 50,
+                ..Default::default()
+            },
             ..Default::default()
         },
         ItemSpec {
             name: "War Travs".into(),
             slot: Slot::Boots,
-            frw: 25,
-            mf: 50,
+            stats: Stats {
+                frw: 25,
+                mf: 50,
+                ..Default::default()
+            },
             ..Default::default()
         },
     ];
@@ -6020,14 +6140,14 @@ fn test_canonical_key_deduplicates_eth_and_base_variants_in_pruning_and_top_resu
 
     let mut stealth_studded = mk_item("Stealth (Studded Leather)", "armor", 25, 25, 0, 0, 0);
     stealth_studded.canonical_name = "Stealth".to_string();
-    stealth_studded.frw = 25;
-    stealth_studded.defense = 55;
+    stealth_studded.stats.frw = 25;
+    stealth_studded.stats.defense = 55;
     stealth_studded.loc = "Stash Tab 1".to_string();
 
     let mut stealth_quilted = mk_item("Stealth (Quilted Armor)", "armor", 25, 25, 0, 0, 0);
     stealth_quilted.canonical_name = "Stealth".to_string();
-    stealth_quilted.frw = 25;
-    stealth_quilted.defense = 9;
+    stealth_quilted.stats.frw = 25;
+    stealth_quilted.stats.defense = 9;
     stealth_quilted.loc = "mule_leveling Stash".to_string();
 
     let mut viper = mk_item(
@@ -6040,7 +6160,7 @@ fn test_canonical_key_deduplicates_eth_and_base_variants_in_pruning_and_top_resu
         0,
     );
     viper.canonical_name = "Skin of the Vipermagi".to_string();
-    viper.defense = 279;
+    viper.stats.defense = 279;
     viper.loc = "Stash Tab 2".to_string();
 
     let c = BuildConstraints {

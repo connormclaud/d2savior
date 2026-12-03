@@ -53,8 +53,8 @@ fn pair_set_sig(a: &ItemSpec, b: &ItemSpec) -> ItemSetSig {
 
 fn item_eff_reqs(item: &ItemSpec) -> (i32, i32) {
     (
-        eff_req(item.req_str, item.str_bonus),
-        eff_req(item.req_dex, item.dex_bonus),
+        eff_req(item.req_str, item.stats.str_bonus),
+        eff_req(item.req_dex, item.stats.dex_bonus),
     )
 }
 
@@ -700,7 +700,7 @@ pub(crate) fn normalize_set_items(
     is_slot_fixed: impl Fn(Slot) -> bool,
 ) -> Vec<ItemSpec> {
     let excluded = |it: &ItemSpec| {
-        (!allow_mf && it.mf != 0)
+        (!allow_mf && it.stats.mf != 0)
             || (no_ctc_teleport && it.ctc_teleport)
             || (require_shield && it.slot == Slot::Weapon2h)
             || (require_melee && it.slot.is_weapon() && !it.hand_weapon().can_zeal)
@@ -1196,7 +1196,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let hand = &self.hands[self.chosen_hand];
         let hw = hand.first.hand_weapon();
         let has_shield = hand.second.slot == Slot::Shield && !hand.second.is_empty();
-        let hand_ctx = Some((hw, hand.second.block_pct, has_shield));
+        let hand_ctx = Some((hw, hand.second.stats.block_pct, has_shield));
         for rp_idx in 0..self.ring_pairs.len() {
             if self.check_interrupted() {
                 return;
@@ -1216,7 +1216,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
 
             let leaf_has_set = cur.has_set || rp.set_sig.is_some();
             let rp_max_stats = rp.max_stats;
-            let rp_all_skills = rp.combined.all_skills;
+            let rp_all_skills = rp.combined.stats.all_skills;
             let (items_ref_opt, gear, leaf, all_sk_non_wep, (final_req_str, final_req_dex)) =
                 if leaf_has_set {
                     let items_ref = leaf_items_ref(hand, self.groups, &self.chosen_slots, rp);
@@ -1479,7 +1479,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let hand_opt = (idx > 0).then(|| {
             let h = &self.hands[self.chosen_hand];
             let has_shield = h.second.slot == Slot::Shield && !h.second.is_empty();
-            (h.first.hand_weapon(), h.second.block_pct, has_shield)
+            (h.first.hand_weapon(), h.second.stats.block_pct, has_shield)
         });
         let ub_max_reqs = merge_reqs(cur.max_reqs, self.suf_max_reqs[idx]);
         if self.can_prune_ub(ub, cur.reqs, ub_max_reqs, hand_opt) {
@@ -1532,7 +1532,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     max_reqs: merge_reqs(cur.max_reqs, item_max_eff_reqs(it)),
                     g_one: cur.g_one | bit,
                     g_two: cur.g_two | (cur.g_one & bit),
-                    non_wep_all_sk: cur.non_wep_all_sk + it.all_skills,
+                    non_wep_all_sk: cur.non_wep_all_sk + it.stats.all_skills,
                     has_set: cur.has_set || it.set_group.is_some(),
                 },
             );
@@ -1616,7 +1616,7 @@ fn run_search_pass<'b, 's>(
                                 c.skills.defiance_base_lvl(),
                                 0,
                             );
-                            let shield_block_min = (h.second.block_pct
+                            let shield_block_min = (h.second.stats.block_pct
                                 + pool.min_non_hand_block
                                 + c.character.char_class.class_block_bonus()
                                 + hs_block_min)
@@ -1720,7 +1720,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let mode = c.mode;
 
     let valid_item =
-        |i: &ItemSpec| (c.allow_mf || i.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
+        |i: &ItemSpec| (c.allow_mf || i.stats.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
     let norm_items = normalize_set_items(
         items,
         c.allow_mf,
@@ -1832,7 +1832,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         .fold((0, 0), |acc, rp| merge_reqs(acc, rp.max_reqs));
     let mut min_non_hand_block = ring_pairs
         .iter()
-        .map(|rp| rp.combined.block_pct)
+        .map(|rp| rp.combined.stats.block_pct)
         .min()
         .unwrap_or(0)
         .min(0);
@@ -1845,7 +1845,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
             .fold((0, 0), |acc, it| merge_reqs(acc, item_max_eff_reqs(it)));
         let slot_min_block = groups[k]
             .iter()
-            .map(|it| it.block_pct)
+            .map(|it| it.stats.block_pct)
             .min()
             .unwrap_or(0)
             .min(0);

@@ -3,7 +3,7 @@ use std::num::NonZeroU16;
 use std::str::FromStr;
 
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
-use crate::stats::{SetBonusSig, Stats, with_stat_fields};
+use crate::stats::{SetBonusSig, Stats};
 
 pub(crate) const BASE_MAX_RES: i32 = 75;
 pub(crate) const HARD_MAX_RES: i32 = 95;
@@ -355,67 +355,57 @@ impl fmt::Display for SearchMode {
     }
 }
 
-macro_rules! define_item_spec {
-    ($( $field:ident => $combine:ident ),* $(,)?) => {
-        /// Item specification passed between Python (`d2savior`) and Rust.
-        #[derive(Clone, Debug, Default, PartialEq, Eq)]
-        pub struct ItemSpec {
-            pub name: String,
-            pub canonical_name: String,
-            pub slot: Slot,
-            pub loc: String,
-            $( pub $field: i32, )*
-            pub req_str: i32,
-            pub req_dex: i32,
-            pub set_group: Option<SetId>,
-            pub set_item_id: i32,
-            pub set_bonuses: Vec<(i32, Stats)>,
-            pub global_set_bonuses: Vec<(i32, Stats)>,
-            pub wsm: i32,
-            pub wclass: Option<WeaponClass>,
-            pub wep_phys_2x: i32,
-            pub wep_str_pct: i32,
-            pub wep_dex_pct: i32,
-            pub can_zeal: bool,
-            pub splash_fire: bool,
-            pub splash_fire_2x: i32,
-            pub ctc_teleport: bool,
-            pub is_empty: bool,
-        }
-
-        impl ItemSpec {
-            pub(crate) fn stats(&self) -> Stats {
-                Stats {
-                    $( $field: self.$field, )*
-                }
-            }
-
-            pub(crate) fn from_stats(
-                name: String,
-                slot: Slot,
-                loc: String,
-                s: Stats,
-                req_str: i32,
-                req_dex: i32,
-            ) -> Self {
-                Self {
-                    name,
-                    slot,
-                    loc,
-                    $( $field: s.$field, )*
-                    req_str,
-                    req_dex,
-                    ..Default::default()
-                }
-            }
-        }
-
-    };
+/// Equipment item specification evaluated by the optimizer engine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ItemSpec {
+    pub name: String,
+    pub canonical_name: String,
+    pub slot: Slot,
+    pub loc: String,
+    pub stats: Stats,
+    pub req_str: i32,
+    pub req_dex: i32,
+    pub set_group: Option<SetId>,
+    pub set_item_id: i32,
+    pub set_bonuses: Vec<(i32, Stats)>,
+    pub global_set_bonuses: Vec<(i32, Stats)>,
+    pub wsm: i32,
+    pub wclass: Option<WeaponClass>,
+    pub wep_phys_2x: i32,
+    pub wep_str_pct: i32,
+    pub wep_dex_pct: i32,
+    pub can_zeal: bool,
+    pub splash_fire: bool,
+    pub splash_fire_2x: i32,
+    pub ctc_teleport: bool,
+    pub is_empty: bool,
 }
 
-with_stat_fields!(define_item_spec);
-
 impl ItemSpec {
+    #[inline]
+    pub(crate) fn stats(&self) -> Stats {
+        self.stats
+    }
+
+    pub(crate) fn from_stats(
+        name: String,
+        slot: Slot,
+        loc: String,
+        stats: Stats,
+        req_str: i32,
+        req_dex: i32,
+    ) -> Self {
+        Self {
+            name,
+            slot,
+            loc,
+            stats,
+            req_str,
+            req_dex,
+            ..Default::default()
+        }
+    }
+
     pub fn canonical_key(&self) -> &str {
         if self.canonical_name.is_empty() {
             self.name.strip_suffix(" (eth)").unwrap_or(&self.name)
@@ -425,7 +415,7 @@ impl ItemSpec {
     }
 
     pub fn total_skills(&self) -> i32 {
-        self.all_skills + self.class_skills
+        self.stats.all_skills + self.stats.class_skills
     }
 
     #[must_use]
@@ -984,14 +974,17 @@ pub(crate) fn mk_test_item(
         name: name.to_string(),
         slot: Slot::parse(slot).expect("valid test slot"),
         loc: "test".to_string(),
-        all_skills: sk,
-        fcr,
-        fhr,
-        fr: res,
-        lr: res,
-        cr: res,
-        pr: res,
-        mf,
+        stats: Stats {
+            all_skills: sk,
+            fcr,
+            fhr,
+            fr: res,
+            lr: res,
+            cr: res,
+            pr: res,
+            mf,
+            ..Default::default()
+        },
         ..Default::default()
     }
 }
