@@ -241,8 +241,11 @@ impl ExtItemInfo {
         write_opt_bits(bs, 11, self.item_class.map(u64::from))?;
 
         match (&self.quality, &self.quality_data) {
-            (ItemQuality::Low, QualityData::LowQuality(v)) => bs.write_bits(3, u64::from(*v))?,
-            (ItemQuality::Low, _) => bs.write_bits(3, 0)?,
+            (ItemQuality::Low, QualityData::LowQuality(v))
+            | (ItemQuality::High, QualityData::HighQuality(v)) => {
+                bs.write_bits(3, u64::from(*v))?
+            }
+            (ItemQuality::Low | ItemQuality::High, _) => bs.write_bits(3, 0)?,
             (ItemQuality::Normal, QualityData::Charm(v)) if meta.is_some_and(|m| m.is_charm) => {
                 bs.write_bits(12, u64::from(*v))?;
             }
@@ -267,10 +270,6 @@ impl ExtItemInfo {
             (ItemQuality::Normal, _) if meta.is_some_and(|m| m.is_scroll_or_book) => {
                 bs.write_bits(5, 0)?;
             }
-            (ItemQuality::High, QualityData::HighQuality(v)) => {
-                bs.write_bits(3, u64::from(*v))?;
-            }
-            (ItemQuality::High, _) => bs.write_bits(3, 0)?,
             (ItemQuality::Magic, QualityData::Magic { prefix, suffix }) => {
                 bs.write_bits(11, u64::from(*prefix))?;
                 bs.write_bits(11, u64::from(*suffix))?;
@@ -279,14 +278,12 @@ impl ExtItemInfo {
                 bs.write_bits(11, 0)?;
                 bs.write_bits(11, 0)?;
             }
-            (ItemQuality::Set, QualityData::Set(v)) => bs.write_bits(12, u64::from(*v))?,
-            (ItemQuality::Set, _) => bs.write_bits(12, 0)?,
-            (ItemQuality::Rare, QualityData::Rare(ln)) => ln.write(bs)?,
-            (ItemQuality::Rare, _) => LongName::default().write(bs)?,
-            (ItemQuality::Unique, QualityData::Unique(v)) => bs.write_bits(12, u64::from(*v))?,
-            (ItemQuality::Unique, _) => bs.write_bits(12, 0)?,
-            (ItemQuality::Crafted, QualityData::Crafted(ln)) => ln.write(bs)?,
-            (ItemQuality::Crafted, _) => LongName::default().write(bs)?,
+            (ItemQuality::Set, QualityData::Set(v))
+            | (ItemQuality::Unique, QualityData::Unique(v)) => bs.write_bits(12, u64::from(*v))?,
+            (ItemQuality::Set | ItemQuality::Unique, _) => bs.write_bits(12, 0)?,
+            (ItemQuality::Rare, QualityData::Rare(ln))
+            | (ItemQuality::Crafted, QualityData::Crafted(ln)) => ln.write(bs)?,
+            (ItemQuality::Rare | ItemQuality::Crafted, _) => LongName::default().write(bs)?,
             _ => {}
         }
 
@@ -1426,7 +1423,6 @@ impl ItemList {
                     cats.equipped.insert(EquipSlot::from(item.position), item);
                 }
                 (ItemLocation::Belt, _) => cats.belt.push(item),
-                (ItemLocation::Stored, StoredIn::Inventory) => cats.inventory.push(item),
                 (ItemLocation::Stored, StoredIn::Stash) => cats.stash.push(item),
                 (ItemLocation::Stored, StoredIn::Cube) => cats.cube.push(item),
                 (ItemLocation::Stored, _) => cats.inventory.push(item),

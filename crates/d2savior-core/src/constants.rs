@@ -145,45 +145,31 @@ pub const GEM_TYPE_NAMES: [&str; 7] = [
 pub const fn gem_info_for_code(code: ItemCode) -> Option<(&'static str, GemTier)> {
     let b = code.as_bytes();
     match [b[0], b[1], b[2]] {
-        [b'g', b'c', b'v'] | [b'g', b'f', b'v'] | [b'g', b's', b'v'] => {
-            Some(("Amethyst", GemTier::Ordinary))
-        }
+        [b'g', b'c' | b'f' | b's', b'v'] => Some(("Amethyst", GemTier::Ordinary)),
         [b'g', b'z', b'v'] => Some(("Amethyst", GemTier::Flawless)),
         [b'g', b'p', b'v'] => Some(("Amethyst", GemTier::Perfect)),
 
-        [b'g', b'c', b'y'] | [b'g', b'f', b'y'] | [b'g', b's', b'y'] => {
-            Some(("Topaz", GemTier::Ordinary))
-        }
+        [b'g', b'c' | b'f' | b's', b'y'] => Some(("Topaz", GemTier::Ordinary)),
         [b'g', b'l', b'y'] => Some(("Topaz", GemTier::Flawless)),
         [b'g', b'p', b'y'] => Some(("Topaz", GemTier::Perfect)),
 
-        [b'g', b'c', b'b'] | [b'g', b'f', b'b'] | [b'g', b's', b'b'] => {
-            Some(("Sapphire", GemTier::Ordinary))
-        }
+        [b'g', b'c' | b'f' | b's', b'b'] => Some(("Sapphire", GemTier::Ordinary)),
         [b'g', b'l', b'b'] => Some(("Sapphire", GemTier::Flawless)),
         [b'g', b'p', b'b'] => Some(("Sapphire", GemTier::Perfect)),
 
-        [b'g', b'c', b'g'] | [b'g', b'f', b'g'] | [b'g', b's', b'g'] => {
-            Some(("Emerald", GemTier::Ordinary))
-        }
+        [b'g', b'c' | b'f' | b's', b'g'] => Some(("Emerald", GemTier::Ordinary)),
         [b'g', b'l', b'g'] => Some(("Emerald", GemTier::Flawless)),
         [b'g', b'p', b'g'] => Some(("Emerald", GemTier::Perfect)),
 
-        [b'g', b'c', b'r'] | [b'g', b'f', b'r'] | [b'g', b's', b'r'] => {
-            Some(("Ruby", GemTier::Ordinary))
-        }
+        [b'g', b'c' | b'f' | b's', b'r'] => Some(("Ruby", GemTier::Ordinary)),
         [b'g', b'l', b'r'] => Some(("Ruby", GemTier::Flawless)),
         [b'g', b'p', b'r'] => Some(("Ruby", GemTier::Perfect)),
 
-        [b'g', b'c', b'w'] | [b'g', b'f', b'w'] | [b'g', b's', b'w'] => {
-            Some(("Diamond", GemTier::Ordinary))
-        }
+        [b'g', b'c' | b'f' | b's', b'w'] => Some(("Diamond", GemTier::Ordinary)),
         [b'g', b'l', b'w'] => Some(("Diamond", GemTier::Flawless)),
         [b'g', b'p', b'w'] => Some(("Diamond", GemTier::Perfect)),
 
-        [b's', b'k', b'c'] | [b's', b'k', b'f'] | [b's', b'k', b'u'] => {
-            Some(("Skull", GemTier::Ordinary))
-        }
+        [b's', b'k', b'c' | b'f' | b'u'] => Some(("Skull", GemTier::Ordinary)),
         [b's', b'k', b'l'] => Some(("Skull", GemTier::Flawless)),
         [b's', b'k', b'z'] => Some(("Skull", GemTier::Perfect)),
 

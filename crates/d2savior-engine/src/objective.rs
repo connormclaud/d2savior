@@ -99,11 +99,11 @@ fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &ResolvedConstraints<'
     if c.character.use_bo {
         let bo_lvl = c.character.bo_base_bonus + ub_ch.all_skills;
         let bo_pct = 32 + 3 * bo_lvl;
-        (bo_able_life as f64 * (1.0 + (bo_pct + ub_ch.pct_life) as f64 / 100.0)) as i32
+        (f64::from(bo_able_life) * (1.0 + f64::from(bo_pct + ub_ch.pct_life) / 100.0)) as i32
             + vit_life
             + ub_ch.life_per_lvl
     } else {
-        (bo_able_life as f64 * (1.0 + ub_ch.pct_life as f64 / 100.0)) as i32
+        (f64::from(bo_able_life) * (1.0 + f64::from(ub_ch.pct_life) / 100.0)) as i32
             + vit_life
             + ub_ch.life_per_lvl
     }

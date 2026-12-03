@@ -379,8 +379,8 @@ fn build_non_dps_index(
             CharmGroup::Unique { options, .. } => {
                 let rep_idx = options[0];
                 let ch = pool[rep_idx];
-                let sz = ch.size.max(1) as i64;
-                let mv = main_val_of(ch) as i64;
+                let sz = i64::from(ch.size.max(1));
+                let mv = i64::from(main_val_of(ch));
                 let feas = ch.str_bonus.max(0)
                     + ch.dex_bonus.max(0)
                     + ch.fhr.max(0)
@@ -405,13 +405,13 @@ fn build_non_dps_index(
             } => {
                 let rep_idx = members[0];
                 let ch = pool[rep_idx];
-                let mv = main_val_of(ch) as i64;
+                let mv = i64::from(main_val_of(ch));
                 let feas = stats.str_bonus.max(0)
                     + stats.dex_bonus.max(0)
                     + stats.fhr.max(0)
                     + stats.res.iter().map(|&r| r.max(0)).sum::<i32>();
                 (
-                    mv * 1000 / (*size as i64),
+                    mv * 1000 / i64::from(*size),
                     feas,
                     -*size,
                     charm_eff_life(ch, class),

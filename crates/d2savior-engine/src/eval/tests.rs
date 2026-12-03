@@ -375,7 +375,7 @@ fn test_ar_and_chance_to_hit_scaling() {
     assert_eq!(res_plain.ar, 518);
     assert_eq!(res_plain.cth, 63);
     assert!(res_plain.used_zeal);
-    let zeal_rate = 25.0 * 2.0 / (res_plain.ias_frames + res_plain.ias_last_frames) as f64;
+    let zeal_rate = 25.0 * 2.0 / f64::from(res_plain.ias_frames + res_plain.ias_last_frames);
     let zeal_eff_rate = zeal_rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
     let expected_cth_plain = 518.0 / (518.0 + 300.0);
     let expected_dps_plain = 100.0 * expected_cth_plain * zeal_eff_rate;
@@ -488,7 +488,7 @@ fn test_ar_and_chance_to_hit_scaling() {
     let res_exp = eval_build_core(&[&bow], &[], &c_exp, 1);
     assert_eq!(res_exp.ar, 85); // base_ar=85 without melee action_ar_pct +10%
     // base_ar = 85 vs target_def = 300 => cth = 85 / 385
-    let bow_rate = 25.0 / res_exp.ias_frames as f64;
+    let bow_rate = 25.0 / f64::from(res_exp.ias_frames);
     let exp_cth = 85.0 / 385.0;
     let expected_exp_eff =
         (20.0 * exp_cth + (40.0 + 50.0) * 3.0) * bow_rate * crate::dps::NO_CBF_CHILL_RATE_MULT
@@ -571,7 +571,7 @@ fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
     // Torch alone: cs slvl remains 1 -> 16% CS; combined with 25% DS => 1 - 0.75 * 0.84 = 0.37 (crit_mult = 1.37).
     // Trash weights: ed_demon/3 + ed_undead/3 = 100 + 50 = 150% => eff_ed = 150% (phys mult = 2.5).
     let res_torch = eval_build_core(&[&sword], &[&torch], &c_trash, 1);
-    let rate = 25.0 / res_torch.ias_frames as f64;
+    let rate = 25.0 / f64::from(res_torch.ias_frames);
     let exp_torch_raw = 100.0 * 2.5 * 1.37 * rate;
     assert!((res_torch.raw_dps - exp_torch_raw).abs() < 1e-6);
 
@@ -643,7 +643,7 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         ..Default::default()
     };
     let res = eval_build_core(&[&wep, &armor], &[], &c_trash, 1);
-    let rate = 25.0 / res.ias_frames as f64;
+    let rate = 25.0 / f64::from(res.ias_frames);
     let eff_rate = rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
     let cth: f64 = 0.95;
     // CB: 100% * 0.25 * (0.5 * 1000) = 125/hit; Static: 0.5 * 0.25 * (0.25 * 1000) * 4 = 125/hit; Orb: 100 * 3 = 300/hit.
@@ -682,7 +682,7 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     };
     lawbringer.ctc_decrep_pct = 100; // 1.5x phys
     let res_dec = eval_build_core(&[&lawbringer], &[], &c_trash, 1);
-    let dec_rate = 25.0 / res_dec.ias_frames as f64;
+    let dec_rate = 25.0 / f64::from(res_dec.ias_frames);
     assert!((res_dec.raw_dps - 100.0 * 1.5 * dec_rate).abs() < 1e-6);
 
     // Exploding Arrow + flat_fire_2x * targets + ranged Pierce capped at 4 extra targets.
@@ -706,7 +706,7 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         ..c_trash
     };
     let res_kuko = eval_build_core(&[&kuko], &[], &c_ea, 1);
-    let kuko_rate = 25.0 / res_kuko.ias_frames as f64;
+    let kuko_rate = 25.0 / f64::from(res_kuko.ias_frames);
     let mut pierce_eff = 1.0;
     let mut p_pow = 1.0;
     for _ in 0..4 {

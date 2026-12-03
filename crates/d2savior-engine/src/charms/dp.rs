@@ -22,7 +22,7 @@ impl Hasher for FxHasher {
         if !rem.is_empty() {
             let mut tail = 0u64;
             for &b in rem {
-                tail = (tail << 8) | b as u64;
+                tail = (tail << 8) | u64::from(b);
             }
             h = (h.rotate_left(5) ^ tail).wrapping_mul(K);
         }
@@ -32,7 +32,7 @@ impl Hasher for FxHasher {
     #[inline]
     fn write_i32(&mut self, i: i32) {
         const K: u64 = 0x517c_c1b7_2722_0a95;
-        self.0 = (self.0.rotate_left(5) ^ (i as u32 as u64)).wrapping_mul(K);
+        self.0 = (self.0.rotate_left(5) ^ u64::from(i as u32)).wrapping_mul(K);
     }
 
     #[inline]
@@ -400,7 +400,9 @@ pub(super) fn sorted_ub_entries(
             });
         }
     }
-    out.sort_by(|a, b| (b.val as i64 * a.size as i64).cmp(&(a.val as i64 * b.size as i64)));
+    out.sort_by(|a, b| {
+        (i64::from(b.val) * i64::from(a.size)).cmp(&(i64::from(a.val) * i64::from(b.size)))
+    });
     out
 }
 
@@ -439,7 +441,7 @@ impl PureDpsSolver {
         self.item_indices.is_empty()
     }
 
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "pending named type refactor")]
     pub(super) fn build<'a>(
         pool: &[&'a CharmSpec],
         pure_indices: &[usize],

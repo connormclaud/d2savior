@@ -143,7 +143,10 @@ impl OptimizerProfile {
     }
 
     /// Run optimization across all resolved presets for this class and return formatted reports.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pending parameter struct refactor"
+    )]
     pub fn run_optimize(
         self,
         primary: &D2SStruct,
@@ -166,7 +169,10 @@ impl OptimizerProfile {
     }
 
     /// Resolve `(title, constraints, diff_name)` tuples for socket evaluation.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pending parameter struct refactor"
+    )]
     pub fn resolve_socket_presets(
         self,
         primary_char: &D2SStruct,
@@ -201,7 +207,10 @@ impl OptimizerProfile {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn run_sorc_optimize(
     primary: &D2SStruct,
     extras: &[D2SStruct],
@@ -260,7 +269,10 @@ fn run_sorc_optimize(
     Ok(reports)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn run_paladin_optimize(
     primary: &D2SStruct,
     extras: &[D2SStruct],
@@ -413,7 +425,10 @@ fn resolve_sorc_socket_presets(
         .collect())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn resolve_paladin_socket_presets(
     primary_char: &D2SStruct,
     base_items: &[ItemSpec],

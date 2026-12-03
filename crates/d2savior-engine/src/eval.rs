@@ -37,7 +37,7 @@ fn blizzard_damage_split(
             65.5
         };
     }
-    let syn_avg = avg * (1.0 + 0.05 * syn_pts.max(0) as f64);
+    let syn_avg = avg * (1.0 + 0.05 * f64::from(syn_pts.max(0)));
     let cm_lvl = cm_base + cm_bonus;
     let cm_pierce = if cm_lvl >= 1 {
         -(20 + 5 * (cm_lvl - 1))
@@ -286,7 +286,10 @@ pub(crate) fn min_dex_for_block(
 }
 
 /// Compute shield block, Holy Shield, and FBR metrics for a loadout.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 pub(crate) fn compute_shield_block_info(
     class: CharClass,
     has_shield: bool,
@@ -468,23 +471,24 @@ pub(crate) fn eval_build_summary_with_reqs(
 
     let bo_able_life = eff_base_life + gear.life + charm_life;
     let bo_able_mana = c.character.base_mana + gear.mana + charm_mana;
-    let life_no_bo = (bo_able_life as f64 * (1.0 + gear.pct_life as f64 / 100.0)) as i32
+    let life_no_bo = (f64::from(bo_able_life) * (1.0 + f64::from(gear.pct_life) / 100.0)) as i32
         + vit_life
         + gear.life_per_lvl;
     let (bo_lvl, life_bo, mana_bo) = if c.character.use_bo {
         let bo_lvl = c.character.bo_base_bonus + all_sk_non_wep + charm_all_skills;
         let bo_pct = 32 + 3 * bo_lvl;
-        let life_bo = (bo_able_life as f64 * (1.0 + (bo_pct + gear.pct_life) as f64 / 100.0))
+        let life_bo = (f64::from(bo_able_life) * (1.0 + f64::from(bo_pct + gear.pct_life) / 100.0))
             as i32
             + vit_life
             + gear.life_per_lvl;
-        let mana_bo = (bo_able_mana as f64 * (1.0 + (bo_pct + gear.pct_mana) as f64 / 100.0))
+        let mana_bo = (f64::from(bo_able_mana) * (1.0 + f64::from(bo_pct + gear.pct_mana) / 100.0))
             as i32
             + ene_mana
             + gear.mana_per_lvl;
         (bo_lvl, life_bo, mana_bo)
     } else {
-        let mana_no_bo = (bo_able_mana as f64 * (1.0 + gear.pct_mana as f64 / 100.0)) as i32
+        let mana_no_bo = (f64::from(bo_able_mana) * (1.0 + f64::from(gear.pct_mana) / 100.0))
+            as i32
             + ene_mana
             + gear.mana_per_lvl;
         (0, life_no_bo, mana_no_bo)
@@ -511,7 +515,7 @@ pub(crate) fn eval_build_summary_with_reqs(
     } else {
         (0.0, 0.0, 0)
     };
-    let blizz_avg = blizz_avg_base * (1.0 + gear.cold_dmg_pct.max(0) as f64 / 100.0);
+    let blizz_avg = blizz_avg_base * (1.0 + f64::from(gear.cold_dmg_pct.max(0)) / 100.0);
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(gear, c);
     let offense = c.offense;
     let action_skill_bonus = gear.action_skill_bonus + charm_action_skills;
@@ -595,13 +599,14 @@ pub(crate) fn eval_build_summary_with_reqs(
         }
         _ => 0,
     };
-    let net_def_pct = (100 + skill_def_pct as i64 + c.character.enemy_def_pct as i64).max(0);
-    let defense = ((base_def as i64 * net_def_pct) / 100) as i32;
+    let net_def_pct =
+        (100 + i64::from(skill_def_pct) + i64::from(c.character.enemy_def_pct)).max(0);
+    let defense = ((i64::from(base_def) * net_def_pct) / 100) as i32;
     let enemy_cth = if c.target.target_ar > 0 {
-        let ar_f = c.target.target_ar as f64;
-        let def_f = defense.max(0) as f64;
-        let mlvl_f = c.target.target_lvl.max(1) as f64;
-        let clvl_f = c.character.char_level.max(1) as f64;
+        let ar_f = f64::from(c.target.target_ar);
+        let def_f = f64::from(defense.max(0));
+        let mlvl_f = f64::from(c.target.target_lvl.max(1));
+        let clvl_f = f64::from(c.character.char_level.max(1));
         let raw = 2.0 * (ar_f / (ar_f + def_f)) * (mlvl_f / (mlvl_f + clvl_f));
         (raw.clamp(0.05, 0.95) * 100.0).round() as i32
     } else {
@@ -699,7 +704,10 @@ pub(crate) fn eval_build_core(
         .into_result(items, charms, evaluated_candidates)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 pub fn evaluate_build_core(
     items: &[ItemSpec],
     charms: &[CharmSpec],

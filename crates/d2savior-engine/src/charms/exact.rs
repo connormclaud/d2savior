@@ -613,7 +613,10 @@ impl<'a> CharmSolver<'a> {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pending parameter struct refactor"
+    )]
     fn solve_for_sunder(
         &mut self,
         leaf: Stats,

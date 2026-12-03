@@ -11,3 +11,11 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+
+[workspace.lints.clippy]
+cast_lossless = "warn"
+needless_pass_by_value = "warn"
+manual_let_else = "warn"
+redundant_closure = "warn"
+unnested_or_patterns = "warn"
+match_same_arms = "warn"

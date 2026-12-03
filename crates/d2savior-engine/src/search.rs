@@ -1159,7 +1159,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         }
         let hw_opt = hand.map(|(hw, _, _)| hw);
         if self.c.min_dps > 0 {
-            let min_dps_f = self.c.min_dps as f64 - 1e-6;
+            let min_dps_f = f64::from(self.c.min_dps) - 1e-6;
             if self.c.offense.uses_dps_tables(&self.c) {
                 if let Some(hw) = hw_opt
                     && self.c.offense.compute_eff_dps(hw, ub_ch_score, &self.c) < min_dps_f
@@ -1397,7 +1397,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 .iter()
                 .map(|it| item_locality_score(&it.loc))
                 .sum();
-            let min_dps_f = self.c.min_dps as f64;
+            let min_dps_f = f64::from(self.c.min_dps);
             let need_dps_refine = if offense.uses_dps_tables(&self.c) {
                 matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
                     || (self.c.min_dps > 0 && sum.dps < min_dps_f)
@@ -1865,7 +1865,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         .filter(|b| {
             b.cr >= rc.min_cr
                 && b.block_pct >= rc.min_block
-                && (rc.min_dps <= 0 || b.dps >= rc.min_dps as f64)
+                && (rc.min_dps <= 0 || b.dps >= f64::from(rc.min_dps))
         })
         .map(|b| build_score_of_result(b, &rc));
     let (results, has_cold_sunder) =

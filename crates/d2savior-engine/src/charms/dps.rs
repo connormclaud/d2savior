@@ -12,7 +12,10 @@ use crate::stats::Stats;
 use crate::types::{CharClass, CharmSpec, ResolvedConstraints, SearchMode};
 
 impl<'a> CharmSolver<'a> {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pending parameter struct refactor"
+    )]
     pub(crate) fn improve_for_dps(
         &mut self,
         gear: Stats,
@@ -32,7 +35,7 @@ impl<'a> CharmSolver<'a> {
         let offense = self.c.offense;
         let is_leveling = matches!(self.c.mode, SearchMode::Leveling | SearchMode::LevelingRes);
         let caster_mode = offense.uses_caster_dps(&self.c);
-        let min_dps_f = self.c.min_dps as f64;
+        let min_dps_f = f64::from(self.c.min_dps);
         let min_dps_ub_f = min_dps_f - 1e-6;
         let respec_max_min_tdex =
             if self.c.character.is_respec() && self.c.min_block > 0 && has_shield {

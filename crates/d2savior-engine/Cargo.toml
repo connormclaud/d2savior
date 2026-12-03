@@ -6,3 +6,6 @@ license.workspace = true
 description = "Optimizer search and evaluation engine for d2savior"
 
 [dependencies]
+
+[lints]
+workspace = true

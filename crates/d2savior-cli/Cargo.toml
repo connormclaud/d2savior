@@ -20,3 +20,6 @@ d2savior-core = { path = "../d2savior-core" }
 d2savior-opt = { path = "../d2savior-opt" }
 directories = "6"
 toml_edit = "0.22"
+
+[lints]
+workspace = true

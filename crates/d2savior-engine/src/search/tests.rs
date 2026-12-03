@@ -1231,8 +1231,7 @@ fn gen_random_case(
     for j in 0..charm_count {
         let size = rng.pick(&[1, 2, 3]);
         let uid = match j {
-            0 if rng.gen_range(0, 2) == 0 => Some(1),
-            1 if rng.gen_range(0, 2) == 0 => Some(1),
+            0 | 1 if rng.gen_range(0, 2) == 0 => Some(1),
             _ => None,
         };
         charms.push(CharmSpec {
@@ -2858,8 +2857,8 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
             ..Default::default()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
-            aura_hit_dmg: (0..=15).map(|b| 350.0 + b as f64 * 40.0).collect(),
-            aura_pulse_dps: (0..=15).map(|b| 30.0 + b as f64 * 3.5).collect(),
+            aura_hit_dmg: (0..=15).map(|b| 350.0 + f64::from(b) * 40.0).collect(),
+            aura_pulse_dps: (0..=15).map(|b| 30.0 + f64::from(b) * 3.5).collect(),
             action_ed: vec![12; 16],
             action_hits: (0..=15).map(|b| (2 + b).min(5)).collect(),
             has_aura: true,
@@ -2982,8 +2981,8 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
             ..Default::default()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
-            aura_hit_dmg: (0..=10).map(|b| 400.0 + b as f64 * 45.0).collect(),
-            aura_pulse_dps: (0..=10).map(|b| 35.0 + b as f64 * 4.0).collect(),
+            aura_hit_dmg: (0..=10).map(|b| 400.0 + f64::from(b) * 45.0).collect(),
+            aura_pulse_dps: (0..=10).map(|b| 35.0 + f64::from(b) * 4.0).collect(),
             action_ed: vec![0],
             action_hits: vec![1],
             has_aura: true,
@@ -3066,8 +3065,8 @@ fn sorc_blizzard_caster_dps_cold_pct_fcr_and_brute_force_parity() {
             ..Default::default()
         },
         skills: SkillModel::Caster(CasterSkillModel {
-            blizz_dmg: (0..=20).map(|b| 2200.0 + b as f64 * 260.0).collect(),
-            filler_dmg: (0..=20).map(|b| 1400.0 + b as f64 * 160.0).collect(),
+            blizz_dmg: (0..=20).map(|b| 2200.0 + f64::from(b) * 260.0).collect(),
+            filler_dmg: (0..=20).map(|b| 1400.0 + f64::from(b) * 160.0).collect(),
             filler_is_aoe: false,
             ..Default::default()
         }),
@@ -5029,7 +5028,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     )
     .unwrap();
     assert_eq!(mf_charm.len(), 1);
-    assert!(mf_charm[0].dps >= mf_charm_c.min_dps as f64);
+    assert!(mf_charm[0].dps >= f64::from(mf_charm_c.min_dps));
     assert!(mf_charm[0].items.iter().any(|it| it.name == "Weak Sword"));
     assert!(mf_charm[0].charms.iter().any(|ch| ch.name == "Flaming SC"));
 
@@ -5043,7 +5042,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     )
     .unwrap();
     assert_eq!(mf_wep.len(), 1);
-    assert!(mf_wep[0].dps >= mf_wep_c.min_dps as f64);
+    assert!(mf_wep[0].dps >= f64::from(mf_wep_c.min_dps));
     assert!(mf_wep[0].items.iter().any(|it| it.name == "Strong Sword"));
     assert!(mf_wep[0].charms.iter().any(|ch| ch.name == "Fortune SC"));
 
@@ -5114,7 +5113,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     sorc_c.min_dps = (base_caster_dps + 100.0) as i32;
     let sorc_min = optimize_builds_core(&[mf_wand], &[skiller_gc, mf_sc_sorc], &sorc_c).unwrap();
     assert_eq!(sorc_min.len(), 1);
-    assert!(sorc_min[0].dps >= sorc_c.min_dps as f64);
+    assert!(sorc_min[0].dps >= f64::from(sorc_c.min_dps));
     assert!(sorc_min[0].charms.iter().any(|ch| ch.name == "Chilling GC"));
 }
 

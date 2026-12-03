@@ -214,7 +214,7 @@ impl OffenseProfile {
         let Some(caster) = c.skills.caster() else {
             return 0.0;
         };
-        let targets = c.target.targets.max(1) as f64;
+        let targets = f64::from(c.target.targets.max(1));
         if !caster.spell_dmg.is_empty() {
             let eff_spell = (s.all_skills + s.class_skills + s.action_skill_bonus).max(0) as usize;
             let base_dmg = caster.spell_dmg[eff_spell.min(caster.spell_dmg.len() - 1)];
@@ -235,12 +235,12 @@ impl OffenseProfile {
             } else {
                 cast_f
             };
-            return base_dmg * aura_mult * target_mult * (25.0 / cycle_f as f64);
+            return base_dmg * aura_mult * target_mult * (25.0 / f64::from(cycle_f));
         }
         if caster.blizz_dmg.is_empty() {
             return 0.0;
         }
-        let cold_mult = 1.0 + s.cold_dmg_pct.max(0) as f64 / 100.0;
+        let cold_mult = 1.0 + f64::from(s.cold_dmg_pct.max(0)) / 100.0;
         let eff_blizz = (s.all_skills + s.class_skills + s.blizz_skills).max(0) as usize;
         let blizz_per_cast =
             caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)] * cold_mult * 3.0 * targets;
@@ -249,7 +249,7 @@ impl OffenseProfile {
         let cd_ready = action_f + 45;
 
         if caster.filler_dmg.is_empty() {
-            return blizz_per_cast * (25.0 / cd_ready as f64);
+            return blizz_per_cast * (25.0 / f64::from(cd_ready));
         }
 
         let eff_filler = (s.all_skills + s.class_skills + s.action_skill_bonus).max(0) as usize;
@@ -263,12 +263,12 @@ impl OffenseProfile {
         let rem = (cd_ready - cast_f).max(0);
         let k_idle = rem / cast_f;
         let dps_idle =
-            (blizz_per_cast + k_idle as f64 * filler_per_cast) * (25.0 / cd_ready as f64);
+            (blizz_per_cast + f64::from(k_idle) * filler_per_cast) * (25.0 / f64::from(cd_ready));
 
         let k_over = (rem + cast_f - 1) / cast_f;
         let cycle_over = (1 + k_over) * cast_f;
         let dps_over =
-            (blizz_per_cast + k_over as f64 * filler_per_cast) * (25.0 / cycle_over as f64);
+            (blizz_per_cast + f64::from(k_over) * filler_per_cast) * (25.0 / f64::from(cycle_over));
 
         dps_idle.max(dps_over)
     }
@@ -355,7 +355,7 @@ impl OffenseProfile {
             let f_last = (256 * fpd + speed - 1) / speed - 1;
             let ms_last = (256 * fpd + f_last) / (f_last + 1);
             let cycle = (zeal_hits - 1) * f_rollback + f_last;
-            let rate = (25.0 * zeal_hits as f64) / (cycle.max(1) as f64);
+            let rate = (25.0 * f64::from(zeal_hits)) / f64::from(cycle.max(1));
             (
                 rate,
                 Self::ias_bp_for_min_speed(ms_rollback.max(ms_last), hand.wsm, skill_eias),
@@ -371,7 +371,7 @@ impl OffenseProfile {
             };
             let f_normal = (256 * fpd + speed - 1) / speed - 1;
             let ms = (256 * fpd + f_normal) / (f_normal + 1);
-            let rate = 25.0 / (f_normal.max(1) as f64);
+            let rate = 25.0 / f64::from(f_normal.max(1));
             (
                 rate,
                 Self::ias_bp_for_min_speed(ms, hand.wsm, skill_eias),
@@ -507,17 +507,18 @@ impl OffenseProfile {
             (1.0 / 3.0, 1.0 / 3.0)
         };
         let base_ed_int = action_ed + aura_ed + leaf.off_ed;
-        let ed_du = leaf.ed_demon.max(0) as f64 * demon_w + leaf.ed_undead.max(0) as f64 * undead_w;
-        let eff_ed = (stat_ed + base_ed_int).max(0) as f64 + ed_du;
+        let ed_du =
+            f64::from(leaf.ed_demon.max(0)) * demon_w + f64::from(leaf.ed_undead.max(0)) * undead_w;
+        let eff_ed = f64::from((stat_ed + base_ed_int).max(0)) + ed_du;
 
         let crit_mult = if is_smite {
             1.0
         } else {
-            let ds_prob = leaf.ds.clamp(0, 100) as f64 / 100.0;
+            let ds_prob = f64::from(leaf.ds.clamp(0, 100)) / 100.0;
             let cs_prob = if leaf.cs_oskill > 0 {
                 let slvl = (leaf.cs_oskill + leaf.all_skills).max(1);
                 let pct = 5 + (75 * ((110 * slvl) / (slvl + 6))) / 100;
-                pct.clamp(0, 100) as f64 / 100.0
+                f64::from(pct.clamp(0, 100)) / 100.0
             } else {
                 0.0
             };
@@ -549,16 +550,16 @@ impl OffenseProfile {
         };
         // In D2R, Conviction's defense reduction and gear -% Target Defense stack multiplicatively,
         // and gear -% Target Defense is halved against Champions, Uniques, and Bosses.
-        let conv_mult = (100 - conv_red.clamp(0, 100)) as f64 / 100.0;
+        let conv_mult = f64::from(100 - conv_red.clamp(0, 100)) / 100.0;
         let gear_red = target_type.gear_target_def_reduction(leaf.target_def_pct);
-        let gear_mult = (100 - gear_red) as f64 / 100.0;
+        let gear_mult = f64::from(100 - gear_red) / 100.0;
         let eff_dr = if is_smite {
             0.0
         } else {
-            (c.target.target_def.max(0) as f64) * conv_mult * gear_mult
+            f64::from(c.target.target_def.max(0)) * conv_mult * gear_mult
         };
 
-        let p_dec = leaf.ctc_decrep_pct.clamp(0, 100) as f64 / 100.0;
+        let p_dec = f64::from(leaf.ctc_decrep_pct.clamp(0, 100)) / 100.0;
         let d_aura_hit = if is_smite || aura_hit_tbl.is_empty() {
             0.0
         } else {
@@ -569,9 +570,9 @@ impl OffenseProfile {
         } else {
             aura_pulse_tbl[eff_aura.min(aura_pulse_tbl.len() - 1)]
         };
-        let targets = c.target.targets.max(1) as f64;
+        let targets = f64::from(c.target.targets.max(1));
         let d_splash_fire = if !is_smite && hand.splash_fire {
-            (hand.splash_fire_2x.max(0) as f64 / 2.0) * targets
+            (f64::from(hand.splash_fire_2x.max(0)) / 2.0) * targets
         } else {
             0.0
         };
@@ -581,18 +582,18 @@ impl OffenseProfile {
             (TargetType::Trash, true) | (_, false) => 0.125,
             (_, true) => 0.0625,
         };
-        let d_cb_hit = (leaf.cb.clamp(0, 100) as f64 / 100.0)
+        let d_cb_hit = (f64::from(leaf.cb.clamp(0, 100)) / 100.0)
             * cb_frac
-            * (0.5 * c.target.target_hp.max(0) as f64);
+            * (0.5 * f64::from(c.target.target_hp.max(0)));
 
-        let p_ow = leaf.ow.clamp(0, 100) as f64 / 100.0;
+        let p_ow = f64::from(leaf.ow.clamp(0, 100)) / 100.0;
         let ow_target_mult = if matches!(target_type, TargetType::Trash) {
             1.0
         } else {
             0.5
         };
         let clvl_i = c.character.char_level.max(1);
-        let clvl = clvl_i as f64;
+        let clvl = f64::from(clvl_i);
         let ow_raw_tick = if clvl_i <= 15 {
             9.0 * clvl + 40.0
         } else if clvl_i <= 30 {
@@ -606,16 +607,16 @@ impl OffenseProfile {
         };
         let ow_base_dps = 25.0 * ow_raw_tick / 256.0 * ow_target_mult;
 
-        let d_static_hit = (leaf.ctc_static_pct.clamp(0, 100) as f64 / 100.0)
+        let d_static_hit = (f64::from(leaf.ctc_static_pct.clamp(0, 100)) / 100.0)
             * 0.25
-            * (0.25 * c.target.target_hp.max(0) as f64)
+            * (0.25 * f64::from(c.target.target_hp.max(0)))
             * targets;
-        let d_orb_hit = (leaf.ctc_orb_dmg_2x.max(0) as f64 / 2.0) * targets.min(3.0);
+        let d_orb_hit = (f64::from(leaf.ctc_orb_dmg_2x.max(0)) / 2.0) * targets.min(3.0);
 
         let (pierce_p, max_extra_pierce) =
             if !is_smite && hand.wclass.is_ranged() && c.target.targets > 1 && leaf.pierce > 0 {
                 (
-                    leaf.pierce.clamp(0, 100) as f64 / 100.0,
+                    f64::from(leaf.pierce.clamp(0, 100)) / 100.0,
                     (c.target.targets - 1).min(4),
                 )
             } else {
@@ -842,7 +843,10 @@ impl FastLeafDps {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pending parameter struct refactor"
+    )]
     pub(crate) fn with_non_skill_deltas(
         &self,
         d_str: i32,
@@ -860,7 +864,7 @@ impl FastLeafDps {
             let total_str = out.base_str.max(0);
             let total_dex = out.base_dex.max(0);
             let stat_ed = (total_str * out.str_pct + total_dex * out.dex_pct) / 100;
-            let eff_ed = (stat_ed + out.base_ed_int).max(0) as f64 + out.ed_du;
+            let eff_ed = f64::from((stat_ed + out.base_ed_int).max(0)) + out.ed_du;
             out.phys_scale = (1.0 + eff_ed / 100.0) * out.crit_mult;
             if d_dex != 0 {
                 out.dex_base_ar = out.class.base_ar_from_dex(total_dex);
@@ -882,7 +886,7 @@ impl FastLeafDps {
     #[inline]
     pub(crate) fn total_ar_for_add_ar(&self, add_ar: i32) -> i32 {
         let base_ar = (self.dex_base_ar + (self.leaf_ar + add_ar).max(0)).max(0);
-        ((base_ar as i64) * (100 + self.total_ar_pct as i64) / 100) as i32
+        (i64::from(base_ar) * (100 + i64::from(self.total_ar_pct)) / 100) as i32
     }
 
     #[inline]
@@ -891,11 +895,11 @@ impl FastLeafDps {
             return 0.95;
         }
         let total_ar = self.total_ar_for_add_ar(add_ar);
-        let denom = total_ar as f64 + self.eff_dr;
+        let denom = f64::from(total_ar) + self.eff_dr;
         if denom <= 0.0 {
             0.95
         } else {
-            (total_ar as f64 / denom).clamp(0.05, 0.95)
+            (f64::from(total_ar) / denom).clamp(0.05, 0.95)
         }
     }
 
@@ -909,7 +913,7 @@ impl FastLeafDps {
         add_psn_2x: i32,
     ) -> EvalCore {
         if self.is_smite {
-            let phys_avg = self.phys_2x_0.max(0) as f64 / 2.0;
+            let phys_avg = f64::from(self.phys_2x_0.max(0)) / 2.0;
             let direct_hit = phys_avg * self.phys_scale * c.decrep_mult + self.base_direct_non_phys;
             let eff_dps = direct_hit * self.eff_rate + c.d_ow_dps;
             return EvalCore {
@@ -920,10 +924,10 @@ impl FastLeafDps {
                 eff_dps,
             };
         }
-        let phys_avg = (self.phys_2x_0 + add_phys_2x).max(0) as f64 / 2.0;
+        let phys_avg = f64::from((self.phys_2x_0 + add_phys_2x).max(0)) / 2.0;
         let d_phys = phys_avg * self.phys_scale * c.decrep_mult;
-        let d_flat_fire = (self.flat_fire_2x_0 + add_fire_2x).max(0) as f64 / 2.0;
-        let d_elem_other = (self.flat_elem_2x_0 + add_elem_2x).max(0) as f64 / 2.0;
+        let d_flat_fire = f64::from((self.flat_fire_2x_0 + add_fire_2x).max(0)) / 2.0;
+        let d_elem_other = f64::from((self.flat_elem_2x_0 + add_elem_2x).max(0)) / 2.0;
         let (direct_hit, auto_hit_attack) = if self.splash_fire {
             (
                 d_phys + d_elem_other + self.base_direct_non_phys,
@@ -935,7 +939,7 @@ impl FastLeafDps {
                 self.base_auto_hit,
             )
         };
-        let psn_base = ((self.psn_2x_0 + add_psn_2x).max(0) + self.ctc_venom_2x) as f64 / 2.0;
+        let psn_base = f64::from((self.psn_2x_0 + add_psn_2x).max(0) + self.ctc_venom_2x) / 2.0;
         let d_psn_dps = if psn_base > 0.0 {
             if c.psn_prob < 0.0 {
                 c.psn_prob = 1.0 - (1.0 - c.cth).powf(self.psn_exp);

@@ -282,7 +282,10 @@ fn weapon_base_minmax(w_info: &ItemTypeInfo, slot: &str, is_ethereal: bool) -> (
     (base_min, base_max)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn compute_weapon_phys_2x(
     item: &D2Item,
     props: &[ParsedProperty],
@@ -375,7 +378,10 @@ fn acc_has_any_set_bonus_stat(acc: &PropAcc) -> bool {
         || acc.has_useful_stats()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn extract_set_bonuses(
     item: &D2Item,
     resolver: &GameDataResolver<'_>,
@@ -480,7 +486,10 @@ struct SetResolution {
     global_bonuses: Vec<(i32, ItemSpec)>,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn resolve_item_set_info(
     item: &D2Item,
     resolver: &GameDataResolver<'_>,
@@ -555,7 +564,10 @@ fn apply_shield_base_stats(
 }
 
 /// Convert a single [`D2Item`] into an [`ItemSpec`] or [`CharmSpec`], or `None` if filtered out.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 #[must_use]
 pub fn item_to_spec(
     item: &D2Item,

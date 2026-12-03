@@ -732,7 +732,10 @@ pub struct PaladinLevelingResult {
 }
 
 /// Optimize Paladin leveling gear and inventory charms across breakpoint/resist trade-offs.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 pub fn optimize_paladin_leveling(
     char_data: &D2SStruct,
     items: &[ItemSpec],

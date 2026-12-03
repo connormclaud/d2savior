@@ -48,7 +48,10 @@ pub(super) struct CharmState<'a, 'b> {
 }
 
 impl<'a, 'b> CharmState<'a, 'b> {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pending parameter struct refactor"
+    )]
     pub(super) fn new(
         pool: &'b [&'a CharmSpec],
         max_slots: i32,
@@ -150,14 +153,15 @@ fn greedy_res_loop(
             if !state.can_pick(idx) {
                 continue;
             }
-            let gain = (deficits[0].min(c.fr) as f64) * weights[0]
-                + (deficits[1].min(c.lr) as f64) * weights[1]
-                + (deficits[2].min(c.cr) as f64) * weights[2]
-                + (deficits[3].min(c.pr) as f64) * weights[3];
+            let gain = f64::from(deficits[0].min(c.fr)) * weights[0]
+                + f64::from(deficits[1].min(c.lr)) * weights[1]
+                + f64::from(deficits[2].min(c.cr)) * weights[2]
+                + f64::from(deficits[3].min(c.pr)) * weights[3];
             if gain > 0.0 {
-                let tie_bonus = c.mf as f64 * mf_weight + c.skills_total() as f64 * skill_weight;
-                let score = (gain + tie_bonus + charm_eff_life(c, class) as f64 * 0.02)
-                    / c.size.max(1) as f64;
+                let tie_bonus =
+                    f64::from(c.mf) * mf_weight + f64::from(c.skills_total()) * skill_weight;
+                let score = (gain + tie_bonus + f64::from(charm_eff_life(c, class)) * 0.02)
+                    / f64::from(c.size.max(1));
                 if score > best_score {
                     best_score = score;
                     best_idx = Some(idx);
@@ -211,7 +215,8 @@ pub(crate) fn charm_stat_ub(
     for (val, size) in best_unique.into_values() {
         push_entry(val, size);
     }
-    entries.sort_by(|a, b| (b.0 as i64 * a.1 as i64).cmp(&(a.0 as i64 * b.1 as i64)));
+    entries
+        .sort_by(|a, b| (i64::from(b.0) * i64::from(a.1)).cmp(&(i64::from(a.0) * i64::from(b.1))));
     for (val, sz) in entries {
         if sz <= rem_slots {
             ub += val;
@@ -238,7 +243,7 @@ fn greedy_stat_loop(
             let val = stat_of(c);
             if state.can_pick(idx) && val > 0 {
                 let key = (
-                    val.min(need) as f64 / c.size.max(1) as f64,
+                    f64::from(val.min(need)) / f64::from(c.size.max(1)),
                     c.skills_total(),
                     val,
                 );
@@ -377,28 +382,28 @@ pub(super) fn greedy_fill_remaining(
             {
                 continue;
             }
-            let mut s = charm_eff_life(c, class) as f64
-                + charm_eff_mana(c, class) as f64 * 0.4
-                + (caps[3] - state.cur_res[3]).max(0).min(c.pr) as f64 * 1.2;
+            let mut s = f64::from(charm_eff_life(c, class))
+                + f64::from(charm_eff_mana(c, class)) * 0.4
+                + f64::from((caps[3] - state.cur_res[3]).max(0).min(c.pr)) * 1.2;
             if matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) {
-                s += c.frw as f64 * 1.5;
+                s += f64::from(c.frw) * 1.5;
                 if uses_ar {
                     // Only use +AR/+Dex as tiny tie-break in free filler slots for AR-based
                     // builds so it never displaces life/FRW/res; actual DPS-bucket tradeoffs
                     // are solved in `improve_for_dps`.
-                    s += (c.ar + c.dex_bonus * 5) as f64 * 1e-4;
+                    s += f64::from(c.ar + c.dex_bonus * 5) * 1e-4;
                 }
             }
             if state.cur_res[0] < caps[0] {
-                s += (caps[0] - state.cur_res[0]).min(c.fr) as f64 * 2.0;
+                s += f64::from((caps[0] - state.cur_res[0]).min(c.fr)) * 2.0;
             }
             if state.cur_res[1] < caps[1] {
-                s += (caps[1] - state.cur_res[1]).min(c.lr) as f64 * 2.0;
+                s += f64::from((caps[1] - state.cur_res[1]).min(c.lr)) * 2.0;
             }
             if state.cur_res[2] < caps[2] {
-                s += (caps[2] - state.cur_res[2]).min(c.cr) as f64 * 1.5;
+                s += f64::from((caps[2] - state.cur_res[2]).min(c.cr)) * 1.5;
             }
-            s /= c.size.max(1) as f64;
+            s /= f64::from(c.size.max(1));
             if s > best_score {
                 best_score = s;
                 best_idx = Some(idx);
@@ -411,7 +416,10 @@ pub(super) fn greedy_fill_remaining(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 fn greedy_charms_pass_indices(
     leaf: Stats,
     pool: &[&CharmSpec],
@@ -458,7 +466,8 @@ fn greedy_charms_pass_indices(
             }
             let gain = need_str.min(ch.str_bonus) + need_dex.min(ch.dex_bonus);
             if gain > 0 {
-                let score = (gain as f64 + ch.skills_total() as f64 * 0.1) / ch.size.max(1) as f64;
+                let score = (f64::from(gain) + f64::from(ch.skills_total()) * 0.1)
+                    / f64::from(ch.size.max(1));
                 if score > best_key {
                     best_key = score;
                     best_idx = Some(idx);
@@ -586,7 +595,6 @@ pub(crate) fn greedy_charms<'a>(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn greedy_charms_indices(
     leaf: Stats,
     pool: &[&CharmSpec],
