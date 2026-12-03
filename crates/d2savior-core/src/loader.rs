@@ -21,17 +21,17 @@ use crate::versions::SaveVersion;
 /// Errors returned while loading Diablo II game data tables or localization JSON.
 #[derive(Debug, Error)]
 pub enum DataError {
-    #[error("required data file not found: {path}")]
-    MissingFile { path: String },
-    #[error("failed to read data file '{path}': {source}")]
+    #[error("required data file not found: {}", path.display())]
+    MissingFile { path: PathBuf },
+    #[error("failed to read data file '{}': {source}", path.display())]
     Io {
-        path: String,
+        path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("failed to parse JSON data file '{path}': {source}")]
+    #[error("failed to parse JSON data file '{}': {source}", path.display())]
     Json {
-        path: String,
+        path: PathBuf,
         #[source]
         source: serde_json::Error,
     },
@@ -68,14 +68,9 @@ impl DataSource for FsDataSource {
     fn read_file(&self, rel_path: &str) -> Result<Cow<'_, str>, DataError> {
         let full = self.root.join(rel_path);
         if !full.is_file() {
-            return Err(DataError::MissingFile {
-                path: full.display().to_string(),
-            });
+            return Err(DataError::MissingFile { path: full });
         }
-        let bytes = fs::read(&full).map_err(|source| DataError::Io {
-            path: full.display().to_string(),
-            source,
-        })?;
+        let bytes = fs::read(&full).map_err(|source| DataError::Io { path: full, source })?;
         let mut text = match String::from_utf8(bytes) {
             Ok(s) => s,
             Err(err) => String::from_utf8_lossy(&err.into_bytes()).into_owned(),
@@ -106,7 +101,7 @@ impl DataSource for EmbeddedDataSource {
         let file = EMBEDDED_DATA_DIR
             .get_file(rel_path)
             .ok_or_else(|| DataError::MissingFile {
-                path: rel_path.to_owned(),
+                path: PathBuf::from(rel_path),
             })?;
         let raw = match file.contents_utf8() {
             Some(s) => Cow::Borrowed(s),
@@ -318,7 +313,7 @@ fn parse_json_by_key(
 ) -> Result<HashMap<String, JsonNameEntry>, DataError> {
     let entries: Vec<JsonNameEntry> =
         serde_json::from_str(content).map_err(|source| DataError::Json {
-            path: path.to_owned(),
+            path: PathBuf::from(path),
             source,
         })?;
     let mut map = HashMap::with_capacity(entries.len());
@@ -348,7 +343,7 @@ fn read_overlay<'a>(
         }
     }
     Err(DataError::MissingFile {
-        path: format!("{rel_file} (overlays: {overlays:?})"),
+        path: PathBuf::from(format!("{rel_file} (overlays: {overlays:?})")),
     })
 }
 

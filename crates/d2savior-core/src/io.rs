@@ -1,7 +1,7 @@
 //! File loaders for `.d2s` character saves and `.d2i` shared stash / standalone item files.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
@@ -15,14 +15,14 @@ use crate::versions::SaveVersion;
 /// Errors returned while loading `.d2s` or `.d2i` files from disk.
 #[derive(Debug, Error)]
 pub enum LoadError {
-    #[error("failed to read file '{path}': {source}")]
+    #[error("failed to read file '{}': {source}", path.display())]
     Io {
-        path: String,
+        path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("'{path}' contains no parseable stash tabs")]
-    EmptyStash { path: String },
+    #[error("'{}' contains no parseable stash tabs", path.display())]
+    EmptyStash { path: PathBuf },
     #[error(transparent)]
     Save(#[from] SaveError),
     #[error(transparent)]
@@ -47,7 +47,7 @@ pub fn load_d2s(
 ) -> Result<(D2SStruct, Vec<u8>), LoadError> {
     let path_ref = path.as_ref();
     let bytes = fs::read(path_ref).map_err(|source| LoadError::Io {
-        path: path_ref.display().to_string(),
+        path: path_ref.to_path_buf(),
         source,
     })?;
     let parsed = D2SStruct::from_bytes(&bytes, game_data)?;
@@ -61,7 +61,7 @@ pub fn load_d2i(
 ) -> Result<(D2iContent, Vec<u8>), LoadError> {
     let path_ref = path.as_ref();
     let bytes = fs::read(path_ref).map_err(|source| LoadError::Io {
-        path: path_ref.display().to_string(),
+        path: path_ref.to_path_buf(),
         source,
     })?;
 
@@ -81,7 +81,7 @@ pub fn load_d2i(
     let stash = SharedStash::from_bytes(&bytes, game_data)?;
     if stash.tabs.is_empty() {
         return Err(LoadError::EmptyStash {
-            path: path_ref.display().to_string(),
+            path: path_ref.to_path_buf(),
         });
     }
     Ok((D2iContent::Stash(stash), bytes))

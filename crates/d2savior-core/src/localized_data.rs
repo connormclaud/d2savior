@@ -1,6 +1,7 @@
 //! Multi-language localization loader for Diablo II: Resurrected JSON string tables.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -140,7 +141,7 @@ struct RawJsonEntry {
 fn parse_localized_entries(content: &str, path: &str) -> Result<Vec<LocalizedEntry>, DataError> {
     let raw: Vec<RawJsonEntry> =
         serde_json::from_str(content).map_err(|source| DataError::Json {
-            path: path.to_owned(),
+            path: PathBuf::from(path),
             source,
         })?;
     Ok(raw
