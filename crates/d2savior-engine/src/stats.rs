@@ -1,5 +1,5 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::types::{BuildConstraints, CharClass, ItemSpec, SearchMode, TargetType};
+use crate::types::{BuildConstraints, CharClass, ItemSpec, SearchMode, SetId, TargetType};
 
 macro_rules! with_stat_fields {
     ($mac:ident) => {
@@ -299,7 +299,7 @@ pub(crate) type SetBonusSig = Vec<(i32, Stats)>;
 
 pub(crate) fn equipped_hand_weapon(items: &[&ItemSpec]) -> HandWeapon {
     for &it in items {
-        if it.slot.is_weapon() && it.name != "(empty)" {
+        if it.slot.is_weapon() && !it.is_empty() {
             return it.hand_weapon();
         }
     }
@@ -313,7 +313,7 @@ pub(crate) fn eff_req(req: i32, self_bonus: i32) -> i32 {
 pub(crate) fn compute_effective_gear_stats_and_reqs(
     items: &[&ItemSpec],
 ) -> (Stats, i32, (i32, i32)) {
-    if items.iter().all(|it| it.set_group == 0) {
+    if items.iter().all(|it| it.set_group.is_none()) {
         let mut gear = Stats::default();
         let mut all_sk_non_wep = 0;
         let mut req_str = 0;
@@ -329,33 +329,33 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
         return (gear, all_sk_non_wep, (req_str, req_dex));
     }
 
-    let mut counts: Vec<(i32, i32)> = Vec::new();
-    let mut non_wep_counts: Vec<(i32, i32)> = Vec::new();
-    let mut seen: Vec<(i32, i32)> = Vec::with_capacity(items.len());
-    let mut non_wep_seen: Vec<(i32, i32)> = Vec::with_capacity(items.len());
+    let mut counts: Vec<(SetId, i32)> = Vec::new();
+    let mut non_wep_counts: Vec<(SetId, i32)> = Vec::new();
+    let mut seen: Vec<(SetId, i32)> = Vec::with_capacity(items.len());
+    let mut non_wep_seen: Vec<(SetId, i32)> = Vec::with_capacity(items.len());
     for (idx, &it) in items.iter().enumerate() {
-        if it.set_group == 0 {
+        let Some(group) = it.set_group else {
             continue;
-        }
+        };
         let eid = if it.set_item_id != 0 {
             it.set_item_id
         } else {
             -(idx as i32 + 1)
         };
-        if !seen.contains(&(it.set_group, eid)) {
-            seen.push((it.set_group, eid));
-            if let Some(entry) = counts.iter_mut().find(|(g, _)| *g == it.set_group) {
+        if !seen.contains(&(group, eid)) {
+            seen.push((group, eid));
+            if let Some(entry) = counts.iter_mut().find(|(g, _)| *g == group) {
                 entry.1 += 1;
             } else {
-                counts.push((it.set_group, 1));
+                counts.push((group, 1));
             }
         }
-        if !it.is_weapon_or_shield() && !non_wep_seen.contains(&(it.set_group, eid)) {
-            non_wep_seen.push((it.set_group, eid));
-            if let Some(entry) = non_wep_counts.iter_mut().find(|(g, _)| *g == it.set_group) {
+        if !it.is_weapon_or_shield() && !non_wep_seen.contains(&(group, eid)) {
+            non_wep_seen.push((group, eid));
+            if let Some(entry) = non_wep_counts.iter_mut().find(|(g, _)| *g == group) {
                 entry.1 += 1;
             } else {
-                non_wep_counts.push((it.set_group, 1));
+                non_wep_counts.push((group, 1));
             }
         }
     }
@@ -365,10 +365,12 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
     let mut req_str = 0;
     let mut req_dex = 0;
     for &it in items {
-        let bonus = if it.set_group != 0 && !it.set_bonuses.is_empty() {
+        let bonus = if let Some(group) = it.set_group
+            && !it.set_bonuses.is_empty()
+        {
             let cnt = counts
                 .iter()
-                .find(|(g, _)| *g == it.set_group)
+                .find(|(g, _)| *g == group)
                 .map_or(0, |(_, c)| *c);
             it.active_set_bonus_stats(cnt)
         } else {
@@ -388,7 +390,7 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
         }
         if let Some(&rep) = items
             .iter()
-            .find(|it| it.set_group == *group && !it.global_set_bonuses.is_empty())
+            .find(|it| it.set_group == Some(*group) && !it.global_set_bonuses.is_empty())
         {
             gear = gear.add(rep.active_global_set_bonus_stats(*cnt));
             let nw_cnt = non_wep_counts

@@ -458,7 +458,7 @@ pub struct CollectEligibleOptions<'a> {
     pub kept_slots: &'a BTreeSet<&'static str>,
     pub ctx: &'a ExtractionContext,
     pub formulas: &'a SkillFormulas,
-    pub set_group_ids: &'a mut HashMap<String, i32>,
+    pub set_group_ids: &'a mut HashMap<String, engine::SetId>,
     pub global_set_cache: &'a mut GlobalSetCache,
     pub ignore_reqs: bool,
     pub no_quest: bool,

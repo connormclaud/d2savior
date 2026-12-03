@@ -57,7 +57,7 @@ pub struct ItemSpecMeta {
     pub req_str: i32,
     pub req_dex: i32,
     pub belt_slots: i32,
-    pub set_group: i32,
+    pub set_group: Option<engine::SetId>,
     pub set_item_id: i32,
     pub set_bonuses: Vec<(i32, ItemSpec)>,
     pub global_set_bonuses: Vec<(i32, ItemSpec)>,
@@ -292,6 +292,7 @@ impl PropAcc {
             block_pct: self.block_pct,
             fbr: self.fbr,
             def_skill: self.def_skill,
+            is_empty: false,
         }
     }
 

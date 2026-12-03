@@ -44,7 +44,7 @@ pub struct SocketCandidateVariant {
 pub struct VariantBuildEnv<'a> {
     pub formulas: &'a SkillFormulas,
     pub ctx: &'a ExtractionContext,
-    pub set_group_ids: &'a mut HashMap<String, i32>,
+    pub set_group_ids: &'a mut HashMap<String, engine::SetId>,
     pub global_set_cache: &'a mut GlobalSetCache,
     pub ignore_reqs: bool,
 }

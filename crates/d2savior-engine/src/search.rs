@@ -15,7 +15,7 @@ use crate::stats::{
 };
 use crate::types::{
     BuildConstraints, BuildResult, CharClass, CharmSpec, HARD_MAX_PDR_PCT, ItemSpec, SearchMode,
-    Slot,
+    SetId, Slot,
 };
 
 const SINGLE_SLOTS: [Slot; 6] = [
@@ -28,23 +28,20 @@ const SINGLE_SLOTS: [Slot; 6] = [
 ];
 const LEAF_ITEM_COUNT: usize = 2 + SINGLE_SLOTS.len() + 2;
 
-type ItemSetSig = Option<Vec<(i32, i32, SetBonusSig)>>;
+type ItemSetSig = Option<Vec<(SetId, i32, SetBonusSig)>>;
 
 fn single_set_sig(it: &ItemSpec) -> ItemSetSig {
-    if it.set_group == 0 {
-        None
-    } else {
-        Some(vec![(it.set_group, it.set_item_id, it.set_bonus_sig())])
-    }
+    it.set_group
+        .map(|g| vec![(g, it.set_item_id, it.set_bonus_sig())])
 }
 
 fn pair_set_sig(a: &ItemSpec, b: &ItemSpec) -> ItemSetSig {
     let mut out = Vec::new();
-    if a.set_group != 0 {
-        out.push((a.set_group, a.set_item_id, a.set_bonus_sig()));
+    if let Some(g) = a.set_group {
+        out.push((g, a.set_item_id, a.set_bonus_sig()));
     }
-    if b.set_group != 0 {
-        out.push((b.set_group, b.set_item_id, b.set_bonus_sig()));
+    if let Some(g) = b.set_group {
+        out.push((g, b.set_item_id, b.set_bonus_sig()));
     }
     if out.is_empty() {
         None
@@ -471,7 +468,7 @@ fn empty_dominators(items: &[ItemSpec], c: &BuildConstraints) -> usize {
     items
         .iter()
         .filter(|it| {
-            it.set_group == 0
+            it.set_group.is_none()
                 && it.weapon_class() == WeaponClass::OneHandSwing
                 && it.wsm == 0
                 && dominates_empty(
@@ -706,25 +703,31 @@ pub(crate) fn normalize_set_items(
             || (require_shield && it.slot == Slot::Weapon2h)
             || (require_melee && it.slot.is_weapon() && !it.hand_weapon().can_zeal)
     };
-    let mut group_seen: HashMap<i32, HashSet<i32>> = HashMap::new();
+    let mut group_seen: HashMap<SetId, HashSet<i32>> = HashMap::new();
     for (idx, it) in items.iter().enumerate() {
-        if excluded(it) || it.set_group == 0 {
+        if excluded(it) {
             continue;
         }
+        let Some(group) = it.set_group else {
+            continue;
+        };
         let eid = if it.set_item_id != 0 {
             it.set_item_id
         } else {
             -(idx as i32 + 1)
         };
-        group_seen.entry(it.set_group).or_default().insert(eid);
+        group_seen.entry(group).or_default().insert(eid);
     }
 
-    let mut active_groups: HashSet<i32> = HashSet::new();
+    let mut active_groups: HashSet<SetId> = HashSet::new();
     for it in items {
-        if excluded(it) || it.set_group == 0 {
+        if excluded(it) {
             continue;
         }
-        let max_pcs = group_seen.get(&it.set_group).map_or(0, |s| s.len() as i32);
+        let Some(group) = it.set_group else {
+            continue;
+        };
+        let max_pcs = group_seen.get(&group).map_or(0, |s| s.len() as i32);
         if max_pcs >= 2
             && it
                 .set_bonuses
@@ -732,17 +735,17 @@ pub(crate) fn normalize_set_items(
                 .chain(it.global_set_bonuses.iter())
                 .any(|(req, b)| *req >= 2 && *req <= max_pcs && b.stats() != Stats::default())
         {
-            active_groups.insert(it.set_group);
+            active_groups.insert(group);
         }
     }
 
     let mut out = Vec::with_capacity(items.len());
     for (idx, it) in items.iter().enumerate() {
         let mut cloned = it.clone();
-        let was_set = cloned.set_group != 0;
-        if was_set {
-            if !active_groups.contains(&cloned.set_group) {
-                cloned.set_group = 0;
+        let was_set = cloned.set_group.is_some();
+        if let Some(group) = cloned.set_group {
+            if !active_groups.contains(&group) {
+                cloned.set_group = None;
                 cloned.set_item_id = 0;
                 cloned.set_bonuses.clear();
                 cloned.global_set_bonuses.clear();
@@ -750,9 +753,7 @@ pub(crate) fn normalize_set_items(
                 if cloned.set_item_id == 0 {
                     cloned.set_item_id = -(idx as i32 + 1);
                 }
-                let max_pcs = group_seen
-                    .get(&cloned.set_group)
-                    .map_or(0, |s| s.len() as i32);
+                let max_pcs = group_seen.get(&group).map_or(0, |s| s.len() as i32);
                 cloned.set_bonuses.retain(|(req, b)| {
                     *req >= 2 && *req <= max_pcs && b.stats() != Stats::default()
                 });
@@ -763,7 +764,7 @@ pub(crate) fn normalize_set_items(
         }
         if !is_slot_fixed(cloned.slot)
             && was_set
-            && cloned.set_group == 0
+            && cloned.set_group.is_none()
             && cloned.stats() == Stats::default()
         {
             continue;
@@ -789,28 +790,31 @@ struct GlobalSetBounds {
 
 impl GlobalSetBounds {
     fn build(hands: &[ItemPair], groups: &[Vec<ItemSpec>], ring_pairs: &[ItemPair]) -> Self {
-        let mut group_to_idx: HashMap<i32, usize> = HashMap::new();
+        let mut group_to_idx: HashMap<SetId, usize> = HashMap::new();
         let mut bonuses: Vec<Stats> = Vec::new();
-        let mut overflow_groups: HashMap<i32, Stats> = HashMap::new();
+        let mut overflow_groups: HashMap<SetId, Stats> = HashMap::new();
 
         let mut register = |it: &ItemSpec| {
-            if it.set_group == 0 || it.global_set_bonuses.is_empty() {
+            let Some(group) = it.set_group else {
+                return;
+            };
+            if it.global_set_bonuses.is_empty() {
                 return;
             }
             let max_b = it.max_possible_global_set_bonus_stats();
             if max_b == Stats::default() {
                 return;
             }
-            if let Some(&idx) = group_to_idx.get(&it.set_group) {
+            if let Some(&idx) = group_to_idx.get(&group) {
                 bonuses[idx] = bonuses[idx].max_each(max_b);
-            } else if let Some(prev) = overflow_groups.get_mut(&it.set_group) {
+            } else if let Some(prev) = overflow_groups.get_mut(&group) {
                 *prev = prev.max_each(max_b);
             } else if bonuses.len() < 64 {
                 let idx = bonuses.len();
-                group_to_idx.insert(it.set_group, idx);
+                group_to_idx.insert(group, idx);
                 bonuses.push(max_b);
             } else {
-                overflow_groups.insert(it.set_group, max_b);
+                overflow_groups.insert(group, max_b);
             }
         };
 
@@ -833,13 +837,9 @@ impl GlobalSetBounds {
             .fold(Stats::default(), |acc, s| acc.add(s));
 
         let bit_of = |it: &ItemSpec| -> u64 {
-            if it.set_group == 0 {
-                0
-            } else {
-                group_to_idx
-                    .get(&it.set_group)
-                    .map_or(0, |&idx| 1u64 << idx)
-            }
+            it.set_group
+                .and_then(|g| group_to_idx.get(&g))
+                .map_or(0, |&idx| 1u64 << idx)
         };
         let pair_mask = |p: &ItemPair| -> (u64, u64) {
             let b1 = bit_of(&p.first);
@@ -1199,7 +1199,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let mode = self.c.mode;
         let hand = &self.hands[self.chosen_hand];
         let hw = hand.first.hand_weapon();
-        let has_shield = hand.second.slot == Slot::Shield && hand.second.name != "(empty)";
+        let has_shield = hand.second.slot == Slot::Shield && !hand.second.is_empty();
         let hand_ctx = Some((hw, hand.second.block_pct, has_shield));
         for rp_idx in 0..self.ring_pairs.len() {
             if self.check_interrupted() {
@@ -1474,7 +1474,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             .add(self.global_sets.ub_for_mask(possible_g));
         let hand_opt = (idx > 0).then(|| {
             let h = &self.hands[self.chosen_hand];
-            let has_shield = h.second.slot == Slot::Shield && h.second.name != "(empty)";
+            let has_shield = h.second.slot == Slot::Shield && !h.second.is_empty();
             (h.first.hand_weapon(), h.second.block_pct, has_shield)
         });
         let ub_max_reqs = merge_reqs(cur.max_reqs, self.suf_max_reqs[idx]);
@@ -1529,7 +1529,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     g_one: cur.g_one | bit,
                     g_two: cur.g_two | (cur.g_one & bit),
                     non_wep_all_sk: cur.non_wep_all_sk + it.all_skills,
-                    has_set: cur.has_set || it.set_group != 0,
+                    has_set: cur.has_set || it.set_group.is_some(),
                 },
             );
             self.chosen_slots.pop();
@@ -1544,7 +1544,7 @@ fn build_score_of_result(res: &BuildResult, c: &BuildConstraints) -> BuildScore 
     let hw = equipped_hand_weapon(&item_refs);
     let has_shield = item_refs
         .iter()
-        .any(|it| it.slot == Slot::Shield && it.name != "(empty)");
+        .any(|it| it.slot == Slot::Shield && !it.is_empty());
     let sum =
         eval_build_summary_with_reqs(gear, all_sk_non_wep, hw, has_shield, &charm_refs, reqs, c);
     let mut score = score_eval_summary(&sum, c);
@@ -1600,8 +1600,7 @@ fn run_search_pass<'b, 's>(
                     let max_reqs = merge_reqs(h.max_reqs, pool.suf_max_reqs[1]);
                     ub_h.str_bonus = ub_h.str_bonus.max(max_reqs.0).min(ub_h.str_bonus + budget);
                     let max_block_dex = if c.min_block > 0 {
-                        let has_shield =
-                            h.second.slot == Slot::Shield && h.second.name != "(empty)";
+                        let has_shield = h.second.slot == Slot::Shield && !h.second.is_empty();
                         if has_shield {
                             let (_, _, hs_block_min) = compute_holy_shield(
                                 c.character.char_class,

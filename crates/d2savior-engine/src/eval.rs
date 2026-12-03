@@ -699,7 +699,7 @@ pub(crate) fn eval_build_core(
     let hand = equipped_hand_weapon(items);
     let has_shield = items
         .iter()
-        .any(|it| it.slot == Slot::Shield && it.name != "(empty)");
+        .any(|it| it.slot == Slot::Shield && !it.is_empty());
     eval_build_summary_with_reqs(gear, all_sk_non_wep, hand, has_shield, charms, reqs, c)
         .into_result(items, charms, evaluated_candidates)
 }

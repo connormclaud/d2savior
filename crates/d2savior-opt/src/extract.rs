@@ -101,7 +101,7 @@ pub type GlobalSetCache = HashMap<GlobalSetCacheKey, Vec<(i32, ItemSpec)>>;
 pub struct ExtractedPool {
     pub items: Vec<ItemSpec>,
     pub charms: Vec<CharmSpec>,
-    pub set_group_ids: HashMap<String, i32>,
+    pub set_group_ids: HashMap<String, engine::SetId>,
     pub global_set_cache: GlobalSetCache,
 }
 
@@ -480,7 +480,7 @@ const fn effective_req(base_req: i32, is_ethereal: bool, req_pct: i32) -> i32 {
 
 #[derive(Default)]
 struct SetResolution {
-    group_id: i32,
+    group_id: Option<engine::SetId>,
     set_item_id: i32,
     bonuses: Vec<(i32, ItemSpec)>,
     global_bonuses: Vec<(i32, ItemSpec)>,
@@ -496,7 +496,7 @@ fn resolve_item_set_info(
     formulas: &SkillFormulas,
     version: SaveVersion,
     ctx: &ExtractionContext,
-    set_group_ids: Option<&mut HashMap<String, i32>>,
+    set_group_ids: Option<&mut HashMap<String, engine::SetId>>,
     global_set_cache: Option<&mut GlobalSetCache>,
     is_weapon: bool,
     slot: &str,
@@ -511,10 +511,10 @@ fn resolve_item_set_info(
 
     let group_id = match set_group_ids {
         Some(ids) => {
-            let next = (ids.len() + 1) as i32;
-            *ids.entry(group_key.clone()).or_insert(next)
+            let next = engine::SetId::new((ids.len() + 1) as u16).unwrap_or(engine::SetId::ONE);
+            Some(*ids.entry(group_key.clone()).or_insert(next))
         }
-        None => 1,
+        None => Some(engine::SetId::ONE),
     };
 
     let bonuses = extract_set_bonuses(
@@ -576,7 +576,7 @@ pub fn item_to_spec(
     formulas: &SkillFormulas,
     version: SaveVersion,
     ctx: &ExtractionContext,
-    set_group_ids: Option<&mut HashMap<String, i32>>,
+    set_group_ids: Option<&mut HashMap<String, engine::SetId>>,
     global_set_cache: Option<&mut GlobalSetCache>,
     opts: &ItemToSpecOptions<'_>,
 ) -> Option<ExtractedSpec> {
@@ -715,7 +715,7 @@ pub fn item_to_spec(
         && matches!(ctx.pal_offense.as_str(), "zeal" | "melee")
         && wep_phys_2x > 0
         && ctx.char_class == CharClass::Paladin;
-    if !keep_slot && set_res.group_id == 0 && !has_useful_stat && !has_weapon_dps {
+    if !keep_slot && set_res.group_id.is_none() && !has_useful_stat && !has_weapon_dps {
         return None;
     }
 
@@ -854,7 +854,7 @@ pub fn extract_pool_with_context(
         }
     };
 
-    let mut set_group_ids: HashMap<String, i32> = HashMap::new();
+    let mut set_group_ids: HashMap<String, engine::SetId> = HashMap::new();
     let mut global_set_cache: GlobalSetCache = HashMap::new();
     let mut items_ranked: Vec<((usize, i32), ItemSpec)> = Vec::new();
     let mut charms_ranked: Vec<((usize, i32, u16, u16), CharmSpec)> = Vec::new();

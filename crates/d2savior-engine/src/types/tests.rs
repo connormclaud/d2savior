@@ -553,7 +553,7 @@ fn test_stats_combine_and_itemspec_roundtrip() {
     assert_eq!(item.req_str, 97);
     assert_eq!(item.req_dex, 42);
     assert_eq!(item.stats(), added);
-    assert_eq!(item.set_group, 0);
+    assert_eq!(item.set_group, None);
     assert_eq!(item.wsm, 0);
     assert!(!item.can_zeal);
 }

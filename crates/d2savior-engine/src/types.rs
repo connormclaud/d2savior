@@ -1,4 +1,5 @@
 use std::fmt;
+use std::num::NonZeroU16;
 use std::str::FromStr;
 
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
@@ -18,6 +19,27 @@ pub(crate) const PALADIN_FBR_BPS: &[i32] = &[0, 13, 32, 86, 600];
 pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
+
+/// Non-zero identifier grouping items belonging to the same Diablo II set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SetId(NonZeroU16);
+
+impl SetId {
+    pub const ONE: Self = Self(NonZeroU16::MIN);
+
+    #[must_use]
+    pub const fn new(id: u16) -> Option<Self> {
+        match NonZeroU16::new(id) {
+            Some(nz) => Some(Self(nz)),
+            None => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn get(self) -> u16 {
+        self.0.get()
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Slot {
@@ -327,7 +349,7 @@ macro_rules! define_item_spec {
             $( pub $field: i32, )*
             pub req_str: i32,
             pub req_dex: i32,
-            pub set_group: i32,
+            pub set_group: Option<SetId>,
             pub set_item_id: i32,
             pub set_bonuses: Vec<(i32, ItemSpec)>,
             pub global_set_bonuses: Vec<(i32, ItemSpec)>,
@@ -340,6 +362,7 @@ macro_rules! define_item_spec {
             pub splash_fire: bool,
             pub splash_fire_2x: i32,
             pub ctc_teleport: bool,
+            pub is_empty: bool,
         }
 
         impl ItemSpec {
@@ -387,9 +410,14 @@ impl ItemSpec {
         self.all_skills + self.class_skills
     }
 
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.is_empty || self.name == "(empty)"
+    }
+
     pub(crate) fn weapon_class(&self) -> WeaponClass {
         self.wclass.unwrap_or_else(|| {
-            if self.slot == Slot::Weapon2h && self.name != "(empty)" {
+            if self.slot == Slot::Weapon2h && !self.is_empty() {
                 WeaponClass::TwoHandSwing
             } else {
                 WeaponClass::OneHandSwing
@@ -398,7 +426,7 @@ impl ItemSpec {
     }
 
     pub(crate) fn hand_weapon(&self) -> HandWeapon {
-        if self.name == "(empty)" {
+        if self.is_empty() {
             return HandWeapon::empty();
         }
         let wclass = self.weapon_class();
@@ -427,6 +455,7 @@ impl ItemSpec {
         Self {
             name: "(empty)".to_string(),
             slot,
+            is_empty: true,
             ..Default::default()
         }
     }
@@ -462,7 +491,7 @@ impl ItemSpec {
     }
 
     pub(crate) fn max_total_stats(&self) -> Stats {
-        if self.set_group == 0 {
+        if self.set_group.is_none() {
             self.stats()
         } else {
             self.stats().add(self.max_possible_set_bonus_stats())

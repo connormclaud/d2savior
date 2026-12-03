@@ -974,8 +974,8 @@ fn brute_force_top_scores(
                 c.character.base_str,
                 c.character.base_dex,
             );
-            a.set_group == 0
-                && b.set_group == 0
+            a.set_group.is_none()
+                && b.set_group.is_none()
                 && a.weapon_class() == WeaponClass::OneHandSwing
                 && a.wsm == 0
                 && dominates_empty(comb, reqs)
@@ -2238,7 +2238,7 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
                 it.defense = rng.gen_range(5, 80);
                 if matches!(slot, "gloves" | "belt" | "helm") && j == 0 && rng.gen_range(0, 2) == 0
                 {
-                    it.set_group = 1;
+                    it.set_group = SetId::new(1);
                     it.set_item_id = match slot {
                         "gloves" => 101,
                         "belt" => 102,
@@ -2271,7 +2271,7 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
         items.push(mk_item(&format!("r0_{seed_idx}"), "ring", 10, 0, 0, 15, 0));
         let mut r1 = mk_item(&format!("r1_{seed_idx}"), "ring", 0, 0, 1, 10, 0);
         if rng.gen_range(0, 2) == 0 {
-            r1.set_group = 1;
+            r1.set_group = SetId::new(1);
             r1.set_item_id = 104;
             let b2 = ItemSpec {
                 life: 20,
@@ -2410,20 +2410,20 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
 
     let mut sigon_gloves = mk_item("Sigon's Gage", "gloves", 0, 0, 0, 0, 0);
     sigon_gloves.str_bonus = 10;
-    sigon_gloves.set_group = 10;
+    sigon_gloves.set_group = SetId::new(10);
     sigon_gloves.set_item_id = 35;
     sigon_gloves.set_bonuses = vec![(2, b2_ias)];
 
     let mut sigon_belt = mk_item("Sigon's Wrap", "belt", 0, 0, 0, 0, 0);
     sigon_belt.fr = 20;
     sigon_belt.life = 20;
-    sigon_belt.set_group = 10;
+    sigon_belt.set_group = SetId::new(10);
     sigon_belt.set_item_id = 39;
 
     let mut sigon_boots = mk_item("Sigon's Sabot", "boots", 0, 0, 0, 0, 0);
     sigon_boots.frw = 20;
     sigon_boots.cr = 40;
-    sigon_boots.set_group = 10;
+    sigon_boots.set_group = SetId::new(10);
     sigon_boots.set_item_id = 38;
     sigon_boots.set_bonuses = vec![(3, b3_mf)];
 
@@ -2432,7 +2432,7 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
 
     let mut halo_1 = mk_item("Angelic Halo A", "ring", 0, 0, 0, 0, 0);
     halo_1.life = 20;
-    halo_1.set_group = 20;
+    halo_1.set_group = SetId::new(20);
     halo_1.set_item_id = 52;
     let angel_b2 = ItemSpec {
         life: 75,
@@ -2444,12 +2444,12 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     };
     let mut halo_2 = mk_item("Angelic Halo B", "ring", 0, 0, 0, 0, 0);
     halo_2.life = 20;
-    halo_2.set_group = 20;
+    halo_2.set_group = SetId::new(20);
     halo_2.set_item_id = 52;
     halo_2.set_bonuses = vec![(2, halo_b2)];
 
     let mut angel_amu = mk_item("Angelic Wings", "amulet", 0, 0, 0, 0, 0);
-    angel_amu.set_group = 20;
+    angel_amu.set_group = SetId::new(20);
     angel_amu.set_item_id = 53;
     angel_amu.set_bonuses = vec![(2, angel_b2)];
 
@@ -2510,12 +2510,12 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     //    `normalize_set_items` so `single_set_sig` / `pair_set_sig` do not prune one against another.
     let mut anon_a = mk_item("Anon Set Weapon A", "weapon", 0, 0, 0, 0, 0);
     anon_a.life = 10;
-    anon_a.set_group = 99;
+    anon_a.set_group = SetId::new(99);
     let mut anon_b = mk_item("Anon Set Weapon B", "weapon", 0, 0, 0, 0, 0);
     anon_b.life = 5;
-    anon_b.set_group = 99;
+    anon_b.set_group = SetId::new(99);
     let mut anon_shield = mk_item("Anon Set Shield", "shield", 0, 0, 0, 0, 0);
-    anon_shield.set_group = 99;
+    anon_shield.set_group = SetId::new(99);
     let anon_bonus = ItemSpec {
         ias: 20,
         ..Default::default()
@@ -3290,13 +3290,13 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
 
     // Sigon's Guard (shield): no item-level set_bonuses, only global_set_bonuses.
     let mut sigon_guard = mk_item("Sigon's Guard", "shield", 1, 0, 0, 0, 0);
-    sigon_guard.set_group = 1;
+    sigon_guard.set_group = SetId::new(1);
     sigon_guard.set_item_id = 41;
     sigon_guard.global_set_bonuses = global_bonuses.clone();
 
     // Sigon's Gage (gloves): 2pc item-level +30% IAS + global bonuses.
     let mut sigon_gage = mk_item("Sigon's Gage", "gloves", 0, 0, 0, 0, 0);
-    sigon_gage.set_group = 1;
+    sigon_gage.set_group = SetId::new(1);
     sigon_gage.set_item_id = 36;
     let gage_2pc = ItemSpec {
         ias: 30,
@@ -3307,7 +3307,7 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
 
     // Sigon's Wrap (belt): no item-level set_bonuses, only global bonuses.
     let mut sigon_wrap = mk_item("Sigon's Wrap", "belt", 0, 0, 0, 0, 0);
-    sigon_wrap.set_group = 1;
+    sigon_wrap.set_group = SetId::new(1);
     sigon_wrap.set_item_id = 40;
     sigon_wrap.global_set_bonuses = global_bonuses;
 
@@ -3896,10 +3896,10 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     let plain_ring = mk_item("Plain Ring", "ring", 0, 0, 0, 0, 0);
 
     let mut angel_wings = mk_item("Angelic Wings", "amulet", 0, 0, 0, 0, 0);
-    angel_wings.set_group = 10;
+    angel_wings.set_group = SetId::new(10);
     angel_wings.set_item_id = 54;
     let mut angel_halo = mk_item("Angelic Halo", "ring", 0, 0, 0, 0, 0);
-    angel_halo.set_group = 10;
+    angel_halo.set_group = SetId::new(10);
     angel_halo.set_item_id = 53;
     let halo_2pc = ItemSpec {
         ar: 360,
@@ -5678,7 +5678,7 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     });
 
     let mut set_armor = mk_item("Set Armor", "armor", 0, 0, 1, 0, 0);
-    set_armor.set_group = 1;
+    set_armor.set_group = SetId::new(1);
     set_armor.set_item_id = 1;
     set_armor.defense = 500;
     set_armor.fr = 200;
@@ -5695,7 +5695,7 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     };
 
     let mut set_gloves = mk_item("Set Gloves", "gloves", 0, 0, 0, 0, 0);
-    set_gloves.set_group = 1;
+    set_gloves.set_group = SetId::new(1);
     set_gloves.set_item_id = 2;
     set_gloves.defense = 50;
     set_gloves.set_bonuses = vec![(2, b2)];

@@ -1,6 +1,6 @@
 use super::*;
 use crate::dps::WeaponClass;
-use crate::types::{MeleeSkillModel, SearchMode, TargetProfile, TargetType, mk_test_item};
+use crate::types::{MeleeSkillModel, SearchMode, SetId, TargetProfile, TargetType, mk_test_item};
 
 fn eval_build_core(
     items: &[&ItemSpec],
@@ -905,12 +905,12 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     set_bonus.defense = 50;
     let mut set_helm = mk_test_item("Set Helm", "helm", 0, 0, 0, 0, 0);
     set_helm.defense = 100;
-    set_helm.set_group = 1;
+    set_helm.set_group = SetId::new(1);
     set_helm.set_item_id = 1;
     set_helm.set_bonuses = vec![(2, set_bonus)];
     let mut set_gloves = mk_test_item("Set Gloves", "gloves", 0, 0, 0, 0, 0);
     set_gloves.defense = 20;
-    set_gloves.set_group = 1;
+    set_gloves.set_group = SetId::new(1);
     set_gloves.set_item_id = 2;
     let res_set = eval_build_core(&[&set_helm, &set_gloves], &[], &c_zero_ca, 1);
     assert_eq!(res_set.gear_defense, 170);
