@@ -436,17 +436,22 @@ pub(super) struct PureDpsSolver {
     max_stats_by_slot: Vec<(i32, i32, i32, i32, i32)>,
 }
 
+pub(super) struct PureDpsBuild<'a> {
+    pub(super) solver: PureDpsSolver,
+    pub(super) ub_items: Vec<(usize, &'a CharmSpec, i32)>,
+    pub(super) overflow: Vec<usize>,
+}
+
 impl PureDpsSolver {
     pub(super) fn is_empty(&self) -> bool {
         self.item_indices.is_empty()
     }
 
-    #[expect(clippy::type_complexity, reason = "pending named type refactor")]
     pub(super) fn build<'a>(
         pool: &[&'a CharmSpec],
         pure_indices: &[usize],
         max_slots: i32,
-    ) -> (Self, Vec<(usize, &'a CharmSpec, i32)>, Vec<usize>) {
+    ) -> PureDpsBuild<'a> {
         let mut by_key: BTreeMap<[i32; 5], Vec<usize>> = BTreeMap::new();
         for &idx in pure_indices {
             let ch = pool[idx];
@@ -638,8 +643,8 @@ impl PureDpsSolver {
             }
         }
 
-        (
-            Self {
+        PureDpsBuild {
+            solver: Self {
                 item_indices,
                 pareto_by_slot,
                 unique_ars,
@@ -647,7 +652,7 @@ impl PureDpsSolver {
             },
             ub_items,
             overflow,
-        )
+        }
     }
 
     #[inline]

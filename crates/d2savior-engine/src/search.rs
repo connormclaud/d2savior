@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
-use crate::charms::CharmSolver;
+use crate::charms::{CharmSolver, DpsBest, DpsLeafInput};
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
 use crate::eval::eval_build_summary;
@@ -264,23 +264,32 @@ fn dominates_empty(stats: Stats, norm_reqs: (i32, i32)) -> bool {
     stats.dominates(Stats::default()) && norm_reqs == (0, 0) && stats != Stats::default()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ItemSortKey {
+    k0: i32,
+    k1: i32,
+    k2: i32,
+    k3: i32,
+    k4: i32,
+    raw_def: i32,
+    locality: i32,
+}
+
 fn item_sort_key(
     mode: SearchMode,
     offense: OffenseProfile,
     s: &Stats,
     locality: i32,
     raw_def: i32,
-) -> (i32, i32, i32, i32, i32, i32, i32) {
+) -> ItemSortKey {
     let eff_fcr = if offense.uses_fcr() { s.fcr } else { 0 };
-    match mode {
+    let (k0, k1, k2, k3, k4) = match mode {
         SearchMode::Mf => (
             s.mf,
             s.primary_power_skills(),
             eff_fcr,
             s.fr + s.lr,
             s.belt_slots,
-            raw_def,
-            locality,
         ),
         SearchMode::Power => (
             s.primary_power_skills() * 10 + s.cold_dmg_pct / 5,
@@ -288,8 +297,6 @@ fn item_sort_key(
             eff_fcr,
             s.fhr,
             s.belt_slots,
-            raw_def,
-            locality,
         ),
         SearchMode::MaxRes => (
             s.max_res_sum(),
@@ -297,18 +304,8 @@ fn item_sort_key(
             s.primary_power_skills(),
             eff_fcr,
             s.belt_slots,
-            raw_def,
-            locality,
         ),
-        SearchMode::Speed => (
-            eff_fcr,
-            s.frw,
-            s.fhr,
-            s.pdr_pct,
-            s.res_sum(),
-            raw_def,
-            locality,
-        ),
+        SearchMode::Speed => (eff_fcr, s.frw, s.fhr, s.pdr_pct, s.res_sum()),
         SearchMode::Leveling => (
             offense.score_stats(*s),
             s.res_sum(),
@@ -319,8 +316,6 @@ fn item_sort_key(
                 s.frw
             },
             s.belt_slots,
-            raw_def,
-            locality,
         ),
         SearchMode::LevelingRes => (
             s.res_sum(),
@@ -328,9 +323,16 @@ fn item_sort_key(
             s.cbf,
             s.fhr,
             s.belt_slots,
-            raw_def,
-            locality,
         ),
+    };
+    ItemSortKey {
+        k0,
+        k1,
+        k2,
+        k3,
+        k4,
+        raw_def,
+        locality,
     }
 }
 
@@ -1429,18 +1431,26 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 } else {
                     final_req_dex
                 };
+                let mut best = DpsBest {
+                    charms: charms_sel,
+                    sum,
+                    score,
+                };
                 self.charm_solver.improve_for_dps(
-                    gear,
-                    all_sk_non_wep,
-                    hw,
-                    has_shield,
-                    leaf,
-                    (final_req_str, dps_req_dex),
-                    self.top_results.kth_cutoff().map(BuildScore::top3),
-                    &mut charms_sel,
-                    &mut sum,
-                    &mut score,
+                    DpsLeafInput {
+                        gear,
+                        all_sk_non_wep,
+                        hw,
+                        has_shield,
+                        leaf,
+                        reqs: (final_req_str, dps_req_dex),
+                        cutoff: self.top_results.kth_cutoff().map(BuildScore::top3),
+                    },
+                    &mut best,
                 );
+                charms_sel = best.charms;
+                sum = best.sum;
+                score = best.score;
             }
             if !sum.respec_feasible
                 || (self.c.min_dps > 0 && sum.dps < min_dps_f)

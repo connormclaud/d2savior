@@ -146,6 +146,28 @@ const DPS_BUCKET_MIN_TABLE: [f64; DPS_BUCKET_TABLE_LEN] = {
     tbl
 };
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct WeaponAnimKey {
+    can_zeal: bool,
+    wclass: WeaponClass,
+    wsm: i32,
+    str_pct: i32,
+    dex_pct: i32,
+    splash_fire: bool,
+    splash_fire_2x: i32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NonSkillDeltas {
+    pub(crate) str_bonus: i32,
+    pub(crate) dex_bonus: i32,
+    pub(crate) ar: i32,
+    pub(crate) phys_2x: i32,
+    pub(crate) fire_2x: i32,
+    pub(crate) elem_2x: i32,
+    pub(crate) psn_2x: i32,
+}
+
 impl OffenseProfile {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -326,24 +348,27 @@ impl OffenseProfile {
         mode: SearchMode,
         min_dps: i32,
         hand: HandWeapon,
-    ) -> (bool, WeaponClass, i32, i32, i32, bool, i32) {
+    ) -> WeaponAnimKey {
         if !(matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) || min_dps > 0)
             || self == Self::Caster
         {
-            return (false, WeaponClass::OneHandSwing, 0, 0, 0, false, 0);
+            return WeaponAnimKey::default();
         }
         if self == Self::Smite {
-            (false, WeaponClass::OneHandSwing, hand.wsm, 0, 0, false, 0)
+            WeaponAnimKey {
+                wsm: hand.wsm,
+                ..WeaponAnimKey::default()
+            }
         } else {
-            (
-                hand.can_zeal,
-                hand.wclass,
-                hand.wsm,
-                hand.str_pct,
-                hand.dex_pct,
-                hand.splash_fire,
-                hand.splash_fire_2x,
-            )
+            WeaponAnimKey {
+                can_zeal: hand.can_zeal,
+                wclass: hand.wclass,
+                wsm: hand.wsm,
+                str_pct: hand.str_pct,
+                dex_pct: hand.dex_pct,
+                splash_fire: hand.splash_fire,
+                splash_fire_2x: hand.splash_fire_2x,
+            }
         }
     }
 
@@ -886,40 +911,29 @@ impl FastLeafDps {
         }
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "pending parameter struct refactor"
-    )]
-    pub(crate) fn with_non_skill_deltas(
-        &self,
-        d_str: i32,
-        d_dex: i32,
-        d_ar: i32,
-        d_phys_2x: i32,
-        d_fire_2x: i32,
-        d_elem_2x: i32,
-        d_psn_2x: i32,
-    ) -> FastLeafDps {
+    pub(crate) fn with_non_skill_deltas(&self, d: NonSkillDeltas) -> FastLeafDps {
         let mut out = *self;
-        if d_str != 0 || d_dex != 0 {
-            out.base_str += d_str;
-            out.base_dex += d_dex;
+        if d.str_bonus != 0 || d.dex_bonus != 0 {
+            out.base_str += d.str_bonus;
+            out.base_dex += d.dex_bonus;
             let total_str = out.base_str.max(0);
             let total_dex = out.base_dex.max(0);
             let stat_ed = (total_str * out.str_pct + total_dex * out.dex_pct) / 100;
             let eff_ed = f64::from((stat_ed + out.base_ed_int).max(0)) + out.ed_du;
             out.phys_scale = (1.0 + eff_ed / 100.0) * out.crit_mult;
-            if d_dex != 0 {
+            if d.dex_bonus != 0 {
                 out.dex_base_ar = out.class.base_ar_from_dex(total_dex);
             }
         }
         if !self.is_smite {
-            out.leaf_ar += d_ar;
-            out.phys_2x_0 += d_phys_2x;
-            out.flat_fire_2x_0 += d_fire_2x;
-            out.flat_elem_2x_0 += d_elem_2x;
-            out.psn_2x_0 += d_psn_2x;
-            if (d_dex != 0 || d_ar != 0) && (!self.cth_is_const || d_dex < 0 || d_ar < 0) {
+            out.leaf_ar += d.ar;
+            out.phys_2x_0 += d.phys_2x;
+            out.flat_fire_2x_0 += d.fire_2x;
+            out.flat_elem_2x_0 += d.elem_2x;
+            out.psn_2x_0 += d.psn_2x;
+            if (d.dex_bonus != 0 || d.ar != 0)
+                && (!self.cth_is_const || d.dex_bonus < 0 || d.ar < 0)
+            {
                 out.init_cth_const();
             }
         }

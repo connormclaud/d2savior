@@ -1,8 +1,8 @@
 use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
 use crate::stats::{Stats, compute_effective_gear_stats_and_reqs, equipped_hand_weapon};
 use crate::types::{
-    BASE_MAX_RES, BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats,
-    CharmSpec, EngineError, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, SkillModel, Slot,
+    BASE_MAX_RES, BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError,
+    HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, Slot,
 };
 
 pub(crate) fn bp_tier(val: i32, bps: &[i32]) -> i32 {
@@ -286,21 +286,19 @@ pub(crate) fn min_dex_for_block(
 }
 
 /// Compute shield block, Holy Shield, and FBR metrics for a loadout.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 pub(crate) fn compute_shield_block_info(
-    class: CharClass,
     has_shield: bool,
-    gear_block_pct: i32,
-    gear_fbr: i32,
+    gear: Stats,
     total_dex: i32,
-    char_level: i32,
-    holy_shield_base_lvl: i32,
-    defiance_base_lvl: i32,
     hs_bonus: i32,
+    c: &BuildConstraints,
 ) -> ShieldBlockInfo {
+    let class = c.character.char_class;
+    let gear_block_pct = gear.block_pct;
+    let gear_fbr = gear.fbr;
+    let char_level = c.character.char_level;
+    let holy_shield_base_lvl = c.skills.holy_shield_base_lvl();
+    let defiance_base_lvl = c.skills.defiance_base_lvl();
     if !has_shield {
         return ShieldBlockInfo::default();
     }
@@ -575,17 +573,7 @@ pub(crate) fn eval_build_summary_with_reqs(
     };
 
     let base_def = (gear.defense + total_dex.max(0) / 4).max(0);
-    let shield_info = compute_shield_block_info(
-        class,
-        has_shield,
-        gear.block_pct,
-        gear.fbr,
-        total_dex,
-        c.character.char_level,
-        holy_shield_base_lvl,
-        defiance_base_lvl,
-        hs_bonus,
-    );
+    let shield_info = compute_shield_block_info(has_shield, gear, total_dex, hs_bonus, c);
     let skill_def_pct = match class {
         CharClass::Paladin if shield_info.hs_slvl > 0 => shield_info.hs_def_pct,
         CharClass::Sorceress if cold_armor_base_lvl > 0 || gear.def_skill > 0 => {
@@ -704,53 +692,15 @@ pub(crate) fn eval_build_core(
         .into_result(items, charms, evaluated_candidates)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 pub fn evaluate_build_core(
     items: &[ItemSpec],
     charms: &[CharmSpec],
-    base_life: i32,
-    base_mana: i32,
-    base_hell_res: i32,
-    bo_base_bonus: i32,
-    blizz_base_lvl: i32,
-    blizz_syn_pts: i32,
-    cm_base_lvl: i32,
-    char_class: CharClass,
-    use_bo: bool,
-    base_max_fr: i32,
-    base_max_lr: i32,
-    base_max_cr: i32,
-    base_max_pr: i32,
+    c: &BuildConstraints,
 ) -> Result<BuildResult, EngineError> {
+    c.validate()?;
     let item_refs: Vec<&ItemSpec> = items.iter().collect();
     let charm_refs: Vec<&CharmSpec> = charms.iter().collect();
-    let c = BuildConstraints {
-        character: CharacterStats {
-            char_class,
-            base_life,
-            base_mana,
-            base_hell_res,
-            base_max_fr,
-            base_max_lr,
-            base_max_cr,
-            base_max_pr,
-            bo_base_bonus,
-            use_bo,
-            ..Default::default()
-        },
-        skills: SkillModel::Caster(CasterSkillModel {
-            blizz_base_lvl,
-            blizz_syn_pts,
-            cm_base_lvl,
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    c.validate()?;
-    Ok(eval_build_core(&item_refs, &charm_refs, &c, 1))
+    Ok(eval_build_core(&item_refs, &charm_refs, c, 1))
 }
 
 #[cfg(test)]

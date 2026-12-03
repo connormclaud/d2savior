@@ -2,7 +2,7 @@ use super::dp::{
     CharmGroup, StatTotals, UbGroupEntry, eval_sorted_ub, min_slots_for_res_axis, min_slots_for_val,
 };
 use super::solver::{CharmSolver, DpsIndex};
-use crate::dps::{CthEval, FastLeafDps, HandWeapon, OffenseProfile};
+use crate::dps::{CthEval, FastLeafDps, HandWeapon, NonSkillDeltas, OffenseProfile};
 use crate::eval::{
     EvalSummary, base_res_caps, compute_holy_shield, eval_build_summary_with_reqs,
     min_dex_for_block, res_caps,
@@ -11,24 +11,37 @@ use crate::objective::{BuildScore, score_eval_summary};
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
 
+#[derive(Clone, Copy)]
+pub(crate) struct DpsLeafInput {
+    pub(crate) gear: Stats,
+    pub(crate) all_sk_non_wep: i32,
+    pub(crate) hw: HandWeapon,
+    pub(crate) has_shield: bool,
+    pub(crate) leaf: Stats,
+    pub(crate) reqs: (i32, i32),
+    pub(crate) cutoff: Option<(i32, i32, i32)>,
+}
+
+pub(crate) struct DpsBest<'a> {
+    pub(crate) charms: Vec<&'a CharmSpec>,
+    pub(crate) sum: EvalSummary,
+    pub(crate) score: BuildScore,
+}
+
 impl<'a> CharmSolver<'a> {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "pending parameter struct refactor"
-    )]
-    pub(crate) fn improve_for_dps(
-        &mut self,
-        gear: Stats,
-        all_sk_non_wep: i32,
-        hw: HandWeapon,
-        has_shield: bool,
-        leaf: Stats,
-        reqs: (i32, i32),
-        cutoff: Option<(i32, i32, i32)>,
-        best_charms: &mut Vec<&'a CharmSpec>,
-        best_sum: &mut EvalSummary,
-        best_score: &mut BuildScore,
-    ) {
+    pub(crate) fn improve_for_dps(&mut self, input: DpsLeafInput, best: &mut DpsBest<'a>) {
+        let DpsLeafInput {
+            gear,
+            all_sk_non_wep,
+            hw,
+            has_shield,
+            leaf,
+            reqs,
+            cutoff,
+        } = input;
+        let best_charms = &mut best.charms;
+        let best_sum = &mut best.sum;
+        let best_score = &mut best.score;
         if self.dps.is_none() {
             return;
         }
@@ -491,15 +504,15 @@ impl<'a> CharmSolver<'a> {
                     } else {
                         (cur.str_bonus, cur.dex_bonus)
                     };
-                    st.base_fast.with_non_skill_deltas(
-                        eff_str_delta,
-                        eff_dex_delta,
-                        cur.ar,
-                        cur.flat_phys_2x,
-                        cur.flat_fire_2x,
-                        cur.flat_elem_2x,
-                        cur.psn_dps_2x,
-                    )
+                    st.base_fast.with_non_skill_deltas(NonSkillDeltas {
+                        str_bonus: eff_str_delta,
+                        dex_bonus: eff_dex_delta,
+                        ar: cur.ar,
+                        phys_2x: cur.flat_phys_2x,
+                        fire_2x: cur.flat_fire_2x,
+                        elem_2x: cur.flat_elem_2x,
+                        psn_2x: cur.psn_dps_2x,
+                    })
                 } else {
                     let eff_leaf_d = if st.c.character.is_respec() {
                         Stats {
@@ -722,15 +735,15 @@ impl<'a> CharmSolver<'a> {
                     (cur.str_bonus + rem_str, cur.dex_bonus + rem_dex)
                 };
                 st.base_fast
-                    .with_non_skill_deltas(
-                        eff_str_delta,
-                        eff_dex_delta,
-                        cur.ar + rem_ar,
-                        cur.flat_phys_2x + rem_phys,
-                        cur.flat_fire_2x + rem_fire,
-                        cur.flat_elem_2x + rem_elem,
-                        cur.psn_dps_2x + rem_psn,
-                    )
+                    .with_non_skill_deltas(NonSkillDeltas {
+                        str_bonus: eff_str_delta,
+                        dex_bonus: eff_dex_delta,
+                        ar: cur.ar + rem_ar,
+                        phys_2x: cur.flat_phys_2x + rem_phys,
+                        fire_2x: cur.flat_fire_2x + rem_fire,
+                        elem_2x: cur.flat_elem_2x + rem_elem,
+                        psn_2x: cur.psn_dps_2x + rem_psn,
+                    })
                     .eval_eff_dps()
             } else {
                 let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {

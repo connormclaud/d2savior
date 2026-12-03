@@ -48,31 +48,18 @@ pub(super) struct CharmState<'a, 'b> {
 }
 
 impl<'a, 'b> CharmState<'a, 'b> {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "pending parameter struct refactor"
-    )]
-    pub(super) fn new(
-        pool: &'b [&'a CharmSpec],
-        max_slots: i32,
-        cur_fhr: i32,
-        cur_res: [i32; 4],
-        cur_str: i32,
-        cur_dex: i32,
-        cur_frw: i32,
-        cur_mf: i32,
-    ) -> Self {
+    pub(super) fn new(pool: &'b [&'a CharmSpec], max_slots: i32, leaf: Stats) -> Self {
         Self {
             pool,
             rem: vec![true; pool.len()],
             used: 0,
             max_slots,
-            cur_fhr,
-            cur_res,
-            cur_str,
-            cur_dex,
-            cur_frw,
-            cur_mf,
+            cur_fhr: leaf.fhr,
+            cur_res: [leaf.fr, leaf.lr, leaf.cr, leaf.pr],
+            cur_str: leaf.str_bonus,
+            cur_dex: leaf.dex_bonus,
+            cur_frw: leaf.frw,
+            cur_mf: leaf.mf,
             chosen_indices: Vec::new(),
             unique_ids: HashSet::new(),
         }
@@ -416,20 +403,21 @@ pub(super) fn greedy_fill_remaining(
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
+#[derive(Clone, Copy)]
+pub(super) struct GreedyCharmOpts {
+    pub(super) reqs: (i32, i32),
+    pub(super) slot_budget: i32,
+    pub(super) forbidden_uid: Option<i32>,
+    pub(super) include_stats_tail: bool,
+}
+
 fn greedy_charms_pass_indices(
     leaf: Stats,
     pool: &[&CharmSpec],
     c: &BuildConstraints,
     mode: SearchMode,
-    reqs: (i32, i32),
+    opts: GreedyCharmOpts,
     fhr_first: bool,
-    slot_budget: i32,
-    forbidden_uid: Option<i32>,
-    include_stats_tail: bool,
 ) -> Option<Vec<usize>> {
     let class = c.character.char_class;
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(leaf, c);
@@ -437,24 +425,15 @@ fn greedy_charms_pass_indices(
         return None;
     }
     let caps = [cap_fr, cap_lr, cap_cr, cap_pr];
-    if slot_budget < 0 {
+    if opts.slot_budget < 0 {
         return None;
     }
-    let mut state = CharmState::new(
-        pool,
-        slot_budget,
-        leaf.fhr,
-        [leaf.fr, leaf.lr, leaf.cr, leaf.pr],
-        leaf.str_bonus,
-        leaf.dex_bonus,
-        leaf.frw,
-        leaf.mf,
-    );
-    if let Some(uid) = forbidden_uid {
+    let mut state = CharmState::new(pool, opts.slot_budget, leaf);
+    if let Some(uid) = opts.forbidden_uid {
         state.unique_ids.insert(uid);
     }
 
-    let (req_str_target, req_dex_target) = reqs;
+    let (req_str_target, req_dex_target) = opts.reqs;
     while state.cur_str < req_str_target || state.cur_dex < req_dex_target {
         let need_str = (req_str_target - state.cur_str).max(0);
         let need_dex = (req_dex_target - state.cur_dex).max(0);
@@ -528,7 +507,14 @@ fn greedy_charms_pass_indices(
         );
     }
 
-    greedy_fill_remaining(&mut state, c, mode, caps, res_targets, include_stats_tail);
+    greedy_fill_remaining(
+        &mut state,
+        c,
+        mode,
+        caps,
+        res_targets,
+        opts.include_stats_tail,
+    );
 
     if state.cur_fhr < c.min_fhr
         || state.cur_frw < c.min_frw
@@ -568,11 +554,13 @@ pub(super) fn greedy_charms_pass<'a>(
         pool,
         c,
         mode,
-        reqs,
+        GreedyCharmOpts {
+            reqs,
+            slot_budget: c.max_charm_slots,
+            forbidden_uid: None,
+            include_stats_tail: true,
+        },
         fhr_first,
-        c.max_charm_slots,
-        None,
-        true,
     )
     .map(|idxs| idxs.into_iter().map(|i| pool[i]).collect())
 }
@@ -593,32 +581,15 @@ pub(crate) fn greedy_charms<'a>(
     None
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 pub(super) fn greedy_charms_indices(
     leaf: Stats,
     pool: &[&CharmSpec],
     c: &BuildConstraints,
     mode: SearchMode,
-    reqs: (i32, i32),
-    slot_budget: i32,
-    forbidden_uid: Option<i32>,
-    include_stats_tail: bool,
+    opts: GreedyCharmOpts,
 ) -> Option<Vec<usize>> {
     for fhr_first in [true, false] {
-        if let Some(chosen) = greedy_charms_pass_indices(
-            leaf,
-            pool,
-            c,
-            mode,
-            reqs,
-            fhr_first,
-            slot_budget,
-            forbidden_uid,
-            include_stats_tail,
-        ) {
+        if let Some(chosen) = greedy_charms_pass_indices(leaf, pool, c, mode, opts, fhr_first) {
             return Some(chosen);
         }
     }

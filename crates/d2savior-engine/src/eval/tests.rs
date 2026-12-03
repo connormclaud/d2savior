@@ -1,6 +1,9 @@
 use super::*;
 use crate::dps::WeaponClass;
-use crate::types::{MeleeSkillModel, SearchMode, SetId, TargetProfile, TargetType, mk_test_item};
+use crate::types::{
+    CasterSkillModel, CharacterStats, MeleeSkillModel, SearchMode, SetId, SkillModel,
+    TargetProfile, TargetType, mk_test_item,
+};
 
 fn eval_build_core(
     items: &[&ItemSpec],
@@ -143,6 +146,28 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
     armor.pdr_pct = 10;
     armor.life_leech = 5;
 
+    let c = BuildConstraints {
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            base_life: 400,
+            base_mana: 50,
+            base_hell_res: 0,
+            bo_base_bonus: 0,
+            use_bo: false,
+            base_max_fr: 2,
+            base_max_lr: 1,
+            base_max_cr: 0,
+            base_max_pr: 0,
+            ..Default::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_base_lvl: 0,
+            blizz_syn_pts: 0,
+            cm_base_lvl: 0,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
     let res = evaluate_build_core(
         &[armor],
         &[CharmSpec {
@@ -153,19 +178,7 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
             mana: 10,
             ..Default::default()
         }],
-        400,
-        50,
-        0,
-        0,
-        0,
-        0,
-        0,
-        CharClass::Paladin,
-        false,
-        2,
-        1,
-        0,
-        0,
+        &c,
     )
     .unwrap();
     assert_eq!(res.skills, 2);

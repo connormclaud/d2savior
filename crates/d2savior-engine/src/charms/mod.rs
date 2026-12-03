@@ -4,6 +4,7 @@ mod exact;
 mod greedy;
 mod solver;
 
+pub(crate) use dps::{DpsBest, DpsLeafInput};
 pub(crate) use solver::CharmSolver;
 
 #[cfg(test)]

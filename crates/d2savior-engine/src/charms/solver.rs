@@ -609,8 +609,11 @@ fn build_dps_refiner<'a>(
         }
     }
 
-    let (pure_dps, pure_dps_ub_items, overflow) =
-        PureDpsSolver::build(pool, &pure_dps_indices, max_slots);
+    let super::dp::PureDpsBuild {
+        solver: pure_dps,
+        ub_items: pure_dps_ub_items,
+        overflow,
+    } = PureDpsSolver::build(pool, &pure_dps_indices, max_slots);
     for idx in overflow {
         dps_multi_map
             .entry(multi_key(pool[idx]))

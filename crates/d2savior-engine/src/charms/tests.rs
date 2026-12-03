@@ -1585,23 +1585,27 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     // must NOT falsely prune on `cutoff.map_or(0, ...)`!
     let pool_fire_only = vec![&fiery_sc];
     let mut solver_fire = new_solver(&pool_fire_only, &c_neg, SearchMode::LevelingRes);
-    let mut best_c2: Vec<&CharmSpec> = Vec::new();
-    let mut best_s2 = eval_build_summary(gear, 0, hw, false, &best_c2, &c_neg);
-    let mut best_sc2 = score_eval_summary(&best_s2, &c_neg);
+    let best_s2 = eval_build_summary(gear, 0, hw, false, &[], &c_neg);
+    let best_sc2 = score_eval_summary(&best_s2, &c_neg);
+    let mut best2 = DpsBest {
+        charms: Vec::new(),
+        sum: best_s2,
+        score: best_sc2,
+    };
     solver_fire.improve_for_dps(
-        gear,
-        0,
-        hw,
-        false,
-        leaf,
-        (0, 0),
-        None,
-        &mut best_c2,
-        &mut best_s2,
-        &mut best_sc2,
+        DpsLeafInput {
+            gear,
+            all_sk_non_wep: 0,
+            hw,
+            has_shield: false,
+            leaf,
+            reqs: (0, 0),
+            cutoff: None,
+        },
+        &mut best2,
     );
-    assert_eq!(best_c2.len(), 1);
-    assert_eq!(best_c2[0].name, "Fiery SC");
+    assert_eq!(best2.charms.len(), 1);
+    assert_eq!(best2.charms[0].name, "Fiery SC");
 
     // 2. PureDpsSolver parity vs brute force across cth_is_const, p_dec==0 + splash_fire,
     //    p_dec>0, negative base damage, and >64 pure DPS charm overflow.
@@ -1812,26 +1816,30 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     let many_dps = &solver_many.dps.as_ref().unwrap().index;
     assert_eq!(many_dps.pure_dps.item_indices.len(), 64);
     assert_eq!(many_dps.groups.len(), 1);
-    let mut best_c3: Vec<&CharmSpec> = Vec::new();
-    let mut best_s3 = eval_build_summary(gear, 0, hw, false, &best_c3, &c_many);
-    let mut best_sc3 = score_eval_summary(&best_s3, &c_many);
+    let best_s3 = eval_build_summary(gear, 0, hw, false, &[], &c_many);
+    let best_sc3 = score_eval_summary(&best_s3, &c_many);
+    let mut best3 = DpsBest {
+        charms: Vec::new(),
+        sum: best_s3,
+        score: best_sc3,
+    };
     solver_many.improve_for_dps(
-        gear,
-        0,
-        hw,
-        false,
-        Stats {
-            dex_bonus: 50,
-            ..Default::default()
+        DpsLeafInput {
+            gear,
+            all_sk_non_wep: 0,
+            hw,
+            has_shield: false,
+            leaf: Stats {
+                dex_bonus: 50,
+                ..Default::default()
+            },
+            reqs: (0, 0),
+            cutoff: None,
         },
-        (0, 0),
-        None,
-        &mut best_c3,
-        &mut best_s3,
-        &mut best_sc3,
+        &mut best3,
     );
-    assert_eq!(best_c3.len(), 1);
-    assert_eq!(best_c3[0].psn_dps_2x, 5000);
+    assert_eq!(best3.charms.len(), 1);
+    assert_eq!(best3.charms[0].psn_dps_2x, 5000);
 }
 
 #[test]

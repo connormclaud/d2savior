@@ -1,7 +1,7 @@
 use super::dp::{CharmCacheKey, CharmGroup, FastHashMap, eval_sorted_ub};
 use super::greedy::{
-    CharmState, charm_eff_life, charm_eff_mana, greedy_charms_indices, greedy_fill_remaining,
-    is_res_mode, res_opt_caps,
+    CharmState, GreedyCharmOpts, charm_eff_life, charm_eff_mana, greedy_charms_indices,
+    greedy_fill_remaining, is_res_mode, res_opt_caps,
 };
 use super::solver::CharmSolver;
 use crate::eval::res_caps;
@@ -9,6 +9,17 @@ use crate::stats::Stats;
 #[cfg(test)]
 use crate::types::ItemSpec;
 use crate::types::{CharmSpec, SearchMode};
+
+#[derive(Clone, Copy)]
+struct SunderSolveReq<'a> {
+    leaf: Stats,
+    caps: [i32; 4],
+    reqs: (i32, i32),
+    sunder_idx: usize,
+    slot_budget: i32,
+    prepicked: Option<&'a CharmSpec>,
+    min_main_needed: i32,
+}
 
 impl<'a> CharmSolver<'a> {
     #[inline]
@@ -514,15 +525,15 @@ impl<'a> CharmSolver<'a> {
 
         if self.sunder_opts.is_empty() {
             return self
-                .solve_for_sunder(
+                .solve_for_sunder(SunderSolveReq {
                     leaf,
                     caps,
                     reqs,
-                    0,
-                    slot_budget.max(0),
-                    None,
+                    sunder_idx: 0,
+                    slot_budget: slot_budget.max(0),
+                    prepicked: None,
                     min_main_needed,
-                )
+                })
                 .map(|idxs| idxs.into_iter().map(|i| self.pool[i]).collect());
         }
 
@@ -542,7 +553,15 @@ impl<'a> CharmSolver<'a> {
             let leaf_s = leaf.add(sunder.to_stats());
             let rem_min = (min_main_needed - sunder_main(sunder)).max(0);
             return self
-                .solve_for_sunder(leaf_s, caps, reqs, 0, slot_budget, Some(sunder), rem_min)
+                .solve_for_sunder(SunderSolveReq {
+                    leaf: leaf_s,
+                    caps,
+                    reqs,
+                    sunder_idx: 0,
+                    slot_budget,
+                    prepicked: Some(sunder),
+                    min_main_needed: rem_min,
+                })
                 .map(|idxs| {
                     std::iter::once(sunder)
                         .chain(idxs.into_iter().map(|i| self.pool[i]))
@@ -565,15 +584,15 @@ impl<'a> CharmSolver<'a> {
             let rem_min = (target_main - s_main).max(0);
             let slot_budget = (self.raw_max_slots - sunder.size).max(0);
             let leaf_s = leaf.add(sunder.to_stats());
-            let Some(idxs) = self.solve_for_sunder(
-                leaf_s,
+            let Some(idxs) = self.solve_for_sunder(SunderSolveReq {
+                leaf: leaf_s,
                 caps,
                 reqs,
-                s_idx,
+                sunder_idx: s_idx,
                 slot_budget,
-                Some(sunder),
-                rem_min,
-            ) else {
+                prepicked: Some(sunder),
+                min_main_needed: rem_min,
+            }) else {
                 continue;
             };
             let rem_main = self.main_score_of_indices(&idxs, [0; 4]);
@@ -613,20 +632,16 @@ impl<'a> CharmSolver<'a> {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "pending parameter struct refactor"
-    )]
-    fn solve_for_sunder(
-        &mut self,
-        leaf: Stats,
-        caps: [i32; 4],
-        reqs: (i32, i32),
-        sunder_idx: usize,
-        slot_budget: i32,
-        prepicked: Option<&'a CharmSpec>,
-        min_main_needed: i32,
-    ) -> Option<Vec<usize>> {
+    fn solve_for_sunder(&mut self, req: SunderSolveReq<'a>) -> Option<Vec<usize>> {
+        let SunderSolveReq {
+            leaf,
+            caps,
+            reqs,
+            sunder_idx,
+            slot_budget,
+            prepicked,
+            min_main_needed,
+        } = req;
         // `leaf` already includes base_str, base_dex, base_hell_res, and any prepicked sunder.
         let need_str = (reqs.0 - leaf.str_bonus).max(0);
         let need_dex = (reqs.1 - leaf.dex_bonus).max(0);
@@ -761,10 +776,12 @@ impl<'a> CharmSolver<'a> {
             &self.pool,
             self.c,
             self.mode,
-            reqs,
-            slot_budget,
-            forbidden_uid,
-            uses_room_in_cache,
+            GreedyCharmOpts {
+                reqs,
+                slot_budget,
+                forbidden_uid,
+                include_stats_tail: uses_room_in_cache,
+            },
         )
         .map(|idxs| (self.main_score_of_indices(&idxs, room), idxs));
 
@@ -852,16 +869,7 @@ impl<'a> CharmSolver<'a> {
         slot_budget: i32,
         forbidden_uid: Option<i32>,
     ) -> Vec<usize> {
-        let mut state = CharmState::new(
-            &self.pool,
-            slot_budget.max(0),
-            leaf.fhr,
-            [leaf.fr, leaf.lr, leaf.cr, leaf.pr],
-            leaf.str_bonus,
-            leaf.dex_bonus,
-            leaf.frw,
-            leaf.mf,
-        );
+        let mut state = CharmState::new(&self.pool, slot_budget.max(0), leaf);
         if let Some(uid) = forbidden_uid {
             state.unique_ids.insert(uid);
         }
