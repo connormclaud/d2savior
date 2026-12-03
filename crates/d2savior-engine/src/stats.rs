@@ -1,72 +1,72 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::types::{BuildConstraints, CharClass, ItemSpec, SearchMode, SetId, TargetType};
+use crate::types::{BuildConstraints, CharClass, Half, ItemSpec, SearchMode, SetId, TargetType};
 
 macro_rules! with_stat_fields {
     ($mac:ident) => {
         $mac!(
-            all_skills => add,
-            class_skills => add,
-            blizz_skills => add,
-            cm_skills => add,
-            primary_skill => add,
-            action_skill_bonus => add,
-            aura_skill_bonus => add,
-            off_ed => add,
-            flat_phys_2x => add,
-            flat_fire_2x => add,
-            flat_elem_2x => add,
-            cold_dmg_pct => add,
-            ds => add,
-            cs_oskill => add,
-            ow => add,
-            ed_demon => add,
-            ed_undead => add,
-            psn_dps_2x => add,
-            pierce => add,
-            ctc_static_pct => add,
-            ctc_venom_dps_2x => max,
-            ctc_decrep_pct => add,
-            ctc_lifetap_pct => add,
-            ctc_orb_dmg_2x => add,
-            ar => add,
-            ar_pct => add,
-            itd => add,
-            target_def_pct => add,
-            fcr => add,
-            fhr => add,
-            frw => add,
-            ias => add,
-            cb => add,
-            cbf => add,
-            pdr_pct => add,
-            life_leech => add,
-            fr => add,
-            lr => add,
-            cr => add,
-            pr => add,
-            max_fr => add,
-            max_lr => add,
-            max_cr => add,
-            max_pr => add,
-            mf => add,
-            life => add,
-            mana => add,
-            life_per_lvl => add,
-            mana_per_lvl => add,
-            vit => add,
-            ene => add,
-            pct_life => add,
-            pct_mana => add,
-            mdr => add,
-            dr_flat => add,
-            fire_abs_pct => add,
-            str_bonus => add,
-            dex_bonus => add,
-            defense => add,
-            belt_slots => add,
-            block_pct => add,
-            fbr => add,
-            def_skill => add,
+            all_skills: i32 => add,
+            class_skills: i32 => add,
+            blizz_skills: i32 => add,
+            cm_skills: i32 => add,
+            primary_skill: i32 => add,
+            action_skill_bonus: i32 => add,
+            aura_skill_bonus: i32 => add,
+            off_ed: i32 => add,
+            flat_phys_2x: Half => add,
+            flat_fire_2x: Half => add,
+            flat_elem_2x: Half => add,
+            cold_dmg_pct: i32 => add,
+            ds: i32 => add,
+            cs_oskill: i32 => add,
+            ow: i32 => add,
+            ed_demon: i32 => add,
+            ed_undead: i32 => add,
+            psn_dps_2x: Half => add,
+            pierce: i32 => add,
+            ctc_static_pct: i32 => add,
+            ctc_venom_dps_2x: Half => max,
+            ctc_decrep_pct: i32 => add,
+            ctc_lifetap_pct: i32 => add,
+            ctc_orb_dmg_2x: Half => add,
+            ar: i32 => add,
+            ar_pct: i32 => add,
+            itd: i32 => add,
+            target_def_pct: i32 => add,
+            fcr: i32 => add,
+            fhr: i32 => add,
+            frw: i32 => add,
+            ias: i32 => add,
+            cb: i32 => add,
+            cbf: i32 => add,
+            pdr_pct: i32 => add,
+            life_leech: i32 => add,
+            fr: i32 => add,
+            lr: i32 => add,
+            cr: i32 => add,
+            pr: i32 => add,
+            max_fr: i32 => add,
+            max_lr: i32 => add,
+            max_cr: i32 => add,
+            max_pr: i32 => add,
+            mf: i32 => add,
+            life: i32 => add,
+            mana: i32 => add,
+            life_per_lvl: i32 => add,
+            mana_per_lvl: i32 => add,
+            vit: i32 => add,
+            ene: i32 => add,
+            pct_life: i32 => add,
+            pct_mana: i32 => add,
+            mdr: i32 => add,
+            dr_flat: i32 => add,
+            fire_abs_pct: i32 => add,
+            str_bonus: i32 => add,
+            dex_bonus: i32 => add,
+            defense: i32 => add,
+            belt_slots: i32 => add,
+            block_pct: i32 => add,
+            fbr: i32 => add,
+            def_skill: i32 => add,
         );
     };
 }
@@ -87,10 +87,10 @@ macro_rules! and_all {
 }
 
 macro_rules! define_stats {
-    ($( $field:ident => $combine:ident ),* $(,)?) => {
+    ($( $field:ident : $ty:ty => $combine:ident ),* $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
         pub struct Stats {
-            $( pub $field: i32, )*
+            $( pub $field: $ty, )*
         }
 
         impl Stats {
@@ -187,20 +187,20 @@ impl Stats {
         }
         if !need_melee_dps {
             self.off_ed = 0;
-            self.flat_phys_2x = 0;
-            self.flat_fire_2x = 0;
-            self.flat_elem_2x = 0;
+            self.flat_phys_2x = Half::ZERO;
+            self.flat_fire_2x = Half::ZERO;
+            self.flat_elem_2x = Half::ZERO;
             self.ds = 0;
             self.cs_oskill = 0;
             self.ow = 0;
             self.ed_demon = 0;
             self.ed_undead = 0;
-            self.psn_dps_2x = 0;
+            self.psn_dps_2x = Half::ZERO;
             self.pierce = 0;
             self.ctc_static_pct = 0;
-            self.ctc_venom_dps_2x = 0;
+            self.ctc_venom_dps_2x = Half::ZERO;
             self.ctc_decrep_pct = 0;
-            self.ctc_orb_dmg_2x = 0;
+            self.ctc_orb_dmg_2x = Half::ZERO;
             self.ar = 0;
             self.ar_pct = 0;
             self.itd = 0;
@@ -219,15 +219,15 @@ impl Stats {
                 self.pierce = 0;
             }
             if offense == OffenseProfile::Smite {
-                self.flat_fire_2x = 0;
-                self.flat_elem_2x = 0;
+                self.flat_fire_2x = Half::ZERO;
+                self.flat_elem_2x = Half::ZERO;
                 self.ds = 0;
                 self.cs_oskill = 0;
                 self.ed_demon = 0;
                 self.ed_undead = 0;
-                self.psn_dps_2x = 0;
+                self.psn_dps_2x = Half::ZERO;
                 self.pierce = 0;
-                self.ctc_venom_dps_2x = 0;
+                self.ctc_venom_dps_2x = Half::ZERO;
                 self.ar = 0;
                 self.ar_pct = 0;
                 self.itd = 0;

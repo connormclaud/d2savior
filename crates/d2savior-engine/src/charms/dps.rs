@@ -9,7 +9,7 @@ use crate::eval::{
 };
 use crate::objective::{BuildScore, score_eval_summary};
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
 
 #[derive(Clone, Copy)]
 pub(crate) struct DpsLeafInput {
@@ -702,10 +702,10 @@ impl<'a> CharmSolver<'a> {
             );
             let rem_aura_sk =
                 ub_rem_at(g_idx, sp.aura_skills, &dps.order_aura_skills, dps_rem_slots);
-            let rem_phys = eval_sorted_ub(&dps.order_phys, g_idx, dps_rem_slots);
-            let rem_fire = eval_sorted_ub(&dps.order_fire, g_idx, dps_rem_slots);
-            let rem_elem = eval_sorted_ub(&dps.order_elem, g_idx, dps_rem_slots);
-            let rem_psn = eval_sorted_ub(&dps.order_psn, g_idx, dps_rem_slots);
+            let rem_phys = Half::from_raw(eval_sorted_ub(&dps.order_phys, g_idx, dps_rem_slots));
+            let rem_fire = Half::from_raw(eval_sorted_ub(&dps.order_fire, g_idx, dps_rem_slots));
+            let rem_elem = Half::from_raw(eval_sorted_ub(&dps.order_elem, g_idx, dps_rem_slots));
+            let rem_psn = Half::from_raw(eval_sorted_ub(&dps.order_psn, g_idx, dps_rem_slots));
             let ub_dps = if st.caster_mode {
                 let ub_dps_stats = StatTotals {
                     all_skills: cur.all_skills + rem_all_sk,
@@ -833,10 +833,10 @@ impl<'a> CharmSolver<'a> {
                         && stats.aura_skills == 0;
                     let skip_multi = ch_skills_zero
                         && stats.ar == 0
-                        && stats.flat_phys_2x == 0
-                        && stats.flat_fire_2x == 0
-                        && stats.flat_elem_2x == 0
-                        && stats.psn_dps_2x == 0
+                        && stats.flat_phys_2x.is_zero()
+                        && stats.flat_fire_2x.is_zero()
+                        && stats.flat_elem_2x.is_zero()
+                        && stats.psn_dps_2x.is_zero()
                         && !dps.group_has_util[g_idx]
                         && (stats.str_bonus <= 0
                             || (st.base_fast.str_pct == 0

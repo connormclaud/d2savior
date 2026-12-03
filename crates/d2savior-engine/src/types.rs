@@ -1,5 +1,7 @@
 use std::fmt;
+use std::iter::Sum;
 use std::num::NonZeroU16;
+use std::ops::{Add, AddAssign, Mul, Neg, Sub, SubAssign};
 use std::str::FromStr;
 
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
@@ -113,6 +115,137 @@ impl fmt::Display for EngineError {
 }
 
 impl std::error::Error for EngineError {}
+
+/// Fixed-point value stored at 2x scale (units of `0.5`).
+///
+/// Prevents accidentally mixing doubled damage/DPS values with raw `i32` stats.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[repr(transparent)]
+pub struct Half(i32);
+
+impl Half {
+    pub const ZERO: Self = Self(0);
+
+    /// Construct from an already-doubled raw `i32` (representing `raw / 2.0`).
+    #[must_use]
+    pub const fn from_raw(raw: i32) -> Self {
+        Self(raw)
+    }
+
+    /// Construct from a whole integer `n` (representing `n`, stored as `2 * n`).
+    #[must_use]
+    pub const fn from_whole(n: i32) -> Self {
+        Self(n * 2)
+    }
+
+    /// Return the underlying doubled `i32`.
+    #[must_use]
+    pub const fn raw(self) -> i32 {
+        self.0
+    }
+
+    /// Convert to `f64` (`self.0 as f64 * 0.5`).
+    #[must_use]
+    pub fn to_f64(self) -> f64 {
+        f64::from(self.0) * 0.5
+    }
+
+    #[must_use]
+    pub const fn is_zero(self) -> bool {
+        self.0 == 0
+    }
+
+    #[must_use]
+    pub const fn is_positive(self) -> bool {
+        self.0 > 0
+    }
+
+    #[must_use]
+    pub const fn max_zero(self) -> Self {
+        if self.0 > 0 { self } else { Self::ZERO }
+    }
+}
+
+impl Add for Half {
+    type Output = Self;
+
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        Self(self.0 + rhs.0)
+    }
+}
+
+impl AddAssign for Half {
+    #[inline]
+    fn add_assign(&mut self, rhs: Self) {
+        self.0 += rhs.0;
+    }
+}
+
+impl Sub for Half {
+    type Output = Self;
+
+    #[inline]
+    fn sub(self, rhs: Self) -> Self {
+        Self(self.0 - rhs.0)
+    }
+}
+
+impl SubAssign for Half {
+    #[inline]
+    fn sub_assign(&mut self, rhs: Self) {
+        self.0 -= rhs.0;
+    }
+}
+
+impl Neg for Half {
+    type Output = Self;
+
+    #[inline]
+    fn neg(self) -> Self {
+        Self(-self.0)
+    }
+}
+
+impl Mul<i32> for Half {
+    type Output = Self;
+
+    #[inline]
+    fn mul(self, rhs: i32) -> Self {
+        Self(self.0 * rhs)
+    }
+}
+
+impl Mul<Half> for i32 {
+    type Output = Half;
+
+    #[inline]
+    fn mul(self, rhs: Half) -> Half {
+        Half(self * rhs.0)
+    }
+}
+
+impl Sum for Half {
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        Self(iter.map(|h| h.0).sum())
+    }
+}
+
+impl<'a> Sum<&'a Self> for Half {
+    fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
+        Self(iter.map(|h| h.0).sum())
+    }
+}
+
+impl fmt::Display for Half {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0 % 2 == 0 {
+            write!(f, "{}", self.0 / 2)
+        } else {
+            write!(f, "{:.1}", self.to_f64())
+        }
+    }
+}
 
 /// Non-zero identifier grouping items belonging to the same Diablo II set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -477,12 +610,12 @@ pub struct ItemSpec {
     pub global_set_bonuses: Vec<(i32, Stats)>,
     pub wsm: i32,
     pub wclass: Option<WeaponClass>,
-    pub wep_phys_2x: i32,
+    pub wep_phys_2x: Half,
     pub wep_str_pct: i32,
     pub wep_dex_pct: i32,
     pub can_zeal: bool,
     pub splash_fire: bool,
-    pub splash_fire_2x: i32,
+    pub splash_fire_2x: Half,
     pub ctc_teleport: bool,
     pub is_empty: bool,
 }
@@ -546,7 +679,7 @@ impl ItemSpec {
         let wclass = self.weapon_class();
         let can_zeal = self.can_zeal
             || (!wclass.is_ranged()
-                && self.wep_phys_2x == 0
+                && self.wep_phys_2x.is_zero()
                 && self.wep_str_pct == 0
                 && self.wep_dex_pct == 0);
         HandWeapon {
@@ -622,25 +755,25 @@ impl ItemSpec {
 macro_rules! with_charm_direct_stats {
     ($mac:ident) => {
         $mac!(
-            fhr,
-            fr,
-            lr,
-            cr,
-            pr,
-            mf,
-            life,
-            mana,
-            frw,
-            str_bonus,
-            dex_bonus,
-            all_skills,
-            vit,
-            ene,
-            ar,
-            flat_phys_2x,
-            flat_fire_2x,
-            flat_elem_2x,
-            psn_dps_2x,
+            fhr: i32,
+            fr: i32,
+            lr: i32,
+            cr: i32,
+            pr: i32,
+            mf: i32,
+            life: i32,
+            mana: i32,
+            frw: i32,
+            str_bonus: i32,
+            dex_bonus: i32,
+            all_skills: i32,
+            vit: i32,
+            ene: i32,
+            ar: i32,
+            flat_phys_2x: Half,
+            flat_fire_2x: Half,
+            flat_elem_2x: Half,
+            psn_dps_2x: Half,
         );
     };
 }
@@ -648,14 +781,14 @@ macro_rules! with_charm_direct_stats {
 pub(crate) use with_charm_direct_stats;
 
 macro_rules! define_charm_spec {
-    ($( $field:ident ),* $(,)?) => {
+    ($( $field:ident : $ty:ty ),* $(,)?) => {
         /// Charm specification passed between Python (`d2savior`) and Rust.
         #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
         pub struct CharmSpec {
             pub name: String,
             pub size: i32,
             pub loc: String,
-            $( pub $field: i32, )*
+            $( pub $field: $ty, )*
             pub light_skills: i32,
             pub skills: i32,
             pub action_skills: i32,

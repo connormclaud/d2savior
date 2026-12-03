@@ -1,6 +1,8 @@
 use super::*;
 use crate::dps::{OffenseProfile, WeaponClass};
-use crate::types::{CharClass, CharacterStats, MeleeSkillModel, SkillModel, Slot, TargetProfile};
+use crate::types::{
+    CharClass, CharacterStats, Half, MeleeSkillModel, SkillModel, Slot, TargetProfile,
+};
 
 fn new_solver<'a>(
     pool: &[&'a CharmSpec],
@@ -1539,7 +1541,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     let fiery_sc = CharmSpec {
         name: "Fiery SC".to_string(),
         size: 1,
-        flat_fire_2x: 40,
+        flat_fire_2x: Half::from_raw(40),
         ..Default::default()
     };
     let c_neg = BuildConstraints {
@@ -1579,7 +1581,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         ..gear
     };
     let hw = HandWeapon {
-        phys_2x: 40,
+        phys_2x: Half::from_raw(40),
         str_pct: 100,
         ..Default::default()
     };
@@ -1623,32 +1625,32 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
             name: "Fine SC A".to_string(),
             size: 1,
             ar: 20,
-            flat_phys_2x: 6,
+            flat_phys_2x: Half::from_raw(6),
             ..Default::default()
         },
         CharmSpec {
             name: "Fine SC B".to_string(),
             size: 1,
             ar: 10,
-            flat_phys_2x: 6,
+            flat_phys_2x: Half::from_raw(6),
             ..Default::default()
         },
         CharmSpec {
             name: "Fiery LC".to_string(),
             size: 2,
-            flat_fire_2x: 24,
+            flat_fire_2x: Half::from_raw(24),
             ..Default::default()
         },
         CharmSpec {
             name: "Shock GC".to_string(),
             size: 3,
-            flat_elem_2x: 36,
+            flat_elem_2x: Half::from_raw(36),
             ..Default::default()
         },
         CharmSpec {
             name: "Venom SC".to_string(),
             size: 1,
-            psn_dps_2x: 18,
+            psn_dps_2x: Half::from_raw(18),
             ..Default::default()
         },
         CharmSpec {
@@ -1696,7 +1698,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
                 ..base_c.clone()
             },
             HandWeapon {
-                phys_2x: 30,
+                phys_2x: Half::from_raw(30),
                 str_pct: 100,
                 ..Default::default()
             },
@@ -1710,11 +1712,11 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         (
             base_c.clone(),
             HandWeapon {
-                phys_2x: 20,
+                phys_2x: Half::from_raw(20),
                 wclass: WeaponClass::Bow,
                 dex_pct: 100,
                 splash_fire: true,
-                splash_fire_2x: 50,
+                splash_fire_2x: Half::from_raw(50),
                 ..Default::default()
             },
             Stats {
@@ -1726,7 +1728,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         (
             base_c.clone(),
             HandWeapon {
-                phys_2x: 40,
+                phys_2x: Half::from_raw(40),
                 str_pct: 100,
                 ..Default::default()
             },
@@ -1747,13 +1749,13 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
                 ..base_c.clone()
             },
             HandWeapon {
-                phys_2x: 0,
+                phys_2x: Half::from_raw(0),
                 str_pct: 100,
                 ..Default::default()
             },
             Stats {
-                flat_phys_2x: -4,
-                flat_fire_2x: -10,
+                flat_phys_2x: Half::from_raw(-4),
+                flat_fire_2x: Half::from_raw(-10),
                 ..Default::default()
             },
         ),
@@ -1784,13 +1786,13 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
             let s = Stats {
                 ar: leaf_case.ar + picks.iter().map(|ch| ch.ar).sum::<i32>(),
                 flat_phys_2x: leaf_case.flat_phys_2x
-                    + picks.iter().map(|ch| ch.flat_phys_2x).sum::<i32>(),
+                    + picks.iter().map(|ch| ch.flat_phys_2x).sum::<Half>(),
                 flat_fire_2x: leaf_case.flat_fire_2x
-                    + picks.iter().map(|ch| ch.flat_fire_2x).sum::<i32>(),
+                    + picks.iter().map(|ch| ch.flat_fire_2x).sum::<Half>(),
                 flat_elem_2x: leaf_case.flat_elem_2x
-                    + picks.iter().map(|ch| ch.flat_elem_2x).sum::<i32>(),
+                    + picks.iter().map(|ch| ch.flat_elem_2x).sum::<Half>(),
                 psn_dps_2x: leaf_case.psn_dps_2x
-                    + picks.iter().map(|ch| ch.psn_dps_2x).sum::<i32>(),
+                    + picks.iter().map(|ch| ch.psn_dps_2x).sum::<Half>(),
                 ..*leaf_case
             };
             let dps = OffenseProfile::Melee.compute_dps(*hw_case, s, c_case).0;
@@ -1813,11 +1815,11 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         .collect();
     // 65 different flat_fire values so max_copies=1 doesn't truncate below 65 items.
     for (i, ch) in many_pure.iter_mut().enumerate() {
-        ch.flat_fire_2x = (i as i32) + 1;
-        ch.psn_dps_2x = 65 - (i as i32);
+        ch.flat_fire_2x = Half::from_raw((i as i32) + 1);
+        ch.psn_dps_2x = Half::from_raw(65 - (i as i32));
     }
     // Give the lowest-flat_fire item (which overflows into `dps_groups`) huge poison DPS so it must win.
-    many_pure[0].psn_dps_2x = 5000;
+    many_pure[0].psn_dps_2x = Half::from_raw(5000);
     let many_pool: Vec<&CharmSpec> = many_pure.iter().collect();
     let mut c_many = base_c;
     c_many.max_charm_slots = 1;
@@ -1848,7 +1850,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         &mut best3,
     );
     assert_eq!(best3.charms.len(), 1);
-    assert_eq!(best3.charms[0].psn_dps_2x, 5000);
+    assert_eq!(best3.charms[0].psn_dps_2x, Half::from_raw(5000));
 }
 
 #[test]

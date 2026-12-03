@@ -47,36 +47,36 @@ pub(super) type FastHashMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;
 use super::greedy::{charm_eff_life, charm_eff_mana, charm_stat_ub};
 use crate::dps::{CthEval, FastLeafDps};
 use crate::stats::Stats;
-use crate::types::{CharClass, CharmSpec};
+use crate::types::{CharClass, CharmSpec, Half};
 
 macro_rules! with_stat_totals_scalars {
     ($mac:ident) => {
         $mac!(
-            str_bonus,
-            dex_bonus,
-            fhr,
-            frw,
-            skills,
-            all_skills,
-            class_skills,
-            general_skills,
-            action_skills,
-            aura_skills,
-            mf,
-            ar,
-            flat_phys_2x,
-            flat_fire_2x,
-            flat_elem_2x,
-            psn_dps_2x,
+            str_bonus: i32,
+            dex_bonus: i32,
+            fhr: i32,
+            frw: i32,
+            skills: i32,
+            all_skills: i32,
+            class_skills: i32,
+            general_skills: i32,
+            action_skills: i32,
+            aura_skills: i32,
+            mf: i32,
+            ar: i32,
+            flat_phys_2x: Half,
+            flat_fire_2x: Half,
+            flat_elem_2x: Half,
+            psn_dps_2x: Half,
         );
     };
 }
 
 macro_rules! define_stat_totals {
-    ($( $field:ident ),* $(,)?) => {
+    ($( $field:ident : $ty:ty ),* $(,)?) => {
         #[derive(Clone, Copy, Default)]
         pub(super) struct StatTotals {
-            $( pub(super) $field: i32, )*
+            $( pub(super) $field: $ty, )*
             pub(super) res: [i32; 4],
         }
 
@@ -123,10 +123,18 @@ macro_rules! define_stat_totals {
                     aura_skills: charm_stat_ub(pool, max_slots, |ch| ch.aura_skills),
                     mf: charm_stat_ub(pool, max_slots, |ch| ch.mf),
                     ar: charm_stat_ub(pool, max_slots, |ch| ch.ar),
-                    flat_phys_2x: charm_stat_ub(pool, max_slots, |ch| ch.flat_phys_2x),
-                    flat_fire_2x: charm_stat_ub(pool, max_slots, |ch| ch.flat_fire_2x),
-                    flat_elem_2x: charm_stat_ub(pool, max_slots, |ch| ch.flat_elem_2x),
-                    psn_dps_2x: charm_stat_ub(pool, max_slots, |ch| ch.psn_dps_2x),
+                    flat_phys_2x: Half::from_raw(charm_stat_ub(pool, max_slots, |ch| {
+                        ch.flat_phys_2x.raw()
+                    })),
+                    flat_fire_2x: Half::from_raw(charm_stat_ub(pool, max_slots, |ch| {
+                        ch.flat_fire_2x.raw()
+                    })),
+                    flat_elem_2x: Half::from_raw(charm_stat_ub(pool, max_slots, |ch| {
+                        ch.flat_elem_2x.raw()
+                    })),
+                    psn_dps_2x: Half::from_raw(charm_stat_ub(pool, max_slots, |ch| {
+                        ch.psn_dps_2x.raw()
+                    })),
                 }
             }
 
@@ -144,7 +152,7 @@ macro_rules! define_stat_totals {
 
             pub(super) fn clamp_non_neg(self) -> Self {
                 Self {
-                    $( $field: self.$field.max(0), )*
+                    $( $field: self.$field.max(<$ty>::default()), )*
                     res: [
                         self.res[0].max(0),
                         self.res[1].max(0),
@@ -409,10 +417,10 @@ pub(super) fn sorted_ub_entries(
 #[derive(Clone, Copy, Default)]
 pub(super) struct PureDpsState {
     pub(super) ar: i32,
-    pub(super) phys_2x: i32,
-    pub(super) elem_2x: i32,
-    pub(super) fire_2x: i32,
-    pub(super) psn_2x: i32,
+    pub(super) phys_2x: Half,
+    pub(super) elem_2x: Half,
+    pub(super) fire_2x: Half,
+    pub(super) psn_2x: Half,
     pub(super) picks: u64,
     pub(super) ar_idx: u16,
 }
@@ -420,10 +428,10 @@ pub(super) struct PureDpsState {
 #[derive(Default, Clone)]
 struct PureDpsGroup {
     size: i32,
-    flat_phys_2x: i32,
-    flat_fire_2x: i32,
-    flat_elem_2x: i32,
-    psn_dps_2x: i32,
+    flat_phys_2x: Half,
+    flat_fire_2x: Half,
+    flat_elem_2x: Half,
+    psn_dps_2x: Half,
     prefix_ar: Vec<i32>,
     prefix_mask: Vec<u64>,
 }
@@ -433,7 +441,7 @@ pub(super) struct PureDpsSolver {
     pub(super) item_indices: Vec<usize>,
     pareto_by_slot: Vec<Vec<PureDpsState>>,
     unique_ars: Vec<i32>,
-    max_stats_by_slot: Vec<(i32, i32, i32, i32, i32)>,
+    max_stats_by_slot: Vec<(i32, Half, Half, Half, Half)>,
 }
 
 pub(super) struct PureDpsBuild<'a> {
@@ -457,10 +465,10 @@ impl PureDpsSolver {
             let ch = pool[idx];
             let key = [
                 ch.size.max(1),
-                ch.flat_phys_2x,
-                ch.flat_fire_2x,
-                ch.flat_elem_2x,
-                ch.psn_dps_2x,
+                ch.flat_phys_2x.raw(),
+                ch.flat_fire_2x.raw(),
+                ch.flat_elem_2x.raw(),
+                ch.psn_dps_2x.raw(),
             ];
             by_key.entry(key).or_default().push(idx);
         }
@@ -505,10 +513,10 @@ impl PureDpsSolver {
             }
             groups.push(PureDpsGroup {
                 size,
-                flat_phys_2x: key[1],
-                flat_fire_2x: key[2],
-                flat_elem_2x: key[3],
-                psn_dps_2x: key[4],
+                flat_phys_2x: Half::from_raw(key[1]),
+                flat_fire_2x: Half::from_raw(key[2]),
+                flat_elem_2x: Half::from_raw(key[3]),
+                psn_dps_2x: Half::from_raw(key[4]),
                 prefix_ar,
                 prefix_mask,
             });
@@ -618,7 +626,7 @@ impl PureDpsSolver {
         if !pareto_by_slot.is_empty() {
             let mut ar_map: HashMap<i32, u16> = HashMap::new();
             max_stats_by_slot.reserve(pareto_by_slot.len());
-            let mut run = (0i32, 0i32, 0i32, 0i32, 0i32);
+            let mut run = (0i32, Half::ZERO, Half::ZERO, Half::ZERO, Half::ZERO);
             for (s, list) in pareto_by_slot.iter_mut().enumerate() {
                 if s > 0 {
                     for st in list.iter_mut() {

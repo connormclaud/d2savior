@@ -596,15 +596,33 @@ pub(super) fn greedy_charms_indices(
     None
 }
 
+trait DomScalar {
+    fn to_dom_i32(self) -> i32;
+}
+
+impl DomScalar for i32 {
+    #[inline]
+    fn to_dom_i32(self) -> i32 {
+        self
+    }
+}
+
+impl DomScalar for crate::types::Half {
+    #[inline]
+    fn to_dom_i32(self) -> i32 {
+        self.raw()
+    }
+}
+
 macro_rules! define_charm_dom_vector {
-    ($( $field:ident ),* $(,)?) => {
+    ($( $field:ident : $ty:ty ),* $(,)?) => {
         const CHARM_DOM_LEN: usize = 5 $( + { let _ = stringify!($field); 1 } )*;
 
         fn charm_dom_vector(c: &CharmSpec) -> [i32; CHARM_DOM_LEN] {
             [
                 i32::from(c.cold_sunder),
                 -c.size,
-                $( c.$field, )*
+                $( DomScalar::to_dom_i32(c.$field), )*
                 c.general_skills(),
                 c.action_skills,
                 c.aura_skills,

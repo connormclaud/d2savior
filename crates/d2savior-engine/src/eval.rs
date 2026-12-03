@@ -2,7 +2,7 @@ use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
 use crate::stats::{Stats, compute_effective_gear_stats_and_reqs, equipped_hand_weapon};
 use crate::types::{
     BASE_MAX_RES, BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError,
-    HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, Slot,
+    HARD_MAX_PDR_PCT, HARD_MAX_RES, Half, ItemSpec, Slot,
 };
 
 pub(crate) fn bp_tier(val: i32, bps: &[i32]) -> i32 {
@@ -365,10 +365,10 @@ pub(crate) fn eval_build_summary_with_reqs(
     let charm_vit: i32 = charms.iter().map(|ch| ch.vit).sum();
     let charm_ene: i32 = charms.iter().map(|ch| ch.ene).sum();
     let charm_ar: i32 = charms.iter().map(|ch| ch.ar).sum();
-    let charm_flat_phys_2x: i32 = charms.iter().map(|ch| ch.flat_phys_2x).sum();
-    let charm_flat_fire_2x: i32 = charms.iter().map(|ch| ch.flat_fire_2x).sum();
-    let charm_flat_elem_2x: i32 = charms.iter().map(|ch| ch.flat_elem_2x).sum();
-    let charm_psn_dps_2x: i32 = charms.iter().map(|ch| ch.psn_dps_2x).sum();
+    let charm_flat_phys_2x: Half = charms.iter().map(|ch| ch.flat_phys_2x).sum();
+    let charm_flat_fire_2x: Half = charms.iter().map(|ch| ch.flat_fire_2x).sum();
+    let charm_flat_elem_2x: Half = charms.iter().map(|ch| ch.flat_elem_2x).sum();
+    let charm_psn_dps_2x: Half = charms.iter().map(|ch| ch.psn_dps_2x).sum();
 
     let skills = gear.total_skills() + charm_skills;
     let fcr = gear.fcr;

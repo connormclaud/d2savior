@@ -144,24 +144,24 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
         ..Default::default()
     };
     let bow = HandWeapon {
-        phys_2x: 60,
+        phys_2x: Half::from_raw(60),
         wsm: 0,
         wclass: WeaponClass::Bow,
         str_pct: 0,
         dex_pct: 100,
         can_zeal: false,
         splash_fire: true,
-        splash_fire_2x: 90,
+        splash_fire_2x: Half::from_raw(90),
     };
     let sword = HandWeapon {
-        phys_2x: 80,
+        phys_2x: Half::from_raw(80),
         wsm: -10,
         wclass: WeaponClass::OneHandSwing,
         str_pct: 100,
         dex_pct: 0,
         can_zeal: true,
         splash_fire: false,
-        splash_fire_2x: 0,
+        splash_fire_2x: Half::from_raw(0),
     };
     let deltas = [(0, 0, 0, 0, 0), (120, 15, 22, 18, 40), (5000, 40, 0, 10, 0)];
 
@@ -183,13 +183,13 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
                 ow: 25,
                 ctc_decrep_pct: 20,
                 ctc_static_pct: 15,
-                ctc_orb_dmg_2x: 100,
-                ctc_venom_dps_2x: 60,
-                psn_dps_2x: 30,
+                ctc_orb_dmg_2x: Half::from_raw(100),
+                ctc_venom_dps_2x: Half::from_raw(60),
+                psn_dps_2x: Half::from_raw(30),
                 pierce: 66,
-                flat_phys_2x: 10,
-                flat_fire_2x: 20,
-                flat_elem_2x: 14,
+                flat_phys_2x: Half::from_raw(10),
+                flat_fire_2x: Half::from_raw(20),
+                flat_elem_2x: Half::from_raw(14),
                 off_ed: 80,
                 ed_demon: 150,
                 ed_undead: 100,
@@ -267,15 +267,15 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
         (
             OffenseProfile::Melee,
             HandWeapon {
-                phys_2x: 0,
+                phys_2x: Half::from_raw(0),
                 ..sword
             },
             Stats {
                 ar: -50,
-                flat_phys_2x: -10,
-                flat_fire_2x: -8,
-                flat_elem_2x: -6,
-                psn_dps_2x: -20,
+                flat_phys_2x: Half::from_raw(-10),
+                flat_fire_2x: Half::from_raw(-8),
+                flat_elem_2x: Half::from_raw(-6),
+                psn_dps_2x: Half::from_raw(-20),
                 ..Default::default()
             },
             base_c.clone(),
@@ -293,10 +293,10 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
                 cb: 50,
                 ow: 25,
                 off_ed: 300,
-                flat_phys_2x: 852,
+                flat_phys_2x: Half::from_raw(852),
                 ctc_decrep_pct: 20,
                 ctc_static_pct: 15,
-                ctc_orb_dmg_2x: 100,
+                ctc_orb_dmg_2x: Half::from_raw(100),
                 ..Default::default()
             },
             BuildConstraints {
@@ -318,8 +318,12 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
         let rc = c;
         let fast = offense.fast_leaf_dps(*hand, *leaf, rc);
         for &(add_ar, add_phys, add_elem, add_fire, add_psn) in &deltas {
+            let add_phys = Half::from_raw(add_phys);
+            let add_elem = Half::from_raw(add_elem);
+            let add_fire = Half::from_raw(add_fire);
+            let add_psn = Half::from_raw(add_psn);
             let eff_add_phys = if *offense == OffenseProfile::Smite {
-                0
+                Half::ZERO
             } else {
                 add_phys
             };
@@ -340,13 +344,13 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
         }
     }
 
-    assert_eq!(holy_shield_smite_dmg_2x(0), 0);
-    assert_eq!(holy_shield_smite_dmg_2x(1), 9);
-    assert_eq!(holy_shield_smite_dmg_2x(8), 37);
-    assert_eq!(holy_shield_smite_dmg_2x(16), 85);
-    assert_eq!(holy_shield_smite_dmg_2x(20), 117);
-    assert_eq!(holy_shield_smite_dmg_2x(22), 133);
-    assert_eq!(holy_shield_smite_dmg_2x(29), 189);
+    assert_eq!(holy_shield_smite_dmg_2x(0), Half::from_raw(0));
+    assert_eq!(holy_shield_smite_dmg_2x(1), Half::from_raw(9));
+    assert_eq!(holy_shield_smite_dmg_2x(8), Half::from_raw(37));
+    assert_eq!(holy_shield_smite_dmg_2x(16), Half::from_raw(85));
+    assert_eq!(holy_shield_smite_dmg_2x(20), Half::from_raw(117));
+    assert_eq!(holy_shield_smite_dmg_2x(22), Half::from_raw(133));
+    assert_eq!(holy_shield_smite_dmg_2x(29), Half::from_raw(189));
 }
 
 #[test]
@@ -375,24 +379,24 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
         ..Default::default()
     };
     let bow = HandWeapon {
-        phys_2x: 60,
+        phys_2x: Half::from_raw(60),
         wsm: 0,
         wclass: WeaponClass::Bow,
         str_pct: 0,
         dex_pct: 100,
         can_zeal: false,
         splash_fire: true,
-        splash_fire_2x: 90,
+        splash_fire_2x: Half::from_raw(90),
     };
     let sword = HandWeapon {
-        phys_2x: 80,
+        phys_2x: Half::from_raw(80),
         wsm: -10,
         wclass: WeaponClass::OneHandSwing,
         str_pct: 100,
         dex_pct: 0,
         can_zeal: true,
         splash_fire: false,
-        splash_fire_2x: 0,
+        splash_fire_2x: Half::from_raw(0),
     };
 
     // 1. ITD active on trash: cth_pct is 95 while total_ar still reports actual AR.
@@ -438,10 +442,10 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
         ar_pct: 50,
         ias: 35,
         ow: 25,
-        psn_dps_2x: 30,
+        psn_dps_2x: Half::from_raw(30),
         pierce: 66,
-        flat_phys_2x: 10,
-        flat_fire_2x: 20,
+        flat_phys_2x: Half::from_raw(10),
+        flat_fire_2x: Half::from_raw(20),
         ..Default::default()
     };
     let bow_c = BuildConstraints {
@@ -458,7 +462,10 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
     let bow_rc = &bow_c;
     let fast_bow = OffenseProfile::Melee.fast_leaf_dps(bow, bow_stats, bow_rc);
     let bow_d = fast_bow.eval_detailed();
-    assert_eq!(bow_d.eff_dps, fast_bow.eval_dps(0, 0, 0, 0, 0));
+    assert_eq!(
+        bow_d.eff_dps,
+        fast_bow.eval_dps(0, Half::ZERO, Half::ZERO, Half::ZERO, Half::ZERO)
+    );
     assert!(bow_d.raw_dps > bow_d.eff_dps);
     assert!(bow_d.total_ar > 0);
     assert!((5..=95).contains(&bow_d.cth_pct));
@@ -466,15 +473,15 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
 
     // 3. Negative base inputs clamp cleanly to non-negative outputs.
     let neg_weapon = HandWeapon {
-        phys_2x: 0,
+        phys_2x: Half::from_raw(0),
         ..sword
     };
     let neg_stats = Stats {
         ar: -50,
-        flat_phys_2x: -10,
-        flat_fire_2x: -8,
-        flat_elem_2x: -6,
-        psn_dps_2x: -20,
+        flat_phys_2x: Half::from_raw(-10),
+        flat_fire_2x: Half::from_raw(-8),
+        flat_elem_2x: Half::from_raw(-6),
+        psn_dps_2x: Half::from_raw(-20),
         ..Default::default()
     };
     let base_rc = &base_c;
@@ -490,7 +497,7 @@ fn test_stats_combine_and_itemspec_roundtrip() {
         all_skills: 2,
         fr: 30,
         ctc_static_pct: 5,
-        ctc_venom_dps_2x: 30,
+        ctc_venom_dps_2x: Half::from_raw(30),
         belt_slots: 12,
         ..Default::default()
     };
@@ -498,7 +505,7 @@ fn test_stats_combine_and_itemspec_roundtrip() {
         all_skills: 1,
         fr: 15,
         ctc_static_pct: 10,
-        ctc_venom_dps_2x: 50,
+        ctc_venom_dps_2x: Half::from_raw(50),
         belt_slots: 4,
         ..Default::default()
     };
@@ -508,7 +515,7 @@ fn test_stats_combine_and_itemspec_roundtrip() {
     assert_eq!(added.all_skills, 3);
     assert_eq!(added.fr, 45);
     assert_eq!(added.ctc_static_pct, 15);
-    assert_eq!(added.ctc_venom_dps_2x, 50);
+    assert_eq!(added.ctc_venom_dps_2x, Half::from_raw(50));
     assert_eq!(added.belt_slots, 16);
     assert_eq!(b.add(a), added);
 
@@ -517,7 +524,7 @@ fn test_stats_combine_and_itemspec_roundtrip() {
     assert_eq!(maxed.all_skills, 2);
     assert_eq!(maxed.fr, 30);
     assert_eq!(maxed.ctc_static_pct, 10);
-    assert_eq!(maxed.ctc_venom_dps_2x, 50);
+    assert_eq!(maxed.ctc_venom_dps_2x, Half::from_raw(50));
     assert_eq!(maxed.belt_slots, 12);
 
     // dominates requires >= across every stat field (first, middle ctc_venom_dps_2x, and last).
@@ -534,7 +541,7 @@ fn test_stats_combine_and_itemspec_roundtrip() {
     );
     assert!(
         !Stats {
-            ctc_venom_dps_2x: added.ctc_venom_dps_2x - 1,
+            ctc_venom_dps_2x: added.ctc_venom_dps_2x - Half::from_raw(1),
             ..added
         }
         .dominates(added)

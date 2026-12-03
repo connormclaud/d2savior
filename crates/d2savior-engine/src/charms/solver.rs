@@ -9,7 +9,7 @@ use super::greedy::{
     shrink_sunder_pool,
 };
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
 
 pub(crate) struct CharmSolver<'a> {
     pub(crate) pool: Vec<&'a CharmSpec>,
@@ -520,15 +520,15 @@ fn build_dps_refiner<'a>(
     let is_pure_dps = |ch: &CharmSpec| {
         !caster_mode
             && (ch.ar > 0
-                || ch.flat_phys_2x > 0
-                || ch.flat_fire_2x > 0
-                || ch.flat_elem_2x > 0
-                || ch.psn_dps_2x > 0)
+                || ch.flat_phys_2x.is_positive()
+                || ch.flat_fire_2x.is_positive()
+                || ch.flat_elem_2x.is_positive()
+                || ch.psn_dps_2x.is_positive())
             && ch.ar >= 0
-            && ch.flat_phys_2x >= 0
-            && ch.flat_fire_2x >= 0
-            && ch.flat_elem_2x >= 0
-            && ch.psn_dps_2x >= 0
+            && ch.flat_phys_2x >= Half::ZERO
+            && ch.flat_fire_2x >= Half::ZERO
+            && ch.flat_elem_2x >= Half::ZERO
+            && ch.psn_dps_2x >= Half::ZERO
             && ch.unique_id.is_none()
             && ch.size > 0
             && ch.fhr == 0
@@ -554,10 +554,10 @@ fn build_dps_refiner<'a>(
                 || ch.dex_bonus > 0
                 || ch.str_bonus > 0
                 || ch.skills_total() > 0
-                || ch.flat_phys_2x > 0
-                || ch.flat_fire_2x > 0
-                || ch.flat_elem_2x > 0
-                || ch.psn_dps_2x > 0
+                || ch.flat_phys_2x.is_positive()
+                || ch.flat_fire_2x.is_positive()
+                || ch.flat_elem_2x.is_positive()
+                || ch.psn_dps_2x.is_positive()
         }
     };
     let dps_uids: HashSet<i32> = pool
@@ -588,10 +588,10 @@ fn build_dps_refiner<'a>(
             ch.action_skills,
             ch.aura_skills,
             ch.ar,
-            ch.flat_phys_2x,
-            ch.flat_fire_2x,
-            ch.flat_elem_2x,
-            ch.psn_dps_2x,
+            ch.flat_phys_2x.raw(),
+            ch.flat_fire_2x.raw(),
+            ch.flat_elem_2x.raw(),
+            ch.psn_dps_2x.raw(),
         ]
     };
 
@@ -691,10 +691,10 @@ fn build_dps_refiner<'a>(
                         + ch.ar
                         + ch.dex_bonus * 10
                         + ch.str_bonus * 5
-                        + ch.flat_phys_2x * 10
-                        + ch.flat_fire_2x * 5
-                        + ch.flat_elem_2x * 5
-                        + ch.psn_dps_2x * 3,
+                        + ch.flat_phys_2x.raw() * 10
+                        + ch.flat_fire_2x.raw() * 5
+                        + ch.flat_elem_2x.raw() * 5
+                        + ch.psn_dps_2x.raw() * 3,
                     (*min_size).max(1),
                     options[0],
                     *max_pos,
@@ -711,10 +711,10 @@ fn build_dps_refiner<'a>(
                         + ch.ar
                         + ch.dex_bonus * 10
                         + ch.str_bonus * 5
-                        + ch.flat_phys_2x * 10
-                        + ch.flat_fire_2x * 5
-                        + ch.flat_elem_2x * 5
-                        + ch.psn_dps_2x * 3,
+                        + ch.flat_phys_2x.raw() * 10
+                        + ch.flat_fire_2x.raw() * 5
+                        + ch.flat_elem_2x.raw() * 5
+                        + ch.psn_dps_2x.raw() * 3,
                     (*size).max(1),
                     members[0],
                     *stats,
@@ -767,10 +767,18 @@ fn build_dps_refiner<'a>(
     let order_str = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.str_bonus);
     let order_dex = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.dex_bonus);
     let order_ar = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| ch.ar);
-    let order_phys = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| ch.flat_phys_2x);
-    let order_fire = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| ch.flat_fire_2x);
-    let order_elem = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| ch.flat_elem_2x);
-    let order_psn = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| ch.psn_dps_2x);
+    let order_phys = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
+        ch.flat_phys_2x.raw()
+    });
+    let order_fire = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
+        ch.flat_fire_2x.raw()
+    });
+    let order_elem = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
+        ch.flat_elem_2x.raw()
+    });
+    let order_psn = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
+        ch.psn_dps_2x.raw()
+    });
     let order_res = [
         sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.fr),
         sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.lr),

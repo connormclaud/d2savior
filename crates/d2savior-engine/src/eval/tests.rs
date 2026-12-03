@@ -337,7 +337,7 @@ fn test_ar_and_chance_to_hit_scaling() {
         name: "Test Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 200,
+        wep_phys_2x: Half::from_raw(200),
         can_zeal: true,
         ..Default::default()
     };
@@ -475,9 +475,9 @@ fn test_ar_and_chance_to_hit_scaling() {
         name: "Test Bow".into(),
         slot: Slot::Weapon2h,
         wclass: Some(WeaponClass::Bow),
-        wep_phys_2x: 40, // 20 avg direct arrow
+        wep_phys_2x: Half::from_raw(40), // 20 avg direct arrow
         splash_fire: true,
-        splash_fire_2x: 80, // 40 avg skill splash
+        splash_fire_2x: Half::from_raw(80), // 40 avg skill splash
         ..Default::default()
     };
     let c_exp = BuildConstraints {
@@ -533,7 +533,7 @@ fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
         name: "Insight Broad Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 200, // 100 avg
+        wep_phys_2x: Half::from_raw(200), // 100 avg
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -619,7 +619,7 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         name: "Test Maul".into(),
         slot: Slot::Weapon2h,
         wclass: Some(WeaponClass::TwoHandSwing),
-        wep_phys_2x: 0,
+        wep_phys_2x: Half::from_raw(0),
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -629,13 +629,13 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     };
     wep.stats.cb = 100;
     wep.stats.ow = 100;
-    wep.stats.psn_dps_2x = 100; // 50 dps
-    wep.stats.ctc_venom_dps_2x = 400; // 200 dps
+    wep.stats.psn_dps_2x = Half::from_raw(100); // 50 dps
+    wep.stats.ctc_venom_dps_2x = Half::from_raw(400); // 200 dps
     wep.stats.ctc_static_pct = 50;
-    wep.stats.ctc_orb_dmg_2x = 200; // 100 avg orb
+    wep.stats.ctc_orb_dmg_2x = Half::from_raw(200); // 100 avg orb
 
     let mut armor = mk_test_item("Treachery", "armor", 0, 0, 0, 0, 0);
-    armor.stats.ctc_venom_dps_2x = 300; // non-stacking max -> stays 400 from wep
+    armor.stats.ctc_venom_dps_2x = Half::from_raw(300); // non-stacking max -> stays 400 from wep
 
     let c_trash = BuildConstraints {
         offense: OffenseProfile::Melee,
@@ -698,7 +698,7 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         name: "Lawbringer".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 200,
+        wep_phys_2x: Half::from_raw(200),
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -716,16 +716,16 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         name: "Kuko".into(),
         slot: Slot::Weapon2h,
         wclass: Some(WeaponClass::Bow),
-        wep_phys_2x: 0,
+        wep_phys_2x: Half::from_raw(0),
         splash_fire: true,
-        splash_fire_2x: 20, // 10 avg skill splash
+        splash_fire_2x: Half::from_raw(20), // 10 avg skill splash
         stats: Stats {
             itd: 1,
             ..Default::default()
         },
         ..Default::default()
     };
-    kuko.stats.flat_fire_2x = 40; // 20 avg gear fire -> * targets
+    kuko.stats.flat_fire_2x = Half::from_raw(40); // 20 avg gear fire -> * targets
     kuko.stats.pierce = 100;
     let c_ea = BuildConstraints {
         target: TargetProfile {
@@ -955,26 +955,26 @@ fn test_smite_dps_and_crushing_blow() {
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
         wsm: -30,
-        wep_phys_2x: 999, // ignored by Smite
-        can_zeal: true,   // +380 Damage
+        wep_phys_2x: Half::from_raw(999), // ignored by Smite
+        can_zeal: true,                   // +380 Damage
         stats: Stats {
             ias: 35,
-            flat_phys_2x: 760,
-            flat_fire_2x: 200, // ignored by Smite
-            ed_demon: 350,     // ignored by Smite
-            ed_undead: 200,    // ignored by Smite
-            ds: 20,            // ignored by Smite
-            ar: 500,           // ignored by Smite
-            itd: 1,            // ignored by Smite
+            flat_phys_2x: Half::from_raw(760),
+            flat_fire_2x: Half::from_raw(200), // ignored by Smite
+            ed_demon: 350,                     // ignored by Smite
+            ed_undead: 200,                    // ignored by Smite
+            ds: 20,                            // ignored by Smite
+            ar: 500,                           // ignored by Smite
+            itd: 1,                            // ignored by Smite
             ..Default::default()
         },
         ..Default::default()
     };
-    grief.stats.psn_dps_2x = 100; // ignored by Smite
-    grief.stats.ctc_venom_dps_2x = 300; // ignored by Smite
+    grief.stats.psn_dps_2x = Half::from_raw(100); // ignored by Smite
+    grief.stats.ctc_venom_dps_2x = Half::from_raw(300); // ignored by Smite
 
     let mut shield = mk_test_item("Sacred Targe", "shield", 0, 0, 1, 0, 0);
-    shield.stats.flat_phys_2x = 92; // 22-70 avg 46
+    shield.stats.flat_phys_2x = Half::from_raw(92); // 22-70 avg 46
     shield.stats.cb = 50;
     shield.stats.ow = 50;
     shield.stats.action_skill_bonus = 1;
@@ -988,9 +988,9 @@ fn test_smite_dps_and_crushing_blow() {
         name: "Captain's GC of Maiming".into(),
         size: 3,
         action_skills: 1,
-        flat_phys_2x: 40,  // +20 MaxDmg ignored by Smite
-        flat_fire_2x: 100, // ignored by Smite
-        ar: 200,           // ignored by Smite
+        flat_phys_2x: Half::from_raw(40), // +20 MaxDmg ignored by Smite
+        flat_fire_2x: Half::from_raw(100), // ignored by Smite
+        ar: 200,                          // ignored by Smite
         ..Default::default()
     };
 

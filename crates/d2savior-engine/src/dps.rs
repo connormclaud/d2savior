@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use crate::stats::Stats;
 use crate::types::{
-    BuildConstraints, CharClass, EngineError, ParseEnumError, SearchMode, TargetType,
+    BuildConstraints, CharClass, EngineError, Half, ParseEnumError, SearchMode, TargetType,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -72,12 +72,12 @@ impl WeaponClass {
 pub(crate) struct HandWeapon {
     pub(crate) wclass: WeaponClass,
     pub(crate) wsm: i32,
-    pub(crate) phys_2x: i32,
+    pub(crate) phys_2x: Half,
     pub(crate) str_pct: i32,
     pub(crate) dex_pct: i32,
     pub(crate) can_zeal: bool,
     pub(crate) splash_fire: bool,
-    pub(crate) splash_fire_2x: i32,
+    pub(crate) splash_fire_2x: Half,
 }
 
 impl HandWeapon {
@@ -85,19 +85,19 @@ impl HandWeapon {
         Self {
             wclass: WeaponClass::OneHandSwing,
             wsm: 0,
-            phys_2x: 0,
+            phys_2x: Half::ZERO,
             str_pct: 100,
             dex_pct: 0,
             can_zeal: true,
             splash_fire: false,
-            splash_fire_2x: 0,
+            splash_fire_2x: Half::ZERO,
         }
     }
 }
 
-pub(crate) fn holy_shield_smite_dmg_2x(slvl: i32) -> i32 {
+pub(crate) fn holy_shield_smite_dmg_2x(slvl: i32) -> Half {
     if slvl <= 0 {
-        return 0;
+        return Half::ZERO;
     }
     let mut bonus = 0;
     let mut rem = slvl - 1;
@@ -106,10 +106,10 @@ pub(crate) fn holy_shield_smite_dmg_2x(slvl: i32) -> i32 {
         bonus += step * inc;
         rem -= step;
         if rem <= 0 {
-            return 9 + 2 * bonus;
+            return Half::from_raw(9 + 2 * bonus);
         }
     }
-    9 + 2 * (bonus + rem * 4)
+    Half::from_raw(9 + 2 * (bonus + rem * 4))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -167,7 +167,7 @@ pub(crate) struct WeaponAnimKey {
     str_pct: i32,
     dex_pct: i32,
     splash_fire: bool,
-    splash_fire_2x: i32,
+    splash_fire_2x: Half,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -175,10 +175,10 @@ pub(crate) struct NonSkillDeltas {
     pub(crate) str_bonus: i32,
     pub(crate) dex_bonus: i32,
     pub(crate) ar: i32,
-    pub(crate) phys_2x: i32,
-    pub(crate) fire_2x: i32,
-    pub(crate) elem_2x: i32,
-    pub(crate) psn_2x: i32,
+    pub(crate) phys_2x: Half,
+    pub(crate) fire_2x: Half,
+    pub(crate) elem_2x: Half,
+    pub(crate) psn_2x: Half,
 }
 
 impl OffenseProfile {
@@ -633,7 +633,7 @@ impl OffenseProfile {
         };
         let targets = f64::from(c.target.targets.max(1));
         let d_splash_fire = if !is_smite && hand.splash_fire {
-            (f64::from(hand.splash_fire_2x.max(0)) / 2.0) * targets
+            hand.splash_fire_2x.max_zero().to_f64() * targets
         } else {
             0.0
         };
@@ -672,7 +672,7 @@ impl OffenseProfile {
             * 0.25
             * (0.25 * f64::from(c.target.target_hp.max(0)))
             * targets;
-        let d_orb_hit = (f64::from(leaf.ctc_orb_dmg_2x.max(0)) / 2.0) * targets.min(3.0);
+        let d_orb_hit = leaf.ctc_orb_dmg_2x.max_zero().to_f64() * targets.min(3.0);
 
         let (pierce_p, max_extra_pierce) =
             if !is_smite && hand.wclass.is_ranged() && c.target.targets > 1 && leaf.pierce > 0 {
@@ -712,7 +712,7 @@ impl OffenseProfile {
                     .max(1);
             holy_shield_smite_dmg_2x(hs_slvl)
         } else {
-            0
+            Half::ZERO
         };
         let phys_2x_0 = if is_smite {
             hs_dmg_2x + leaf.flat_phys_2x
@@ -754,13 +754,25 @@ impl OffenseProfile {
             targets,
             splash_fire: !is_smite && hand.splash_fire,
             phys_2x_0,
-            flat_fire_2x_0: if is_smite { 0 } else { leaf.flat_fire_2x },
-            flat_elem_2x_0: if is_smite { 0 } else { leaf.flat_elem_2x },
-            psn_2x_0: if is_smite { 0 } else { leaf.psn_dps_2x },
-            ctc_venom_2x: if is_smite {
-                0
+            flat_fire_2x_0: if is_smite {
+                Half::ZERO
             } else {
-                leaf.ctc_venom_dps_2x.max(0)
+                leaf.flat_fire_2x
+            },
+            flat_elem_2x_0: if is_smite {
+                Half::ZERO
+            } else {
+                leaf.flat_elem_2x
+            },
+            psn_2x_0: if is_smite {
+                Half::ZERO
+            } else {
+                leaf.psn_dps_2x
+            },
+            ctc_venom_2x: if is_smite {
+                Half::ZERO
+            } else {
+                leaf.ctc_venom_dps_2x.max_zero()
             },
             base_direct_non_phys,
             base_auto_hit,
@@ -823,11 +835,11 @@ pub(crate) struct FastLeafDps {
     pub(crate) const_psn_prob: f64,
     pub(crate) targets: f64,
     pub(crate) splash_fire: bool,
-    pub(crate) phys_2x_0: i32,
-    pub(crate) flat_fire_2x_0: i32,
-    pub(crate) flat_elem_2x_0: i32,
-    pub(crate) psn_2x_0: i32,
-    pub(crate) ctc_venom_2x: i32,
+    pub(crate) phys_2x_0: Half,
+    pub(crate) flat_fire_2x_0: Half,
+    pub(crate) flat_elem_2x_0: Half,
+    pub(crate) psn_2x_0: Half,
+    pub(crate) ctc_venom_2x: Half,
     pub(crate) base_direct_non_phys: f64,
     pub(crate) base_auto_hit: f64,
     pub(crate) base_aura_pulse_dps: f64,
@@ -957,13 +969,13 @@ impl FastLeafDps {
     fn eval_core_with_cth(
         &self,
         c: &mut CthEval,
-        add_phys_2x: i32,
-        add_elem_2x: i32,
-        add_fire_2x: i32,
-        add_psn_2x: i32,
+        add_phys_2x: Half,
+        add_elem_2x: Half,
+        add_fire_2x: Half,
+        add_psn_2x: Half,
     ) -> EvalCore {
         if self.is_smite {
-            let phys_avg = f64::from(self.phys_2x_0.max(0)) / 2.0;
+            let phys_avg = self.phys_2x_0.max_zero().to_f64();
             let direct_hit = phys_avg * self.phys_scale * c.decrep_mult + self.base_direct_non_phys;
             let eff_dps = direct_hit * self.eff_rate + c.d_ow_dps;
             return EvalCore {
@@ -974,10 +986,10 @@ impl FastLeafDps {
                 eff_dps,
             };
         }
-        let phys_avg = f64::from((self.phys_2x_0 + add_phys_2x).max(0)) / 2.0;
+        let phys_avg = (self.phys_2x_0 + add_phys_2x).max_zero().to_f64();
         let d_phys = phys_avg * self.phys_scale * c.decrep_mult;
-        let d_flat_fire = f64::from((self.flat_fire_2x_0 + add_fire_2x).max(0)) / 2.0;
-        let d_elem_other = f64::from((self.flat_elem_2x_0 + add_elem_2x).max(0)) / 2.0;
+        let d_flat_fire = (self.flat_fire_2x_0 + add_fire_2x).max_zero().to_f64();
+        let d_elem_other = (self.flat_elem_2x_0 + add_elem_2x).max_zero().to_f64();
         let (direct_hit, auto_hit_attack) = if self.splash_fire {
             (
                 d_phys + d_elem_other + self.base_direct_non_phys,
@@ -989,7 +1001,7 @@ impl FastLeafDps {
                 self.base_auto_hit,
             )
         };
-        let psn_base = f64::from((self.psn_2x_0 + add_psn_2x).max(0) + self.ctc_venom_2x) / 2.0;
+        let psn_base = ((self.psn_2x_0 + add_psn_2x).max_zero() + self.ctc_venom_2x).to_f64();
         let d_psn_dps = if psn_base > 0.0 {
             if c.psn_prob < 0.0 {
                 c.psn_prob = 1.0 - (1.0 - c.cth).powf(self.psn_exp);
@@ -1015,10 +1027,10 @@ impl FastLeafDps {
     fn eval_core(
         &self,
         add_ar: i32,
-        add_phys_2x: i32,
-        add_elem_2x: i32,
-        add_fire_2x: i32,
-        add_psn_2x: i32,
+        add_phys_2x: Half,
+        add_elem_2x: Half,
+        add_fire_2x: Half,
+        add_psn_2x: Half,
     ) -> EvalCore {
         let mut cth = self.eval_cth_no_psn(add_ar);
         self.eval_core_with_cth(&mut cth, add_phys_2x, add_elem_2x, add_fire_2x, add_psn_2x)
@@ -1028,10 +1040,10 @@ impl FastLeafDps {
     pub(crate) fn eval_dps(
         &self,
         add_ar: i32,
-        add_phys_2x: i32,
-        add_elem_2x: i32,
-        add_fire_2x: i32,
-        add_psn_2x: i32,
+        add_phys_2x: Half,
+        add_elem_2x: Half,
+        add_fire_2x: Half,
+        add_psn_2x: Half,
     ) -> f64 {
         self.eval_core(add_ar, add_phys_2x, add_elem_2x, add_fire_2x, add_psn_2x)
             .eff_dps
@@ -1039,7 +1051,8 @@ impl FastLeafDps {
 
     #[inline]
     pub(crate) fn eval_eff_dps(&self) -> f64 {
-        self.eval_core(0, 0, 0, 0, 0).eff_dps
+        self.eval_core(0, Half::ZERO, Half::ZERO, Half::ZERO, Half::ZERO)
+            .eff_dps
     }
 
     #[inline]
@@ -1073,17 +1086,17 @@ impl FastLeafDps {
     pub(crate) fn eval_dps_with_cth(
         &self,
         c: &mut CthEval,
-        add_phys_2x: i32,
-        add_elem_2x: i32,
-        add_fire_2x: i32,
-        add_psn_2x: i32,
+        add_phys_2x: Half,
+        add_elem_2x: Half,
+        add_fire_2x: Half,
+        add_psn_2x: Half,
     ) -> f64 {
         self.eval_core_with_cth(c, add_phys_2x, add_elem_2x, add_fire_2x, add_psn_2x)
             .eff_dps
     }
 
     pub(crate) fn eval_detailed(&self) -> DpsBreakdown {
-        let core = self.eval_core(0, 0, 0, 0, 0);
+        let core = self.eval_core(0, Half::ZERO, Half::ZERO, Half::ZERO, Half::ZERO);
         let (_, raw_pierce_mult, d_ow_dps_raw) = self.compute_cth_multipliers(1.0);
         let (total_ar, cth_pct, psn_raw) = if self.is_smite {
             (0, 0, 0.0)

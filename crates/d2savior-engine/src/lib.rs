@@ -13,6 +13,6 @@ pub use search::{optimize_builds_core, optimize_builds_with_baseline, score_of_r
 pub use stats::Stats;
 pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
-    EngineError, ItemSpec, MeleeSkillModel, ParseEnumError, SearchMode, SetId, SkillModel, Slot,
-    TargetProfile, TargetType,
+    EngineError, Half, ItemSpec, MeleeSkillModel, ParseEnumError, SearchMode, SetId, SkillModel,
+    Slot, TargetProfile, TargetType,
 };

@@ -2,7 +2,7 @@ use super::*;
 use crate::dps::WeaponClass;
 use crate::stats::equipped_hand_weapon;
 use crate::types::{
-    CasterSkillModel, CharClass, CharacterStats, MeleeSkillModel, SkillModel, TargetProfile,
+    CasterSkillModel, CharClass, CharacterStats, Half, MeleeSkillModel, SkillModel, TargetProfile,
     TargetType, mk_test_item as mk_item, test_constraints,
 };
 
@@ -1810,7 +1810,7 @@ fn test_leveling_res_and_smite_modes_and_require_shield() {
 fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
     let mut big_wep = mk_item("HighDmgSword", "weapon", 0, 0, 0, 0, 0);
     big_wep.wclass = Some(WeaponClass::OneHandSwing);
-    big_wep.wep_phys_2x = 400; // ignored by Smite
+    big_wep.wep_phys_2x = Half::from_raw(400); // ignored by Smite
 
     let mut black = mk_item("Black", "weapon", 0, 0, 0, 0, 0);
     black.wclass = Some(WeaponClass::OneHandSwing);
@@ -1822,17 +1822,17 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
     grief.wclass = Some(WeaponClass::OneHandSwing);
     grief.wsm = -30;
     grief.stats.ias = 35;
-    grief.stats.flat_phys_2x = 760; // +380 Grief Damage
+    grief.stats.flat_phys_2x = Half::from_raw(760); // +380 Grief Damage
 
     let mut kinemil = mk_item("Kinemil's Awl", "weapon2h", 0, 0, 0, 0, 0);
     kinemil.stats.primary_skill = 6;
     kinemil.stats.cb = 100;
 
     let mut rondache = mk_item("Rondache", "shield", 0, 0, 0, 35, 0);
-    rondache.stats.flat_phys_2x = 10; // 5 avg shield smite dmg
+    rondache.stats.flat_phys_2x = Half::from_raw(10); // 5 avg shield smite dmg
 
     let mut sacred_targe = mk_item("Sacred Targe", "shield", 0, 0, 0, 35, 0);
-    sacred_targe.stats.flat_phys_2x = 92; // 22-70 -> 46 avg shield smite dmg
+    sacred_targe.stats.flat_phys_2x = Half::from_raw(92); // 22-70 -> 46 avg shield smite dmg
 
     let goblin_toe = ItemSpec {
         name: "Goblin Toe".to_string(),
@@ -1935,7 +1935,7 @@ fn test_leveling_and_dps_tables_optimize_against_passive_max_res_cap_ignoring_it
 
     let mut sword = mk_item("Test Sword", "weapon", 0, 0, 0, 0, 0);
     sword.wclass = Some(WeaponClass::OneHandSwing);
-    sword.wep_phys_2x = 80;
+    sword.wep_phys_2x = Half::from_raw(80);
 
     let mut shield = mk_item("Rondache", "shield", 0, 0, 0, 35, 0);
     shield.stats.fr = 35;
@@ -2042,7 +2042,7 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
             0,
         );
         w1.wclass = Some(WeaponClass::OneHandSwing);
-        w1.wep_phys_2x = 60;
+        w1.wep_phys_2x = Half::from_raw(60);
         w1.can_zeal = true;
         w1.stats.ias = rng.pick(&[0, 20]);
         items.push(w1);
@@ -2754,8 +2754,8 @@ fn test_locality_tiebreaker_order_equipped_inv_stash_shared_mule() {
 fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let kinemil = ItemSpec {
         name: "Kinemil's Awl".to_string(),
-        slot: Slot::Weapon2h, // 6-38 fire
-        wep_phys_2x: 68,      // ~34 avg
+        slot: Slot::Weapon2h,            // 6-38 fire
+        wep_phys_2x: Half::from_raw(68), // ~34 avg
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: 0,
@@ -2763,7 +2763,7 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
         can_zeal: true,
         stats: Stats {
             aura_skill_bonus: 6,
-            flat_elem_2x: 44,
+            flat_elem_2x: Half::from_raw(44),
             ..Default::default()
         },
         ..Default::default()
@@ -2771,7 +2771,7 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let fast_1h = ItemSpec {
         name: "Fast Flail".to_string(),
         slot: Slot::Weapon,
-        wep_phys_2x: 25,
+        wep_phys_2x: Half::from_raw(25),
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: -10,
@@ -2786,7 +2786,7 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let thrust_1h = ItemSpec {
         name: "Thrust Spear".to_string(),
         slot: Slot::Weapon,
-        wep_phys_2x: 25,
+        wep_phys_2x: Half::from_raw(25),
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: -10,
@@ -2801,7 +2801,7 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let bow = ItemSpec {
         name: "Raven Claw".to_string(),
         slot: Slot::Weapon2h,
-        wep_phys_2x: 22,
+        wep_phys_2x: Half::from_raw(22),
         wep_str_pct: 0,
         wep_dex_pct: 100,
         wsm: 0,
@@ -2966,7 +2966,7 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
         wsm: 0,
-        wep_phys_2x: 34,
+        wep_phys_2x: Half::from_raw(34),
         wep_str_pct: 100,
         can_zeal: true,
         stats: Stats {
@@ -2989,11 +2989,11 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
         slot: Slot::Weapon2h,
         wclass: Some(WeaponClass::Bow),
         wsm: 0,
-        wep_phys_2x: 20,
+        wep_phys_2x: Half::from_raw(20),
         wep_dex_pct: 100,
         can_zeal: false,
         splash_fire: true,
-        splash_fire_2x: 44, // lvl 3 Exploding Arrow (17-27)
+        splash_fire_2x: Half::from_raw(44), // lvl 3 Exploding Arrow (17-27)
         ..Default::default()
     };
     let items = vec![spirit, shield, raven_claw];
@@ -3503,7 +3503,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let big_2h = ItemSpec {
         name: "Big 2H Sword".to_string(),
         slot: Slot::Weapon2h,
-        wep_phys_2x: 200,
+        wep_phys_2x: Half::from_raw(200),
         wep_str_pct: 100,
         wclass: Some(WeaponClass::TwoHandSwing),
         can_zeal: true,
@@ -3516,7 +3516,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let caster_wand = ItemSpec {
         name: "Caster Wand".to_string(),
         slot: Slot::Weapon,
-        wep_phys_2x: 10,
+        wep_phys_2x: Half::from_raw(10),
         wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: false,
         stats: Stats {
@@ -3528,7 +3528,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let melee_flail = ItemSpec {
         name: "Melee Flail".to_string(),
         slot: Slot::Weapon,
-        wep_phys_2x: 25,
+        wep_phys_2x: Half::from_raw(25),
         wep_str_pct: 100,
         wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: true,
@@ -3624,8 +3624,8 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     noisy_power.stats.dr_flat = 10;
     noisy_power.stats.fire_abs_pct = 15;
     noisy_power.stats.off_ed = 40;
-    noisy_power.stats.flat_phys_2x = 20;
-    noisy_power.stats.flat_elem_2x = 20;
+    noisy_power.stats.flat_phys_2x = Half::from_raw(20);
+    noisy_power.stats.flat_elem_2x = Half::from_raw(20);
     noisy_power.stats.action_skill_bonus = 2;
     noisy_power.stats.aura_skill_bonus = 2;
 
@@ -3917,19 +3917,19 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
         name: "Plain Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 80,
+        wep_phys_2x: Half::from_raw(80),
         can_zeal: true,
         ..Default::default()
     };
     let mut eth_wep = plain_wep.clone();
     eth_wep.name = "Eth Sword".into();
     eth_wep.stats.target_def_pct = 25;
-    eth_wep.wep_phys_2x = 76; // slightly lower raw dmg, higher CTH
+    eth_wep.wep_phys_2x = Half::from_raw(76); // slightly lower raw dmg, higher CTH
 
     let mut itd_wep = plain_wep.clone();
     itd_wep.name = "ITD Sword".into();
     itd_wep.stats.itd = 1;
-    itd_wep.wep_phys_2x = 70; // lowest raw dmg, but 95% CTH
+    itd_wep.wep_phys_2x = Half::from_raw(70); // lowest raw dmg, but 95% CTH
 
     let plain_amu = mk_item("Plain Amulet", "amulet", 0, 0, 0, 0, 0);
     let plain_ring = mk_item("Plain Ring", "ring", 0, 0, 0, 0, 0);
@@ -4076,7 +4076,7 @@ fn test_ar_charms_brute_force_parity_all_cases() {
         name: "Test Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 80,
+        wep_phys_2x: Half::from_raw(80),
         can_zeal: true,
         ..Default::default()
     };
@@ -4311,7 +4311,7 @@ fn test_damage_charms_and_combat_stats_brute_force_parity() {
         name: "Plain Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 40,
+        wep_phys_2x: Half::from_raw(40),
         can_zeal: true,
         stats: Stats {
             ar: 200,
@@ -4330,26 +4330,26 @@ fn test_damage_charms_and_combat_stats_brute_force_parity() {
         CharmSpec {
             name: "Sharp GC".into(),
             size: 3,
-            flat_phys_2x: 20,
+            flat_phys_2x: Half::from_raw(20),
             ar: 76,
             ..Default::default()
         },
         CharmSpec {
             name: "Flaming SC".into(),
             size: 1,
-            flat_fire_2x: 40,
+            flat_fire_2x: Half::from_raw(40),
             ..Default::default()
         },
         CharmSpec {
             name: "Shocking SC".into(),
             size: 1,
-            flat_elem_2x: 35,
+            flat_elem_2x: Half::from_raw(35),
             ..Default::default()
         },
         CharmSpec {
             name: "Pestilent SC".into(),
             size: 1,
-            psn_dps_2x: 50,
+            psn_dps_2x: Half::from_raw(50),
             ..Default::default()
         },
         CharmSpec {
@@ -4656,7 +4656,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     let mut zeal_wep = mk_item("Phase Blade", "weapon", 0, 0, 0, 0, 0);
     zeal_wep.wsm = -30;
-    zeal_wep.wep_phys_2x = 66;
+    zeal_wep.wep_phys_2x = Half::from_raw(66);
     zeal_wep.can_zeal = true;
     let c_zeal = BuildConstraints {
         offense: OffenseProfile::Zeal,
@@ -4792,7 +4792,7 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
         name: "Plain Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 200,
+        wep_phys_2x: Half::from_raw(200),
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -4879,7 +4879,7 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
         name: "Plain Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 200,
+        wep_phys_2x: Half::from_raw(200),
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -4999,7 +4999,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         name: "Weak Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 100,
+        wep_phys_2x: Half::from_raw(100),
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -5012,7 +5012,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         name: "Strong Sword".into(),
         slot: Slot::Weapon,
         wclass: Some(WeaponClass::OneHandSwing),
-        wep_phys_2x: 240,
+        wep_phys_2x: Half::from_raw(240),
         can_zeal: true,
         stats: Stats {
             itd: 1,
@@ -5037,7 +5037,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     let fire_sc = CharmSpec {
         name: "Flaming SC".into(),
         size: 1,
-        flat_fire_2x: 60, // +30 avg fire dmg per hit
+        flat_fire_2x: Half::from_raw(60), // +30 avg fire dmg per hit
         ..Default::default()
     };
     let mf_sc = CharmSpec {
@@ -5576,7 +5576,7 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
             0,
             0,
         );
-        s.stats.flat_phys_2x = smite_2x;
+        s.stats.flat_phys_2x = Half::from_raw(smite_2x);
         s.stats.block_pct = blk;
         s.stats.fr = res;
         s.stats.lr = res;
