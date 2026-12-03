@@ -624,7 +624,7 @@ pub fn item_to_spec(
 
     let keep_slot =
         opts.skip_useful_check || opts.skip_useful_slots.is_some_and(|s| s.contains(slot));
-    let item_info = resolver.data().get_item(&code);
+    let item_info = resolver.data().get_item(code.as_str());
 
     if is_weapon
         && let Some(info) = item_info

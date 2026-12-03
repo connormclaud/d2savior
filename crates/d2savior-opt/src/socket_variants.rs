@@ -448,7 +448,12 @@ pub fn build_runeword_variants(
         let rw_lvlreq = rw
             .rune_codes
             .iter()
-            .map(|rc| ver_res.data().get_item(rc).map_or(0, |info| info.levelreq))
+            .map(|rc| {
+                ver_res
+                    .data()
+                    .get_item(rc.as_str())
+                    .map_or(0, |info| info.levelreq)
+            })
             .max()
             .unwrap_or(0);
         if rw_lvlreq > env.ctx.char_level {

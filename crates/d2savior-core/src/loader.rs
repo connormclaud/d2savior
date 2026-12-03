@@ -449,7 +449,7 @@ fn load_properties(content: &str) -> (HashMap<u16, PropertyInfo>, HashMap<String
     (properties, by_code)
 }
 
-fn load_items_txt(content: &str, item_category: &str) -> HashMap<String, ItemTypeInfo> {
+fn load_items_txt(content: &str, item_category: &str) -> HashMap<ItemCode, ItemTypeInfo> {
     let mut items = HashMap::new();
 
     for row in TsvTable::parse(content, true, false, None).rows() {
@@ -517,11 +517,11 @@ fn load_items_txt(content: &str, item_category: &str) -> HashMap<String, ItemTyp
             let alias = row.get(alias_col);
             if !alias.is_empty() && alias != "xxx" && alias != code {
                 items
-                    .entry(alias.to_owned())
+                    .entry(ItemCode::from_str_normalized(alias))
                     .or_insert_with(|| item.clone());
             }
         }
-        items.insert(code.to_owned(), item);
+        items.insert(ItemCode::from_str_normalized(code), item);
     }
     items
 }
@@ -804,7 +804,7 @@ fn load_runewords(
     Ok((runewords, active_runewords))
 }
 
-fn load_gems(content: &str) -> HashMap<String, GemInfo> {
+fn load_gems(content: &str) -> HashMap<ItemCode, GemInfo> {
     let mut gems = HashMap::new();
     for row in TsvTable::parse(content, true, true, None).rows() {
         let code = row.get("code").to_ascii_lowercase();
@@ -828,7 +828,7 @@ fn load_gems(content: &str) -> HashMap<String, GemInfo> {
                 .collect()
         };
         gems.insert(
-            code.clone(),
+            ItemCode::from_str_normalized(&code),
             GemInfo {
                 code,
                 name: row.get("name").to_owned(),

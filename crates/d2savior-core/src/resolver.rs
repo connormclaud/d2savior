@@ -115,7 +115,7 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
-    pub fn get_item(&self, code: &str) -> Option<&'a ItemTypeInfo> {
+    pub fn get_item(&self, code: impl Into<ItemCode>) -> Option<&'a ItemTypeInfo> {
         self.data.get_item(code)
     }
 

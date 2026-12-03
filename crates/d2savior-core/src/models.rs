@@ -42,6 +42,37 @@ impl ItemCode {
         Self::from_bytes_padded(s.as_bytes())
     }
 
+    /// Construct a normalized (trimmed, ASCII-lowercased, right-space-padded) lookup key.
+    #[must_use]
+    pub fn from_str_normalized(s: &str) -> Self {
+        Self::from_str_padded(s.trim()).normalized()
+    }
+
+    /// Return a normalized copy with ASCII whitespace trimmed on both sides, lowercased,
+    /// and right-padded with spaces.
+    #[must_use]
+    pub fn normalized(self) -> Self {
+        let mut out = [b' '; 4];
+        let mut start = 0;
+        while start < 4 && self.0[start].is_ascii_whitespace() {
+            start += 1;
+        }
+        let mut end = 4;
+        while end > start && self.0[end - 1].is_ascii_whitespace() {
+            end -= 1;
+        }
+        for (dst, &src) in out.iter_mut().zip(&self.0[start..end]) {
+            *dst = src.to_ascii_lowercase();
+        }
+        Self(out)
+    }
+
+    /// Return `true` if all 4 bytes are ASCII spaces.
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        matches!(self.0, [b' ', b' ', b' ', b' '])
+    }
+
     /// Return the underlying 4-byte array.
     #[must_use]
     pub const fn as_bytes(&self) -> &[u8; 4] {
@@ -624,7 +655,7 @@ pub struct VersionData {
     pub stats_by_name: HashMap<String, StatId>,
     pub properties: HashMap<u16, PropertyInfo>,
     pub properties_by_code: HashMap<String, u16>,
-    pub items: HashMap<String, ItemTypeInfo>,
+    pub items: HashMap<ItemCode, ItemTypeInfo>,
     pub magic_prefixes: HashMap<u16, MagicAffixInfo>,
     pub magic_suffixes: HashMap<u16, MagicAffixInfo>,
     pub rare_prefixes: HashMap<u16, String>,
@@ -632,7 +663,7 @@ pub struct VersionData {
     pub unique_items: HashMap<u16, UniqueItemInfo>,
     pub set_items: HashMap<u16, SetItemInfo>,
     pub runewords: HashMap<u16, RuneWordInfo>,
-    pub gems: HashMap<String, GemInfo>,
+    pub gems: HashMap<ItemCode, GemInfo>,
     pub sets: HashMap<String, SetInfo>,
     pub hirelings: HashMap<u16, HirelingInfo>,
     pub monsters: HashMap<u16, String>,
@@ -687,15 +718,14 @@ impl Default for VersionData {
 }
 
 impl VersionData {
-    /// Look up base item metadata by item code (case-insensitive, trimmed).
+    /// Look up base item metadata by [`ItemCode`] (or `&str`, case-insensitive and trimmed).
     #[must_use]
-    pub fn get_item(&self, code: &str) -> Option<&ItemTypeInfo> {
-        let trimmed = code.trim();
-        if trimmed.is_empty() {
+    pub fn get_item(&self, code: impl Into<ItemCode>) -> Option<&ItemTypeInfo> {
+        let key = code.into().normalized();
+        if key.is_empty() {
             return None;
         }
-        let key = ascii_lowercase_cow(trimmed);
-        self.items.get(key.as_ref())
+        self.items.get(&key)
     }
 
     /// Look up a `StatInfo` by typed [`StatId`].
@@ -798,13 +828,12 @@ impl VersionData {
 
     /// Look up socketed gem/rune modifiers by item code (case-insensitive, trimmed).
     #[must_use]
-    pub fn get_gem_info(&self, code: &str) -> Option<&GemInfo> {
-        let trimmed = code.trim();
-        if trimmed.is_empty() {
+    pub fn get_gem_info(&self, code: impl Into<ItemCode>) -> Option<&GemInfo> {
+        let key = code.into().normalized();
+        if key.is_empty() {
             return None;
         }
-        let key = ascii_lowercase_cow(trimmed);
-        self.gems.get(key.as_ref())
+        self.gems.get(&key)
     }
 
     /// Look up a hireling definition by ID.
@@ -840,14 +869,12 @@ impl VersionData {
             self.supplement_meta(&mut supplemented);
             return Some(supplemented);
         }
-        let code = type_id.trimmed();
-        let type_info = self.get_item(&code)?;
+        let type_info = self.get_item(type_id)?;
         Some(self.convert_item_type_to_meta(type_info))
     }
 
     fn supplement_meta(&self, meta: &mut ItemMetaData) {
-        let code = meta.type_id.trimmed();
-        let Some(type_info) = self.get_item(&code) else {
+        let Some(type_info) = self.get_item(meta.type_id) else {
             return;
         };
         if type_info.item_type2.is_empty() {
@@ -941,7 +968,7 @@ impl VersionData {
         {
             return true;
         }
-        if let Some(item_info) = self.items.get(code.as_ref()) {
+        if let Some(item_info) = self.get_item(trimmed) {
             let item_type = if !item_info.item_class.is_empty() {
                 &item_info.item_class
             } else {
@@ -1055,7 +1082,7 @@ mod tests {
     fn version_data_max_sockets_and_hireling_levels() {
         let mut vd = VersionData::default();
         vd.items.insert(
-            "crs".into(),
+            ItemCode::from_str_normalized("crs"),
             ItemTypeInfo {
                 code: "crs".into(),
                 hasinv: true,

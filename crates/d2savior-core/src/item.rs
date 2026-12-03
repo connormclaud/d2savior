@@ -1199,22 +1199,20 @@ fn read_compact_d2r(
     info: &mut ItemInfo,
     data: &VersionData,
 ) -> Result<(), BitStreamError> {
-    if version > SaveVersion::LOD_109 {
-        let code = info.code.trimmed();
-        if let Some(type_info) = data.get_item(&code)
-            && type_info.quest > 0
-            && type_info.questdiffcheck
-            && let Some(qd_stat) = data.get_stat(StatId(356))
-            && qd_stat.save_bits > 0
-        {
-            let raw = bs.read_bits(usize::from(qd_stat.save_bits))?.cast_signed();
-            let diff = raw.wrapping_sub(i64::from(qd_stat.save_add));
-            info.quest_difficulty = if qd_stat.val_shift >= 64 {
-                0
-            } else {
-                diff.wrapping_shl(u32::from(qd_stat.val_shift))
-            };
-        }
+    if version > SaveVersion::LOD_109
+        && let Some(type_info) = data.get_item(info.code)
+        && type_info.quest > 0
+        && type_info.questdiffcheck
+        && let Some(qd_stat) = data.get_stat(StatId(356))
+        && qd_stat.save_bits > 0
+    {
+        let raw = bs.read_bits(usize::from(qd_stat.save_bits))?.cast_signed();
+        let diff = raw.wrapping_sub(i64::from(qd_stat.save_add));
+        info.quest_difficulty = if qd_stat.val_shift >= 64 {
+            0
+        } else {
+            diff.wrapping_shl(u32::from(qd_stat.val_shift))
+        };
     }
     info.realm_data = read_optional_realm_data(bs, version)?;
     info.stash_stack_size = read_stash_stack_size(bs, version, info)?;
@@ -1227,22 +1225,20 @@ fn write_compact_d2r(
     info: &ItemInfo,
     data: &VersionData,
 ) -> Result<(), BitStreamError> {
-    if version > SaveVersion::LOD_109 {
-        let code = info.code.trimmed();
-        if let Some(type_info) = data.get_item(&code)
-            && type_info.quest > 0
-            && type_info.questdiffcheck
-            && let Some(qd_stat) = data.get_stat(StatId(356))
-            && qd_stat.save_bits > 0
-        {
-            let shifted = if qd_stat.val_shift >= 64 {
-                0
-            } else {
-                info.quest_difficulty >> u32::from(qd_stat.val_shift)
-            };
-            let raw = shifted.wrapping_add(i64::from(qd_stat.save_add));
-            bs.write_bits(usize::from(qd_stat.save_bits), raw.cast_unsigned())?;
-        }
+    if version > SaveVersion::LOD_109
+        && let Some(type_info) = data.get_item(info.code)
+        && type_info.quest > 0
+        && type_info.questdiffcheck
+        && let Some(qd_stat) = data.get_stat(StatId(356))
+        && qd_stat.save_bits > 0
+    {
+        let shifted = if qd_stat.val_shift >= 64 {
+            0
+        } else {
+            info.quest_difficulty >> u32::from(qd_stat.val_shift)
+        };
+        let raw = shifted.wrapping_add(i64::from(qd_stat.save_add));
+        bs.write_bits(usize::from(qd_stat.save_bits), raw.cast_unsigned())?;
     }
     write_optional_realm_data(bs, version, &info.realm_data);
     write_stash_stack_size(bs, version, info);
