@@ -47,6 +47,24 @@ pub enum ProfileError {
     WorkerPanicked,
 }
 
+/// Shared character, stash, game-data, and skill-formula inputs for optimizer runs.
+#[derive(Clone, Copy)]
+pub struct OptimizeInputs<'a> {
+    pub primary: &'a D2SStruct,
+    pub extras: &'a [D2SStruct],
+    pub stashes: &'a [SharedStash],
+    pub resolver: GameDataResolver<'a>,
+    pub formulas: &'a SkillFormulas,
+}
+
+/// Resolved preset target for socket-quest evaluation.
+#[derive(Debug, Clone)]
+pub struct SocketPreset {
+    pub title: String,
+    pub constraints: BuildConstraints,
+    pub diff_name: String,
+}
+
 /// Request parameters for [`OptimizerProfile::run_optimize`].
 #[derive(Debug, Clone)]
 pub struct OptimizeRunOptions<'a> {
@@ -145,84 +163,47 @@ impl OptimizerProfile {
     }
 
     /// Run optimization across all resolved presets for this class and return formatted reports.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "pending parameter struct refactor"
-    )]
     pub fn run_optimize(
         self,
-        primary: &D2SStruct,
-        extras: &[D2SStruct],
-        stashes: &[SharedStash],
+        inputs: OptimizeInputs<'_>,
         items: &[ItemSpec],
         charms: &[CharmSpec],
-        resolver: GameDataResolver<'_>,
-        formulas: &SkillFormulas,
         opts: &OptimizeRunOptions<'_>,
     ) -> Result<Vec<String>, ProfileError> {
         match self {
-            Self::Sorceress => run_sorc_optimize(
-                primary, extras, stashes, items, charms, resolver, formulas, opts,
-            ),
-            Self::Paladin => run_paladin_optimize(
-                primary, extras, stashes, items, charms, resolver, formulas, opts,
-            ),
+            Self::Sorceress => run_sorc_optimize(inputs, items, charms, opts),
+            Self::Paladin => run_paladin_optimize(inputs, items, charms, opts),
         }
     }
 
-    /// Resolve `(title, constraints, diff_name)` tuples for socket evaluation.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "pending parameter struct refactor"
-    )]
+    /// Resolve presets for socket evaluation.
     pub fn resolve_socket_presets(
         self,
-        primary_char: &D2SStruct,
+        inputs: OptimizeInputs<'_>,
         base_items: &[ItemSpec],
         charms: &[CharmSpec],
-        extra_chars: &[D2SStruct],
-        stashes: &[SharedStash],
-        resolver: GameDataResolver<'_>,
-        formulas: &SkillFormulas,
         opts: &SocketPresetOptions<'_>,
-    ) -> Result<Vec<(String, BuildConstraints, String)>, ProfileError> {
+    ) -> Result<Vec<SocketPreset>, ProfileError> {
         match self {
-            Self::Sorceress => resolve_sorc_socket_presets(
-                primary_char,
-                extra_chars,
-                stashes,
-                resolver,
-                formulas,
-                opts,
-            ),
-            Self::Paladin => resolve_paladin_socket_presets(
-                primary_char,
-                base_items,
-                charms,
-                extra_chars,
-                stashes,
-                resolver,
-                formulas,
-                opts,
-            ),
+            Self::Sorceress => resolve_sorc_socket_presets(inputs, opts),
+            Self::Paladin => resolve_paladin_socket_presets(inputs, base_items, charms, opts),
         }
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 fn run_sorc_optimize(
-    primary: &D2SStruct,
-    extras: &[D2SStruct],
-    stashes: &[SharedStash],
+    inputs: OptimizeInputs<'_>,
     items: &[ItemSpec],
     charms: &[CharmSpec],
-    resolver: GameDataResolver<'_>,
-    formulas: &SkillFormulas,
     opts: &OptimizeRunOptions<'_>,
 ) -> Result<Vec<String>, ProfileError> {
+    let OptimizeInputs {
+        primary,
+        extras,
+        stashes,
+        resolver,
+        formulas,
+    } = inputs;
     let filler_name = resolve_sorc_filler_skill(
         primary,
         opts.left_skill,
@@ -270,20 +251,19 @@ fn run_sorc_optimize(
     Ok(reports)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 fn run_paladin_optimize(
-    primary: &D2SStruct,
-    extras: &[D2SStruct],
-    stashes: &[SharedStash],
+    inputs: OptimizeInputs<'_>,
     items: &[ItemSpec],
     charms: &[CharmSpec],
-    resolver: GameDataResolver<'_>,
-    formulas: &SkillFormulas,
     opts: &OptimizeRunOptions<'_>,
 ) -> Result<Vec<String>, ProfileError> {
+    let OptimizeInputs {
+        primary,
+        extras,
+        stashes,
+        resolver,
+        formulas,
+    } = inputs;
     let char_name = primary.char_name();
     let resolved_presets = resolve_build_expr(
         opts.build,
@@ -335,13 +315,9 @@ fn run_paladin_optimize(
         let report = if uses_leveling_probe(preset, opts.overrides) {
             let preset_overrides = preset.to_overrides();
             let leveling = optimize_paladin_leveling(
-                primary,
+                inputs,
                 items,
                 charms,
-                extras,
-                stashes,
-                resolver,
-                formulas,
                 &pal_opts,
                 Some(&preset_overrides),
                 preset.title.as_deref(),
@@ -392,13 +368,16 @@ fn run_paladin_optimize(
 }
 
 fn resolve_sorc_socket_presets(
-    primary_char: &D2SStruct,
-    extra_chars: &[D2SStruct],
-    stashes: &[SharedStash],
-    resolver: GameDataResolver<'_>,
-    formulas: &SkillFormulas,
+    inputs: OptimizeInputs<'_>,
     opts: &SocketPresetOptions<'_>,
-) -> Result<Vec<(String, BuildConstraints, String)>, ProfileError> {
+) -> Result<Vec<SocketPreset>, ProfileError> {
+    let OptimizeInputs {
+        primary: primary_char,
+        extras: extra_chars,
+        stashes,
+        resolver,
+        formulas,
+    } = inputs;
     let diff_name = current_difficulty(primary_char).to_string();
     let sorc_opts = SorcPresetOptions {
         build: opts.build,
@@ -425,24 +404,27 @@ fn resolve_sorc_socket_presets(
     )?;
     Ok(sorc_presets
         .into_iter()
-        .map(|(title, c)| (title, c, diff_name.clone()))
+        .map(|(title, constraints)| SocketPreset {
+            title,
+            constraints,
+            diff_name: diff_name.clone(),
+        })
         .collect())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 fn resolve_paladin_socket_presets(
-    primary_char: &D2SStruct,
+    inputs: OptimizeInputs<'_>,
     base_items: &[ItemSpec],
     charms: &[CharmSpec],
-    extra_chars: &[D2SStruct],
-    stashes: &[SharedStash],
-    resolver: GameDataResolver<'_>,
-    formulas: &SkillFormulas,
     opts: &SocketPresetOptions<'_>,
-) -> Result<Vec<(String, BuildConstraints, String)>, ProfileError> {
+) -> Result<Vec<SocketPreset>, ProfileError> {
+    let OptimizeInputs {
+        primary: primary_char,
+        extras: extra_chars,
+        stashes,
+        resolver,
+        formulas,
+    } = inputs;
     let char_name = primary_char.char_name();
     let resolved = resolve_build_expr(
         opts.build,
@@ -520,7 +502,11 @@ fn resolve_paladin_socket_presets(
             let title = preset.title.clone().unwrap_or_else(|| {
                 format!("Paladin Leveling (lvl {}, {})", pb.char_level, pb.diff_name)
             });
-            presets_out.push((title, constraints, pb.diff_name));
+            presets_out.push(SocketPreset {
+                title,
+                constraints,
+                diff_name: pb.diff_name,
+            });
         } else {
             let preset_out = build_paladin_preset_constraints(
                 primary_char,
@@ -531,11 +517,11 @@ fn resolve_paladin_socket_presets(
                 formulas,
                 &pal_opts,
             )?;
-            presets_out.push((
-                preset_out.title,
-                preset_out.constraints,
-                preset_out.diff_name,
-            ));
+            presets_out.push(SocketPreset {
+                title: preset_out.title,
+                constraints: preset_out.constraints,
+                diff_name: preset_out.diff_name,
+            });
         }
     }
 
@@ -592,13 +578,15 @@ mod tests {
         let sorc_profile = OptimizerProfile::for_class(sorc.char_class()).expect("sorc profile");
         let sorc_reports = sorc_profile
             .run_optimize(
-                &sorc,
-                &[],
-                std::slice::from_ref(&stash),
+                OptimizeInputs {
+                    primary: &sorc,
+                    extras: &[],
+                    stashes: std::slice::from_ref(&stash),
+                    resolver,
+                    formulas: &formulas,
+                },
                 &sorc_items,
                 &sorc_charms,
-                resolver,
-                &formulas,
                 &OptimizeRunOptions {
                     build: "glass",
                     charm_slots: 28,
@@ -623,13 +611,15 @@ mod tests {
         .expect("extract sork pool");
         let lk_reports = sorc_profile
             .run_optimize(
-                &sork,
-                &[],
-                std::slice::from_ref(&stash),
+                OptimizeInputs {
+                    primary: &sork,
+                    extras: &[],
+                    stashes: std::slice::from_ref(&stash),
+                    resolver,
+                    formulas: &formulas,
+                },
                 &sork_items,
                 &sork_charms,
-                resolver,
-                &formulas,
                 &OptimizeRunOptions {
                     build: "lk",
                     charm_slots: 28,
@@ -661,13 +651,15 @@ mod tests {
         let pal_profile = OptimizerProfile::for_class(pal.char_class()).expect("pal profile");
         let pal_reports = pal_profile
             .run_optimize(
-                &pal,
-                &[],
-                &[],
+                OptimizeInputs {
+                    primary: &pal,
+                    extras: &[],
+                    stashes: &[],
+                    resolver,
+                    formulas: &formulas,
+                },
                 &pal_items,
                 &pal_charms,
-                resolver,
-                &formulas,
                 &OptimizeRunOptions {
                     build: "leveling",
                     charm_slots: 28,

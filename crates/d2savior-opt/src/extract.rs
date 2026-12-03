@@ -282,22 +282,36 @@ fn weapon_base_minmax(w_info: &ItemTypeInfo, slot: &str, is_ethereal: bool) -> (
     (base_min, base_max)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
+/// Shared game-data, skill-formula, version, and character extraction environment.
+#[derive(Clone, Copy)]
+pub struct ExtractEnv<'a> {
+    pub resolver: &'a GameDataResolver<'a>,
+    pub formulas: &'a SkillFormulas,
+    pub version: SaveVersion,
+    pub ctx: &'a ExtractionContext,
+}
+
+#[derive(Clone, Copy, Default)]
+struct WeaponPhysInfo {
+    phys_2x: i32,
+    str_pct: i32,
+    dex_pct: i32,
+    can_zeal: bool,
+}
+
 fn compute_weapon_phys_2x(
     item: &D2Item,
     props: &[ParsedProperty],
-    resolver: &GameDataResolver<'_>,
-    char_level: i32,
+    env: &ExtractEnv<'_>,
     slot: &str,
     code: &str,
-    version: SaveVersion,
     extra_props: &[ParsedProperty],
-) -> (i32, i32, i32, bool) {
+) -> WeaponPhysInfo {
+    let resolver = env.resolver;
+    let version = env.version;
+    let char_level = env.ctx.char_level;
     let Some(w_info) = resolver.data().get_item(code) else {
-        return (0, 0, 0, false);
+        return WeaponPhysInfo::default();
     };
 
     let owned_sources: Vec<Vec<ParsedProperty>>;
@@ -336,12 +350,12 @@ fn compute_weapon_phys_2x(
 
     let w_type = w_info.item_class.trim().to_ascii_lowercase();
     let can_zeal = !w_type.is_empty() && resolver.is_descendant(&w_type, "mele");
-    (
-        (eff_min + eff_max).max(0),
-        w_info.str_bonus,
-        w_info.dex_bonus,
+    WeaponPhysInfo {
+        phys_2x: (eff_min + eff_max).max(0),
+        str_pct: w_info.str_bonus,
+        dex_pct: w_info.dex_bonus,
         can_zeal,
-    )
+    }
 }
 
 fn compute_item_defense(
@@ -378,20 +392,17 @@ fn acc_has_any_set_bonus_stat(acc: &PropAcc) -> bool {
         || acc.has_useful_stats()
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 fn extract_set_bonuses(
     item: &D2Item,
-    resolver: &GameDataResolver<'_>,
-    formulas: &SkillFormulas,
-    version: SaveVersion,
-    ctx: &ExtractionContext,
+    env: &ExtractEnv<'_>,
     is_weapon: bool,
     slot: &str,
     code: &str,
 ) -> Vec<(i32, ItemSpec)> {
+    let resolver = env.resolver;
+    let formulas = env.formulas;
+    let version = env.version;
+    let ctx = env.ctx;
     let Some(tp) = item.type_specific_info() else {
         return Vec::new();
     };
@@ -486,22 +497,18 @@ struct SetResolution {
     global_bonuses: Vec<(i32, ItemSpec)>,
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 fn resolve_item_set_info(
     item: &D2Item,
-    resolver: &GameDataResolver<'_>,
-    formulas: &SkillFormulas,
-    version: SaveVersion,
-    ctx: &ExtractionContext,
+    env: &ExtractEnv<'_>,
     set_group_ids: Option<&mut HashMap<String, engine::SetId>>,
     global_set_cache: Option<&mut GlobalSetCache>,
     is_weapon: bool,
     slot: &str,
     code: &str,
 ) -> SetResolution {
+    let resolver = env.resolver;
+    let formulas = env.formulas;
+    let ctx = env.ctx;
     let Some(set_id) = item.ext_info().and_then(|ext| ext.set_id()) else {
         return SetResolution::default();
     };
@@ -517,9 +524,7 @@ fn resolve_item_set_info(
         None => Some(engine::SetId::ONE),
     };
 
-    let bonuses = extract_set_bonuses(
-        item, resolver, formulas, version, ctx, is_weapon, slot, code,
-    );
+    let bonuses = extract_set_bonuses(item, env, is_weapon, slot, code);
 
     let cache_key = (group_key.clone(), resolver.version());
     let global_bonuses = match global_set_cache {
@@ -564,22 +569,19 @@ fn apply_shield_base_stats(
 }
 
 /// Convert a single [`D2Item`] into an [`ItemSpec`] or [`CharmSpec`], or `None` if filtered out.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 #[must_use]
 pub fn item_to_spec(
     item: &D2Item,
     loc: &str,
-    resolver: &GameDataResolver<'_>,
-    formulas: &SkillFormulas,
-    version: SaveVersion,
-    ctx: &ExtractionContext,
+    env: &ExtractEnv<'_>,
     set_group_ids: Option<&mut HashMap<String, engine::SetId>>,
     global_set_cache: Option<&mut GlobalSetCache>,
     opts: &ItemToSpecOptions<'_>,
 ) -> Option<ExtractedSpec> {
+    let resolver = env.resolver;
+    let formulas = env.formulas;
+    let version = env.version;
+    let ctx = env.ctx;
     if item.location == ItemLocation::Socket {
         return None;
     }
@@ -624,10 +626,7 @@ pub fn item_to_spec(
 
     let set_res = resolve_item_set_info(
         item,
-        resolver,
-        formulas,
-        version,
-        ctx,
+        env,
         set_group_ids,
         global_set_cache,
         is_weapon,
@@ -688,16 +687,11 @@ pub fn item_to_spec(
         } else {
             info.wclass.clone()
         };
-        (wep_phys_2x, wep_str_pct, wep_dex_pct, can_zeal) = compute_weapon_phys_2x(
-            item,
-            &props,
-            resolver,
-            ctx.char_level,
-            slot,
-            &code,
-            version,
-            opts.extra_props,
-        );
+        let wp = compute_weapon_phys_2x(item, &props, env, slot, &code, opts.extra_props);
+        wep_phys_2x = wp.phys_2x;
+        wep_str_pct = wp.str_pct;
+        wep_dex_pct = wp.dex_pct;
+        can_zeal = wp.can_zeal;
         let exp_lvl = props
             .iter()
             .filter(|p| p.stat_id == StatId::EXPLOSIVE_ARROW)
@@ -880,13 +874,16 @@ pub fn extract_pool_with_context(
             ignore_reqs: opts.ignore_reqs,
             ..ItemToSpecOptions::default()
         };
+        let env = ExtractEnv {
+            resolver: &entry.resolver,
+            formulas,
+            version: entry.version,
+            ctx: eff_ctx,
+        };
         let spec = item_to_spec(
             entry.item,
             &entry.loc,
-            &entry.resolver,
-            formulas,
-            entry.version,
-            eff_ctx,
+            &env,
             Some(&mut set_group_ids),
             Some(&mut global_set_cache),
             &item_opts,

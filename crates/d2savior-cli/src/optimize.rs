@@ -19,7 +19,7 @@ use d2savior_opt::extract::{ExtractPoolOptions, extract_pool};
 use d2savior_opt::presets::{
     ConstraintOverrides, allowed_classes_for_expr, list_presets, resolve_build_expr,
 };
-use d2savior_opt::profiles::{OptimizeRunOptions, OptimizerProfile};
+use d2savior_opt::profiles::{OptimizeInputs, OptimizeRunOptions, OptimizerProfile};
 use d2savior_opt::respec::{
     RespecBudget, SkillTree, apply_skill_plan, compute_respec_budget, format_skill_plan,
     plan_respec_skills, resolve_respec_skill_spec,
@@ -692,13 +692,15 @@ fn run_profile_optimize(
         }
     };
     let reports = match profile.run_optimize(
-        &prep.primary,
-        &prep.extras,
-        &prep.stashes,
+        OptimizeInputs {
+            primary: &prep.primary,
+            extras: &prep.extras,
+            stashes: &prep.stashes,
+            resolver,
+            formulas: &prep.formulas,
+        },
         &items,
         &charms,
-        resolver,
-        &prep.formulas,
         &OptimizeRunOptions {
             build: &shared.build,
             charm_slots: shared.charm_slots,

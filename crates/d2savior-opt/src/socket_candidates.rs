@@ -18,7 +18,7 @@ use engine::ItemSpec;
 
 use crate::common::{ALL_GEAR_SLOTS, collect_pool_items, item_levelreq};
 use crate::extract::{
-    ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_slot, item_to_spec,
+    ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_slot, item_to_spec,
 };
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
@@ -528,13 +528,16 @@ pub fn collect_eligible_items<'a>(
             ignore_reqs: opts.ignore_reqs,
             ..ItemToSpecOptions::default()
         };
+        let extract_env = ExtractEnv {
+            resolver: &entry.resolver,
+            formulas: opts.formulas,
+            version: entry.version,
+            ctx: opts.ctx,
+        };
         let base_spec = match item_to_spec(
             entry.item,
             &entry.loc,
-            &entry.resolver,
-            opts.formulas,
-            entry.version,
-            opts.ctx,
+            &extract_env,
             Some(&mut *opts.set_group_ids),
             Some(&mut *opts.global_set_cache),
             &item_opts,

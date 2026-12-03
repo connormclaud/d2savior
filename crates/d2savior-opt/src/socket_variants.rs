@@ -8,7 +8,7 @@ use d2savior_core::property_list::ParsedProperty;
 use d2savior_core::resolver::GameDataResolver;
 use engine::ItemSpec;
 
-use crate::extract::{ExtractedSpec, GlobalSetCache, ItemToSpecOptions, item_to_spec};
+use crate::extract::{ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, item_to_spec};
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
 use crate::socket_candidates::{CandidateItem, SocketableOption};
@@ -484,13 +484,16 @@ pub fn build_runeword_variants(
             ignore_reqs: env.ignore_reqs,
             ..ItemToSpecOptions::default()
         };
+        let extract_env = ExtractEnv {
+            resolver: ver_res,
+            formulas: env.formulas,
+            version: cand.version,
+            ctx: env.ctx,
+        };
         let Some(ExtractedSpec::Item(spec)) = item_to_spec(
             cand.item,
             &cand.loc,
-            ver_res,
-            env.formulas,
-            cand.version,
-            env.ctx,
+            &extract_env,
             Some(env.set_group_ids),
             Some(env.global_set_cache),
             &item_opts,
@@ -565,13 +568,16 @@ fn synthesize_combo_variant(
         ignore_reqs: env.ignore_reqs,
         ..ItemToSpecOptions::default()
     };
+    let extract_env = ExtractEnv {
+        resolver: &cand.resolver,
+        formulas: env.formulas,
+        version: cand.version,
+        ctx: env.ctx,
+    };
     let Some(ExtractedSpec::Item(spec)) = item_to_spec(
         cand.item,
         &cand.loc,
-        &cand.resolver,
-        env.formulas,
-        cand.version,
-        env.ctx,
+        &extract_env,
         Some(env.set_group_ids),
         Some(env.global_set_cache),
         &item_opts,

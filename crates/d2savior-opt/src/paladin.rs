@@ -734,22 +734,21 @@ pub struct PaladinLevelingResult {
 }
 
 /// Optimize Paladin leveling gear and inventory charms across breakpoint/resist trade-offs.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "pending parameter struct refactor"
-)]
 pub fn optimize_paladin_leveling(
-    char_data: &D2SStruct,
+    inputs: crate::profiles::OptimizeInputs<'_>,
     items: &[ItemSpec],
     charms: &[CharmSpec],
-    extra_chars: &[D2SStruct],
-    stashes: &[SharedStash],
-    resolver: GameDataResolver<'_>,
-    formulas: &SkillFormulas,
     opts: &PaladinOptions<'_>,
     overrides: Option<&ConstraintOverrides>,
     title: Option<&str>,
 ) -> Result<PaladinLevelingResult, PaladinError> {
+    let crate::profiles::OptimizeInputs {
+        primary: char_data,
+        extras: extra_chars,
+        stashes,
+        resolver,
+        formulas,
+    } = inputs;
     let eff_targets = opts.targets.max(1);
     let pb = build_paladin_baseline(char_data, extra_chars, stashes, resolver, formulas, opts)?;
     let offense = paladin_offense_profile(

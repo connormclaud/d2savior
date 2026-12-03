@@ -19,7 +19,7 @@ use crate::common::{
 };
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
 use crate::presets::ConstraintOverrides;
-use crate::profiles::{OptimizerProfile, ProfileError, SocketPresetOptions};
+use crate::profiles::{OptimizeInputs, OptimizerProfile, ProfileError, SocketPresetOptions};
 use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
     CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
@@ -358,13 +358,15 @@ pub fn optimize_socket_quests(
     );
 
     let preset_specs = profile.resolve_socket_presets(
-        primary_char,
+        OptimizeInputs {
+            primary: primary_char,
+            extras: extra_chars,
+            stashes,
+            resolver,
+            formulas,
+        },
         &pool.items,
         &pool.charms,
-        extra_chars,
-        stashes,
-        resolver,
-        formulas,
         &SocketPresetOptions {
             build: opts.build,
             max_charm_slots: opts.max_charm_slots,
@@ -381,18 +383,18 @@ pub fn optimize_socket_quests(
 
     let diff_name = preset_specs
         .first()
-        .map(|(_, _, d)| d.clone())
+        .map(|p| p.diff_name.clone())
         .unwrap_or_else(|| current_difficulty(primary_char).to_string());
 
     let mut preset_reports = Vec::with_capacity(preset_specs.len());
-    for (title, constraints, p_diff) in preset_specs {
+    for preset in preset_specs {
         preset_reports.push(evaluate_socket_candidates_for_preset(
-            title,
-            &constraints,
+            preset.title,
+            &preset.constraints,
             &pool.items,
             &pool.charms,
             &candidate_groups,
-            p_diff,
+            preset.diff_name,
             opts.limit,
         )?);
     }
