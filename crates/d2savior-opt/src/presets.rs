@@ -128,7 +128,7 @@ impl ConstraintOverrides {
     /// Apply non-None override fields directly onto a [`BuildConstraints`].
     pub fn apply_to(&self, bc: &mut BuildConstraints) {
         if let Some(mode) = &self.mode
-            && let Ok(parsed) = engine::SearchMode::parse(mode)
+            && let Ok(parsed) = mode.parse::<engine::SearchMode>()
         {
             bc.mode = parsed;
         }

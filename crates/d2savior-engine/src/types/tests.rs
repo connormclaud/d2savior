@@ -51,10 +51,10 @@ fn test_build_constraints_default_matches_expected() {
 #[test]
 fn test_target_type_parsing_and_mechanics() {
     assert_eq!(TargetType::default(), TargetType::Champion);
-    assert_eq!(TargetType::parse("trash"), Ok(TargetType::Trash));
-    assert_eq!(TargetType::parse("CHAMPION"), Ok(TargetType::Champion));
-    assert_eq!(TargetType::parse("Boss"), Ok(TargetType::Boss));
-    assert!(TargetType::parse("uber").is_err());
+    assert_eq!("trash".parse::<TargetType>(), Ok(TargetType::Trash));
+    assert_eq!("CHAMPION".parse::<TargetType>(), Ok(TargetType::Champion));
+    assert_eq!("Boss".parse::<TargetType>(), Ok(TargetType::Boss));
+    assert!("uber".parse::<TargetType>().is_err());
 
     assert!(TargetType::Trash.allows_itd());
     assert!(!TargetType::Champion.allows_itd());
@@ -69,23 +69,32 @@ fn test_target_type_parsing_and_mechanics() {
 
 #[test]
 fn test_char_class_and_offense_profile_parsing_and_scoring() {
-    assert_eq!(CharClass::from_id(1), Ok(CharClass::Sorceress));
-    assert_eq!(CharClass::from_id(3), Ok(CharClass::Paladin));
-    assert!(CharClass::from_id(0).is_err());
+    assert_eq!(CharClass::try_from(1), Ok(CharClass::Sorceress));
+    assert_eq!(CharClass::try_from(3), Ok(CharClass::Paladin));
+    assert!(CharClass::try_from(0).is_err());
 
+    let caster: OffenseProfile = "caster".parse().unwrap();
+    assert_eq!(caster, OffenseProfile::Caster);
+    assert!(caster.validate_for_class(CharClass::Sorceress).is_ok());
     assert_eq!(
-        OffenseProfile::parse("caster", CharClass::Sorceress),
-        Ok(OffenseProfile::Caster)
+        OffenseProfile::Melee.validate_for_class(CharClass::Sorceress),
+        Err(EngineError::OffenseNotForClass {
+            offense: OffenseProfile::Melee,
+            class: CharClass::Sorceress,
+        })
     );
-    assert!(OffenseProfile::parse("melee", CharClass::Sorceress).is_err());
-    assert!(OffenseProfile::parse("smite", CharClass::Sorceress).is_err());
-    assert!(OffenseProfile::parse("unknown", CharClass::Paladin).is_err());
+    assert!(
+        OffenseProfile::Smite
+            .validate_for_class(CharClass::Sorceress)
+            .is_err()
+    );
+    assert!("unknown".parse::<OffenseProfile>().is_err());
 
-    assert_eq!(
-        OffenseProfile::parse("MELEE", CharClass::Paladin),
-        Ok(OffenseProfile::Melee)
-    );
-    let smite = OffenseProfile::parse("Smite", CharClass::Paladin).unwrap();
+    let melee: OffenseProfile = "MELEE".parse().unwrap();
+    assert_eq!(melee, OffenseProfile::Melee);
+    assert!(melee.validate_for_class(CharClass::Paladin).is_ok());
+    let smite: OffenseProfile = "Smite".parse().unwrap();
+    assert!(smite.validate_for_class(CharClass::Paladin).is_ok());
     assert!(smite.requires_shield());
     assert!(!OffenseProfile::Melee.requires_shield());
     assert_eq!(OffenseProfile::Caster.score(3, 50, 50), 3);
@@ -586,7 +595,7 @@ fn test_constraints_validation_and_enum_parsing() {
     assert_eq!(pal_c.target.target_type, TargetType::Boss);
     assert_eq!(pal_c.mode, SearchMode::LevelingRes);
 
-    assert!(CharClass::from_id(99).is_err());
+    assert!(CharClass::try_from(99).is_err());
     assert!("berserk".parse::<OffenseProfile>().is_err());
     assert!("uber".parse::<TargetType>().is_err());
     assert!("hardcore".parse::<SearchMode>().is_err());

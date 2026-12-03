@@ -123,7 +123,7 @@ pub fn resolve_fixed_gear(spec: &KeepGearSpec) -> Result<(bool, Vec<Slot>), Comm
     }
     let slots = kept
         .into_iter()
-        .filter_map(|s| Slot::parse(s).ok())
+        .filter_map(|s| s.parse::<Slot>().ok())
         .collect();
     Ok((false, slots))
 }

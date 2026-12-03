@@ -20,17 +20,73 @@ pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
 
+/// Error returned when parsing an engine enum from a string or numeric identifier fails.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseEnumError {
+    pub what: &'static str,
+    pub value: String,
+    pub expected: &'static [&'static str],
+}
+
+impl ParseEnumError {
+    #[must_use]
+    pub fn new(
+        what: &'static str,
+        value: impl Into<String>,
+        expected: &'static [&'static str],
+    ) -> Self {
+        Self {
+            what,
+            value: value.into(),
+            expected,
+        }
+    }
+}
+
+impl fmt::Display for ParseEnumError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid {} '{}'; expected ", self.what, self.value)?;
+        match self.expected {
+            [] => f.write_str("a valid value"),
+            [only] => write!(f, "'{only}'"),
+            [first, second] => write!(f, "'{first}' or '{second}'"),
+            [init @ .., last] => {
+                for item in init {
+                    write!(f, "'{item}', ")?;
+                }
+                write!(f, "or '{last}'")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ParseEnumError {}
+
 /// Errors returned by engine search, scoring, and evaluation entry points.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineError {
-    InvalidConstraint(String),
+    Parse(ParseEnumError),
+    OffenseNotForClass {
+        offense: OffenseProfile,
+        class: CharClass,
+    },
     Interrupted,
+}
+
+impl From<ParseEnumError> for EngineError {
+    fn from(err: ParseEnumError) -> Self {
+        Self::Parse(err)
+    }
 }
 
 impl fmt::Display for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidConstraint(msg) => f.write_str(msg),
+            Self::Parse(err) => err.fmt(f),
+            Self::OffenseNotForClass { offense, class } => write!(
+                f,
+                "offense profile '{offense}' is not supported for {class}; expected 'caster'"
+            ),
             Self::Interrupted => f.write_str("search interrupted"),
         }
     }
@@ -91,21 +147,10 @@ impl Slot {
         }
     }
 
-    pub fn parse(s: &str) -> Result<Self, String> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "helm" => Ok(Self::Helm),
-            "amulet" => Ok(Self::Amulet),
-            "armor" => Ok(Self::Armor),
-            "weapon" => Ok(Self::Weapon),
-            "weapon2h" => Ok(Self::Weapon2h),
-            "shield" => Ok(Self::Shield),
-            "gloves" => Ok(Self::Gloves),
-            "ring" => Ok(Self::Ring),
-            "belt" => Ok(Self::Belt),
-            "boots" => Ok(Self::Boots),
-            other => Err(format!("invalid equipment slot '{other}'")),
-        }
-    }
+    pub const ALL_NAMES: &'static [&'static str] = &[
+        "helm", "amulet", "armor", "weapon", "weapon2h", "shield", "gloves", "ring", "belt",
+        "boots",
+    ];
 
     #[must_use]
     pub const fn is_weapon(self) -> bool {
@@ -119,10 +164,26 @@ impl Slot {
 }
 
 impl FromStr for Slot {
-    type Err = String;
+    type Err = ParseEnumError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s)
+        match s.trim().to_ascii_lowercase().as_str() {
+            "helm" => Ok(Self::Helm),
+            "amulet" => Ok(Self::Amulet),
+            "armor" => Ok(Self::Armor),
+            "weapon" => Ok(Self::Weapon),
+            "weapon2h" => Ok(Self::Weapon2h),
+            "shield" => Ok(Self::Shield),
+            "gloves" => Ok(Self::Gloves),
+            "ring" => Ok(Self::Ring),
+            "belt" => Ok(Self::Belt),
+            "boots" => Ok(Self::Boots),
+            other => Err(ParseEnumError::new(
+                "equipment slot",
+                other,
+                Self::ALL_NAMES,
+            )),
+        }
     }
 }
 
@@ -142,16 +203,13 @@ pub enum CharClass {
 impl CharClass {
     pub const SORCERESS_ID: u8 = 1;
     pub const PALADIN_ID: u8 = 3;
+    pub const ALL_NAMES: &'static [&'static str] = &["sorceress", "paladin"];
 
-    pub fn from_id(id: u8) -> Result<Self, String> {
-        match id {
-            Self::SORCERESS_ID => Ok(Self::Sorceress),
-            Self::PALADIN_ID => Ok(Self::Paladin),
-            _ => Err(format!(
-                "unsupported char_class {id}; expected {} (Sorceress) or {} (Paladin)",
-                Self::SORCERESS_ID,
-                Self::PALADIN_ID,
-            )),
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sorceress => "Sorceress",
+            Self::Paladin => "Paladin",
         }
     }
 
@@ -234,10 +292,39 @@ impl CharClass {
 }
 
 impl TryFrom<u8> for CharClass {
-    type Error = String;
+    type Error = ParseEnumError;
 
     fn try_from(id: u8) -> Result<Self, Self::Error> {
-        Self::from_id(id)
+        match id {
+            Self::SORCERESS_ID => Ok(Self::Sorceress),
+            Self::PALADIN_ID => Ok(Self::Paladin),
+            _ => Err(ParseEnumError::new(
+                "char_class",
+                id.to_string(),
+                &["1 (Sorceress)", "3 (Paladin)"],
+            )),
+        }
+    }
+}
+
+impl FromStr for CharClass {
+    type Err = ParseEnumError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("sorceress") {
+            Ok(Self::Sorceress)
+        } else if trimmed.eq_ignore_ascii_case("paladin") {
+            Ok(Self::Paladin)
+        } else {
+            Err(ParseEnumError::new("char_class", trimmed, Self::ALL_NAMES))
+        }
+    }
+}
+
+impl fmt::Display for CharClass {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -259,20 +346,7 @@ impl TargetType {
         }
     }
 
-    pub fn parse(s: &str) -> Result<Self, String> {
-        let trimmed = s.trim();
-        if trimmed.eq_ignore_ascii_case("trash") {
-            Ok(Self::Trash)
-        } else if trimmed.eq_ignore_ascii_case("champion") {
-            Ok(Self::Champion)
-        } else if trimmed.eq_ignore_ascii_case("boss") {
-            Ok(Self::Boss)
-        } else {
-            Err(format!(
-                "invalid target_type '{s}'; expected 'trash', 'champion', or 'boss'"
-            ))
-        }
-    }
+    pub const ALL_NAMES: &'static [&'static str] = &["trash", "champion", "boss"];
 
     pub(crate) fn allows_itd(self) -> bool {
         matches!(self, Self::Trash)
@@ -289,10 +363,19 @@ impl TargetType {
 }
 
 impl FromStr for TargetType {
-    type Err = String;
+    type Err = ParseEnumError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s)
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("trash") {
+            Ok(Self::Trash)
+        } else if trimmed.eq_ignore_ascii_case("champion") {
+            Ok(Self::Champion)
+        } else if trimmed.eq_ignore_ascii_case("boss") {
+            Ok(Self::Boss)
+        } else {
+            Err(ParseEnumError::new("target_type", s, Self::ALL_NAMES))
+        }
     }
 }
 
@@ -326,7 +409,20 @@ impl SearchMode {
         }
     }
 
-    pub fn parse(s: &str) -> Result<Self, String> {
+    pub const ALL_NAMES: &'static [&'static str] = &[
+        "power",
+        "mf",
+        "max-res",
+        "speed",
+        "leveling",
+        "leveling-res",
+    ];
+}
+
+impl FromStr for SearchMode {
+    type Err = ParseEnumError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
             "power" => Ok(Self::Power),
             "mf" => Ok(Self::Mf),
@@ -334,18 +430,8 @@ impl SearchMode {
             "speed" => Ok(Self::Speed),
             "leveling" => Ok(Self::Leveling),
             "leveling-res" => Ok(Self::LevelingRes),
-            other => Err(format!(
-                "invalid mode '{other}'; expected 'power', 'mf', 'max-res', 'speed', 'leveling', or 'leveling-res'"
-            )),
+            other => Err(ParseEnumError::new("mode", other, Self::ALL_NAMES)),
         }
-    }
-}
-
-impl FromStr for SearchMode {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse(s)
     }
 }
 
@@ -870,9 +956,7 @@ impl Default for BuildConstraints {
 
 impl BuildConstraints {
     pub fn validate(&self) -> Result<(), EngineError> {
-        self.offense
-            .validate_for_class(self.character.char_class)
-            .map_err(EngineError::InvalidConstraint)
+        self.offense.validate_for_class(self.character.char_class)
     }
 
     pub fn is_slot_fixed(&self, slot: Slot) -> bool {
@@ -972,7 +1056,7 @@ pub(crate) fn mk_test_item(
 ) -> ItemSpec {
     ItemSpec {
         name: name.to_string(),
-        slot: Slot::parse(slot).expect("valid test slot"),
+        slot: slot.parse().expect("valid test slot"),
         loc: "test".to_string(),
         stats: Stats {
             all_skills: sk,

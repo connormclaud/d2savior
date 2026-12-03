@@ -282,7 +282,7 @@ impl PropAcc {
         ItemSpec {
             name: meta.name,
             canonical_name: meta.canonical_name,
-            slot: engine::Slot::parse(&meta.slot).unwrap_or(engine::Slot::Helm),
+            slot: meta.slot.parse().unwrap_or(engine::Slot::Helm),
             loc: meta.loc,
             stats: self.to_stats(meta.belt_slots),
             req_str: meta.req_str,

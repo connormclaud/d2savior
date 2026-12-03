@@ -278,7 +278,7 @@ fn run_paladin_optimize(
         let eff_target_type = match opts.target_type {
             Some(tt) => tt,
             None => match preset.target_type.as_deref() {
-                Some(raw) => TargetType::parse(raw).map_err(|_| {
+                Some(raw) => raw.parse::<TargetType>().map_err(|_| {
                     crate::common::CommonError::UnknownTargetType {
                         raw: raw.to_owned(),
                     }
@@ -493,8 +493,7 @@ fn resolve_paladin_socket_presets(
             preset.apply_to_constraints(&mut constraints);
             constraints.mode = engine::SearchMode::LevelingRes;
             constraints.limit = 1;
-            constraints.offense = engine::OffenseProfile::parse_raw(offense)
-                .unwrap_or(engine::OffenseProfile::Caster);
+            constraints.offense = offense.parse().unwrap_or(engine::OffenseProfile::Caster);
             if let Some(opt1_res) = opt1 {
                 constraints.min_fcr = constraints.min_fcr.max(opt1_res.fcr_bp);
                 constraints.min_fhr = constraints.min_fhr.max(opt1_res.fhr_bp);

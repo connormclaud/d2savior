@@ -270,7 +270,7 @@ impl ProbeBuilder<'_> {
         }
         c.mode = mode;
         c.limit = limit;
-        c.offense = OffenseProfile::parse_raw(self.offense).unwrap_or(OffenseProfile::Caster);
+        c.offense = self.offense.parse().unwrap_or(OffenseProfile::Caster);
         c.min_fcr = min_fcr;
         c.min_fhr = min_fhr;
         if let Some((fr, lr, cr)) = res_floors {

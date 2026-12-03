@@ -202,8 +202,9 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
         (77, 76, 75, 75)
     );
 
-    let err = CharClass::from_id(99).unwrap_err();
-    assert!(err.contains("unsupported char_class 99"));
+    let err = CharClass::try_from(99).unwrap_err();
+    assert_eq!(err.what, "char_class");
+    assert_eq!(err.value, "99");
 }
 
 #[test]

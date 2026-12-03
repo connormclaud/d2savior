@@ -2,7 +2,9 @@ use std::fmt;
 use std::str::FromStr;
 
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, CharClass, SearchMode, TargetType};
+use crate::types::{
+    BuildConstraints, CharClass, EngineError, ParseEnumError, SearchMode, TargetType,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum WeaponClass {
@@ -120,10 +122,21 @@ pub enum OffenseProfile {
 }
 
 impl FromStr for OffenseProfile {
-    type Err = String;
+    type Err = ParseEnumError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Self::parse_raw(s)
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("caster") {
+            Ok(Self::Caster)
+        } else if trimmed.eq_ignore_ascii_case("melee") {
+            Ok(Self::Melee)
+        } else if trimmed.eq_ignore_ascii_case("zeal") {
+            Ok(Self::Zeal)
+        } else if trimmed.eq_ignore_ascii_case("smite") {
+            Ok(Self::Smite)
+        } else {
+            Err(ParseEnumError::new("offense profile", s, Self::ALL_NAMES))
+        }
     }
 }
 
@@ -169,6 +182,8 @@ pub(crate) struct NonSkillDeltas {
 }
 
 impl OffenseProfile {
+    pub const ALL_NAMES: &'static [&'static str] = &["caster", "melee", "zeal", "smite"];
+
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -179,36 +194,14 @@ impl OffenseProfile {
         }
     }
 
-    pub fn parse_raw(s: &str) -> Result<Self, String> {
-        let trimmed = s.trim();
-        if trimmed.eq_ignore_ascii_case("caster") {
-            Ok(Self::Caster)
-        } else if trimmed.eq_ignore_ascii_case("melee") {
-            Ok(Self::Melee)
-        } else if trimmed.eq_ignore_ascii_case("zeal") {
-            Ok(Self::Zeal)
-        } else if trimmed.eq_ignore_ascii_case("smite") {
-            Ok(Self::Smite)
-        } else {
-            Err(format!(
-                "invalid offense profile '{s}'; expected 'caster', 'melee', 'zeal', or 'smite'"
-            ))
-        }
-    }
-
-    pub fn validate_for_class(self, class: CharClass) -> Result<(), String> {
+    pub fn validate_for_class(self, class: CharClass) -> Result<(), EngineError> {
         if class == CharClass::Sorceress && self != Self::Caster {
-            return Err(format!(
-                "offense profile '{self}' is not supported for Sorceress; expected 'caster'"
-            ));
+            return Err(EngineError::OffenseNotForClass {
+                offense: self,
+                class,
+            });
         }
         Ok(())
-    }
-
-    pub fn parse(s: &str, class: CharClass) -> Result<Self, String> {
-        let profile = Self::parse_raw(s)?;
-        profile.validate_for_class(class)?;
-        Ok(profile)
     }
 
     pub(crate) fn requires_shield(self) -> bool {

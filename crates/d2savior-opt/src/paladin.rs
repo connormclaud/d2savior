@@ -663,11 +663,10 @@ pub fn build_paladin_preset_constraints(
         opts.right_skill,
     );
 
-    let mode = engine::SearchMode::parse(&preset.mode).unwrap_or(engine::SearchMode::Power);
+    let mode = preset.mode.parse().unwrap_or(engine::SearchMode::Power);
     let mut constraints = pb.baseline.build_constraints(mode, opts.limit);
     preset.apply_to_constraints(&mut constraints);
-    constraints.offense =
-        engine::OffenseProfile::parse_raw(offense).unwrap_or(engine::OffenseProfile::Caster);
+    constraints.offense = offense.parse().unwrap_or(engine::OffenseProfile::Caster);
 
     let target_type_str = opts.target_type.as_str();
     let target_type_part = if opts.target_type != TargetType::Champion {

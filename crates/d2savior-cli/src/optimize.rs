@@ -578,7 +578,7 @@ fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Resu
     }
 
     let target_type = match shared.target_type.as_deref() {
-        Some(raw) => match TargetType::parse(raw) {
+        Some(raw) => match raw.parse::<TargetType>() {
             Ok(tt) => Some(tt),
             Err(err) => {
                 eprintln!("Error: {err}");
