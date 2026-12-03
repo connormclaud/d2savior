@@ -94,7 +94,7 @@ pub enum ExtractedSpec {
 pub type GlobalSetCacheKey = (String, SaveVersion);
 
 /// Shared cache for set-wide bonuses across extracted items.
-pub type GlobalSetCache = HashMap<GlobalSetCacheKey, Vec<(i32, ItemSpec)>>;
+pub type GlobalSetCache = HashMap<GlobalSetCacheKey, Vec<(i32, engine::Stats)>>;
 
 /// Result of [`extract_pool_with_context`].
 #[derive(Debug, Clone, Default)]
@@ -398,7 +398,7 @@ fn extract_set_bonuses(
     is_weapon: bool,
     slot: &str,
     code: &str,
-) -> Vec<(i32, ItemSpec)> {
+) -> Vec<(i32, engine::Stats)> {
     let resolver = env.resolver;
     let formulas = env.formulas;
     let version = env.version;
@@ -436,13 +436,7 @@ fn extract_set_bonuses(
                 + 2 * b_flat;
         }
         if acc_has_any_set_bonus_stat(&b_acc) {
-            bonuses.push((
-                req_pieces,
-                b_acc.to_item_spec(ItemSpecMeta {
-                    name: format!("{req_pieces}pc"),
-                    ..ItemSpecMeta::default()
-                }),
-            ));
+            bonuses.push((req_pieces, b_acc.to_stats(0)));
         }
     }
     bonuses
@@ -453,7 +447,7 @@ fn extract_global_set_bonuses(
     resolver: &GameDataResolver<'_>,
     formulas: &SkillFormulas,
     ctx: &ExtractionContext,
-) -> Vec<(i32, ItemSpec)> {
+) -> Vec<(i32, engine::Stats)> {
     let tiers = resolver.get_set_bonus_tiers(set_name);
     if tiers.is_empty() {
         return Vec::new();
@@ -464,13 +458,7 @@ fn extract_global_set_bonuses(
         apply_props_to_acc(&mut b_acc, &props, resolver, formulas, ctx, false, true);
         if acc_has_any_set_bonus_stat(&b_acc) {
             let req = i32::from(req_pieces);
-            bonuses.push((
-                req,
-                b_acc.to_item_spec(ItemSpecMeta {
-                    name: format!("{req}pc"),
-                    ..ItemSpecMeta::default()
-                }),
-            ));
+            bonuses.push((req, b_acc.to_stats(0)));
         }
     }
     bonuses
@@ -493,8 +481,8 @@ const fn effective_req(base_req: i32, is_ethereal: bool, req_pct: i32) -> i32 {
 struct SetResolution {
     group_id: Option<engine::SetId>,
     set_item_id: i32,
-    bonuses: Vec<(i32, ItemSpec)>,
-    global_bonuses: Vec<(i32, ItemSpec)>,
+    bonuses: Vec<(i32, engine::Stats)>,
+    global_bonuses: Vec<(i32, engine::Stats)>,
 }
 
 fn resolve_item_set_info(

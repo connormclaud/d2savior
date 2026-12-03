@@ -10,6 +10,7 @@ pub use dps::{OffenseProfile, WeaponClass};
 pub use eval::{blizzard_damage, blizzard_damage_with_base, evaluate_build_core};
 pub use objective::ScoreTuple;
 pub use search::{optimize_builds_core, optimize_builds_with_baseline, score_of_result_core};
+pub use stats::Stats;
 pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
     EngineError, ItemSpec, MeleeSkillModel, SearchMode, SetId, SkillModel, Slot, TargetProfile,

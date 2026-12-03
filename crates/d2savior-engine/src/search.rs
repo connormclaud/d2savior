@@ -735,7 +735,7 @@ pub(crate) fn normalize_set_items(
                 .set_bonuses
                 .iter()
                 .chain(it.global_set_bonuses.iter())
-                .any(|(req, b)| *req >= 2 && *req <= max_pcs && b.stats() != Stats::default())
+                .any(|(req, b)| *req >= 2 && *req <= max_pcs && *b != Stats::default())
         {
             active_groups.insert(group);
         }
@@ -756,12 +756,12 @@ pub(crate) fn normalize_set_items(
                     cloned.set_item_id = -(idx as i32 + 1);
                 }
                 let max_pcs = group_seen.get(&group).map_or(0, |s| s.len() as i32);
-                cloned.set_bonuses.retain(|(req, b)| {
-                    *req >= 2 && *req <= max_pcs && b.stats() != Stats::default()
-                });
-                cloned.global_set_bonuses.retain(|(req, b)| {
-                    *req >= 2 && *req <= max_pcs && b.stats() != Stats::default()
-                });
+                cloned
+                    .set_bonuses
+                    .retain(|(req, b)| *req >= 2 && *req <= max_pcs && *b != Stats::default());
+                cloned
+                    .global_set_bonuses
+                    .retain(|(req, b)| *req >= 2 && *req <= max_pcs && *b != Stats::default());
             }
         }
         if !is_slot_fixed(cloned.slot)

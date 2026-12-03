@@ -2244,13 +2244,13 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
                         "belt" => 102,
                         _ => 103,
                     };
-                    let b2 = ItemSpec {
+                    let b2 = Stats {
                         ias: rng.pick(&[0, 20, 30]),
                         fr: rng.pick(&[0, 15]),
                         life: rng.pick(&[0, 25]),
                         ..Default::default()
                     };
-                    let b3 = ItemSpec {
+                    let b3 = Stats {
                         all_skills: rng.pick(&[0, 1]),
                         ..Default::default()
                     };
@@ -2273,7 +2273,7 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
         if rng.gen_range(0, 2) == 0 {
             r1.set_group = SetId::new(1);
             r1.set_item_id = 104;
-            let b2 = ItemSpec {
+            let b2 = Stats {
                 life: 20,
                 ..Default::default()
             };
@@ -2399,11 +2399,11 @@ fn test_fixed_gear_keeps_zero_stat_equipped_items() {
 
 #[test]
 fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
-    let b2_ias = ItemSpec {
+    let b2_ias = Stats {
         ias: 30,
         ..Default::default()
     };
-    let b3_mf = ItemSpec {
+    let b3_mf = Stats {
         mf: 50,
         ..Default::default()
     };
@@ -2434,11 +2434,11 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     halo_1.life = 20;
     halo_1.set_group = SetId::new(20);
     halo_1.set_item_id = 52;
-    let angel_b2 = ItemSpec {
+    let angel_b2 = Stats {
         life: 75,
         ..Default::default()
     };
-    let halo_b2 = ItemSpec {
+    let halo_b2 = Stats {
         mana: 50,
         ..Default::default()
     };
@@ -2516,11 +2516,11 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     anon_b.set_group = SetId::new(99);
     let mut anon_shield = mk_item("Anon Set Shield", "shield", 0, 0, 0, 0, 0);
     anon_shield.set_group = SetId::new(99);
-    let anon_bonus = ItemSpec {
+    let anon_bonus = Stats {
         ias: 20,
         ..Default::default()
     };
-    anon_a.set_bonuses = vec![(2, anon_bonus.clone())];
+    anon_a.set_bonuses = vec![(2, anon_bonus)];
     anon_b.set_bonuses = vec![(2, anon_bonus)];
     let norm = normalize_set_items(
         &[anon_a, anon_b, anon_shield],
@@ -3278,11 +3278,11 @@ fn test_hard_constraint_floors_and_brute_force_parity() {
 #[test]
 fn test_global_set_bonuses_applied_once_and_respect_constraints() {
     // Sigon's Complete Steel global bonuses: 2pc = +10% LL, 3pc = +100 Def (applied ONCE per set, not per piece).
-    let g2_ll = ItemSpec {
+    let g2_ll = Stats {
         life_leech: 10,
         ..Default::default()
     };
-    let g3_def = ItemSpec {
+    let g3_def = Stats {
         defense: 100,
         ..Default::default()
     };
@@ -3298,7 +3298,7 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
     let mut sigon_gage = mk_item("Sigon's Gage", "gloves", 0, 0, 0, 0, 0);
     sigon_gage.set_group = SetId::new(1);
     sigon_gage.set_item_id = 36;
-    let gage_2pc = ItemSpec {
+    let gage_2pc = Stats {
         ias: 30,
         ..Default::default()
     };
@@ -3901,7 +3901,7 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     let mut angel_halo = mk_item("Angelic Halo", "ring", 0, 0, 0, 0, 0);
     angel_halo.set_group = SetId::new(10);
     angel_halo.set_item_id = 53;
-    let halo_2pc = ItemSpec {
+    let halo_2pc = Stats {
         ar: 360,
         ..Default::default()
     };
@@ -5686,7 +5686,7 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     set_armor.cr = 200;
     set_armor.pr = 100;
 
-    let b2 = ItemSpec {
+    let b2 = Stats {
         fr: 50,
         lr: 50,
         cr: 50,

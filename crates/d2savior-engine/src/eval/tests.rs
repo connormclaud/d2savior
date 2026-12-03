@@ -914,8 +914,10 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     assert_eq!(res_no_snow.defense, 300);
 
     // gear_defense includes partial set bonuses for score_eval_summary / socket.py parity.
-    let mut set_bonus = ItemSpec::empty(Slot::Armor);
-    set_bonus.defense = 50;
+    let set_bonus = Stats {
+        defense: 50,
+        ..Default::default()
+    };
     let mut set_helm = mk_test_item("Set Helm", "helm", 0, 0, 0, 0, 0);
     set_helm.defense = 100;
     set_helm.set_group = SetId::new(1);

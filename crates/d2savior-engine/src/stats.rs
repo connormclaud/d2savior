@@ -91,8 +91,8 @@ macro_rules! and_all {
 macro_rules! define_stats {
     ($( $field:ident => $combine:ident ),* $(,)?) => {
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-        pub(crate) struct Stats {
-            $( pub(crate) $field: i32, )*
+        pub struct Stats {
+            $( pub $field: i32, )*
         }
 
         impl Stats {

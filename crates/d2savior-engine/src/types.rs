@@ -369,8 +369,8 @@ macro_rules! define_item_spec {
             pub req_dex: i32,
             pub set_group: Option<SetId>,
             pub set_item_id: i32,
-            pub set_bonuses: Vec<(i32, ItemSpec)>,
-            pub global_set_bonuses: Vec<(i32, ItemSpec)>,
+            pub set_bonuses: Vec<(i32, Stats)>,
+            pub global_set_bonuses: Vec<(i32, Stats)>,
             pub wsm: i32,
             pub wclass: Option<WeaponClass>,
             pub wep_phys_2x: i32,
@@ -482,29 +482,29 @@ impl ItemSpec {
         self.set_bonuses
             .iter()
             .filter(|(req, _)| piece_count >= *req)
-            .fold(Stats::default(), |acc, (_, b)| acc.add(b.stats()))
+            .fold(Stats::default(), |acc, &(_, b)| acc.add(b))
     }
 
     pub(crate) fn active_global_set_bonus_stats(&self, piece_count: i32) -> Stats {
         self.global_set_bonuses
             .iter()
             .filter(|(req, _)| piece_count >= *req)
-            .fold(Stats::default(), |acc, (_, b)| acc.add(b.stats()))
+            .fold(Stats::default(), |acc, &(_, b)| acc.add(b))
     }
 
     pub(crate) fn max_possible_set_bonus_stats(&self) -> Stats {
         self.set_bonuses
             .iter()
-            .fold(Stats::default(), |acc, (_, b)| {
-                acc.add(b.stats().max_each(Stats::default()))
+            .fold(Stats::default(), |acc, &(_, b)| {
+                acc.add(b.max_each(Stats::default()))
             })
     }
 
     pub(crate) fn max_possible_global_set_bonus_stats(&self) -> Stats {
         self.global_set_bonuses
             .iter()
-            .fold(Stats::default(), |acc, (_, b)| {
-                acc.add(b.stats().max_each(Stats::default()))
+            .fold(Stats::default(), |acc, &(_, b)| {
+                acc.add(b.max_each(Stats::default()))
             })
     }
 
@@ -517,16 +517,8 @@ impl ItemSpec {
     }
 
     pub(crate) fn set_bonus_sig(&self) -> SetBonusSig {
-        let mut sig: SetBonusSig = self
-            .set_bonuses
-            .iter()
-            .map(|(req, b)| (*req, b.stats()))
-            .collect();
-        sig.extend(
-            self.global_set_bonuses
-                .iter()
-                .map(|(req, b)| (-*req, b.stats())),
-        );
+        let mut sig: SetBonusSig = self.set_bonuses.clone();
+        sig.extend(self.global_set_bonuses.iter().map(|&(req, b)| (-req, b)));
         sig
     }
 }
