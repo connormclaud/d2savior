@@ -64,7 +64,7 @@ pub struct SocketPreset {
     pub diff_name: String,
 }
 
-/// Request parameters for [`OptimizerProfile::run_optimize`].
+/// Request parameters for [`run_optimize`].
 #[derive(Debug, Clone)]
 pub struct OptimizeRunOptions<'a> {
     pub build: &'a str,
@@ -100,7 +100,7 @@ impl Default for OptimizeRunOptions<'_> {
     }
 }
 
-/// Request parameters for [`OptimizerProfile::resolve_socket_presets`].
+/// Request parameters for [`resolve_socket_presets`].
 #[derive(Debug, Clone)]
 pub struct SocketPresetOptions<'a> {
     pub build: Option<&'a str>,
@@ -132,60 +132,44 @@ impl Default for SocketPresetOptions<'_> {
     }
 }
 
-/// Per-class optimizer orchestration profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OptimizerProfile {
-    Sorceress,
-    Paladin,
+/// Convert a save-file [`CharClass`] into the supported optimizer [`engine::CharClass`].
+pub fn engine_class(char_class: CharClass) -> Result<engine::CharClass, ProfileError> {
+    match char_class {
+        CharClass::Sorceress => Ok(engine::CharClass::Sorceress),
+        CharClass::Paladin => Ok(engine::CharClass::Paladin),
+        other => Err(ProfileError::UnsupportedClass {
+            actual: other,
+            expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
+        }),
+    }
 }
 
-impl OptimizerProfile {
-    /// Look up the optimizer orchestration profile for `char_class`.
-    pub fn for_class(char_class: CharClass) -> Result<Self, ProfileError> {
-        match char_class {
-            CharClass::Sorceress => Ok(Self::Sorceress),
-            CharClass::Paladin => Ok(Self::Paladin),
-            other => Err(ProfileError::UnsupportedClass {
-                actual: other,
-                expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
-            }),
-        }
+/// Run optimization across all resolved presets for `class` and return formatted reports.
+pub fn run_optimize(
+    class: engine::CharClass,
+    inputs: OptimizeInputs<'_>,
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    opts: &OptimizeRunOptions<'_>,
+) -> Result<Vec<String>, ProfileError> {
+    match class {
+        engine::CharClass::Sorceress => run_sorc_optimize(inputs, items, charms, opts),
+        engine::CharClass::Paladin => run_paladin_optimize(inputs, items, charms, opts),
     }
+}
 
-    /// Return the underlying [`CharClass`].
-    #[must_use]
-    pub const fn char_class(self) -> CharClass {
-        match self {
-            Self::Sorceress => CharClass::Sorceress,
-            Self::Paladin => CharClass::Paladin,
-        }
-    }
-
-    /// Run optimization across all resolved presets for this class and return formatted reports.
-    pub fn run_optimize(
-        self,
-        inputs: OptimizeInputs<'_>,
-        items: &[ItemSpec],
-        charms: &[CharmSpec],
-        opts: &OptimizeRunOptions<'_>,
-    ) -> Result<Vec<String>, ProfileError> {
-        match self {
-            Self::Sorceress => run_sorc_optimize(inputs, items, charms, opts),
-            Self::Paladin => run_paladin_optimize(inputs, items, charms, opts),
-        }
-    }
-
-    /// Resolve presets for socket evaluation.
-    pub fn resolve_socket_presets(
-        self,
-        inputs: OptimizeInputs<'_>,
-        base_items: &[ItemSpec],
-        charms: &[CharmSpec],
-        opts: &SocketPresetOptions<'_>,
-    ) -> Result<Vec<SocketPreset>, ProfileError> {
-        match self {
-            Self::Sorceress => resolve_sorc_socket_presets(inputs, opts),
-            Self::Paladin => resolve_paladin_socket_presets(inputs, base_items, charms, opts),
+/// Resolve presets for socket evaluation for `class`.
+pub fn resolve_socket_presets(
+    class: engine::CharClass,
+    inputs: OptimizeInputs<'_>,
+    base_items: &[ItemSpec],
+    charms: &[CharmSpec],
+    opts: &SocketPresetOptions<'_>,
+) -> Result<Vec<SocketPreset>, ProfileError> {
+    match class {
+        engine::CharClass::Sorceress => resolve_sorc_socket_presets(inputs, opts),
+        engine::CharClass::Paladin => {
+            resolve_paladin_socket_presets(inputs, base_items, charms, opts)
         }
     }
 }
@@ -564,26 +548,26 @@ mod tests {
         )
         .expect("extract sorc pool");
 
-        let sorc_profile = OptimizerProfile::for_class(sorc.char_class()).expect("sorc profile");
-        let sorc_reports = sorc_profile
-            .run_optimize(
-                OptimizeInputs {
-                    primary: &sorc,
-                    extras: &[],
-                    stashes: std::slice::from_ref(&stash),
-                    resolver,
-                    formulas: &formulas,
-                },
-                &sorc_items,
-                &sorc_charms,
-                &OptimizeRunOptions {
-                    build: "glass",
-                    charm_slots: 28,
-                    limit: 1,
-                    ..OptimizeRunOptions::default()
-                },
-            )
-            .expect("run sorc optimize");
+        let sorc_class = engine_class(sorc.char_class()).expect("sorc class");
+        let sorc_reports = run_optimize(
+            sorc_class,
+            OptimizeInputs {
+                primary: &sorc,
+                extras: &[],
+                stashes: std::slice::from_ref(&stash),
+                resolver,
+                formulas: &formulas,
+            },
+            &sorc_items,
+            &sorc_charms,
+            &OptimizeRunOptions {
+                build: "glass",
+                charm_slots: 28,
+                limit: 1,
+                ..OptimizeRunOptions::default()
+            },
+        )
+        .expect("run sorc optimize");
         assert_eq!(sorc_reports.len(), 1);
         assert!(sorc_reports[0].contains("Option #1"));
 
@@ -598,25 +582,25 @@ mod tests {
             &ExtractPoolOptions::default(),
         )
         .expect("extract sork pool");
-        let lk_reports = sorc_profile
-            .run_optimize(
-                OptimizeInputs {
-                    primary: &sork,
-                    extras: &[],
-                    stashes: std::slice::from_ref(&stash),
-                    resolver,
-                    formulas: &formulas,
-                },
-                &sork_items,
-                &sork_charms,
-                &OptimizeRunOptions {
-                    build: "lk",
-                    charm_slots: 28,
-                    limit: 1,
-                    ..OptimizeRunOptions::default()
-                },
-            )
-            .expect("run sorc lk optimize");
+        let lk_reports = run_optimize(
+            sorc_class,
+            OptimizeInputs {
+                primary: &sork,
+                extras: &[],
+                stashes: std::slice::from_ref(&stash),
+                resolver,
+                formulas: &formulas,
+            },
+            &sork_items,
+            &sork_charms,
+            &OptimizeRunOptions {
+                build: "lk",
+                charm_slots: 28,
+                limit: 1,
+                ..OptimizeRunOptions::default()
+            },
+        )
+        .expect("run sorc lk optimize");
         assert_eq!(lk_reports.len(), 1);
         assert!(lk_reports[0].contains("Lower Kurast Runner"));
         assert!(lk_reports[0].contains("Option #1"));
@@ -637,29 +621,29 @@ mod tests {
         )
         .expect("extract pal pool");
 
-        let pal_profile = OptimizerProfile::for_class(pal.char_class()).expect("pal profile");
-        let pal_reports = pal_profile
-            .run_optimize(
-                OptimizeInputs {
-                    primary: &pal,
-                    extras: &[],
-                    stashes: &[],
-                    resolver,
-                    formulas: &formulas,
-                },
-                &pal_items,
-                &pal_charms,
-                &OptimizeRunOptions {
-                    build: "leveling",
-                    charm_slots: 28,
-                    limit: 1,
-                    ..OptimizeRunOptions::default()
-                },
-            )
-            .expect("run pal optimize");
+        let pal_class = engine_class(pal.char_class()).expect("pal class");
+        let pal_reports = run_optimize(
+            pal_class,
+            OptimizeInputs {
+                primary: &pal,
+                extras: &[],
+                stashes: &[],
+                resolver,
+                formulas: &formulas,
+            },
+            &pal_items,
+            &pal_charms,
+            &OptimizeRunOptions {
+                build: "leveling",
+                charm_slots: 28,
+                limit: 1,
+                ..OptimizeRunOptions::default()
+            },
+        )
+        .expect("run pal optimize");
         assert_eq!(pal_reports.len(), 1);
         assert!(pal_reports[0].contains("Option #1"));
 
-        assert!(OptimizerProfile::for_class(CharClass::Barbarian).is_err());
+        assert!(engine_class(CharClass::Barbarian).is_err());
     }
 }

@@ -849,13 +849,7 @@ fn expand_term(
 }
 
 fn to_engine_class(char_class: CharClass) -> Result<engine::CharClass, PresetError> {
-    match char_class {
-        CharClass::Sorceress => Ok(engine::CharClass::Sorceress),
-        CharClass::Paladin => Ok(engine::CharClass::Paladin),
-        other => Err(PresetError::Invalid(format!(
-            "Unsupported optimizer class '{other}'; expected one of: paladin, sorceress"
-        ))),
-    }
+    crate::profiles::engine_class(char_class).map_err(|e| PresetError::Invalid(e.to_string()))
 }
 
 /// Resolve a `-b` expression (`name`, `a+b`, `a,b`) into concrete presets with optional overrides.

@@ -19,7 +19,9 @@ use crate::common::{
 };
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
 use crate::presets::ConstraintOverrides;
-use crate::profiles::{OptimizeInputs, OptimizerProfile, ProfileError, SocketPresetOptions};
+use crate::profiles::{
+    OptimizeInputs, ProfileError, SocketPresetOptions, engine_class, resolve_socket_presets,
+};
 use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
     CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
@@ -289,7 +291,7 @@ pub fn optimize_socket_quests(
     opts: &SocketQuestOptions<'_>,
 ) -> Result<SocketQuestReport, ProfileError> {
     validate_supported_class(primary_char)?;
-    let profile = OptimizerProfile::for_class(primary_char.char_class())?;
+    let class = engine_class(primary_char.char_class())?;
 
     let char_level = effective_char_level(primary_char);
     let level_override = opts.theoretical.then_some(THEORETICAL_CHAR_LEVEL);
@@ -357,7 +359,8 @@ pub fn optimize_socket_quests(
         &mut variant_env,
     );
 
-    let preset_specs = profile.resolve_socket_presets(
+    let preset_specs = resolve_socket_presets(
+        class,
         OptimizeInputs {
             primary: primary_char,
             extras: extra_chars,
