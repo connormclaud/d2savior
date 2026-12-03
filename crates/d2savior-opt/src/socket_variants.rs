@@ -920,7 +920,7 @@ mod tests {
                 missing_runes: Vec::new(),
                 spec: ItemSpec {
                     name: name.to_owned(),
-                    slot: "helm".to_owned(),
+                    slot: engine::Slot::Helm,
                     loc: "Stash".to_owned(),
                     fr,
                     mf,

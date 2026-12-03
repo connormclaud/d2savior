@@ -86,15 +86,15 @@ struct DedupKey {
     pr: i32,
     life_bo: i32,
     frw: i32,
-    items: Vec<(String, String)>,
+    items: Vec<(engine::Slot, String)>,
     charms: Vec<String>,
 }
 
 fn result_dedup_key(res: &BuildResult, is_caster: bool, has_aura: bool) -> DedupKey {
-    let mut items: Vec<(String, String)> = res
+    let mut items: Vec<(engine::Slot, String)> = res
         .items
         .iter()
-        .map(|it| (it.slot.clone(), it.name.clone()))
+        .map(|it| (it.slot, it.name.clone()))
         .collect();
     items.sort();
     let mut charms: Vec<String> = res.charms.iter().map(|c| c.name.clone()).collect();

@@ -99,7 +99,7 @@ fn test_char_class_and_offense_profile_parsing_and_scoring() {
 
 #[test]
 fn test_empty_hand_weapon_matches_between_search_and_eval() {
-    let empty_wep = ItemSpec::empty("weapon");
+    let empty_wep = ItemSpec::empty(Slot::Weapon);
     assert_eq!(empty_wep.hand_weapon(), HandWeapon::empty());
     assert_eq!(equipped_hand_weapon(&[&empty_wep]), HandWeapon::empty());
     assert_eq!(equipped_hand_weapon(&[]), HandWeapon::empty());
@@ -541,14 +541,14 @@ fn test_stats_combine_and_itemspec_roundtrip() {
     // ItemSpec::from_stats -> ItemSpec::stats round-trips all stats and sets reqs/defaults.
     let item = ItemSpec::from_stats(
         "Test Item".to_string(),
-        "armor".to_string(),
+        Slot::Armor,
         "Stash".to_string(),
         added,
         97,
         42,
     );
     assert_eq!(item.name, "Test Item");
-    assert_eq!(item.slot, "armor");
+    assert_eq!(item.slot, Slot::Armor);
     assert_eq!(item.loc, "Stash");
     assert_eq!(item.req_str, 97);
     assert_eq!(item.req_dex, 42);

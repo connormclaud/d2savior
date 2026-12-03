@@ -5,7 +5,7 @@ use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, SearchMode, TargetType};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum WeaponClass {
+pub enum WeaponClass {
     #[default]
     OneHandSwing,
     TwoHandSwing,
@@ -17,19 +17,29 @@ pub(crate) enum WeaponClass {
 }
 
 impl WeaponClass {
-    pub(crate) fn from_item(wclass: &str, slot: &str, name: &str) -> Self {
-        match wclass.to_ascii_lowercase().as_str() {
-            "1hs" | "hth" => Self::OneHandSwing,
-            "2hs" => Self::TwoHandSwing,
-            "1ht" => Self::OneHandThrust,
-            "2ht" => Self::TwoHandThrust,
-            "stf" => Self::Staff,
-            "bow" => Self::Bow,
-            "xbw" => Self::Crossbow,
-            _ => match slot {
-                "weapon2h" if name != "(empty)" => Self::TwoHandSwing,
-                _ => Self::OneHandSwing,
-            },
+    pub fn parse_code(wclass: &str) -> Option<Self> {
+        match wclass.trim().to_ascii_lowercase().as_str() {
+            "1hs" | "hth" => Some(Self::OneHandSwing),
+            "2hs" => Some(Self::TwoHandSwing),
+            "1ht" => Some(Self::OneHandThrust),
+            "2ht" => Some(Self::TwoHandThrust),
+            "stf" => Some(Self::Staff),
+            "bow" => Some(Self::Bow),
+            "xbw" => Some(Self::Crossbow),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OneHandSwing => "1hs",
+            Self::TwoHandSwing => "2hs",
+            Self::OneHandThrust => "1ht",
+            Self::TwoHandThrust => "2ht",
+            Self::Staff => "stf",
+            Self::Bow => "bow",
+            Self::Crossbow => "xbw",
         }
     }
 

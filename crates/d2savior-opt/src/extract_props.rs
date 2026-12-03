@@ -212,7 +212,7 @@ impl PropAcc {
         ItemSpec {
             name: meta.name,
             canonical_name: meta.canonical_name,
-            slot: meta.slot,
+            slot: engine::Slot::parse(&meta.slot).unwrap_or(engine::Slot::Helm),
             loc: meta.loc,
             all_skills: self.all_skills,
             class_skills: self.class_skills,
@@ -256,7 +256,7 @@ impl PropAcc {
             set_item_id: meta.set_item_id,
             set_bonuses: meta.set_bonuses,
             wsm: meta.wsm,
-            wclass: meta.wclass,
+            wclass: engine::WeaponClass::parse_code(&meta.wclass),
             action_skill_bonus: self.action_skill_bonus,
             aura_skill_bonus: self.aura_skill_bonus,
             off_ed: self.off_ed,

@@ -6,11 +6,11 @@ mod search;
 mod stats;
 mod types;
 
-pub use dps::OffenseProfile;
+pub use dps::{OffenseProfile, WeaponClass};
 pub use eval::{blizzard_damage, blizzard_damage_with_base, evaluate_build_core};
 pub use objective::ScoreTuple;
 pub use search::{optimize_builds_core, optimize_builds_with_baseline, score_of_result_core};
 pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
-    ItemSpec, MeleeSkillModel, SearchMode, SkillModel, TargetProfile, TargetType,
+    ItemSpec, MeleeSkillModel, SearchMode, SkillModel, Slot, TargetProfile, TargetType,
 };

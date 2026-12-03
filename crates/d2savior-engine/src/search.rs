@@ -15,9 +15,17 @@ use crate::stats::{
 };
 use crate::types::{
     BuildConstraints, BuildResult, CharClass, CharmSpec, HARD_MAX_PDR_PCT, ItemSpec, SearchMode,
+    Slot,
 };
 
-const SINGLE_SLOTS: [&str; 6] = ["helm", "armor", "amulet", "belt", "gloves", "boots"];
+const SINGLE_SLOTS: [Slot; 6] = [
+    Slot::Helm,
+    Slot::Armor,
+    Slot::Amulet,
+    Slot::Belt,
+    Slot::Gloves,
+    Slot::Boots,
+];
 const LEAF_ITEM_COUNT: usize = 2 + SINGLE_SLOTS.len() + 2;
 
 type ItemSetSig = Option<Vec<(i32, i32, SetBonusSig)>>;
@@ -195,7 +203,7 @@ struct ItemPair {
 }
 
 impl ItemPair {
-    fn from_pair(first: &ItemSpec, second: &ItemSpec, slot: &str) -> Self {
+    fn from_pair(first: &ItemSpec, second: &ItemSpec) -> Self {
         let reqs = merge_reqs(item_eff_reqs(first), item_eff_reqs(second));
         let max_reqs = merge_reqs(item_max_eff_reqs(first), item_max_eff_reqs(second));
         let comb_stats = first.stats().add(second.stats());
@@ -208,7 +216,7 @@ impl ItemPair {
         };
         let mut combined = ItemSpec::from_stats(
             format!("{} + {}", first.name, second.name),
-            slot.to_string(),
+            first.slot,
             loc,
             comb_stats,
             reqs.0,
@@ -216,7 +224,7 @@ impl ItemPair {
         );
         combined.canonical_name = format!("{} + {}", first.canonical_key(), second.canonical_key());
         combined.wsm = first.wsm;
-        combined.wclass = first.wclass.clone();
+        combined.wclass = first.wclass;
         combined.wep_phys_2x = first.wep_phys_2x;
         combined.wep_str_pct = first.wep_str_pct;
         combined.wep_dex_pct = first.wep_dex_pct;
@@ -241,12 +249,11 @@ impl ItemPair {
         let max_stats = w2h.max_total_stats();
         let set_sig = single_set_sig(&w2h);
         let locality = item_locality_score(&w2h.loc);
-        let mut combined = w2h.clone();
-        combined.slot = "hands".to_string();
+        let combined = w2h.clone();
         Self {
             combined,
             first: w2h,
-            second: ItemSpec::empty("shield"),
+            second: ItemSpec::empty(Slot::Shield),
             reqs,
             max_reqs,
             max_stats,
@@ -489,13 +496,13 @@ fn build_hands(
     let mut weapons_1h: Vec<ItemSpec> = items
         .iter()
         .filter(|i| {
-            i.slot == "weapon" && valid_item(i) && (!require_melee || i.hand_weapon().can_zeal)
+            i.slot == Slot::Weapon && valid_item(i) && (!require_melee || i.hand_weapon().can_zeal)
         })
         .cloned()
         .collect();
     let mut shields: Vec<ItemSpec> = items
         .iter()
-        .filter(|i| i.slot == "shield" && valid_item(i))
+        .filter(|i| i.slot == Slot::Shield && valid_item(i))
         .cloned()
         .collect();
     let must_keep_shield = shield_fixed && !shields.is_empty();
@@ -505,7 +512,7 @@ fn build_hands(
         items
             .iter()
             .filter(|i| {
-                i.slot == "weapon2h"
+                i.slot == Slot::Weapon2h
                     && valid_item(i)
                     && (!require_melee || i.hand_weapon().can_zeal)
             })
@@ -516,18 +523,18 @@ fn build_hands(
 
     if weapon_fixed {
         if !must_keep_2h && weapons_1h.is_empty() && !shields.is_empty() {
-            weapons_1h.push(ItemSpec::empty("weapon"));
+            weapons_1h.push(ItemSpec::empty(Slot::Weapon));
         }
     } else if !shields.is_empty() && empty_dominators(&weapons_1h, c) == 0 {
-        weapons_1h.push(ItemSpec::empty("weapon"));
+        weapons_1h.push(ItemSpec::empty(Slot::Weapon));
     }
 
     if shield_fixed {
         if !require_shield && shields.is_empty() && !weapons_1h.is_empty() {
-            shields.push(ItemSpec::empty("shield"));
+            shields.push(ItemSpec::empty(Slot::Shield));
         }
     } else if !require_shield && !weapons_1h.is_empty() && empty_dominators(&shields, c) == 0 {
-        shields.push(ItemSpec::empty("shield"));
+        shields.push(ItemSpec::empty(Slot::Shield));
     }
 
     weapons_1h.sort_by_key(|it| {
@@ -561,7 +568,7 @@ fn build_hands(
         ))
     });
 
-    let empty_hand = ItemSpec::empty("weapon").hand_weapon();
+    let empty_hand = ItemSpec::empty(Slot::Weapon).hand_weapon();
     let empty_anim = offense.weapon_anim_key(mode, c.min_dps, empty_hand);
     let fold_wep_phys = matches!(offense, OffenseProfile::Melee | OffenseProfile::Zeal)
         && (matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) || c.min_dps > 0);
@@ -616,7 +623,7 @@ fn build_hands(
     let mut hands = Vec::with_capacity(weapons_1h.len() * shields.len() + weapons_2h.len() + 1);
     for w in &weapons_1h {
         for s in &shields {
-            hands.push(ItemPair::from_pair(w, s, "hands"));
+            hands.push(ItemPair::from_pair(w, s));
         }
     }
     for w2h in weapons_2h {
@@ -629,9 +636,8 @@ fn build_hands(
         if weapon_fixed && shield_fixed {
             if hands.is_empty() {
                 hands.push(ItemPair::from_pair(
-                    &ItemSpec::empty("weapon"),
-                    &ItemSpec::empty("shield"),
-                    "hands",
+                    &ItemSpec::empty(Slot::Weapon),
+                    &ItemSpec::empty(Slot::Shield),
                 ));
             }
         } else {
@@ -649,9 +655,8 @@ fn build_hands(
             });
             if !has_empty_dom {
                 hands.push(ItemPair::from_pair(
-                    &ItemSpec::empty("weapon"),
-                    &ItemSpec::empty("shield"),
-                    "hands",
+                    &ItemSpec::empty(Slot::Weapon),
+                    &ItemSpec::empty(Slot::Shield),
                 ));
             }
         }
@@ -693,15 +698,13 @@ pub(crate) fn normalize_set_items(
     no_ctc_teleport: bool,
     require_shield: bool,
     require_melee: bool,
-    is_slot_fixed: impl Fn(&str) -> bool,
+    is_slot_fixed: impl Fn(Slot) -> bool,
 ) -> Vec<ItemSpec> {
     let excluded = |it: &ItemSpec| {
         (!allow_mf && it.mf != 0)
             || (no_ctc_teleport && it.ctc_teleport)
-            || (require_shield && it.slot == "weapon2h")
-            || (require_melee
-                && matches!(it.slot.as_str(), "weapon" | "weapon2h")
-                && !it.hand_weapon().can_zeal)
+            || (require_shield && it.slot == Slot::Weapon2h)
+            || (require_melee && it.slot.is_weapon() && !it.hand_weapon().can_zeal)
     };
     let mut group_seen: HashMap<i32, HashSet<i32>> = HashMap::new();
     for (idx, it) in items.iter().enumerate() {
@@ -758,7 +761,7 @@ pub(crate) fn normalize_set_items(
                 });
             }
         }
-        if !is_slot_fixed(&cloned.slot)
+        if !is_slot_fixed(cloned.slot)
             && was_set
             && cloned.set_group == 0
             && cloned.stats() == Stats::default()
@@ -1196,7 +1199,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let mode = self.c.mode;
         let hand = &self.hands[self.chosen_hand];
         let hw = hand.first.hand_weapon();
-        let has_shield = hand.second.slot == "shield" && hand.second.name != "(empty)";
+        let has_shield = hand.second.slot == Slot::Shield && hand.second.name != "(empty)";
         let hand_ctx = Some((hw, hand.second.block_pct, has_shield));
         for rp_idx in 0..self.ring_pairs.len() {
             if self.check_interrupted() {
@@ -1471,7 +1474,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             .add(self.global_sets.ub_for_mask(possible_g));
         let hand_opt = (idx > 0).then(|| {
             let h = &self.hands[self.chosen_hand];
-            let has_shield = h.second.slot == "shield" && h.second.name != "(empty)";
+            let has_shield = h.second.slot == Slot::Shield && h.second.name != "(empty)";
             (h.first.hand_weapon(), h.second.block_pct, has_shield)
         });
         let ub_max_reqs = merge_reqs(cur.max_reqs, self.suf_max_reqs[idx]);
@@ -1541,7 +1544,7 @@ fn build_score_of_result(res: &BuildResult, c: &BuildConstraints) -> BuildScore 
     let hw = equipped_hand_weapon(&item_refs);
     let has_shield = item_refs
         .iter()
-        .any(|it| it.slot == "shield" && it.name != "(empty)");
+        .any(|it| it.slot == Slot::Shield && it.name != "(empty)");
     let sum =
         eval_build_summary_with_reqs(gear, all_sk_non_wep, hw, has_shield, &charm_refs, reqs, c);
     let mut score = score_eval_summary(&sum, c);
@@ -1597,7 +1600,8 @@ fn run_search_pass<'b, 's>(
                     let max_reqs = merge_reqs(h.max_reqs, pool.suf_max_reqs[1]);
                     ub_h.str_bonus = ub_h.str_bonus.max(max_reqs.0).min(ub_h.str_bonus + budget);
                     let max_block_dex = if c.min_block > 0 {
-                        let has_shield = h.second.slot == "shield" && h.second.name != "(empty)";
+                        let has_shield =
+                            h.second.slot == Slot::Shield && h.second.name != "(empty)";
                         if has_shield {
                             let (_, _, hs_block_min) = compute_holy_shield(
                                 c.character.char_class,
@@ -1757,16 +1761,16 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
 
     let mut rngs: Vec<ItemSpec> = norm_items
         .iter()
-        .filter(|i| i.slot == "ring" && valid_item(i))
+        .filter(|i| i.slot == Slot::Ring && valid_item(i))
         .cloned()
         .collect();
-    let empty_rings_needed = if c.is_slot_fixed("ring") {
+    let empty_rings_needed = if c.is_slot_fixed(Slot::Ring) {
         2usize.saturating_sub(rngs.len())
     } else {
         2usize.saturating_sub(empty_dominators(&rngs, c))
     };
     for _ in 0..empty_rings_needed {
-        rngs.push(ItemSpec::empty("ring"));
+        rngs.push(ItemSpec::empty(Slot::Ring));
     }
     rngs.sort_by_key(|it| {
         let max_s = it.max_total_stats();
@@ -1783,7 +1787,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let mut all_pairs: Vec<ItemPair> = Vec::with_capacity(rngs.len() * rngs.len() / 2);
     for i in 0..rngs.len() {
         for j in (i + 1)..rngs.len() {
-            all_pairs.push(ItemPair::from_pair(&rngs[i], &rngs[j], "rings"));
+            all_pairs.push(ItemPair::from_pair(&rngs[i], &rngs[j]));
         }
     }
     all_pairs.sort_by_key(|rp| {

@@ -153,19 +153,19 @@ fn format_gear_diff_note(cand: &SocketUpgradeResult) -> Option<String> {
         .result
         .items
         .iter()
-        .any(|it| it.slot == cand.variant.slot)
+        .any(|it| it.slot.as_str() == cand.variant.slot)
     {
         return None;
     }
 
     let mut swaps: Vec<String> = Vec::new();
     for it in &cand.result.items {
-        if it.slot == "ring" {
+        if it.slot == engine::Slot::Ring {
             continue;
         }
         let is_target = it.name == cand.variant.spec.name && it.loc == cand.variant.spec.loc;
         if is_target {
-            if it.slot == "weapon2h" && !b_map.contains_key("weapon2h") {
+            if it.slot == engine::Slot::Weapon2h && !b_map.contains_key("weapon2h") {
                 let replaced: Vec<&str> = ["weapon", "shield"]
                     .into_iter()
                     .filter_map(|s| b_map.get(s).copied())

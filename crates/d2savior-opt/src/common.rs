@@ -13,7 +13,7 @@ use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
 pub use engine::TargetType;
 use engine::{
-    BuildConstraints, CharacterStats, OffenseProfile, SearchMode, SkillModel, TargetProfile,
+    BuildConstraints, CharacterStats, OffenseProfile, SearchMode, SkillModel, Slot, TargetProfile,
 };
 use thiserror::Error;
 
@@ -116,12 +116,16 @@ pub fn parse_keep_gear(spec: &KeepGearSpec) -> Result<BTreeSet<&'static str>, Co
 }
 
 /// Resolve `(fixed_all, fixed_slots)` for [`CharacterBaseline`] / [`BuildConstraints`].
-pub fn resolve_fixed_gear(spec: &KeepGearSpec) -> Result<(bool, Vec<String>), CommonError> {
+pub fn resolve_fixed_gear(spec: &KeepGearSpec) -> Result<(bool, Vec<Slot>), CommonError> {
     let kept = parse_keep_gear(spec)?;
     if kept.len() == ALL_GEAR_SLOTS.len() {
         return Ok((true, Vec::new()));
     }
-    Ok((false, kept.into_iter().map(str::to_owned).collect()))
+    let slots = kept
+        .into_iter()
+        .filter_map(|s| Slot::parse(s).ok())
+        .collect();
+    Ok((false, slots))
 }
 
 /// Return `(left_skill, right_skill)` for the character's currently active weapon set.
@@ -606,7 +610,7 @@ pub struct CharacterBaseline {
     pub skills: SkillModel,
     pub max_charm_slots: i32,
     pub fixed_gear: bool,
-    pub fixed_slots: Vec<String>,
+    pub fixed_slots: Vec<Slot>,
 }
 
 impl CharacterBaseline {
@@ -670,11 +674,11 @@ mod tests {
             (
                 false,
                 vec![
-                    "armor".to_owned(),
-                    "helm".to_owned(),
-                    "shield".to_owned(),
-                    "weapon".to_owned(),
-                    "weapon2h".to_owned(),
+                    Slot::Armor,
+                    Slot::Helm,
+                    Slot::Shield,
+                    Slot::Weapon,
+                    Slot::Weapon2h,
                 ]
             )
         );

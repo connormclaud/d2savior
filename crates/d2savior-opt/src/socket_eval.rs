@@ -106,7 +106,7 @@ fn evaluate_candidate_groups(
         filtered_base_by_slot.entry(cand.slot).or_insert_with(|| {
             base_items
                 .iter()
-                .filter(|it| !slot_excluded_for_cand(cand.slot, &it.slot))
+                .filter(|it| !slot_excluded_for_cand(cand.slot, it.slot.as_str()))
                 .cloned()
                 .collect()
         });

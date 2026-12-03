@@ -299,7 +299,7 @@ pub(crate) type SetBonusSig = Vec<(i32, Stats)>;
 
 pub(crate) fn equipped_hand_weapon(items: &[&ItemSpec]) -> HandWeapon {
     for &it in items {
-        if matches!(it.slot.as_str(), "weapon" | "weapon2h") && it.name != "(empty)" {
+        if it.slot.is_weapon() && it.name != "(empty)" {
             return it.hand_weapon();
         }
     }

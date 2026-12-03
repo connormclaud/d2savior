@@ -1,7 +1,8 @@
 use super::*;
+use crate::dps::WeaponClass;
 use crate::eval::eval_build_summary;
 use crate::stats::{compute_effective_gear_stats, equipped_hand_weapon};
-use crate::types::{BuildConstraints, CharClass, CharacterStats, ItemSpec, TargetProfile};
+use crate::types::{BuildConstraints, CharClass, CharacterStats, ItemSpec, Slot, TargetProfile};
 
 #[test]
 fn ub_prefix_ordering_matches_exact_prefix_comparison() {
@@ -34,7 +35,7 @@ fn ub_prefix_ordering_matches_exact_prefix_comparison() {
 #[test]
 fn score_upper_bound_dominates_score_for_all_modes() {
     let weapon = ItemSpec {
-        slot: "weapon".to_string(),
+        slot: Slot::Weapon,
         name: "Test Sword".to_string(),
         loc: "Equipped".to_string(),
         all_skills: 2,
@@ -51,8 +52,8 @@ fn score_upper_bound_dominates_score_for_all_modes() {
         max_lr: 10,
         mf: 50,
         cbf: 1,
-        wclass: "1hs".to_string(),
-        ..ItemSpec::empty("weapon")
+        wclass: Some(WeaponClass::OneHandSwing),
+        ..ItemSpec::empty(Slot::Weapon)
     };
     let items = [weapon];
     let gear: Vec<&ItemSpec> = items.iter().collect();

@@ -1,4 +1,5 @@
 use super::*;
+use crate::dps::WeaponClass;
 use crate::stats::equipped_hand_weapon;
 use crate::types::{
     CasterSkillModel, CharClass, CharacterStats, MeleeSkillModel, SkillModel, TargetProfile,
@@ -732,7 +733,7 @@ fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
     dup_stash.req_str = 45;
     let mut parity_items: Vec<ItemSpec> = dom_items
         .into_iter()
-        .filter(|it| it.slot != "belt")
+        .filter(|it| it.slot != Slot::Belt)
         .collect();
     parity_items.push(dup_eq);
     parity_items.push(dup_stash);
@@ -802,7 +803,7 @@ fn test_ring_pruning_keeps_single_dominated_partner_and_drops_double_dominated()
     }
 
     // With limit=1 (threshold 2), Ring C and Ring D (>=2 dominators) are dropped while Ring B (1 dominator) stays.
-    let rings_only: Vec<ItemSpec> = items.into_iter().filter(|i| i.slot == "ring").collect();
+    let rings_only: Vec<ItemSpec> = items.into_iter().filter(|i| i.slot == Slot::Ring).collect();
     let c_ring_1 = BuildConstraints {
         min_fcr: 105,
         min_pr: 0,
@@ -878,7 +879,7 @@ fn validate_and_score_result(
     let hand = equipped_hand_weapon(&item_refs);
     let has_shield = item_refs
         .iter()
-        .any(|it| it.slot == "shield" && it.name != "(empty)");
+        .any(|it| it.slot == Slot::Shield && it.name != "(empty)");
     let sum = eval_build_summary(gear, all_sk_non_wep, hand, has_shield, &charm_refs, &rc);
     assert!(c.allow_mf || sum.mf == 0);
     assert!(sum.fcr >= c.min_fcr);
@@ -921,20 +922,20 @@ fn brute_force_top_scores(
     let items = norm.as_slice();
     let valid_item =
         |i: &ItemSpec| (c.allow_mf || i.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
-    let empty_shield = ItemSpec::empty("shield");
-    let empty_weapon = ItemSpec::empty("weapon");
-    let empty_ring = ItemSpec::empty("ring");
+    let empty_shield = ItemSpec::empty(Slot::Shield);
+    let empty_weapon = ItemSpec::empty(Slot::Weapon);
+    let empty_ring = ItemSpec::empty(Slot::Ring);
 
     let mut w1h: Vec<ItemSpec> = items
         .iter()
         .filter(|i| {
-            i.slot == "weapon" && valid_item(i) && (!require_melee || i.hand_weapon().can_zeal)
+            i.slot == Slot::Weapon && valid_item(i) && (!require_melee || i.hand_weapon().can_zeal)
         })
         .cloned()
         .collect();
     let mut shs: Vec<ItemSpec> = items
         .iter()
-        .filter(|i| i.slot == "shield" && valid_item(i))
+        .filter(|i| i.slot == Slot::Shield && valid_item(i))
         .cloned()
         .collect();
     let w2h: Vec<ItemSpec> = if require_shield {
@@ -943,7 +944,7 @@ fn brute_force_top_scores(
         items
             .iter()
             .filter(|i| {
-                i.slot == "weapon2h"
+                i.slot == Slot::Weapon2h
                     && valid_item(i)
                     && (!require_melee || i.hand_weapon().can_zeal)
             })
@@ -983,7 +984,7 @@ fn brute_force_top_scores(
         hand_pairs.push((empty_weapon, empty_shield));
     }
 
-    let empty_singles: Vec<ItemSpec> = SINGLE_SLOTS.iter().map(|s| ItemSpec::empty(s)).collect();
+    let empty_singles: Vec<ItemSpec> = SINGLE_SLOTS.iter().map(|&s| ItemSpec::empty(s)).collect();
     let groups: Vec<Vec<ItemSpec>> = SINGLE_SLOTS
         .iter()
         .enumerate()
@@ -1001,7 +1002,7 @@ fn brute_force_top_scores(
         .collect();
     let mut rings: Vec<ItemSpec> = items
         .iter()
-        .filter(|i| i.slot == "ring" && valid_item(i))
+        .filter(|i| i.slot == Slot::Ring && valid_item(i))
         .cloned()
         .collect();
     let ring_dom = empty_dominators(&rings, &rc);
@@ -1092,7 +1093,7 @@ fn brute_force_top_scores(
                             continue;
                         }
                         let hand = h1.hand_weapon();
-                        let has_shield = h2.slot == "shield" && h2.name != "(empty)";
+                        let has_shield = h2.slot == Slot::Shield && h2.name != "(empty)";
                         let sum = eval_build_summary_with_reqs(
                             gear,
                             all_sk_non_wep,
@@ -1340,12 +1341,12 @@ fn test_empty_slot_fallback_allows_missing_shield_belt_and_rings() {
     assert_eq!(res.len(), 1);
     assert_eq!(res[0].items.len(), 10);
     assert_eq!(res[0].items[1].name, "(empty)");
-    assert_eq!(res[0].items[1].slot, "shield");
+    assert_eq!(res[0].items[1].slot, Slot::Shield);
     assert_eq!(res[0].items[5].name, "(empty)");
-    assert_eq!(res[0].items[5].slot, "belt");
+    assert_eq!(res[0].items[5].slot, Slot::Belt);
     assert_eq!(res[0].items[8].name, "SoJ");
     assert_eq!(res[0].items[9].name, "(empty)");
-    assert_eq!(res[0].items[9].slot, "ring");
+    assert_eq!(res[0].items[9].slot, Slot::Ring);
 
     // Also works when an existing shield is too heavy (req_str > base_str) and no charms cover it.
     let mut monarch = mk_item("Monarch", "shield", 35, 55, 2, 35, 0);
@@ -1396,9 +1397,9 @@ fn test_two_handed_weapon_competes_and_excludes_bo_all_skills() {
     let res = optimize_builds_core(&items, &[], &c).unwrap();
     assert_eq!(res.len(), 2);
     assert_eq!(res[0].items[0].name, "Mang Song's Lesson");
-    assert_eq!(res[0].items[0].slot, "weapon2h");
+    assert_eq!(res[0].items[0].slot, Slot::Weapon2h);
     assert_eq!(res[0].items[1].name, "(empty)");
-    assert_eq!(res[0].items[1].slot, "shield");
+    assert_eq!(res[0].items[1].slot, Slot::Shield);
     assert_eq!(res[0].skills, 10);
     // Mang Song's +5 all_skills must NOT count toward Battle Orders (only helm 2 + armor 1 + amulet 2 = 5 -> BO lvl 4 + 5 = 9).
     assert_eq!(res[0].bo_lvl, 9);
@@ -1801,24 +1802,24 @@ fn test_leveling_res_and_smite_modes_and_require_shield() {
     assert!(
         res_smite
             .iter()
-            .all(|r| r.items[0].slot != "weapon2h" && r.items[1].name != "(empty)")
+            .all(|r| r.items[0].slot != Slot::Weapon2h && r.items[1].name != "(empty)")
     );
 }
 
 #[test]
 fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
     let mut big_wep = mk_item("HighDmgSword", "weapon", 0, 0, 0, 0, 0);
-    big_wep.wclass = "1hs".to_string();
+    big_wep.wclass = Some(WeaponClass::OneHandSwing);
     big_wep.wep_phys_2x = 400; // ignored by Smite
 
     let mut black = mk_item("Black", "weapon", 0, 0, 0, 0, 0);
-    black.wclass = "1hs".to_string();
+    black.wclass = Some(WeaponClass::OneHandSwing);
     black.wsm = 0;
     black.ias = 15;
     black.cb = 40;
 
     let mut grief = mk_item("Grief", "weapon", 0, 0, 0, 0, 0);
-    grief.wclass = "1hs".to_string();
+    grief.wclass = Some(WeaponClass::OneHandSwing);
     grief.wsm = -30;
     grief.ias = 35;
     grief.flat_phys_2x = 760; // +380 Grief Damage
@@ -1835,7 +1836,7 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
 
     let goblin_toe = ItemSpec {
         name: "Goblin Toe".to_string(),
-        slot: "boots".to_string(),
+        slot: Slot::Boots,
         cb: 25,
         ..Default::default()
     };
@@ -1930,7 +1931,7 @@ fn test_leveling_and_dps_tables_optimize_against_passive_max_res_cap_ignoring_it
     shroud.cbf = 1;
 
     let mut sword = mk_item("Test Sword", "weapon", 0, 0, 0, 0, 0);
-    sword.wclass = "1hs".to_string();
+    sword.wclass = Some(WeaponClass::OneHandSwing);
     sword.wep_phys_2x = 80;
 
     let mut shield = mk_item("Rondache", "shield", 0, 0, 0, 35, 0);
@@ -2037,7 +2038,7 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
             10,
             0,
         );
-        w1.wclass = "1hs".to_string();
+        w1.wclass = Some(WeaponClass::OneHandSwing);
         w1.wep_phys_2x = 60;
         w1.can_zeal = true;
         w1.ias = rng.pick(&[0, 20]);
@@ -2243,12 +2244,16 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
                         "belt" => 102,
                         _ => 103,
                     };
-                    let mut b2 = ItemSpec::empty("2pc");
-                    b2.ias = rng.pick(&[0, 20, 30]);
-                    b2.fr = rng.pick(&[0, 15]);
-                    b2.life = rng.pick(&[0, 25]);
-                    let mut b3 = ItemSpec::empty("3pc");
-                    b3.all_skills = rng.pick(&[0, 1]);
+                    let b2 = ItemSpec {
+                        ias: rng.pick(&[0, 20, 30]),
+                        fr: rng.pick(&[0, 15]),
+                        life: rng.pick(&[0, 25]),
+                        ..Default::default()
+                    };
+                    let b3 = ItemSpec {
+                        all_skills: rng.pick(&[0, 1]),
+                        ..Default::default()
+                    };
                     it.set_bonuses = vec![(2, b2), (3, b3)];
                 }
                 items.push(it);
@@ -2268,8 +2273,10 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
         if rng.gen_range(0, 2) == 0 {
             r1.set_group = 1;
             r1.set_item_id = 104;
-            let mut b2 = ItemSpec::empty("2pc");
-            b2.life = 20;
+            let b2 = ItemSpec {
+                life: 20,
+                ..Default::default()
+            };
             r1.set_bonuses = vec![(2, b2)];
         }
         items.push(r1);
@@ -2392,10 +2399,14 @@ fn test_fixed_gear_keeps_zero_stat_equipped_items() {
 
 #[test]
 fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
-    let mut b2_ias = ItemSpec::empty("2pc");
-    b2_ias.ias = 30;
-    let mut b3_mf = ItemSpec::empty("3pc");
-    b3_mf.mf = 50;
+    let b2_ias = ItemSpec {
+        ias: 30,
+        ..Default::default()
+    };
+    let b3_mf = ItemSpec {
+        mf: 50,
+        ..Default::default()
+    };
 
     let mut sigon_gloves = mk_item("Sigon's Gage", "gloves", 0, 0, 0, 0, 0);
     sigon_gloves.str_bonus = 10;
@@ -2423,10 +2434,14 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     halo_1.life = 20;
     halo_1.set_group = 20;
     halo_1.set_item_id = 52;
-    let mut angel_b2 = ItemSpec::empty("2pc");
-    angel_b2.life = 75;
-    let mut halo_b2 = ItemSpec::empty("2pc");
-    halo_b2.mana = 50;
+    let angel_b2 = ItemSpec {
+        life: 75,
+        ..Default::default()
+    };
+    let halo_b2 = ItemSpec {
+        mana: 50,
+        ..Default::default()
+    };
     let mut halo_2 = mk_item("Angelic Halo B", "ring", 0, 0, 0, 0, 0);
     halo_2.life = 20;
     halo_2.set_group = 20;
@@ -2501,8 +2516,10 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     anon_b.set_group = 99;
     let mut anon_shield = mk_item("Anon Set Shield", "shield", 0, 0, 0, 0, 0);
     anon_shield.set_group = 99;
-    let mut anon_bonus = ItemSpec::empty("2pc");
-    anon_bonus.ias = 20;
+    let anon_bonus = ItemSpec {
+        ias: 20,
+        ..Default::default()
+    };
     anon_a.set_bonuses = vec![(2, anon_bonus.clone())];
     anon_b.set_bonuses = vec![(2, anon_bonus)];
     let norm = normalize_set_items(
@@ -2734,55 +2751,55 @@ fn test_locality_tiebreaker_order_equipped_inv_stash_shared_mule() {
 fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     let kinemil = ItemSpec {
         name: "Kinemil's Awl".to_string(),
-        slot: "weapon2h".to_string(),
+        slot: Slot::Weapon2h,
         aura_skill_bonus: 6,
         flat_elem_2x: 44, // 6-38 fire
         wep_phys_2x: 68,  // ~34 avg
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: 0,
-        wclass: "2hs".to_string(),
+        wclass: Some(WeaponClass::TwoHandSwing),
         can_zeal: true,
         ..Default::default()
     };
     let fast_1h = ItemSpec {
         name: "Fast Flail".to_string(),
-        slot: "weapon".to_string(),
+        slot: Slot::Weapon,
         ias: 20,
         wep_phys_2x: 25,
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: -10,
-        wclass: "1hs".to_string(),
+        wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: true,
         ..Default::default()
     };
     let thrust_1h = ItemSpec {
         name: "Thrust Spear".to_string(),
-        slot: "weapon".to_string(),
+        slot: Slot::Weapon,
         ias: 20,
         wep_phys_2x: 25,
         wep_str_pct: 100,
         wep_dex_pct: 0,
         wsm: -10,
-        wclass: "1ht".to_string(),
+        wclass: Some(WeaponClass::OneHandThrust),
         can_zeal: true,
         ..Default::default()
     };
     let bow = ItemSpec {
         name: "Raven Claw".to_string(),
-        slot: "weapon2h".to_string(),
+        slot: Slot::Weapon2h,
         wep_phys_2x: 22,
         wep_str_pct: 0,
         wep_dex_pct: 100,
         wsm: 0,
-        wclass: "bow".to_string(),
+        wclass: Some(WeaponClass::Bow),
         can_zeal: false,
         ..Default::default()
     };
     let shield = ItemSpec {
         name: "Res Shield".to_string(),
-        slot: "shield".to_string(),
+        slot: Slot::Shield,
         fr: 40,
         lr: 40,
         cr: 40,
@@ -2791,13 +2808,13 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     };
     let gloves_ias = ItemSpec {
         name: "IAS Gloves".to_string(),
-        slot: "gloves".to_string(),
+        slot: Slot::Gloves,
         ias: 20,
         ..Default::default()
     };
     let helm_sk = ItemSpec {
         name: "Skill Helm".to_string(),
-        slot: "helm".to_string(),
+        slot: Slot::Helm,
         all_skills: 1,
         ..Default::default()
     };
@@ -2909,8 +2926,8 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
     // 3. Verify Zeal cycle IAS BP and rollback/last frames (1hs wsm=0 @ 40% IAS -> BP 32%, 6/11f).
     let sword = ItemSpec {
         name: "Broad Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wsm: 0,
         can_zeal: true,
         ..Default::default()
@@ -2925,9 +2942,9 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
 fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
     let spirit = ItemSpec {
         name: "Spirit".into(),
-        slot: "weapon".into(),
+        slot: Slot::Weapon,
         all_skills: 2,
-        wclass: "1hs".into(),
+        wclass: Some(WeaponClass::OneHandSwing),
         wsm: 0,
         wep_phys_2x: 34,
         wep_str_pct: 100,
@@ -2936,14 +2953,14 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
     };
     let shield = ItemSpec {
         name: "Sigon's Guard".into(),
-        slot: "shield".into(),
+        slot: Slot::Shield,
         all_skills: 1,
         ..Default::default()
     };
     let raven_claw = ItemSpec {
         name: "Raven Claw".into(),
-        slot: "weapon2h".into(),
-        wclass: "bow".into(),
+        slot: Slot::Weapon2h,
+        wclass: Some(WeaponClass::Bow),
         wsm: 0,
         wep_phys_2x: 20,
         wep_dex_pct: 100,
@@ -3261,10 +3278,14 @@ fn test_hard_constraint_floors_and_brute_force_parity() {
 #[test]
 fn test_global_set_bonuses_applied_once_and_respect_constraints() {
     // Sigon's Complete Steel global bonuses: 2pc = +10% LL, 3pc = +100 Def (applied ONCE per set, not per piece).
-    let mut g2_ll = ItemSpec::empty("bonus");
-    g2_ll.life_leech = 10;
-    let mut g3_def = ItemSpec::empty("bonus");
-    g3_def.defense = 100;
+    let g2_ll = ItemSpec {
+        life_leech: 10,
+        ..Default::default()
+    };
+    let g3_def = ItemSpec {
+        defense: 100,
+        ..Default::default()
+    };
     let global_bonuses = vec![(2, g2_ll), (3, g3_def)];
 
     // Sigon's Guard (shield): no item-level set_bonuses, only global_set_bonuses.
@@ -3277,8 +3298,10 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
     let mut sigon_gage = mk_item("Sigon's Gage", "gloves", 0, 0, 0, 0, 0);
     sigon_gage.set_group = 1;
     sigon_gage.set_item_id = 36;
-    let mut gage_2pc = ItemSpec::empty("2pc");
-    gage_2pc.ias = 30;
+    let gage_2pc = ItemSpec {
+        ias: 30,
+        ..Default::default()
+    };
     sigon_gage.set_bonuses = vec![(2, gage_2pc)];
     sigon_gage.global_set_bonuses = global_bonuses.clone();
 
@@ -3381,11 +3404,7 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
     let c_wep = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Zeal,
-        fixed_slots: vec![
-            "weapon".to_string(),
-            "weapon2h".to_string(),
-            "shield".to_string(),
-        ],
+        fixed_slots: vec![Slot::Weapon, Slot::Weapon2h, Slot::Shield],
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3426,7 +3445,7 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
     let c_jew = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Caster,
-        fixed_slots: vec!["amulet".to_string(), "ring".to_string()],
+        fixed_slots: vec![Slot::Amulet, Slot::Ring],
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3456,29 +3475,29 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let plain_shield = mk_item("Plain Shield", "shield", 0, 0, 0, 0, 0);
     let big_2h = ItemSpec {
         name: "Big 2H Sword".to_string(),
-        slot: "weapon2h".to_string(),
+        slot: Slot::Weapon2h,
         all_skills: 5,
         wep_phys_2x: 200,
         wep_str_pct: 100,
-        wclass: "2hs".to_string(),
+        wclass: Some(WeaponClass::TwoHandSwing),
         can_zeal: true,
         ..Default::default()
     };
     let caster_wand = ItemSpec {
         name: "Caster Wand".to_string(),
-        slot: "weapon".to_string(),
+        slot: Slot::Weapon,
         all_skills: 3,
         wep_phys_2x: 10,
-        wclass: "1hs".to_string(),
+        wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: false,
         ..Default::default()
     };
     let melee_flail = ItemSpec {
         name: "Melee Flail".to_string(),
-        slot: "weapon".to_string(),
+        slot: Slot::Weapon,
         wep_phys_2x: 25,
         wep_str_pct: 100,
-        wclass: "1hs".to_string(),
+        wclass: Some(WeaponClass::OneHandSwing),
         can_zeal: true,
         ..Default::default()
     };
@@ -3487,7 +3506,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let c_zeal = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Zeal,
-        fixed_slots: vec!["shield".to_string()],
+        fixed_slots: vec![Slot::Shield],
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3538,7 +3557,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
 fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     let base_item = ItemSpec {
         name: "Base Helm".to_string(),
-        slot: "helm".to_string(),
+        slot: Slot::Helm,
         all_skills: 2,
         fcr: 20,
         fr: 20,
@@ -3683,7 +3702,7 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     // 4. Empty dominator check ignores dead/pruned stats like `mdr` and `defense`.
     let mdr_only = ItemSpec {
         name: "MDR Only".to_string(),
-        slot: "helm".to_string(),
+        slot: Slot::Helm,
         mdr: 15,
         defense: 500,
         block_pct: 20,
@@ -3748,8 +3767,16 @@ fn test_item_sort_key_uses_for_mode_so_higher_locality_duplicate_wins() {
     };
     let res = optimize_builds_core(&[belt_mule, belt_eq, ring_mule, ring_eq], &[], &c).unwrap();
     assert_eq!(res.len(), 1);
-    let belt = res[0].items.iter().find(|it| it.slot == "belt").unwrap();
-    let ring = res[0].items.iter().find(|it| it.slot == "ring").unwrap();
+    let belt = res[0]
+        .items
+        .iter()
+        .find(|it| it.slot == Slot::Belt)
+        .unwrap();
+    let ring = res[0]
+        .items
+        .iter()
+        .find(|it| it.slot == Slot::Ring)
+        .unwrap();
     assert_eq!(belt.loc, "Equipped");
     assert_eq!(ring.loc, "Equipped");
 }
@@ -3792,7 +3819,7 @@ fn test_smite_pdr_cap_at_50_ties_and_breaks_on_frw() {
         res[0]
             .items
             .iter()
-            .find(|it| it.slot == "belt")
+            .find(|it| it.slot == Slot::Belt)
             .unwrap()
             .name,
         "Verdungo + FRW"
@@ -3836,7 +3863,7 @@ fn test_pct_life_breaks_life_bo_tie_and_is_not_pareto_pruned() {
         res[0]
             .items
             .iter()
-            .find(|it| it.slot == "helm")
+            .find(|it| it.slot == Slot::Helm)
             .unwrap()
             .name,
         "Jah Helm"
@@ -3849,8 +3876,8 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     // plus Angelic Wings + Halo (2pc +360 AR set bonus) vs plain jewelry, and +AR Small Charm.
     let plain_wep = ItemSpec {
         name: "Plain Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 80,
         can_zeal: true,
         ..Default::default()
@@ -3874,8 +3901,10 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     let mut angel_halo = mk_item("Angelic Halo", "ring", 0, 0, 0, 0, 0);
     angel_halo.set_group = 10;
     angel_halo.set_item_id = 53;
-    let mut halo_2pc = ItemSpec::empty("2pc");
-    halo_2pc.ar = 360;
+    let halo_2pc = ItemSpec {
+        ar: 360,
+        ..Default::default()
+    };
     angel_halo.set_bonuses = vec![(2, halo_2pc)];
 
     let charms = vec![
@@ -4006,8 +4035,8 @@ fn test_ar_charms_brute_force_parity_all_cases() {
 
     let sword = ItemSpec {
         name: "Test Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 80,
         can_zeal: true,
         ..Default::default()
@@ -4241,8 +4270,8 @@ fn test_ar_charms_brute_force_parity_all_cases() {
 fn test_damage_charms_and_combat_stats_brute_force_parity() {
     let mut sword = ItemSpec {
         name: "Plain Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 40,
         can_zeal: true,
         ar: 200,
@@ -4395,7 +4424,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
     let weaker_helm = mk_item("Peasant Crown", "helm", 0, 0, 0, 30, 0);
     let mut weaker_pool: Vec<ItemSpec> = base_items
         .iter()
-        .filter(|it| it.slot != "helm")
+        .filter(|it| it.slot != Slot::Helm)
         .cloned()
         .collect();
     weaker_pool.push(weaker_helm);
@@ -4406,7 +4435,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
     let better_helm = mk_item("Shako", "helm", 0, 0, 2, 30, 0);
     let mut better_pool: Vec<ItemSpec> = base_items
         .iter()
-        .filter(|it| it.slot != "helm")
+        .filter(|it| it.slot != Slot::Helm)
         .cloned()
         .collect();
     better_pool.push(better_helm);
@@ -4419,7 +4448,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
     tie_helm.fr = 60;
     let mut tie_pool: Vec<ItemSpec> = base_items
         .iter()
-        .filter(|it| it.slot != "helm")
+        .filter(|it| it.slot != Slot::Helm)
         .cloned()
         .collect();
     tie_pool.push(tie_helm);
@@ -4457,7 +4486,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
     um_helm.cr = 35;
     let mut um_pool: Vec<ItemSpec> = base_items
         .iter()
-        .filter(|it| it.slot != "helm")
+        .filter(|it| it.slot != Slot::Helm)
         .cloned()
         .collect();
     um_pool.push(um_helm);
@@ -4476,7 +4505,7 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
     strict_unlock_helm.cr = 100;
     let mut unlock_pool: Vec<ItemSpec> = base_items
         .iter()
-        .filter(|it| it.slot != "helm")
+        .filter(|it| it.slot != Slot::Helm)
         .cloned()
         .collect();
     unlock_pool.push(strict_unlock_helm);
@@ -4719,8 +4748,8 @@ fn test_score_of_result_core_parity_and_no_locality() {
 fn test_no_cbf_chill_penalty_affects_dps_ranking() {
     let sword = ItemSpec {
         name: "Plain Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
         itd: 1,
@@ -4728,21 +4757,21 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
     };
     let cbf_armor = ItemSpec {
         name: "CBF Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         cbf: 1,
         ..Default::default()
     };
     // +10% off-weapon ED without CBF is weaker than 0% ED with CBF (0.85 * 1.10 = 0.935 < 1.0).
     let ed10_armor = ItemSpec {
         name: "Small ED Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         off_ed: 10,
         ..Default::default()
     };
     // +30% off-weapon ED without CBF overcomes the 15% chill penalty (0.85 * 1.30 = 1.105 > 1.0).
     let ed30_armor = ItemSpec {
         name: "Big ED Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         off_ed: 30,
         ..Default::default()
     };
@@ -4794,8 +4823,8 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
 fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
     let sword = ItemSpec {
         name: "Plain Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
         itd: 1,
@@ -4803,7 +4832,7 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
     };
     let pr_armor = ItemSpec {
         name: "Poison Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         fr: 75,
         lr: 75,
         cr: 75,
@@ -4812,7 +4841,7 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
     };
     let ias_armor = ItemSpec {
         name: "IAS Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         fr: 75,
         lr: 75,
         cr: 75,
@@ -4905,8 +4934,8 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     // DPS charms when gear alone is below min_dps.
     let weak_sword = ItemSpec {
         name: "Weak Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 100,
         can_zeal: true,
         itd: 1,
@@ -4915,8 +4944,8 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     };
     let strong_sword = ItemSpec {
         name: "Strong Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 240,
         can_zeal: true,
         itd: 1,
@@ -4925,7 +4954,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     };
     let res_armor = ItemSpec {
         name: "Res Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         fr: 60,
         lr: 60,
         cr: 60,
@@ -5030,7 +5059,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     // 2) Caster in MF mode with min_dps: must use Cold Skiller charm to lift caster DPS over floor.
     let mf_wand = ItemSpec {
         name: "MF Wand".into(),
-        slot: "weapon".into(),
+        slot: Slot::Weapon,
         mf: 50,
         ..Default::default()
     };
@@ -5560,7 +5589,7 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
         .filter(|it| {
             it.name.ends_with('0')
                 || it.name.ends_with('1')
-                || (it.slot == "ring" && it.name.ends_with('2'))
+                || (it.slot == Slot::Ring && it.name.ends_with('2'))
         })
         .cloned()
         .collect();
@@ -5657,11 +5686,13 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     set_armor.cr = 200;
     set_armor.pr = 100;
 
-    let mut b2 = ItemSpec::empty("2pc");
-    b2.fr = 50;
-    b2.lr = 50;
-    b2.cr = 50;
-    b2.pr = 50;
+    let b2 = ItemSpec {
+        fr: 50,
+        lr: 50,
+        cr: 50,
+        pr: 50,
+        ..Default::default()
+    };
 
     let mut set_gloves = mk_item("Set Gloves", "gloves", 0, 0, 0, 0, 0);
     set_gloves.set_group = 1;
@@ -5758,7 +5789,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
     let items = vec![
         ItemSpec {
             name: "Wizspike".into(),
-            slot: "weapon".into(),
+            slot: Slot::Weapon,
             fcr: 50,
             fr: 75,
             lr: 75,
@@ -5768,7 +5799,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Hoto".into(),
-            slot: "weapon".into(),
+            slot: Slot::Weapon,
             all_skills: 3,
             fcr: 40,
             fr: 40,
@@ -5779,7 +5810,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Spirit Monarch".into(),
-            slot: "shield".into(),
+            slot: Slot::Shield,
             all_skills: 2,
             fcr: 35,
             fhr: 55,
@@ -5790,14 +5821,14 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Griffons".into(),
-            slot: "helm".into(),
+            slot: Slot::Helm,
             all_skills: 1,
             fcr: 25,
             ..Default::default()
         },
         ItemSpec {
             name: "Shako".into(),
-            slot: "helm".into(),
+            slot: Slot::Helm,
             all_skills: 2,
             life: 135,
             pdr_pct: 10,
@@ -5806,7 +5837,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Vipermagi".into(),
-            slot: "armor".into(),
+            slot: Slot::Armor,
             all_skills: 1,
             fcr: 30,
             fr: 35,
@@ -5817,7 +5848,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Enigma".into(),
-            slot: "armor".into(),
+            slot: Slot::Armor,
             all_skills: 2,
             frw: 45,
             pdr_pct: 8,
@@ -5825,13 +5856,13 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Magefist".into(),
-            slot: "gloves".into(),
+            slot: Slot::Gloves,
             fcr: 20,
             ..Default::default()
         },
         ItemSpec {
             name: "Arachnid Mesh".into(),
-            slot: "belt".into(),
+            slot: Slot::Belt,
             all_skills: 1,
             fcr: 20,
             belt_slots: 16,
@@ -5839,7 +5870,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Caster Ammy".into(),
-            slot: "amulet".into(),
+            slot: Slot::Amulet,
             all_skills: 2,
             fcr: 10,
             fr: 20,
@@ -5849,13 +5880,13 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Cats Eye".into(),
-            slot: "amulet".into(),
+            slot: Slot::Amulet,
             frw: 30,
             ..Default::default()
         },
         ItemSpec {
             name: "FCR Ring A".into(),
-            slot: "ring".into(),
+            slot: Slot::Ring,
             fcr: 10,
             fr: 20,
             lr: 20,
@@ -5864,7 +5895,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "FCR Ring B".into(),
-            slot: "ring".into(),
+            slot: Slot::Ring,
             fcr: 10,
             fr: 20,
             lr: 20,
@@ -5873,7 +5904,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "Aldurs Boots".into(),
-            slot: "boots".into(),
+            slot: Slot::Boots,
             frw: 40,
             fr: 50,
             life: 50,
@@ -5881,7 +5912,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         },
         ItemSpec {
             name: "War Travs".into(),
-            slot: "boots".into(),
+            slot: Slot::Boots,
             frw: 25,
             mf: 50,
             ..Default::default()

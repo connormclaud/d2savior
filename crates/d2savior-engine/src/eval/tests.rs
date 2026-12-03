@@ -1,4 +1,5 @@
 use super::*;
+use crate::dps::WeaponClass;
 use crate::types::{MeleeSkillModel, SearchMode, TargetProfile, TargetType, mk_test_item};
 
 fn eval_build_core(
@@ -320,8 +321,8 @@ fn test_ar_and_chance_to_hit_scaling() {
     // Base Paladin: dex=20 -> 85 base AR; sword weapon phys_2x=200 (100 avg), 1hs wsm=0 @ 0 IAS -> 15f = 25/15 hit/s.
     let sword = ItemSpec {
         name: "Test Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
         ..Default::default()
@@ -458,8 +459,8 @@ fn test_ar_and_chance_to_hit_scaling() {
     // while direct arrow physical damage scales with CTH.
     let bow = ItemSpec {
         name: "Test Bow".into(),
-        slot: "weapon2h".into(),
-        wclass: "bow".into(),
+        slot: Slot::Weapon2h,
+        wclass: Some(WeaponClass::Bow),
         wep_phys_2x: 40, // 20 avg direct arrow
         splash_fire: true,
         splash_fire_2x: 80, // 40 avg skill splash
@@ -499,7 +500,7 @@ fn test_ar_and_chance_to_hit_scaling() {
     // With CBF, chill penalty disappears while raw_dps and aura_pulse_dps remain unchanged.
     let cbf_ring = ItemSpec {
         name: "Raven Frost".into(),
-        slot: "ring".into(),
+        slot: Slot::Ring,
         cbf: 1,
         ..Default::default()
     };
@@ -513,8 +514,8 @@ fn test_ar_and_chance_to_hit_scaling() {
 fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
     let mut sword = ItemSpec {
         name: "Insight Broad Sword".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200, // 100 avg
         can_zeal: true,
         itd: 1,
@@ -596,8 +597,8 @@ fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
 fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     let mut wep = ItemSpec {
         name: "Test Maul".into(),
-        slot: "weapon2h".into(),
-        wclass: "2hs".into(),
+        slot: Slot::Weapon2h,
+        wclass: Some(WeaponClass::TwoHandSwing),
         wep_phys_2x: 0,
         can_zeal: true,
         itd: 1,
@@ -672,8 +673,8 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     // Decrepify multiplier tests:
     let mut lawbringer = ItemSpec {
         name: "Lawbringer".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wep_phys_2x: 200,
         can_zeal: true,
         itd: 1,
@@ -687,8 +688,8 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     // Exploding Arrow + flat_fire_2x * targets + ranged Pierce capped at 4 extra targets.
     let mut kuko = ItemSpec {
         name: "Kuko".into(),
-        slot: "weapon2h".into(),
-        wclass: "bow".into(),
+        slot: Slot::Weapon2h,
+        wclass: Some(WeaponClass::Bow),
         wep_phys_2x: 0,
         splash_fire: true,
         splash_fire_2x: 20, // 10 avg skill splash
@@ -900,7 +901,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     assert_eq!(res_no_snow.defense, 300);
 
     // gear_defense includes partial set bonuses for score_eval_summary / socket.py parity.
-    let mut set_bonus = ItemSpec::empty("armor");
+    let mut set_bonus = ItemSpec::empty(Slot::Armor);
     set_bonus.defense = 50;
     let mut set_helm = mk_test_item("Set Helm", "helm", 0, 0, 0, 0, 0);
     set_helm.defense = 100;
@@ -920,8 +921,8 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
 fn test_smite_dps_and_crushing_blow() {
     let mut grief = ItemSpec {
         name: "Grief".into(),
-        slot: "weapon".into(),
-        wclass: "1hs".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
         wsm: -30,
         ias: 35,
         wep_phys_2x: 999, // ignored by Smite
@@ -1011,7 +1012,7 @@ fn test_smite_dps_and_crushing_blow() {
     // Adding CBF removes the chill penalty so Smite raw_dps == dps.
     let cbf_ring = ItemSpec {
         name: "Raven Frost".into(),
-        slot: "ring".into(),
+        slot: Slot::Ring,
         cbf: 1,
         ..Default::default()
     };
@@ -1042,14 +1043,14 @@ fn test_smite_dps_and_crushing_blow() {
 fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
     let weapon = ItemSpec {
         name: "Spirit Sword".into(),
-        slot: "weapon".into(),
+        slot: Slot::Weapon,
         all_skills: 2,
         fcr: 35,
         ..Default::default()
     };
     let shield = ItemSpec {
         name: "Spirit ST".into(),
-        slot: "shield".into(),
+        slot: Slot::Shield,
         all_skills: 2,
         fcr: 35,
         block_pct: 60,
@@ -1058,7 +1059,7 @@ fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
     };
     let ammy = ItemSpec {
         name: "FCR Ammy".into(),
-        slot: "amulet".into(),
+        slot: Slot::Amulet,
         fcr: 55, // total 125 FCR -> 9f cast, 6f action
         ..Default::default()
     };
@@ -1125,7 +1126,7 @@ fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
 fn test_enemy_conviction_ele_res_and_defense() {
     let shield = ItemSpec {
         name: "Herald of Zakarum".into(),
-        slot: "shield".into(),
+        slot: Slot::Shield,
         defense: 500,
         fr: 200,
         lr: 200,
@@ -1135,7 +1136,7 @@ fn test_enemy_conviction_ele_res_and_defense() {
     };
     let armor = ItemSpec {
         name: "Armor".into(),
-        slot: "armor".into(),
+        slot: Slot::Armor,
         defense: 500,
         ..Default::default()
     };

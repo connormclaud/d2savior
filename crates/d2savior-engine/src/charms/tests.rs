@@ -1,6 +1,6 @@
 use super::*;
 use crate::dps::{OffenseProfile, WeaponClass};
-use crate::types::{CharClass, CharacterStats, MeleeSkillModel, SkillModel, TargetProfile};
+use crate::types::{CharClass, CharacterStats, MeleeSkillModel, SkillModel, Slot, TargetProfile};
 
 fn new_solver<'a>(
     pool: &[&'a CharmSpec],
@@ -716,7 +716,7 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
         lr: 75,
         cr: 75,
         pr: 75,
-        ..ItemSpec::empty("armor")
+        ..ItemSpec::empty(Slot::Armor)
     };
     let leaf_fr = item_need_fr.stats();
     let sel_fr = solver
@@ -732,7 +732,7 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
         lr: 64,
         cr: 75,
         pr: 75,
-        ..ItemSpec::empty("armor")
+        ..ItemSpec::empty(Slot::Armor)
     };
     let leaf_lr = item_need_lr.stats();
     let sel_lr = solver
@@ -747,7 +747,7 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
         lr: 75,
         cr: 75,
         pr: 75,
-        ..ItemSpec::empty("armor")
+        ..ItemSpec::empty(Slot::Armor)
     };
     let leaf_capped = item_capped.stats();
     let sel_capped = solver

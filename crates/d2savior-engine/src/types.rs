@@ -19,6 +19,79 @@ pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Slot {
+    #[default]
+    Helm,
+    Amulet,
+    Armor,
+    Weapon,
+    Weapon2h,
+    Shield,
+    Gloves,
+    Ring,
+    Belt,
+    Boots,
+}
+
+impl Slot {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Helm => "helm",
+            Self::Amulet => "amulet",
+            Self::Armor => "armor",
+            Self::Weapon => "weapon",
+            Self::Weapon2h => "weapon2h",
+            Self::Shield => "shield",
+            Self::Gloves => "gloves",
+            Self::Ring => "ring",
+            Self::Belt => "belt",
+            Self::Boots => "boots",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "helm" => Ok(Self::Helm),
+            "amulet" => Ok(Self::Amulet),
+            "armor" => Ok(Self::Armor),
+            "weapon" => Ok(Self::Weapon),
+            "weapon2h" => Ok(Self::Weapon2h),
+            "shield" => Ok(Self::Shield),
+            "gloves" => Ok(Self::Gloves),
+            "ring" => Ok(Self::Ring),
+            "belt" => Ok(Self::Belt),
+            "boots" => Ok(Self::Boots),
+            other => Err(format!("invalid equipment slot '{other}'")),
+        }
+    }
+
+    #[must_use]
+    pub const fn is_weapon(self) -> bool {
+        matches!(self, Self::Weapon | Self::Weapon2h)
+    }
+
+    #[must_use]
+    pub const fn is_hand(self) -> bool {
+        matches!(self, Self::Weapon | Self::Weapon2h | Self::Shield)
+    }
+}
+
+impl FromStr for Slot {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl fmt::Display for Slot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.as_str())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CharClass {
     #[default]
@@ -249,7 +322,7 @@ macro_rules! define_item_spec {
         pub struct ItemSpec {
             pub name: String,
             pub canonical_name: String,
-            pub slot: String,
+            pub slot: Slot,
             pub loc: String,
             $( pub $field: i32, )*
             pub req_str: i32,
@@ -259,7 +332,7 @@ macro_rules! define_item_spec {
             pub set_bonuses: Vec<(i32, ItemSpec)>,
             pub global_set_bonuses: Vec<(i32, ItemSpec)>,
             pub wsm: i32,
-            pub wclass: String,
+            pub wclass: Option<WeaponClass>,
             pub wep_phys_2x: i32,
             pub wep_str_pct: i32,
             pub wep_dex_pct: i32,
@@ -278,7 +351,7 @@ macro_rules! define_item_spec {
 
             pub(crate) fn from_stats(
                 name: String,
-                slot: String,
+                slot: Slot,
                 loc: String,
                 s: Stats,
                 req_str: i32,
@@ -315,7 +388,13 @@ impl ItemSpec {
     }
 
     pub(crate) fn weapon_class(&self) -> WeaponClass {
-        WeaponClass::from_item(&self.wclass, &self.slot, &self.name)
+        self.wclass.unwrap_or_else(|| {
+            if self.slot == Slot::Weapon2h && self.name != "(empty)" {
+                WeaponClass::TwoHandSwing
+            } else {
+                WeaponClass::OneHandSwing
+            }
+        })
     }
 
     pub(crate) fn hand_weapon(&self) -> HandWeapon {
@@ -341,13 +420,13 @@ impl ItemSpec {
     }
 
     pub(crate) fn is_weapon_or_shield(&self) -> bool {
-        matches!(self.slot.as_str(), "weapon" | "weapon2h" | "shield")
+        self.slot.is_hand()
     }
 
-    pub(crate) fn empty(slot: &str) -> Self {
+    pub(crate) fn empty(slot: Slot) -> Self {
         Self {
             name: "(empty)".to_string(),
-            slot: slot.to_string(),
+            slot,
             ..Default::default()
         }
     }
@@ -710,7 +789,7 @@ pub struct BuildConstraints {
     pub mode: SearchMode,
     pub limit: usize,
     pub fixed_gear: bool,
-    pub fixed_slots: Vec<String>,
+    pub fixed_slots: Vec<Slot>,
     pub offense: OffenseProfile,
     pub require_cbf: bool,
     pub min_frw: i32,
@@ -765,20 +844,16 @@ impl BuildConstraints {
         self.offense.validate_for_class(self.character.char_class)
     }
 
-    pub fn is_slot_fixed(&self, slot: &str) -> bool {
-        self.fixed_gear || self.fixed_slots.iter().any(|s| s == slot)
+    pub fn is_slot_fixed(&self, slot: Slot) -> bool {
+        self.fixed_gear || self.fixed_slots.contains(&slot)
     }
 
     pub fn is_weapon_fixed(&self) -> bool {
-        self.fixed_gear
-            || self
-                .fixed_slots
-                .iter()
-                .any(|s| matches!(s.as_str(), "weapon" | "weapon2h"))
+        self.fixed_gear || self.fixed_slots.iter().any(|s| s.is_weapon())
     }
 
     pub fn is_shield_fixed(&self) -> bool {
-        self.fixed_gear || self.fixed_slots.iter().any(|s| s == "shield")
+        self.fixed_gear || self.fixed_slots.contains(&Slot::Shield)
     }
 
     pub fn is_hands_fixed(&self) -> bool {
@@ -866,7 +941,7 @@ pub(crate) fn mk_test_item(
 ) -> ItemSpec {
     ItemSpec {
         name: name.to_string(),
-        slot: slot.to_string(),
+        slot: Slot::parse(slot).expect("valid test slot"),
         loc: "test".to_string(),
         all_skills: sk,
         fcr,

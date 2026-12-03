@@ -983,8 +983,8 @@ mod tests {
 
         assert!(!items.is_empty(), "expected extracted gear items");
         assert!(!charms.is_empty(), "expected extracted charms");
-        assert!(items.iter().any(|i| i.slot == "weapon"));
-        assert!(items.iter().any(|i| i.slot == "armor"));
+        assert!(items.iter().any(|i| i.slot == engine::Slot::Weapon));
+        assert!(items.iter().any(|i| i.slot == engine::Slot::Armor));
         let stealths: Vec<_> = items
             .iter()
             .filter(|i| i.name.starts_with("Stealth ("))
