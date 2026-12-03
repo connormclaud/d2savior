@@ -746,5 +746,4 @@ pub fn evaluate_build_core(
 }
 
 #[cfg(test)]
-#[path = "eval_tests.rs"]
 mod tests;

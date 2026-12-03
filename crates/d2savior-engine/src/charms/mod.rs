@@ -20,5 +20,4 @@ use crate::types::{BuildConstraints, CharmSpec, ItemSpec, ResolvedConstraints, S
 use greedy::{charm_stat_ub, greedy_charms, greedy_charms_pass, shrink_charm_pool};
 
 #[cfg(test)]
-#[path = "../charms_tests.rs"]
 mod tests;

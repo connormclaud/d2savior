@@ -1882,5 +1882,4 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
 }
 
 #[cfg(test)]
-#[path = "search_tests.rs"]
 mod tests;

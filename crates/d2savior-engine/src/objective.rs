@@ -401,5 +401,4 @@ pub(crate) fn score_eval_summary(sum: &EvalSummary, c: &ResolvedConstraints<'_>)
 }
 
 #[cfg(test)]
-#[path = "objective_tests.rs"]
 mod tests;
