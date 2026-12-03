@@ -95,7 +95,7 @@ impl PropertyList {
         let use_stat_cost = version.is_d2r();
 
         loop {
-            let raw_id = bs.read_bits(9)? as u16;
+            let raw_id = bs.read_bits_u16(9)?;
             if raw_id >= PROPERTY_LIST_END_FLAG {
                 break;
             }
@@ -212,7 +212,7 @@ fn read_d2r_property(
     }
 
     let layer = if stat_cost.save_param_bits > 0 {
-        bs.read_bits(usize::from(stat_cost.save_param_bits))? as u32
+        bs.read_bits_u32(usize::from(stat_cost.save_param_bits))?
     } else {
         0
     };

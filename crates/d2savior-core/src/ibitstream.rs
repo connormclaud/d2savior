@@ -171,7 +171,7 @@ impl<'a> IBitStream<'a> {
         } else {
             (1u128 << num_bits) - 1
         };
-        Ok((shifted & mask) as u64)
+        Ok(u64::try_from(shifted & mask).expect("masked to <= 64 bits"))
     }
 
     /// Read `num_bits` (0..=64) in little-endian bit order and advance the cursor.
@@ -181,6 +181,39 @@ impl<'a> IBitStream<'a> {
         Ok(val)
     }
 
+    /// Read `num_bits` (0..=8) as a `u8`.
+    pub fn read_bits_u8(&mut self, num_bits: usize) -> Result<u8, BitStreamError> {
+        if num_bits > 8 {
+            return Err(BitStreamError::BitWidthOutOfRange {
+                num_bits,
+                max_bits: 8,
+            });
+        }
+        Ok(u8::try_from(self.read_bits(num_bits)?).expect("num_bits <= 8"))
+    }
+
+    /// Read `num_bits` (0..=16) as a `u16`.
+    pub fn read_bits_u16(&mut self, num_bits: usize) -> Result<u16, BitStreamError> {
+        if num_bits > 16 {
+            return Err(BitStreamError::BitWidthOutOfRange {
+                num_bits,
+                max_bits: 16,
+            });
+        }
+        Ok(u16::try_from(self.read_bits(num_bits)?).expect("num_bits <= 16"))
+    }
+
+    /// Read `num_bits` (0..=32) as a `u32`.
+    pub fn read_bits_u32(&mut self, num_bits: usize) -> Result<u32, BitStreamError> {
+        if num_bits > 32 {
+            return Err(BitStreamError::BitWidthOutOfRange {
+                num_bits,
+                max_bits: 32,
+            });
+        }
+        Ok(u32::try_from(self.read_bits(num_bits)?).expect("num_bits <= 32"))
+    }
+
     /// Read a single bit as `bool`.
     pub fn read_bool(&mut self) -> Result<bool, BitStreamError> {
         Ok(self.read_bits(1)? != 0)
@@ -188,17 +221,17 @@ impl<'a> IBitStream<'a> {
 
     /// Read an 8-bit unsigned integer.
     pub fn read_u8(&mut self) -> Result<u8, BitStreamError> {
-        Ok(self.read_bits(8)? as u8)
+        self.read_bits_u8(8)
     }
 
     /// Read a 16-bit little-endian unsigned integer.
     pub fn read_u16(&mut self) -> Result<u16, BitStreamError> {
-        Ok(self.read_bits(16)? as u16)
+        self.read_bits_u16(16)
     }
 
     /// Read a 32-bit little-endian unsigned integer.
     pub fn read_u32(&mut self) -> Result<u32, BitStreamError> {
-        Ok(self.read_bits(32)? as u32)
+        self.read_bits_u32(32)
     }
 
     /// Read `count` bytes as a zero-copy borrowed slice. Requires the cursor to be byte-aligned.

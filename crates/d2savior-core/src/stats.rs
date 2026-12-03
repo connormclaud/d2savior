@@ -176,8 +176,9 @@ impl AdvancedStats {
         let class_idx = usize::from(char_class.raw());
         if skill_offset < 30
             && let Some(&base) = CLASS_SKILL_BASES.get(class_idx)
+            && let Ok(off) = u16::try_from(skill_offset)
         {
-            let skill_id = SkillId(base + skill_offset as u16);
+            let skill_id = SkillId(base + off);
             bonus += self
                 .single_skill_bonuses
                 .get(&skill_id)
@@ -350,7 +351,7 @@ pub fn compute_set_counts(
             .insert((set_id, it.code_str().to_ascii_lowercase()));
     }
     seen.into_iter()
-        .map(|(k, v)| (k, v.len().min(u8::MAX as usize) as u8))
+        .map(|(k, v)| (k, u8::try_from(v.len()).unwrap_or(u8::MAX)))
         .collect()
 }
 
@@ -445,13 +446,13 @@ pub fn compute_anya_resist_bonus(char_data: &D2SStruct) -> i32 {
     if !char_data.quests.is_valid() {
         return 0;
     }
-    char_data
+    let completed = char_data
         .quests
         .qi_data
         .iter()
         .filter(|qd| (qd.act_5[2] & 1) != 0)
-        .count() as i32
-        * 10
+        .count();
+    i32::try_from(completed).unwrap_or(0) * 10
 }
 
 /// Calculate [`AdvancedStats`] from active equipped gear, inventory charms, and quest rewards.
@@ -512,7 +513,7 @@ pub fn calculate_advanced_stats(
     for prop in
         collect_all_item_properties(&all_source_items, &equipped_items, &char_resolver, version)
     {
-        let p0 = prop.params.first().copied().unwrap_or(prop.value) as i32;
+        let p0 = sat_i32(prop.params.first().copied().unwrap_or(prop.value));
         if apply_resist_stat(
             &mut stats.resistances,
             &mut stats.max_resistances,
@@ -529,33 +530,36 @@ pub fn calculate_advanced_stats(
             80 => stats.mf += p0,
             240 => mf_per_level += p0,
             127 => stats.all_skills += p0,
-            83 if prop.params.len() >= 2 && CharClass::from(prop.params[0] as u8) == char_class => {
-                stats.class_skills += prop.params[1] as i32;
+            83 if prop.params.len() >= 2
+                && u8::try_from(prop.params[0]).ok().map(CharClass::from) == Some(char_class) =>
+            {
+                stats.class_skills += sat_i32(prop.params[1]);
             }
             188 if prop.params.len() >= 3
-                && CharClass::from(prop.params[1] as u8) == char_class =>
+                && u8::try_from(prop.params[1]).ok().map(CharClass::from) == Some(char_class) =>
             {
-                *stats
-                    .skill_tab_bonuses
-                    .entry(prop.params[0] as u8)
-                    .or_insert(0) += prop.params[2] as i32;
+                if let Ok(tab) = u8::try_from(prop.params[0]) {
+                    *stats.skill_tab_bonuses.entry(tab).or_insert(0) += sat_i32(prop.params[2]);
+                }
             }
-            107 if prop.params.len() >= 2
-                && skill_class(SkillId(prop.params[0] as u16)) == Some(char_class) =>
-            {
-                *stats
-                    .single_skill_bonuses
-                    .entry(SkillId(prop.params[0] as u16))
-                    .or_insert(0) += prop.params[1] as i32;
+            107 if prop.params.len() >= 2 => {
+                if let Ok(raw_skill) = u16::try_from(prop.params[0])
+                    && skill_class(SkillId(raw_skill)) == Some(char_class)
+                {
+                    *stats
+                        .single_skill_bonuses
+                        .entry(SkillId(raw_skill))
+                        .or_insert(0) += sat_i32(prop.params[1]);
+                }
             }
             97 if prop.params.len() >= 2 => {
-                *stats
-                    .oskill_bonuses
-                    .entry(SkillId(prop.params[0] as u16))
-                    .or_insert(0) += prop.params[1] as i32;
+                if let Ok(raw_skill) = u16::try_from(prop.params[0]) {
+                    *stats.oskill_bonuses.entry(SkillId(raw_skill)).or_insert(0) +=
+                        sat_i32(prop.params[1]);
+                }
             }
             126 if prop.params.len() >= 2 && prop.params[0] == 1 => {
-                stats.fire_skills += prop.params[1] as i32;
+                stats.fire_skills += sat_i32(prop.params[1]);
             }
             _ => {}
         }
@@ -649,7 +653,7 @@ pub fn calculate_mercenary_stats(
         let mut poison_per_lvl = 0i32;
 
         for prop in collect_all_item_properties(&merc_refs, &merc_refs, &char_resolver, version) {
-            let val = prop.params.first().copied().unwrap_or(prop.value) as i32;
+            let val = sat_i32(prop.params.first().copied().unwrap_or(prop.value));
             if apply_resist_stat(&mut res, &mut max_res, prop.stat_id, val) {
                 continue;
             }
@@ -721,7 +725,11 @@ pub fn calculate_effective_defence(
     }
     let scaled_base =
         i64::from(base_defence).saturating_mul((100i64.saturating_add(ed_pct)).max(0));
-    (scaled_base / 100).saturating_add(flat_def) as i32
+    sat_i32((scaled_base / 100).saturating_add(flat_def))
+}
+
+fn sat_i32(v: i64) -> i32 {
+    i32::try_from(v).unwrap_or(if v < 0 { i32::MIN } else { i32::MAX })
 }
 
 /// Convert per-frame poison damage to `(total_min, total_max, duration_seconds)`.

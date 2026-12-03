@@ -137,9 +137,12 @@ fn collect_character_skills<'a>(
         if level == 0 {
             continue;
         }
-        let skill_name = CLASS_SKILL_BASES.get(class_idx).map_or("", |&base| {
-            resolver.get_skill_name(SkillId(base + i as u16))
-        });
+        let skill_name = CLASS_SKILL_BASES
+            .get(class_idx)
+            .zip(u16::try_from(i).ok())
+            .map_or("", |(&base, off)| {
+                resolver.get_skill_name(SkillId(base + off))
+            });
         let bonus = adv_stats.map_or(0, |adv| adv.skill_bonus_for(char_class, i, Some(resolver)));
         skills.push((i, skill_name, level, i32::from(level) + bonus));
     }

@@ -27,8 +27,8 @@ impl Default for Ear {
 impl Ear {
     /// Deserialize an [`Ear`] payload from `bs` for the given save `version`.
     pub fn read(bs: &mut IBitStream<'_>, version: SaveVersion) -> Result<Self, BitStreamError> {
-        let class = CharClass::from(bs.read_bits(3)? as u8);
-        let level = bs.read_bits(7)? as u8;
+        let class = CharClass::from(bs.read_bits_u8(3)?);
+        let level = bs.read_bits_u8(7)?;
         let (char_bits, max_len) = if version.is_ptr24_and_above() {
             (CharBits::Bits8, 60)
         } else {

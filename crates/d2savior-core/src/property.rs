@@ -40,8 +40,7 @@ impl ScaledValue {
 pub const fn skill_class(skill_id: SkillId) -> Option<CharClass> {
     let id = skill_id.raw();
     if id >= 6 && id < 156 {
-        let class_idx = ((id - 6) / 30) as u8;
-        match class_idx {
+        match (id - 6) / 30 {
             0 => Some(CharClass::Amazon),
             1 => Some(CharClass::Sorceress),
             2 => Some(CharClass::Necromancer),
@@ -50,10 +49,9 @@ pub const fn skill_class(skill_id: SkillId) -> Option<CharClass> {
             _ => None,
         }
     } else if id >= 221 && id < 281 {
-        let class_idx = ((id - 221) / 30) as u8 + 5;
-        match class_idx {
-            5 => Some(CharClass::Druid),
-            6 => Some(CharClass::Assassin),
+        match (id - 221) / 30 {
+            0 => Some(CharClass::Druid),
+            1 => Some(CharClass::Assassin),
             _ => None,
         }
     } else if id >= 373 && id < 403 {
@@ -173,7 +171,7 @@ const fn is_percent_descfunc(descfunc: i32) -> bool {
 fn format_g(val: f64, signed: bool) -> String {
     let rounded = (val * 1000.0).round() / 1000.0;
     let abs_str = if (rounded - rounded.trunc()).abs() < 1e-9 {
-        format!("{}", rounded.abs() as i64)
+        format!("{:.0}", rounded.abs())
     } else {
         let s = format!("{:.3}", rounded.abs());
         s.trim_end_matches('0').trim_end_matches('.').to_owned()
@@ -349,7 +347,7 @@ pub fn adjust_property_values(
         214..=250 => {
             let shift = stat.map_or(0, |s| {
                 if s.op_param > 0 {
-                    s.op_param as u32
+                    s.op_param.cast_unsigned()
                 } else {
                     u32::from(s.val_shift)
                 }

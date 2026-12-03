@@ -283,15 +283,15 @@ impl PlayerStats {
         if magic != PLAYER_STATS_MAGIC {
             return Ok(Self { magic, stat_values });
         }
-        while let Ok(id) = bs.read_bits(9) {
-            let idx = id as usize;
+        while let Ok(id) = bs.read_bits_u16(9) {
+            let idx = usize::from(id);
             if idx >= 16 {
                 break;
             }
-            let Ok(val) = bs.read_bits(usize::from(PLAYER_STATS_BITS_COUNT[idx])) else {
+            let Ok(val) = bs.read_bits_u32(usize::from(PLAYER_STATS_BITS_COUNT[idx])) else {
                 break;
             };
-            stat_values[idx] = val as u32;
+            stat_values[idx] = val;
         }
         bs.align_byte();
         Ok(Self { magic, stat_values })

@@ -545,8 +545,9 @@ mod tests {
     #[test]
     fn char_class_roundtrip_and_display() {
         for (idx, expected_name) in CLASS_NAMES.iter().enumerate() {
-            let class = CharClass::from(idx as u8);
-            assert_eq!(class.raw(), idx as u8);
+            let raw = u8::try_from(idx).expect("class index fits in u8");
+            let class = CharClass::from(raw);
+            assert_eq!(class.raw(), raw);
             assert_eq!(class.to_string(), *expected_name);
         }
         let unknown = CharClass::from(99);

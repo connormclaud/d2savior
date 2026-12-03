@@ -28,18 +28,6 @@ impl CharBits {
     }
 }
 
-/// Read a 1-bit presence flag followed by `num_bits` if present.
-pub fn read_opt_bits(
-    bs: &mut IBitStream<'_>,
-    num_bits: usize,
-) -> Result<Option<u64>, BitStreamError> {
-    if bs.read_bool()? {
-        Ok(Some(bs.read_bits(num_bits)?))
-    } else {
-        Ok(None)
-    }
-}
-
 /// Write a 1-bit presence flag followed by `num_bits` when `value` is `Some`.
 pub fn write_opt_bits(
     bs: &mut OBitStream,
@@ -58,6 +46,30 @@ pub fn write_opt_bits(
     }
 }
 
+/// Read a 1-bit presence flag followed by `num_bits` (<= 8) if present.
+pub fn read_opt_bits_u8(
+    bs: &mut IBitStream<'_>,
+    num_bits: usize,
+) -> Result<Option<u8>, BitStreamError> {
+    if bs.read_bool()? {
+        Ok(Some(bs.read_bits_u8(num_bits)?))
+    } else {
+        Ok(None)
+    }
+}
+
+/// Read a 1-bit presence flag followed by `num_bits` (<= 16) if present.
+pub fn read_opt_bits_u16(
+    bs: &mut IBitStream<'_>,
+    num_bits: usize,
+) -> Result<Option<u16>, BitStreamError> {
+    if bs.read_bool()? {
+        Ok(Some(bs.read_bits_u16(num_bits)?))
+    } else {
+        Ok(None)
+    }
+}
+
 /// Read a null-terminated string encoded with `char_bits` (`Bits7` for legacy, `Bits8` for
 /// D2R 2.4+), reading at most `max_len` characters. Decodes as UTF-8 with Latin-1 fallback.
 pub fn read_null_terminated_str(
@@ -68,7 +80,7 @@ pub fn read_null_terminated_str(
     let width = char_bits.as_usize();
     let mut raw = Vec::with_capacity(max_len.min(64));
     for _ in 0..max_len {
-        let ch = bs.read_bits(width)? as u8;
+        let ch = bs.read_bits_u8(width)?;
         if ch == 0 {
             break;
         }
@@ -123,8 +135,8 @@ mod tests {
         let bytes = out.into_bytes();
 
         let mut inp = IBitStream::new(&bytes);
-        assert_eq!(read_opt_bits(&mut inp, 11).unwrap(), None);
-        assert_eq!(read_opt_bits(&mut inp, 11).unwrap(), Some(0x5A5));
+        assert_eq!(read_opt_bits_u16(&mut inp, 11).unwrap(), None);
+        assert_eq!(read_opt_bits_u16(&mut inp, 11).unwrap(), Some(0x5A5));
     }
 
     #[test]

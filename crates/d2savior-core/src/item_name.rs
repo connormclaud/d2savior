@@ -1,6 +1,6 @@
 //! Rare/crafted item affix name structures and gold pile quantity codec.
 
-use crate::bit_io::{read_opt_bits, write_opt_bits};
+use crate::bit_io::{read_opt_bits_u16, write_opt_bits};
 use crate::ibitstream::{BitStreamError, IBitStream};
 use crate::obitstream::OBitStream;
 
@@ -21,8 +21,8 @@ impl LongName {
         let mut prefixes = [None; 3];
         let mut suffixes = [None; 3];
         for i in 0..3 {
-            prefixes[i] = read_opt_bits(bs, 11)?.map(|v| v as u16);
-            suffixes[i] = read_opt_bits(bs, 11)?.map(|v| v as u16);
+            prefixes[i] = read_opt_bits_u16(bs, 11)?;
+            suffixes[i] = read_opt_bits_u16(bs, 11)?;
         }
         Ok(Self {
             name_1,
@@ -55,7 +55,7 @@ impl GoldQuantity {
     /// Deserialize a [`GoldQuantity`] from `bs`.
     pub fn read(bs: &mut IBitStream<'_>) -> Result<Self, BitStreamError> {
         let is_not_gold = bs.read_bool()?;
-        let quantity = bs.read_bits(12)? as u16;
+        let quantity = bs.read_bits_u16(12)?;
         Ok(Self {
             is_not_gold,
             quantity,

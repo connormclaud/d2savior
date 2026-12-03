@@ -1,5 +1,7 @@
 //! Core Diablo II: Resurrected save/stash parsing, game data loading, and formatting.
 
+#![warn(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 pub(crate) mod bit_io;
 pub mod bitstream_debug;
 pub mod char_formatter;

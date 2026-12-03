@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use bitflags::bitflags;
 
-use crate::bit_io::{CharBits, decode_utf8_or_latin1, read_opt_bits, write_opt_bits};
+use crate::bit_io::{
+    CharBits, decode_utf8_or_latin1, read_opt_bits_u8, read_opt_bits_u16, write_opt_bits,
+};
 use crate::constants::{is_gem_code, is_material_code, is_rune_code};
 use crate::ear::Ear;
 use crate::enums::{EquipSlot, ITEM_LIST_MAGIC, ItemLocation, ItemQuality, StatId, StoredIn};
@@ -147,34 +149,34 @@ impl ExtItemInfo {
         is_runeword: bool,
         is_personalized: bool,
     ) -> Result<Self, BitStreamError> {
-        let gems = bs.read_bits(3)? as u8;
+        let gems = bs.read_bits_u8(3)?;
         let guid = bs.read_u32()?;
-        let drop_level = bs.read_bits(7)? as u8;
-        let quality = ItemQuality::from(bs.read_bits(4)? as u8);
-        let var_gfx = read_opt_bits(bs, 3)?.map(|v| v as u8);
-        let item_class = read_opt_bits(bs, 11)?.map(|v| v as u16);
+        let drop_level = bs.read_bits_u8(7)?;
+        let quality = ItemQuality::from(bs.read_bits_u8(4)?);
+        let var_gfx = read_opt_bits_u8(bs, 3)?;
+        let item_class = read_opt_bits_u16(bs, 11)?;
 
         let quality_data = match quality {
-            ItemQuality::Low => QualityData::LowQuality(bs.read_bits(3)? as u8),
+            ItemQuality::Low => QualityData::LowQuality(bs.read_bits_u8(3)?),
             ItemQuality::Normal if meta.is_some_and(|m| m.is_charm) => {
-                QualityData::Charm(bs.read_bits(12)? as u16)
+                QualityData::Charm(bs.read_bits_u16(12)?)
             }
             ItemQuality::Normal
                 if meta.is_some_and(|m| m.is_body_part && !m.is_player_body_part) =>
             {
-                QualityData::BodyPart(bs.read_bits(10)? as u16)
+                QualityData::BodyPart(bs.read_bits_u16(10)?)
             }
             ItemQuality::Normal if meta.is_some_and(|m| m.is_scroll_or_book) => {
-                QualityData::ScrollOrBook(bs.read_bits(5)? as u8)
+                QualityData::ScrollOrBook(bs.read_bits_u8(5)?)
             }
-            ItemQuality::High => QualityData::HighQuality(bs.read_bits(3)? as u8),
+            ItemQuality::High => QualityData::HighQuality(bs.read_bits_u8(3)?),
             ItemQuality::Magic => QualityData::Magic {
-                prefix: bs.read_bits(11)? as u16,
-                suffix: bs.read_bits(11)? as u16,
+                prefix: bs.read_bits_u16(11)?,
+                suffix: bs.read_bits_u16(11)?,
             },
-            ItemQuality::Set => QualityData::Set(bs.read_bits(12)? as u16),
+            ItemQuality::Set => QualityData::Set(bs.read_bits_u16(12)?),
             ItemQuality::Rare => QualityData::Rare(LongName::read(bs)?),
-            ItemQuality::Unique => QualityData::Unique(bs.read_bits(12)? as u16),
+            ItemQuality::Unique => QualityData::Unique(bs.read_bits_u16(12)?),
             ItemQuality::Crafted => QualityData::Crafted(LongName::read(bs)?),
             _ => QualityData::None,
         };
@@ -194,7 +196,7 @@ impl ExtItemInfo {
             }
             .as_usize();
             for _ in 0..16 {
-                let c = bs.read_bits(bits)? as u8;
+                let c = bs.read_bits_u8(bits)?;
                 if c == 0 {
                     break;
                 }
@@ -203,9 +205,9 @@ impl ExtItemInfo {
         }
 
         let (monster_id, spell_id) = if meta.is_some_and(|m| m.has_monster_id) {
-            (Some(bs.read_bits(10)? as u16), None)
+            (Some(bs.read_bits_u16(10)?), None)
         } else if meta.is_some_and(|m| m.spell_id > 0) {
-            (None, Some(bs.read_bits(5)? as u8))
+            (None, Some(bs.read_bits_u8(5)?))
         } else {
             (None, None)
         };
@@ -359,7 +361,7 @@ impl TypeSpecificInfo {
     #[must_use]
     pub fn total_sockets(&self) -> u8 {
         let (base, ext) = self.sockets();
-        (i64::from(base) + ext).clamp(0, 7) as u8
+        u8::try_from((i64::from(base) + ext).clamp(0, 7)).unwrap_or(0)
     }
 
     /// Return adjusted base defense (`raw_defence - save_add`), or 0 if not armor.
@@ -390,7 +392,7 @@ impl TypeSpecificInfo {
         let use_stat_cost = version.is_d2r();
         let defence = if meta.is_some_and(|m| m.has_def) {
             let bits = stat_save_bits(data, StatId::ARMOR_CLASS, 11, use_stat_cost);
-            Some(bs.read_bits(bits)? as u32)
+            Some(bs.read_bits_u32(bits)?)
         } else {
             None
         };
@@ -398,9 +400,9 @@ impl TypeSpecificInfo {
         let (max_durability, current_durability) = if meta.is_some_and(|m| m.has_dur) {
             let max_bits = stat_save_bits(data, StatId(73), 8, use_stat_cost);
             let cur_bits = stat_save_bits(data, StatId(72), 9, use_stat_cost);
-            let max_d = bs.read_bits(max_bits)? as u32;
+            let max_d = bs.read_bits_u32(max_bits)?;
             let cur_d = if max_d > 0 {
-                Some(bs.read_bits(cur_bits)? as u32)
+                Some(bs.read_bits_u32(cur_bits)?)
             } else {
                 None
             };
@@ -412,27 +414,27 @@ impl TypeSpecificInfo {
         let is_stacked = meta.is_some_and(|m| m.is_stacked);
         let (quantity, sockets_count) = if use_stat_cost {
             let qty = if version.is_d2r_3x() {
-                read_opt_bits(bs, 9)?.map(|v| v as u16)
+                read_opt_bits_u16(bs, 9)?
             } else if is_stacked {
-                Some(bs.read_bits(9)? as u16)
+                Some(bs.read_bits_u16(9)?)
             } else {
                 None
             };
             let socks = if is_socketed {
                 let bits = stat_save_bits(data, StatId::NUM_SOCKETS, 3, true);
-                Some(bs.read_bits(bits)? as u8)
+                Some(bs.read_bits_u8(bits)?)
             } else {
                 None
             };
             (qty, socks)
         } else {
             let socks = if is_socketed {
-                Some(bs.read_bits(4)? as u8)
+                Some(bs.read_bits_u8(4)?)
             } else {
                 None
             };
             let qty = if is_stacked {
-                Some(bs.read_bits(9)? as u16)
+                Some(bs.read_bits_u16(9)?)
             } else {
                 None
             };
@@ -838,20 +840,20 @@ impl D2Item {
     ) -> Result<Self, BitStreamError> {
         let flags = ItemFlags::from_bits_retain(bs.read_u32()?);
         let hf = bs.read_bool()?;
-        let vv = bs.read_bits(2)? as u16;
+        let vv = bs.read_bits_u16(2)?;
         let item_version = if hf { vv + 99 } else { vv };
 
-        let loc_raw = bs.read_bits(3)? as u8;
+        let loc_raw = bs.read_bits_u8(3)?;
         let location = ItemLocation::from(loc_raw);
         let (position, column, row, stored_in) = if loc_raw == 3 || loc_raw == 5 {
             let col = bs.read_u16()?;
             let r = bs.read_u16()?;
             (0, col, r, StoredIn::Inventory)
         } else {
-            let pos = bs.read_bits(4)? as u8;
-            let col = bs.read_bits(4)? as u16;
-            let r = bs.read_bits(4)? as u16;
-            let stored = StoredIn::from((bs.read_bits(3)? as u8).wrapping_sub(1));
+            let pos = bs.read_bits_u8(4)?;
+            let col = bs.read_bits_u16(4)?;
+            let r = bs.read_bits_u16(4)?;
+            let stored = StoredIn::from(bs.read_bits_u8(3)?.wrapping_sub(1));
             (pos, col, r, stored)
         };
 
@@ -969,12 +971,12 @@ impl D2Item {
         data: &VersionData,
     ) -> Result<Self, BitStreamError> {
         let flags = ItemFlags::from_bits_retain(bs.read_u32()?);
-        let item_version = bs.read_bits(10)? as u16;
-        let location = ItemLocation::from(bs.read_bits(3)? as u8);
-        let position = bs.read_bits(4)? as u8;
-        let column = bs.read_bits(4)? as u16;
-        let row = bs.read_bits(4)? as u16;
-        let stored_in = StoredIn::from(bs.read_bits(3)? as u8);
+        let item_version = bs.read_bits_u16(10)?;
+        let location = ItemLocation::from(bs.read_bits_u8(3)?);
+        let position = bs.read_bits_u8(4)?;
+        let column = bs.read_bits_u16(4)?;
+        let row = bs.read_bits_u16(4)?;
+        let stored_in = StoredIn::from(bs.read_bits_u8(3)?);
 
         let payload = if flags.contains(ItemFlags::EAR) {
             ItemPayload::Ear(Ear::read(bs, version)?)
@@ -1286,7 +1288,7 @@ fn read_complete_d2r(
             })
         } else {
             let header = bs.read_u32()?;
-            let count = bs.read_bits(4)? as usize;
+            let count = usize::from(bs.read_bits_u8(4)?);
             let mut entries = Vec::with_capacity(count);
             for _ in 0..count {
                 entries.push(bs.read_bits(64)?);
@@ -1476,7 +1478,7 @@ impl ItemList {
     ) -> Result<(), BitStreamError> {
         bs.align_byte();
         bs.write_u16(self.magic);
-        bs.write_u16(self.items.len() as u16);
+        bs.write_u16(u16::try_from(self.items.len()).unwrap_or(u16::MAX));
         let write_magic = !version.is_d2r();
         for item in &self.items {
             item.write(bs, version, write_magic, data)?;

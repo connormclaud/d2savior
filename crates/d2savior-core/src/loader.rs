@@ -1077,7 +1077,8 @@ fn load_property_meta(content: &str) -> HashMap<StatId, PropertyMetaData> {
             continue;
         };
         let stat_id = StatId(id_u16);
-        let ver_min = SaveVersion::new(row.get_u64("VersionMin", 0) as u32);
+        let ver_min =
+            SaveVersion::new(u32::try_from(row.get_u64("VersionMin", 0)).unwrap_or(u32::MAX));
         let default_value = row.get_u64("DefaultValue", 0);
 
         let mut fields = Vec::with_capacity(4);
@@ -1124,7 +1125,9 @@ fn load_itemdata(content: &str) -> ItemMetaDataManager {
         }
         let item = ItemMetaData {
             type_id: ItemCode::from_str_padded(raw_type_id),
-            ver_min: SaveVersion::new(row.get_u64("VersionMin", 0) as u32),
+            ver_min: SaveVersion::new(
+                u32::try_from(row.get_u64("VersionMin", 0)).unwrap_or(u32::MAX),
+            ),
             pic_index: row.get_int("Pic", 0),
             name_index: row.get_int("Name", 0),
             range_val: row.get_int("Range", 0),
