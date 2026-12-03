@@ -40,6 +40,17 @@ pub enum D2iContent {
     Stash(SharedStash),
 }
 
+impl D2iContent {
+    /// Consume this `.d2i` payload and return the [`SharedStash`] if it is one.
+    #[must_use]
+    pub fn into_stash(self) -> Option<SharedStash> {
+        match self {
+            Self::Stash(stash) => Some(stash),
+            Self::Item(_) => None,
+        }
+    }
+}
+
 /// Load a `.d2s` character save file from `path`, returning the parsed save and its raw bytes.
 pub fn load_d2s(
     path: impl AsRef<Path>,

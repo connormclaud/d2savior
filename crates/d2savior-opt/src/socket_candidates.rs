@@ -574,7 +574,7 @@ pub fn collect_eligible_items<'a>(
 mod tests {
     use std::path::PathBuf;
 
-    use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
+    use d2savior_core::io::{load_d2i, load_d2s};
     use d2savior_core::loader::{FsDataSource, GameData};
 
     use super::*;
@@ -597,16 +597,14 @@ mod tests {
 
         let (sorc, _) =
             load_d2s(root.join("tests/fixtures/Sorc.d2s"), &game_data).expect("load Sorc.d2s");
-        let stash = match load_d2i(
+        let stash = load_d2i(
             root.join("tests/fixtures/ModernSharedStashSoftCoreV2.d2i"),
             &game_data,
         )
         .expect("load stash")
         .0
-        {
-            D2iContent::Stash(s) => s,
-            D2iContent::Item(_) => panic!("expected stash"),
-        };
+        .into_stash()
+        .expect("expected stash");
 
         let quests = get_socket_quest_status(&sorc);
         assert_eq!(quests.len(), 3);

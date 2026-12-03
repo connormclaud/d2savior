@@ -301,7 +301,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::io::{D2iContent, load_d2i};
+    use crate::io::load_d2i;
     use crate::resolver::GameDataContext;
 
     fn repo_root() -> PathBuf {
@@ -317,9 +317,7 @@ mod tests {
             &ctx.game_data,
         )
         .unwrap();
-        let D2iContent::Stash(stash) = content else {
-            panic!("expected SharedStash");
-        };
+        let stash = content.into_stash().expect("expected SharedStash");
         let resolver = ctx.resolver(SaveVersion::D2R_3X);
 
         let summary = format_stash_summary(&stash, &resolver);

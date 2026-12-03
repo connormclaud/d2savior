@@ -525,7 +525,7 @@ fn resolve_paladin_socket_presets(
 mod tests {
     use std::path::PathBuf;
 
-    use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
+    use d2savior_core::io::{load_d2i, load_d2s};
     use d2savior_core::loader::{FsDataSource, GameData};
     use d2savior_core::versions::SaveVersion;
 
@@ -549,16 +549,14 @@ mod tests {
 
         let (sorc, _) =
             load_d2s(root.join("tests/fixtures/Sorc.d2s"), &game_data).expect("load Sorc.d2s");
-        let stash = match load_d2i(
+        let stash = load_d2i(
             root.join("tests/fixtures/ModernSharedStashSoftCoreV2.d2i"),
             &game_data,
         )
         .expect("load stash")
         .0
-        {
-            D2iContent::Stash(s) => s,
-            D2iContent::Item(_) => panic!("expected stash"),
-        };
+        .into_stash()
+        .expect("expected stash");
 
         let (sorc_items, sorc_charms) = extract_pool(
             &sorc,
