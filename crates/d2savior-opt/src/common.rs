@@ -197,21 +197,6 @@ pub fn valid_skill_levels(char_data: &D2SStruct) -> &[u8] {
     }
 }
 
-/// Parse a difficulty name (`"normal"`, `"nightmare"`, `"hell"`), trimmed and case-insensitive.
-#[must_use]
-pub fn parse_difficulty(raw: &str) -> Option<Difficulty> {
-    let trimmed = raw.trim();
-    if trimmed.eq_ignore_ascii_case("normal") {
-        Some(Difficulty::Normal)
-    } else if trimmed.eq_ignore_ascii_case("nightmare") {
-        Some(Difficulty::Nightmare)
-    } else if trimmed.eq_ignore_ascii_case("hell") {
-        Some(Difficulty::Hell)
-    } else {
-        None
-    }
-}
-
 /// Convert a dash-separated identifier like `"holy-fire"` into `"Holy Fire"`.
 #[must_use]
 pub fn title_case_dashed(s: &str) -> String {

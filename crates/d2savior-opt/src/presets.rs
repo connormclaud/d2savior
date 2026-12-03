@@ -4,30 +4,14 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use d2savior_core::constants::Difficulty;
 use d2savior_core::enums::CharClass;
-use engine::BuildConstraints;
+pub use engine::SearchMode;
+use engine::{BuildConstraints, TargetType};
+use serde::Deserialize;
 use thiserror::Error;
-use toml_edit::{DocumentMut, Item, Table, Value};
 
 use crate::common::SUPPORTED_OPTIMIZER_CLASSES;
-
-/// Supported optimizer search mode names.
-pub const VALID_MODES: [&str; 6] = [
-    "power",
-    "mf",
-    "max-res",
-    "speed",
-    "leveling",
-    "leveling-res",
-];
-/// Supported class names in presets.
-pub const VALID_CLASSES: [&str; 2] = ["sorceress", "paladin"];
-/// Supported special strategy names in presets.
-pub const VALID_STRATEGIES: [&str; 1] = ["leveling-probe"];
-/// Supported difficulty names in presets.
-pub const VALID_DIFFICULTIES: [&str; 3] = ["normal", "nightmare", "hell"];
-/// Supported target type names in presets.
-pub const VALID_TARGET_TYPES: [&str; 3] = ["boss", "champion", "trash"];
 
 const BUILTIN_PRESETS: [(&str, &str); 13] = [
     ("all", include_str!("../presets/all.toml")),
@@ -48,6 +32,13 @@ const BUILTIN_PRESETS: [(&str, &str); 13] = [
     ("uber", include_str!("../presets/uber.toml")),
 ];
 
+/// Special preset execution strategy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PresetStrategy {
+    LevelingProbe,
+}
+
 /// Errors returned while loading, validating, or resolving build presets.
 #[derive(Debug, Error)]
 pub enum PresetError {
@@ -58,7 +49,7 @@ pub enum PresetError {
 /// Optional CLI or programmatic overrides layered on top of a resolved preset.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConstraintOverrides {
-    pub mode: Option<String>,
+    pub mode: Option<SearchMode>,
     pub allow_mf: Option<bool>,
     pub min_fcr: Option<i32>,
     pub min_fhr: Option<i32>,
@@ -84,7 +75,7 @@ impl ConstraintOverrides {
     #[must_use]
     pub fn summary_tags(&self) -> Vec<String> {
         let mut tags = Vec::new();
-        if let Some(mode) = &self.mode {
+        if let Some(mode) = self.mode {
             tags.push(format!("mode={mode}"));
         }
         if self.allow_mf == Some(false) {
@@ -127,10 +118,8 @@ impl ConstraintOverrides {
 
     /// Apply non-None override fields directly onto a [`BuildConstraints`].
     pub fn apply_to(&self, bc: &mut BuildConstraints) {
-        if let Some(mode) = &self.mode
-            && let Ok(parsed) = mode.parse::<engine::SearchMode>()
-        {
-            bc.mode = parsed;
+        if let Some(mode) = self.mode {
+            bc.mode = mode;
         }
         if let Some(v) = self.allow_mf {
             bc.allow_mf = v;
@@ -194,9 +183,9 @@ impl ConstraintOverrides {
 pub struct ResolvedPreset {
     pub name: String,
     pub title: Option<String>,
-    pub char_class: Option<String>,
-    pub strategy: Option<String>,
-    pub mode: String,
+    pub char_class: Option<Vec<engine::CharClass>>,
+    pub strategy: Option<PresetStrategy>,
+    pub mode: SearchMode,
     pub allow_mf: bool,
     pub min_fcr: i32,
     pub min_fhr: i32,
@@ -215,28 +204,20 @@ pub struct ResolvedPreset {
     pub min_mf: i32,
     pub min_dps: i32,
     pub min_block: i32,
-    pub difficulty: Option<String>,
-    pub target_type: Option<String>,
+    pub difficulty: Option<Difficulty>,
+    pub target_type: Option<TargetType>,
     pub enemy_conviction: i32,
 }
 
 impl ResolvedPreset {
     /// Return a copy with any non-None override fields applied.
-    pub fn apply_overrides(
-        mut self,
-        overrides: Option<&ConstraintOverrides>,
-    ) -> Result<Self, PresetError> {
+    #[must_use]
+    pub fn apply_overrides(mut self, overrides: Option<&ConstraintOverrides>) -> Self {
         let Some(ov) = overrides else {
-            return Ok(self);
+            return self;
         };
-        if let Some(mode) = &ov.mode {
-            let mode_low = mode.trim().to_ascii_lowercase();
-            if !VALID_MODES.contains(&mode_low.as_str()) {
-                return Err(PresetError::Invalid(format!(
-                    "Invalid mode '{mode}'; expected one of: leveling, leveling-res, max-res, mf, power, speed"
-                )));
-            }
-            self.mode = mode_low;
+        if let Some(mode) = ov.mode {
+            self.mode = mode;
         }
         if let Some(v) = ov.allow_mf {
             self.allow_mf = v;
@@ -292,14 +273,14 @@ impl ResolvedPreset {
         if let Some(v) = ov.min_block {
             self.min_block = v;
         }
-        Ok(self)
+        self
     }
 
     /// Convert all constraint fields of this resolved preset into [`ConstraintOverrides`].
     #[must_use]
     pub fn to_overrides(&self) -> ConstraintOverrides {
         ConstraintOverrides {
-            mode: Some(self.mode.clone()),
+            mode: Some(self.mode),
             allow_mf: Some(self.allow_mf),
             min_fcr: Some(self.min_fcr),
             min_fhr: Some(self.min_fhr),
@@ -373,98 +354,77 @@ pub fn load_preset_catalog(user_dir: Option<&Path>) -> BTreeMap<String, PresetSo
     catalog
 }
 
-fn read_preset_source(source: &PresetSource, name: &str) -> Result<DocumentMut, PresetError> {
-    match source {
-        PresetSource::BuiltIn(content) => content
-            .parse::<DocumentMut>()
-            .map_err(|e| PresetError::Invalid(format!("Failed to parse preset '{name}': {e}"))),
-        PresetSource::User(path) => {
-            let text = fs::read_to_string(path).map_err(|e| {
-                PresetError::Invalid(format!("Failed to parse preset '{}': {e}", path.display()))
-            })?;
-            text.parse::<DocumentMut>().map_err(|e| {
-                PresetError::Invalid(format!("Failed to parse preset '{}': {e}", path.display()))
-            })
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum OneOrMany<T> {
+    One(T),
+    Many(Vec<T>),
+}
+
+impl<T: PartialEq> OneOrMany<T> {
+    fn into_dedup_vec(self) -> Vec<T> {
+        match self {
+            Self::One(item) => vec![item],
+            Self::Many(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    if !out.contains(&item) {
+                        out.push(item);
+                    }
+                }
+                out
+            }
         }
     }
 }
 
-fn parse_class_item(
-    item: Option<&Item>,
-    source_label: &str,
-) -> Result<Option<Vec<String>>, PresetError> {
-    let Some(item) = item else {
-        return Ok(None);
-    };
-    if let Some(s) = item.as_str() {
-        let low = s.to_ascii_lowercase();
-        if !VALID_CLASSES.contains(&low.as_str()) {
-            return Err(PresetError::Invalid(format!(
-                "Invalid class '{s}' in preset '{source_label}'; expected one of: paladin, sorceress"
-            )));
-        }
-        return Ok(Some(vec![low]));
-    }
-    if let Some(arr) = item.as_array()
-        && !arr.is_empty()
-    {
-        let mut out = Vec::new();
-        for val in arr {
-            let Some(s) = val.as_str() else {
-                return Err(PresetError::Invalid(format!(
-                    "Invalid class in preset '{source_label}'; expected one of: paladin, sorceress (or a non-empty list)"
-                )));
-            };
-            let low = s.to_ascii_lowercase();
-            if !VALID_CLASSES.contains(&low.as_str()) {
-                return Err(PresetError::Invalid(format!(
-                    "Invalid class '{s}' in preset '{source_label}'; expected one of: paladin, sorceress"
-                )));
-            }
-            if !out.contains(&low) {
-                out.push(low);
-            }
-        }
-        return Ok(Some(out));
-    }
-    Err(PresetError::Invalid(format!(
-        "Invalid class in preset '{source_label}'; expected one of: paladin, sorceress (or a non-empty list)"
-    )))
-}
-
-/// Return sorted metadata entries for all discoverable presets.
-#[must_use]
-pub fn list_presets(user_dir: Option<&Path>) -> Vec<PresetEntry> {
-    let mut entries = Vec::new();
-    for (name, source) in load_preset_catalog(user_dir) {
-        let char_class = read_preset_source(&source, &name)
-            .ok()
-            .and_then(|doc| parse_class_item(doc.get("class"), &name).ok().flatten())
-            .map(|classes| classes.join(", "));
-        let (source_label, path) = match source {
-            PresetSource::BuiltIn(_) => ("built-in", None),
-            PresetSource::User(p) => ("user", Some(p)),
-        };
-        entries.push(PresetEntry {
-            name,
-            source_label,
-            char_class,
-            path,
-        });
-    }
-    entries
+#[derive(Debug, Default, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPreset {
+    title: Option<String>,
+    #[serde(rename = "class")]
+    classes: Option<OneOrMany<engine::CharClass>>,
+    strategy: Option<PresetStrategy>,
+    #[serde(default)]
+    extends: Vec<String>,
+    #[serde(default)]
+    presets: Vec<String>,
+    mode: Option<SearchMode>,
+    difficulty: Option<Difficulty>,
+    target_type: Option<TargetType>,
+    enemy_conviction: Option<i32>,
+    allow_mf: Option<bool>,
+    require_cbf: Option<bool>,
+    ignore_pr: Option<bool>,
+    no_ctc_teleport: Option<bool>,
+    min_fcr: Option<i32>,
+    min_fhr: Option<i32>,
+    min_fr: Option<i32>,
+    min_lr: Option<i32>,
+    min_cr: Option<i32>,
+    min_pr: Option<i32>,
+    min_frw: Option<i32>,
+    min_ias: Option<i32>,
+    min_cb: Option<i32>,
+    min_ll: Option<i32>,
+    min_pdr: Option<i32>,
+    min_mf: Option<i32>,
+    min_dps: Option<i32>,
+    min_block: Option<i32>,
+    sorceress: Option<Box<Self>>,
+    paladin: Option<Box<Self>>,
 }
 
 #[derive(Debug, Default, Clone)]
 struct PartialPreset {
     title: Option<String>,
-    classes: Option<Vec<String>>,
-    strategy: Option<String>,
+    classes: Option<Vec<engine::CharClass>>,
+    strategy: Option<PresetStrategy>,
     extends: Vec<String>,
     presets: Vec<String>,
-    mode: Option<String>,
-    difficulty: Option<String>,
-    target_type: Option<String>,
+    mode: Option<SearchMode>,
+    difficulty: Option<Difficulty>,
+    target_type: Option<TargetType>,
     enemy_conviction: Option<i32>,
     allow_mf: Option<bool>,
     require_cbf: Option<bool>,
@@ -486,6 +446,68 @@ struct PartialPreset {
     min_block: Option<i32>,
 }
 
+impl RawPreset {
+    fn into_partial(
+        self,
+        source_label: &str,
+        allow_class_tables: bool,
+    ) -> Result<PartialPreset, PresetError> {
+        if !allow_class_tables && (self.sorceress.is_some() || self.paladin.is_some()) {
+            return Err(PresetError::Invalid(format!(
+                "Nested class section is not allowed in preset '{source_label}'"
+            )));
+        }
+        let classes = match self.classes {
+            Some(raw) => {
+                let dedup = raw.into_dedup_vec();
+                if dedup.is_empty() {
+                    return Err(PresetError::Invalid(format!(
+                        "Invalid class in preset '{source_label}'; expected a non-empty list"
+                    )));
+                }
+                Some(dedup)
+            }
+            None => None,
+        };
+        if let Some(v) = self.enemy_conviction
+            && v < 0
+        {
+            return Err(PresetError::Invalid(format!(
+                "Invalid 'enemy_conviction' in preset '{source_label}': must be non-negative"
+            )));
+        }
+        Ok(PartialPreset {
+            title: self.title,
+            classes,
+            strategy: self.strategy,
+            extends: self.extends,
+            presets: self.presets,
+            mode: self.mode,
+            difficulty: self.difficulty,
+            target_type: self.target_type,
+            enemy_conviction: self.enemy_conviction,
+            allow_mf: self.allow_mf,
+            require_cbf: self.require_cbf,
+            ignore_pr: self.ignore_pr,
+            no_ctc_teleport: self.no_ctc_teleport,
+            min_fcr: self.min_fcr,
+            min_fhr: self.min_fhr,
+            min_fr: self.min_fr,
+            min_lr: self.min_lr,
+            min_cr: self.min_cr,
+            min_pr: self.min_pr,
+            min_frw: self.min_frw,
+            min_ias: self.min_ias,
+            min_cb: self.min_cb,
+            min_ll: self.min_ll,
+            min_pdr: self.min_pdr,
+            min_mf: self.min_mf,
+            min_dps: self.min_dps,
+            min_block: self.min_block,
+        })
+    }
+}
+
 impl PartialPreset {
     fn merge_from(&mut self, other: &Self, include_extends: bool) {
         if other.title.is_some() {
@@ -495,7 +517,7 @@ impl PartialPreset {
             self.classes.clone_from(&other.classes);
         }
         if other.strategy.is_some() {
-            self.strategy.clone_from(&other.strategy);
+            self.strategy = other.strategy;
         }
         if include_extends && !other.extends.is_empty() {
             self.extends.clone_from(&other.extends);
@@ -504,13 +526,13 @@ impl PartialPreset {
             self.presets.clone_from(&other.presets);
         }
         if other.mode.is_some() {
-            self.mode.clone_from(&other.mode);
+            self.mode = other.mode;
         }
         if other.difficulty.is_some() {
-            self.difficulty.clone_from(&other.difficulty);
+            self.difficulty = other.difficulty;
         }
         if other.target_type.is_some() {
-            self.target_type.clone_from(&other.target_type);
+            self.target_type = other.target_type;
         }
         if other.enemy_conviction.is_some() {
             self.enemy_conviction = other.enemy_conviction;
@@ -572,217 +594,82 @@ impl PartialPreset {
     }
 }
 
-fn expect_str_list(item: &Item, key: &str, source_label: &str) -> Result<Vec<String>, PresetError> {
-    let Some(arr) = item.as_array() else {
-        return Err(PresetError::Invalid(format!(
-            "Invalid '{key}' in preset '{source_label}': expected list of strings"
-        )));
-    };
-    let mut out = Vec::with_capacity(arr.len());
-    for v in arr {
-        let Some(s) = v.as_str() else {
-            return Err(PresetError::Invalid(format!(
-                "Invalid '{key}' in preset '{source_label}': expected list of strings"
-            )));
+fn read_preset_source(source: &PresetSource, name: &str) -> Result<RawPreset, PresetError> {
+    match source {
+        PresetSource::BuiltIn(content) => toml::from_str::<RawPreset>(content)
+            .map_err(|e| PresetError::Invalid(format!("Failed to parse preset '{name}': {e}"))),
+        PresetSource::User(path) => {
+            let text = fs::read_to_string(path).map_err(|e| {
+                PresetError::Invalid(format!("Failed to parse preset '{}': {e}", path.display()))
+            })?;
+            toml::from_str::<RawPreset>(&text).map_err(|e| {
+                PresetError::Invalid(format!("Failed to parse preset '{}': {e}", path.display()))
+            })
+        }
+    }
+}
+
+/// Return sorted metadata entries for all discoverable presets.
+#[must_use]
+pub fn list_presets(user_dir: Option<&Path>) -> Vec<PresetEntry> {
+    let mut entries = Vec::new();
+    for (name, source) in load_preset_catalog(user_dir) {
+        let char_class = read_preset_source(&source, &name)
+            .ok()
+            .and_then(|raw| raw.into_partial(&name, true).ok())
+            .and_then(|partial| partial.classes)
+            .map(|classes| {
+                classes
+                    .into_iter()
+                    .map(|c| c.as_str().to_ascii_lowercase())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            });
+        let (source_label, path) = match source {
+            PresetSource::BuiltIn(_) => ("built-in", None),
+            PresetSource::User(p) => ("user", Some(p)),
         };
-        out.push(s.to_owned());
+        entries.push(PresetEntry {
+            name,
+            source_label,
+            char_class,
+            path,
+        });
     }
-    Ok(out)
-}
-
-fn expect_bool(item: &Item, key: &str, source_label: &str) -> Result<bool, PresetError> {
-    item.as_bool().ok_or_else(|| {
-        PresetError::Invalid(format!(
-            "Invalid '{key}' in preset '{source_label}': expected boolean"
-        ))
-    })
-}
-
-fn expect_i32(item: &Item, key: &str, source_label: &str) -> Result<i32, PresetError> {
-    match item.as_value() {
-        Some(Value::Integer(n)) => i32::try_from(*n.value()).map_err(|_| {
-            PresetError::Invalid(format!(
-                "Invalid '{key}' in preset '{source_label}': integer out of range"
-            ))
-        }),
-        _ => Err(PresetError::Invalid(format!(
-            "Invalid '{key}' in preset '{source_label}': expected integer"
-        ))),
-    }
-}
-
-fn expect_enum_str(
-    item: &Item,
-    key: &str,
-    allowed: &[&str],
-    source_label: &str,
-) -> Result<String, PresetError> {
-    let Some(s) = item.as_str() else {
-        return Err(PresetError::Invalid(format!(
-            "Invalid {key} in preset '{source_label}'; expected one of: {}",
-            allowed.join(", ")
-        )));
-    };
-    let low = s.to_ascii_lowercase();
-    if !allowed.contains(&low.as_str()) {
-        return Err(PresetError::Invalid(format!(
-            "Invalid {key} '{s}' in preset '{source_label}'; expected one of: {}",
-            allowed.join(", ")
-        )));
-    }
-    Ok(low)
-}
-
-fn parse_section(
-    table: &Table,
-    source_label: &str,
-    allow_class_tables: bool,
-) -> Result<PartialPreset, PresetError> {
-    let mut out = PartialPreset::default();
-    let mut unknown = Vec::new();
-
-    for (key, item) in table {
-        if allow_class_tables && VALID_CLASSES.contains(&key) {
-            if !item.is_table() {
-                return Err(PresetError::Invalid(format!(
-                    "Invalid [{key}] section in preset '{source_label}'"
-                )));
-            }
-            continue;
-        }
-        match key {
-            "title" => {
-                let s = item.as_str().ok_or_else(|| {
-                    PresetError::Invalid(format!(
-                        "Invalid title in preset '{source_label}': expected string"
-                    ))
-                })?;
-                out.title = Some(s.to_owned());
-            }
-            "class" => {
-                out.classes = parse_class_item(Some(item), source_label)?;
-            }
-            "strategy" => {
-                out.strategy = Some(expect_enum_str(
-                    item,
-                    "strategy",
-                    &VALID_STRATEGIES,
-                    source_label,
-                )?);
-            }
-            "extends" => {
-                out.extends = expect_str_list(item, "extends", source_label)?;
-            }
-            "presets" => {
-                out.presets = expect_str_list(item, "presets", source_label)?;
-            }
-            "mode" => {
-                out.mode = Some(expect_enum_str(item, "mode", &VALID_MODES, source_label)?);
-            }
-            "difficulty" => {
-                out.difficulty = Some(expect_enum_str(
-                    item,
-                    "difficulty",
-                    &VALID_DIFFICULTIES,
-                    source_label,
-                )?);
-            }
-            "target_type" => {
-                out.target_type = Some(expect_enum_str(
-                    item,
-                    "target_type",
-                    &VALID_TARGET_TYPES,
-                    source_label,
-                )?);
-            }
-            "enemy_conviction" => {
-                let v = expect_i32(item, key, source_label)?;
-                if v < 0 {
-                    return Err(PresetError::Invalid(format!(
-                        "Invalid 'enemy_conviction' in preset '{source_label}': must be non-negative"
-                    )));
-                }
-                out.enemy_conviction = Some(v);
-            }
-            "allow_mf" => out.allow_mf = Some(expect_bool(item, key, source_label)?),
-            "require_cbf" => out.require_cbf = Some(expect_bool(item, key, source_label)?),
-            "ignore_pr" => out.ignore_pr = Some(expect_bool(item, key, source_label)?),
-            "no_ctc_teleport" => out.no_ctc_teleport = Some(expect_bool(item, key, source_label)?),
-            "min_fcr" => out.min_fcr = Some(expect_i32(item, key, source_label)?),
-            "min_fhr" => out.min_fhr = Some(expect_i32(item, key, source_label)?),
-            "min_fr" => out.min_fr = Some(expect_i32(item, key, source_label)?),
-            "min_lr" => out.min_lr = Some(expect_i32(item, key, source_label)?),
-            "min_cr" => out.min_cr = Some(expect_i32(item, key, source_label)?),
-            "min_pr" => out.min_pr = Some(expect_i32(item, key, source_label)?),
-            "min_frw" => out.min_frw = Some(expect_i32(item, key, source_label)?),
-            "min_ias" => out.min_ias = Some(expect_i32(item, key, source_label)?),
-            "min_cb" => out.min_cb = Some(expect_i32(item, key, source_label)?),
-            "min_ll" => out.min_ll = Some(expect_i32(item, key, source_label)?),
-            "min_pdr" => out.min_pdr = Some(expect_i32(item, key, source_label)?),
-            "min_mf" => out.min_mf = Some(expect_i32(item, key, source_label)?),
-            "min_dps" => out.min_dps = Some(expect_i32(item, key, source_label)?),
-            "min_block" => out.min_block = Some(expect_i32(item, key, source_label)?),
-            other => unknown.push(other.to_owned()),
-        }
-    }
-
-    if !unknown.is_empty() {
-        unknown.sort();
-        return Err(PresetError::Invalid(format!(
-            "Unknown key(s) in preset '{source_label}': {}",
-            unknown.join(", ")
-        )));
-    }
-    Ok(out)
+    entries
 }
 
 fn extract_class_doc(
-    doc: &DocumentMut,
-    class_name: &str,
+    mut raw: RawPreset,
+    class: engine::CharClass,
     source_label: &str,
 ) -> Result<PartialPreset, PresetError> {
-    let mut base = parse_section(doc.as_table(), source_label, true)?;
-    if let Some(overlay_item) = doc.get(class_name) {
-        let Some(overlay_table) = overlay_item.as_table() else {
-            return Err(PresetError::Invalid(format!(
-                "Invalid [{class_name}] section in preset '{source_label}'"
-            )));
-        };
-        let overlay = parse_section(
-            overlay_table,
-            &format!("{source_label}[{class_name}]"),
-            false,
-        )?;
-        base.merge_from(&overlay, true);
+    let overlay_raw = match class {
+        engine::CharClass::Sorceress => raw.sorceress.take(),
+        engine::CharClass::Paladin => raw.paladin.take(),
+    };
+    let mut base = raw.into_partial(source_label, true)?;
+    if let Some(overlay) = overlay_raw {
+        let class_key = class.as_str().to_ascii_lowercase();
+        let parsed = overlay.into_partial(&format!("{source_label}[{class_key}]"), false)?;
+        base.merge_from(&parsed, true);
     }
     Ok(base)
-}
-
-fn title_case_word(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        None => String::new(),
-        Some(first) => {
-            let mut out = first.to_uppercase().to_string();
-            out.push_str(chars.as_str());
-            out
-        }
-    }
 }
 
 fn check_class_compatibility(
     partial: &PartialPreset,
     preset_name: &str,
-    class_name: &str,
+    class: engine::CharClass,
     char_name: Option<&str>,
 ) -> Result<(), PresetError> {
     let Some(req_classes) = &partial.classes else {
         return Ok(());
     };
-    if req_classes.iter().any(|c| c == class_name) {
+    if req_classes.contains(&class) {
         return Ok(());
     }
-    let names: Vec<String> = req_classes.iter().map(|c| title_case_word(c)).collect();
+    let names: Vec<&str> = req_classes.iter().map(|c| c.as_str()).collect();
     let allowed_label = if names.len() <= 2 {
         names.join(" or ")
     } else {
@@ -793,8 +680,8 @@ fn check_class_compatibility(
         )
     };
     let target = match char_name {
-        Some(cn) => format!("'{cn}' is {}", title_case_word(class_name)),
-        None => format!("class is {class_name}"),
+        Some(cn) => format!("'{cn}' is {class}"),
+        None => format!("class is {}", class.as_str().to_ascii_lowercase()),
     };
     Err(PresetError::Invalid(format!(
         "Build preset '{preset_name}' is only supported for {allowed_label}; {target}"
@@ -803,7 +690,7 @@ fn check_class_compatibility(
 
 fn resolve_single(
     name: &str,
-    class_name: &str,
+    class: engine::CharClass,
     catalog: &BTreeMap<String, PresetSource>,
     stack: &mut Vec<String>,
     char_name: Option<&str>,
@@ -825,8 +712,8 @@ fn resolve_single(
         )));
     };
     let raw = read_preset_source(source, &key)?;
-    let doc = extract_class_doc(&raw, class_name, &key)?;
-    check_class_compatibility(&doc, &key, class_name, char_name)?;
+    let doc = extract_class_doc(raw, class, &key)?;
+    check_class_compatibility(&doc, &key, class, char_name)?;
 
     if doc.extends.is_empty() {
         return Ok(doc);
@@ -836,7 +723,7 @@ fn resolve_single(
     let mut merged = PartialPreset::default();
     let res = (|| -> Result<(), PresetError> {
         for parent in &doc.extends {
-            let parent_doc = resolve_single(parent, class_name, catalog, stack, char_name)?;
+            let parent_doc = resolve_single(parent, class, catalog, stack, char_name)?;
             if !parent_doc.presets.is_empty() {
                 return Err(PresetError::Invalid(format!(
                     "Preset '{key}' cannot extend group preset '{parent}'"
@@ -852,18 +739,21 @@ fn resolve_single(
     Ok(merged)
 }
 
-fn partial_to_resolved(name: String, doc: PartialPreset, class_name: &str) -> ResolvedPreset {
-    let default_mode = if class_name == "sorceress" {
-        "power"
-    } else {
-        "leveling-res"
+fn partial_to_resolved(
+    name: String,
+    doc: PartialPreset,
+    class: engine::CharClass,
+) -> ResolvedPreset {
+    let default_mode = match class {
+        engine::CharClass::Sorceress => SearchMode::Power,
+        engine::CharClass::Paladin => SearchMode::LevelingRes,
     };
     ResolvedPreset {
         name,
         title: doc.title,
-        char_class: doc.classes.map(|c| c.join(", ")),
+        char_class: doc.classes,
         strategy: doc.strategy,
-        mode: doc.mode.unwrap_or_else(|| default_mode.to_owned()),
+        mode: doc.mode.unwrap_or(default_mode),
         allow_mf: doc.allow_mf.unwrap_or(true),
         min_fcr: doc.min_fcr.unwrap_or(0),
         min_fhr: doc.min_fhr.unwrap_or(0),
@@ -890,7 +780,7 @@ fn partial_to_resolved(name: String, doc: PartialPreset, class_name: &str) -> Re
 
 fn expand_term(
     term: &str,
-    class_name: &str,
+    class: engine::CharClass,
     catalog: &BTreeMap<String, PresetSource>,
     stack: &mut Vec<String>,
     char_name: Option<&str>,
@@ -907,7 +797,7 @@ fn expand_term(
         let mut single_stack = Vec::new();
         for (idx, part) in parts.iter().enumerate() {
             single_stack.clear();
-            let p_doc = resolve_single(part, class_name, catalog, &mut single_stack, char_name)?;
+            let p_doc = resolve_single(part, class, catalog, &mut single_stack, char_name)?;
             if !p_doc.presets.is_empty() {
                 return Err(PresetError::Invalid(format!(
                     "Cannot merge group preset '{part}' in '{term}'"
@@ -928,7 +818,7 @@ fn expand_term(
             .map(|p| p.to_ascii_lowercase())
             .collect::<Vec<_>>()
             .join("+");
-        return Ok(vec![partial_to_resolved(merged_name, merged, class_name)]);
+        return Ok(vec![partial_to_resolved(merged_name, merged, class)]);
     }
 
     let single_name = parts[0].to_ascii_lowercase();
@@ -941,19 +831,13 @@ fn expand_term(
         )));
     }
     let mut single_stack = Vec::new();
-    let doc = resolve_single(
-        &single_name,
-        class_name,
-        catalog,
-        &mut single_stack,
-        char_name,
-    )?;
+    let doc = resolve_single(&single_name, class, catalog, &mut single_stack, char_name)?;
     if !doc.presets.is_empty() {
         stack.push(single_name);
         let mut expanded = Vec::new();
         let res = (|| -> Result<(), PresetError> {
             for member in &doc.presets {
-                expanded.extend(expand_term(member, class_name, catalog, stack, char_name)?);
+                expanded.extend(expand_term(member, class, catalog, stack, char_name)?);
             }
             Ok(())
         })();
@@ -961,13 +845,13 @@ fn expand_term(
         res?;
         return Ok(expanded);
     }
-    Ok(vec![partial_to_resolved(single_name, doc, class_name)])
+    Ok(vec![partial_to_resolved(single_name, doc, class)])
 }
 
-fn normalize_class(char_class: CharClass) -> Result<&'static str, PresetError> {
+fn to_engine_class(char_class: CharClass) -> Result<engine::CharClass, PresetError> {
     match char_class {
-        CharClass::Sorceress => Ok("sorceress"),
-        CharClass::Paladin => Ok("paladin"),
+        CharClass::Sorceress => Ok(engine::CharClass::Sorceress),
+        CharClass::Paladin => Ok(engine::CharClass::Paladin),
         other => Err(PresetError::Invalid(format!(
             "Unsupported optimizer class '{other}'; expected one of: paladin, sorceress"
         ))),
@@ -982,7 +866,7 @@ pub fn resolve_build_expr(
     user_dir: Option<&Path>,
     char_name: Option<&str>,
 ) -> Result<Vec<ResolvedPreset>, PresetError> {
-    let class_name = normalize_class(char_class)?;
+    let class = to_engine_class(char_class)?;
     let catalog = load_preset_catalog(user_dir);
     let terms: Vec<&str> = expr.split(',').map(str::trim).collect();
     if terms.is_empty() || terms.iter().any(|t| t.is_empty()) {
@@ -994,8 +878,8 @@ pub fn resolve_build_expr(
     let mut stack = Vec::new();
     for term in terms {
         stack.clear();
-        for preset in expand_term(term, class_name, &catalog, &mut stack, char_name)? {
-            resolved.push(preset.apply_overrides(overrides)?);
+        for preset in expand_term(term, class, &catalog, &mut stack, char_name)? {
+            resolved.push(preset.apply_overrides(overrides));
         }
     }
     Ok(resolved)
@@ -1011,12 +895,12 @@ pub fn allowed_classes_for_expr(expr: &str, user_dir: Option<&Path>) -> Vec<Char
     }
     let mut compatible = Vec::new();
     for cls in SUPPORTED_OPTIMIZER_CLASSES {
-        let Ok(cls_name) = normalize_class(cls) else {
+        let Ok(eng_cls) = to_engine_class(cls) else {
             continue;
         };
         let ok = terms.iter().all(|term| {
             let mut stack = Vec::new();
-            expand_term(term, cls_name, &catalog, &mut stack, None).is_ok()
+            expand_term(term, eng_cls, &catalog, &mut stack, None).is_ok()
         });
         if ok {
             compatible.push(cls);
@@ -1043,7 +927,7 @@ mod tests {
 
         let lk = resolve_build_expr("lk", CharClass::Sorceress, None, None, None).unwrap();
         assert_eq!(lk.len(), 1);
-        assert_eq!(lk[0].mode, "speed");
+        assert_eq!(lk[0].mode, SearchMode::Speed);
         assert_eq!(lk[0].min_fcr, 105);
         assert!(lk[0].no_ctc_teleport);
         assert_eq!(lk[0].min_fhr, 60);

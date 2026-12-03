@@ -1,6 +1,7 @@
 //! Static Diablo II game constants, stash tab definitions, waypoints, quests, and skill tables.
 
 use std::fmt;
+use std::str::FromStr;
 
 use crate::enums::CharClass;
 use crate::models::ItemCode;
@@ -106,6 +107,53 @@ impl fmt::Display for Difficulty {
             Self::Nightmare => f.write_str("Nightmare"),
             Self::Hell => f.write_str("Hell"),
         }
+    }
+}
+
+/// Error returned when parsing a [`Difficulty`] from a string fails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseDifficultyError {
+    pub value: String,
+}
+
+impl fmt::Display for ParseDifficultyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid difficulty '{}'; expected 'normal', 'nightmare', or 'hell'",
+            self.value
+        )
+    }
+}
+
+impl std::error::Error for ParseDifficultyError {}
+
+impl FromStr for Difficulty {
+    type Err = ParseDifficultyError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("normal") {
+            Ok(Self::Normal)
+        } else if trimmed.eq_ignore_ascii_case("nightmare") {
+            Ok(Self::Nightmare)
+        } else if trimmed.eq_ignore_ascii_case("hell") {
+            Ok(Self::Hell)
+        } else {
+            Err(ParseDifficultyError {
+                value: s.to_owned(),
+            })
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Difficulty {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        s.parse().map_err(serde::de::Error::custom)
     }
 }
 

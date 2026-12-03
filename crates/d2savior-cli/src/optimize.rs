@@ -17,7 +17,7 @@ use d2savior_opt::common::{
 };
 use d2savior_opt::extract::{ExtractPoolOptions, extract_pool};
 use d2savior_opt::presets::{
-    ConstraintOverrides, allowed_classes_for_expr, list_presets, resolve_build_expr,
+    ConstraintOverrides, SearchMode, allowed_classes_for_expr, list_presets, resolve_build_expr,
 };
 use d2savior_opt::profiles::{OptimizeInputs, OptimizeRunOptions, OptimizerProfile};
 use d2savior_opt::respec::{
@@ -105,7 +105,7 @@ struct SharedOptimizeArgs {
 
     /// Override search mode (power, mf, max-res, speed, leveling, leveling-res)
     #[arg(long, value_name = "MODE")]
-    mode: Option<String>,
+    mode: Option<SearchMode>,
 
     /// Require Cannot Be Frozen
     #[arg(long, overrides_with = "no_cbf")]
@@ -472,7 +472,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         shared.min_pr
     };
     let overrides = ConstraintOverrides {
-        mode: shared.mode.clone(),
+        mode: shared.mode,
         allow_mf,
         require_cbf,
         min_fcr: shared.min_fcr,

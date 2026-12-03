@@ -11,8 +11,7 @@ use engine::{BuildConstraints, CharmSpec, ItemSpec, optimize_builds_core};
 use thiserror::Error;
 
 use crate::common::{
-    CommonError, KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, parse_difficulty,
-    supported_classes_label,
+    CommonError, KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, supported_classes_label,
 };
 use crate::leveling_probe::{LevelingProbeConfig, probe_leveling_opt1, uses_leveling_probe};
 use crate::paladin::{
@@ -275,21 +274,12 @@ fn run_paladin_optimize(
 
     let mut reports = Vec::with_capacity(resolved_presets.len());
     for preset in &resolved_presets {
-        let eff_target_type = match opts.target_type {
-            Some(tt) => tt,
-            None => match preset.target_type.as_deref() {
-                Some(raw) => raw.parse::<TargetType>().map_err(|_| {
-                    crate::common::CommonError::UnknownTargetType {
-                        raw: raw.to_owned(),
-                    }
-                })?,
-                None => TargetType::Champion,
-            },
-        };
+        let eff_target_type = opts
+            .target_type
+            .or(preset.target_type)
+            .unwrap_or(TargetType::Champion);
         let eff_diff = preset
             .difficulty
-            .as_deref()
-            .and_then(parse_difficulty)
             .unwrap_or_else(|| current_difficulty(primary));
         let resist_penalty = difficulty_resist_penalty(primary, Some(eff_diff));
         let ele_res_penalty = -formulas
@@ -308,7 +298,7 @@ fn run_paladin_optimize(
             right_skill: opts.right_skill,
             respec: opts.respec.copied(),
             char_level_override: None,
-            difficulty: preset.difficulty.as_deref(),
+            difficulty: preset.difficulty,
             enemy_conviction: preset.enemy_conviction,
         };
 
@@ -448,7 +438,7 @@ fn resolve_paladin_socket_presets(
             right_skill: opts.right_skill,
             respec: None,
             char_level_override: opts.char_level_override,
-            difficulty: preset.difficulty.as_deref(),
+            difficulty: preset.difficulty,
             enemy_conviction: preset.enemy_conviction,
         };
 

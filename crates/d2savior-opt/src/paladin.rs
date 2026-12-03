@@ -1,6 +1,7 @@
 //! Paladin leveling presets, spec detection, and breakpoint trade-off search.
 
 use d2savior_core::constants::CLASS_SKILL_BASES;
+use d2savior_core::constants::Difficulty;
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::{CharClass, SkillId};
 use d2savior_core::resolver::GameDataResolver;
@@ -17,8 +18,8 @@ use thiserror::Error;
 
 use crate::common::{
     CharacterBaseline, CommonError, KeepGearSpec, TargetType, active_skill_bindings,
-    detect_cta_bo_bonus, effective_char_level, parse_difficulty, resolve_fixed_gear,
-    synthesize_monster_stats, title_case_dashed, validate_paladin,
+    detect_cta_bo_bonus, effective_char_level, resolve_fixed_gear, synthesize_monster_stats,
+    title_case_dashed, validate_paladin,
 };
 use crate::leveling_probe::{
     LevelingProbeConfig, collect_leveling_alternatives, format_opt1_label, probe_leveling_opt1,
@@ -172,8 +173,6 @@ pub enum PaladinError {
         "Unknown Paladin spec '{spec}'; expected one of: holy-fire, holy-freeze, holy-shock, hammer, foh, holy-bolt, smite, zeal, vengeance, charge, sacrifice, leveling"
     )]
     UnknownSpec { spec: String },
-    #[error("Unknown difficulty '{raw}'; expected normal, nightmare, or hell")]
-    UnknownDifficulty { raw: String },
     #[error("optimizer engine error")]
     Engine(#[from] engine::EngineError),
 }
@@ -423,7 +422,7 @@ pub struct PaladinOptions<'a> {
     pub right_skill: Option<SkillOverride>,
     pub char_level_override: Option<i32>,
     pub respec: Option<RespecBudget>,
-    pub difficulty: Option<&'a str>,
+    pub difficulty: Option<Difficulty>,
     pub enemy_conviction: i32,
 }
 
@@ -483,12 +482,9 @@ pub fn build_paladin_baseline(
     };
     let char_level = eff_level_override.unwrap_or_else(|| effective_char_level(char_data));
 
-    let diff = match opts.difficulty {
-        Some(raw) => parse_difficulty(raw).ok_or_else(|| PaladinError::UnknownDifficulty {
-            raw: raw.to_owned(),
-        })?,
-        None => current_difficulty(char_data),
-    };
+    let diff = opts
+        .difficulty
+        .unwrap_or_else(|| current_difficulty(char_data));
     let diff_name = if opts.enemy_conviction > 0 {
         format!("{diff} (Conviction Lv{})", opts.enemy_conviction)
     } else {
@@ -645,7 +641,7 @@ pub fn build_paladin_preset_constraints(
     let eff_targets = opts.targets.max(1);
     let mut base_opts = opts.clone();
     base_opts.targets = eff_targets;
-    base_opts.difficulty = preset.difficulty.as_deref().or(opts.difficulty);
+    base_opts.difficulty = preset.difficulty.or(opts.difficulty);
     base_opts.enemy_conviction = preset.enemy_conviction;
 
     let pb = build_paladin_baseline(
@@ -663,7 +659,7 @@ pub fn build_paladin_preset_constraints(
         opts.right_skill,
     );
 
-    let mode = preset.mode.parse().unwrap_or(engine::SearchMode::Power);
+    let mode = preset.mode;
     let mut constraints = pb.baseline.build_constraints(mode, opts.limit);
     preset.apply_to_constraints(&mut constraints);
     constraints.offense = offense.parse().unwrap_or(engine::OffenseProfile::Caster);
@@ -688,18 +684,19 @@ pub fn build_paladin_preset_constraints(
         } else {
             format!("{preset_title} [{}]", extra.join(", "))
         }
-    } else if preset.mode == "max-res" && preset.name == "max-res" {
+    } else if preset.mode == engine::SearchMode::MaxRes && preset.name == "max-res" {
         format!(
             "Paladin Max Resist (lvl {}, {}{target_type_part})",
             pb.char_level, pb.diff_name
         )
     } else {
-        let mode_label = if preset.mode == "max-res" {
+        let mode_str = preset.mode.as_str();
+        let mode_label = if preset.mode == engine::SearchMode::MaxRes {
             "Max Resist".to_owned()
         } else {
-            title_case_dashed(&preset.mode)
+            title_case_dashed(mode_str)
         };
-        let name_part = if preset.name == "leveling" || preset.name == preset.mode {
+        let name_part = if preset.name == "leveling" || preset.name == mode_str {
             String::new()
         } else {
             format!(" — {}", preset.name)

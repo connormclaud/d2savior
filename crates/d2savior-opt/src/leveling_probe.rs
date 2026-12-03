@@ -8,7 +8,7 @@ use engine::{
 };
 
 use crate::common::CharacterBaseline;
-use crate::presets::{ConstraintOverrides, ResolvedPreset};
+use crate::presets::{ConstraintOverrides, PresetStrategy, ResolvedPreset};
 
 /// Default elemental resist floor for the DPS-first (`mode="leveling"`) probe,
 /// clamped to `opt1`'s achieved resists so the floor is always feasible.
@@ -496,7 +496,7 @@ pub fn uses_leveling_probe(
     overrides: Option<&ConstraintOverrides>,
 ) -> bool {
     let has_mode_override = overrides.is_some_and(|o| o.mode.is_some());
-    preset.strategy.as_deref() == Some("leveling-probe")
+    preset.strategy == Some(PresetStrategy::LevelingProbe)
         && !has_mode_override
-        && preset.mode == "leveling-res"
+        && preset.mode == SearchMode::LevelingRes
 }

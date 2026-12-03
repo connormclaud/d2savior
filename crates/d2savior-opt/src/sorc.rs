@@ -232,7 +232,7 @@ pub fn select_sorc_presets(
 
     let mut out = Vec::with_capacity(resolved_presets.len());
     for preset in resolved_presets {
-        let mode = preset.mode.parse().unwrap_or(engine::SearchMode::Power);
+        let mode = preset.mode;
         let mut c = baseline.build_constraints(mode, opts.limit);
         preset.apply_to_constraints(&mut c);
         let mut title = preset.title.unwrap_or(preset.name);
