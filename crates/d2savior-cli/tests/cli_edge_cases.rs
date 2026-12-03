@@ -54,8 +54,7 @@ fn optimize_flag_validation_rejects_out_of_range_and_invalid_values() {
             &[
                 "optimize",
                 "--no-config",
-                "--keep-gear",
-                "bogus+slot",
+                "--keep-gear=bogus+slot",
                 "tests/fixtures/Sorc.d2s",
             ],
             "Invalid --keep-gear",

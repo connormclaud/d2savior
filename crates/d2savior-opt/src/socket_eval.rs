@@ -368,7 +368,7 @@ pub fn optimize_socket_quests(
         &pool.items,
         &pool.charms,
         &SocketPresetOptions {
-            build: opts.build,
+            build: Some(opts.build),
             max_charm_slots: opts.max_charm_slots,
             keep_equipped: opts.keep_equipped.clone(),
             targets: opts.targets,

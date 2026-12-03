@@ -1,10 +1,10 @@
 //! `d2savior optimize` (`optimize`, `optimize socket`, `optimize respec`) subcommand.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
@@ -32,35 +32,11 @@ use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
 use crate::config::get_presets_dir;
 use crate::{CommonArgs, open_data_source, writeln_stdout};
 
-const OPTIMIZE_VALUE_OPTS: &[&str] = &[
-    "--lang",
-    "--data-dir",
-    "--char",
-    "-b",
-    "--build",
-    "--charm-slots",
-    "--limit",
-    "--targets",
-    "--target-type",
-    "--left-skill",
-    "--right-skill",
-    "--mode",
-    "--min-fcr",
-    "--min-fhr",
-    "--min-fr",
-    "--min-lr",
-    "--min-cr",
-    "--min-pr",
-    "--min-frw",
-    "--min-ias",
-    "--min-cb",
-    "--min-ll",
-    "--min-pdr",
-    "--min-mf",
-    "--min-dps",
-    "--min-block",
-    "--level",
-];
+fn parse_keep_gear_arg(raw: &str) -> std::result::Result<KeepGearSpec, String> {
+    let spec = KeepGearSpec::Expr(raw.to_owned());
+    parse_keep_gear(&spec).map_err(|err| err.to_string())?;
+    Ok(spec)
+}
 
 #[derive(Debug, Args)]
 struct SharedOptimizeArgs {
@@ -83,17 +59,24 @@ struct SharedOptimizeArgs {
     #[arg(long, default_value_t = 23)]
     charm_slots: i32,
 
-    /// Keep currently equipped active gear slots (all, weapon, jewelry, armor, or '+' combinations)
-    #[arg(long, value_name = "SLOTS", num_args = 0..=1, default_missing_value = "all")]
-    keep_gear: Option<String>,
+    /// Keep currently equipped active gear slots (bare for all, or --keep-gear=weapon+helm)
+    #[arg(
+        long,
+        value_name = "SLOTS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "all",
+        value_parser = parse_keep_gear_arg
+    )]
+    keep_gear: Option<KeepGearSpec>,
 
     /// Number of simultaneous targets for AoE DPS (e.g. 1=boss, 3=pack)
     #[arg(long, default_value_t = 1)]
     targets: i32,
 
     /// Target monster class for AR/CTH: champion (default), boss, or trash
-    #[arg(long, value_parser = ["boss", "champion", "trash"])]
-    target_type: Option<String>,
+    #[arg(long)]
+    target_type: Option<TargetType>,
 
     /// Override left-click active skill (e.g. ice-blast, glacial-spike, zeal, attack, none)
     #[arg(long)]
@@ -248,82 +231,6 @@ struct OptimizeRespecArgs {
     level: Option<i32>,
 }
 
-fn is_valid_keep_gear_expr(token: &str) -> bool {
-    parse_keep_gear(&KeepGearSpec::Expr(token.to_owned())).is_ok()
-}
-
-fn has_other_optimize_target(argv: &[OsString]) -> bool {
-    let mut i = 0;
-    while i < argv.len() {
-        let Some(tok) = argv[i].to_str() else {
-            return true;
-        };
-        if tok == "--" {
-            return i + 1 < argv.len();
-        }
-        if tok == "--char" || tok.starts_with("--char=") {
-            return true;
-        }
-        if tok == "--keep-gear" {
-            let has_val = argv
-                .get(i + 1)
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| !s.starts_with('-'));
-            i += if has_val { 2 } else { 1 };
-            continue;
-        }
-        if OPTIMIZE_VALUE_OPTS.contains(&tok) {
-            i += 2;
-            continue;
-        }
-        if tok.starts_with('-') {
-            i += 1;
-            continue;
-        }
-        return true;
-    }
-    false
-}
-
-/// Prevent bare `--keep-gear` from greedily consuming a following positional target.
-pub(crate) fn normalize_keep_gear_argv(argv: &[OsString]) -> Vec<OsString> {
-    if !argv.iter().any(|s| s == "--keep-gear") {
-        return argv.to_vec();
-    }
-    let has_other_target = has_other_optimize_target(argv);
-    let mut out = Vec::with_capacity(argv.len());
-    let mut i = 0;
-    while i < argv.len() {
-        let tok = &argv[i];
-        if tok == "--" {
-            out.extend_from_slice(&argv[i..]);
-            break;
-        }
-        if tok == "--keep-gear"
-            && let Some(nxt_os) = argv.get(i + 1)
-            && let Some(nxt) = nxt_os.to_str()
-            && !nxt.starts_with('-')
-        {
-            if is_valid_keep_gear_expr(nxt) {
-                out.push(OsString::from(format!("--keep-gear={nxt}")));
-                i += 2;
-                continue;
-            }
-            let lower = nxt.to_ascii_lowercase();
-            let is_path =
-                Path::new(nxt).exists() || lower.ends_with(".d2s") || lower.ends_with(".d2i");
-            if is_path || (!nxt.contains('+') && !has_other_target) {
-                out.push(OsString::from("--keep-gear=all"));
-                i += 1;
-                continue;
-            }
-        }
-        out.push(tok.clone());
-        i += 1;
-    }
-    out
-}
-
 fn split_optimize_targets(
     raw_targets: &[PathBuf],
     explicit_char: Option<&str>,
@@ -331,11 +238,10 @@ fn split_optimize_targets(
     let mut char_name: Option<String> = explicit_char.map(str::to_owned);
     let mut paths = Vec::new();
     for entry in raw_targets {
-        let lower = entry.to_string_lossy().to_ascii_lowercase();
-        let is_save_ext = lower.ends_with(".d2s") || lower.ends_with(".d2i");
-        if entry.exists() || is_save_ext {
+        let kind = SaveFileKind::from_path(entry);
+        if entry.exists() || kind.is_some() {
             if char_name.is_none()
-                && lower.ends_with(".d2s")
+                && kind == Some(SaveFileKind::Char)
                 && let Some(stem) = entry.file_stem().and_then(OsStr::to_str)
             {
                 char_name = Some(stem.to_owned());
@@ -355,7 +261,7 @@ fn resolve_primary_optimize_char(
     target_name: Option<&str>,
     build: &str,
     user_presets_dir: Option<&Path>,
-) -> Result<(D2SStruct, Vec<D2SStruct>), String> {
+) -> Result<(D2SStruct, Vec<D2SStruct>)> {
     if let Some(target) = target_name {
         if let Some(pos) = chars
             .iter()
@@ -364,9 +270,7 @@ fn resolve_primary_optimize_char(
             let primary = chars.remove(pos);
             return Ok((primary, chars));
         }
-        return Err(format!(
-            "Error: Character '{target}' not found in target saves"
-        ));
+        bail!("Character '{target}' not found in target saves");
     }
 
     let allowed = allowed_classes_for_expr(build, user_presets_dir);
@@ -386,19 +290,17 @@ fn resolve_primary_optimize_char(
         .filter_map(|(i, ch)| allowed.contains(&ch.char_class()).then_some(i))
         .collect();
     if matching_indices.is_empty() {
-        return Err(format!(
-            "Error: No {no_cls_msg} character found in target saves"
-        ));
+        bail!("No {no_cls_msg} character found in target saves");
     }
     if matching_indices.len() > 1 {
         let names: Vec<String> = matching_indices
             .iter()
             .map(|&i| chars[i].char_name().into_owned())
             .collect();
-        return Err(format!(
-            "Error: Multiple {class_label} characters found ({}); specify a character name",
+        bail!(
+            "Multiple {class_label} characters found ({}); specify a character name",
             names.join(", ")
-        ));
+        );
     }
 
     let primary = chars.remove(matching_indices[0]);
@@ -411,7 +313,7 @@ fn load_optimize_pool(
     game_data: &GameData,
     build: &str,
     user_presets_dir: Option<&Path>,
-) -> Result<(D2SStruct, Vec<D2SStruct>, Vec<SharedStash>), String> {
+) -> Result<(D2SStruct, Vec<D2SStruct>, Vec<SharedStash>)> {
     let mut chars = Vec::new();
     let mut stashes = Vec::new();
     for path in files {
@@ -432,7 +334,7 @@ fn load_optimize_pool(
     let (primary, extras) =
         resolve_primary_optimize_char(chars, target_name, build, user_presets_dir)?;
 
-    validate_supported_class(&primary).map_err(|e| format!("Error: {e}"))?;
+    validate_supported_class(&primary)?;
     let cname = primary.char_name();
     resolve_build_expr(
         build,
@@ -440,8 +342,7 @@ fn load_optimize_pool(
         None,
         user_presets_dir,
         Some(cname.as_ref()),
-    )
-    .map_err(|e| format!("Error: {e}"))?;
+    )?;
 
     Ok((primary, extras, stashes))
 }
@@ -493,13 +394,6 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_block: eff_min_block,
     };
     (overrides != ConstraintOverrides::default()).then_some(overrides)
-}
-
-fn keep_gear_spec(raw: Option<&str>) -> KeepGearSpec {
-    match raw {
-        None => KeepGearSpec::None,
-        Some(s) => KeepGearSpec::Expr(s.to_owned()),
-    }
 }
 
 struct PreparedOptimize {
@@ -571,22 +465,8 @@ fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Resu
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
 
-    let keep_gear = keep_gear_spec(shared.keep_gear.as_deref());
-    if let Err(err) = parse_keep_gear(&keep_gear) {
-        eprintln!("Error: {err}");
-        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
-    }
-
-    let target_type = match shared.target_type.as_deref() {
-        Some(raw) => match raw.parse::<TargetType>() {
-            Ok(tt) => Some(tt),
-            Err(err) => {
-                eprintln!("Error: {err}");
-                return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
-            }
-        },
-        None => None,
-    };
+    let keep_gear = shared.keep_gear.clone().unwrap_or(KeepGearSpec::None);
+    let target_type = shared.target_type;
 
     let data_source = open_data_source(shared.common.data_dir.as_deref())?;
     let formulas = SkillFormulas::load(&data_source).context("failed to load skill formulas")?;
@@ -631,8 +511,8 @@ fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Resu
         user_presets_dir.as_deref(),
     ) {
         Ok(pool) => pool,
-        Err(msg) => {
-            eprintln!("{msg}");
+        Err(err) => {
+            eprintln!("Error: {err:#}");
             return Ok(PrepareOutcome::Exit(ExitCode::FAILURE));
         }
     };
@@ -828,42 +708,35 @@ pub(crate) fn run_optimize(cmd: OptimizeCommand) -> Result<ExitCode> {
 mod tests {
     use super::*;
 
-    fn os_vec(items: &[&str]) -> Vec<OsString> {
-        items.iter().map(OsString::from).collect()
-    }
-
     #[test]
-    fn normalize_keep_gear_handles_bare_valid_path_and_invalid_tokens() {
-        // Bare --keep-gear before positional character name must not swallow char name.
+    fn keep_gear_flag_parses_bare_and_equals_syntax() {
+        // Bare --keep-gear before positional character name defaults to "all".
+        let bare = TestOptimize::parse_from(["d2savior optimize", "--keep-gear", "smite"]);
         assert_eq!(
-            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "smite"])),
-            os_vec(&["--keep-gear=all", "smite"])
+            bare.args.shared.keep_gear,
+            Some(KeepGearSpec::Expr("all".to_owned()))
         );
-        // Valid slot expression is attached with '='.
         assert_eq!(
-            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "weapon+helm", "smite"])),
-            os_vec(&["--keep-gear=weapon+helm", "smite"])
+            bare.args.shared.common.file_path,
+            vec![PathBuf::from("smite")]
         );
-        // .d2s path after --keep-gear is treated as positional target, not keep-gear value.
+
+        // Explicit --keep-gear=weapon+helm parses slot expression.
+        let explicit =
+            TestOptimize::parse_from(["d2savior optimize", "--keep-gear=weapon+helm", "smite"]);
         assert_eq!(
-            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "Sorc.d2s"])),
-            os_vec(&["--keep-gear=all", "Sorc.d2s"])
+            explicit.args.shared.keep_gear,
+            Some(KeepGearSpec::Expr("weapon+helm".to_owned()))
         );
-        // Invalid '+' expression is preserved so parse_keep_gear reports a clear error.
         assert_eq!(
-            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "foo+bar", "smite"])),
-            os_vec(&["--keep-gear", "foo+bar", "smite"])
+            explicit.args.shared.common.file_path,
+            vec![PathBuf::from("smite")]
         );
-        // --keep-gear followed by another flag stays untouched.
-        assert_eq!(
-            normalize_keep_gear_argv(&os_vec(&["--keep-gear", "--charm-slots", "26", "smite"])),
-            os_vec(&["--keep-gear", "--charm-slots", "26", "smite"])
-        );
-        // Tokens after `--` are never rewritten.
-        assert_eq!(
-            normalize_keep_gear_argv(&os_vec(&["--", "--keep-gear", "smite"])),
-            os_vec(&["--", "--keep-gear", "smite"])
-        );
+
+        // Invalid expression is rejected by clap's value_parser.
+        let invalid =
+            TestOptimize::try_parse_from(["d2savior optimize", "--keep-gear=foo+bar", "smite"]);
+        assert!(invalid.is_err());
     }
 
     #[test]

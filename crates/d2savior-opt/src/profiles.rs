@@ -103,7 +103,7 @@ impl Default for OptimizeRunOptions<'_> {
 /// Request parameters for [`OptimizerProfile::resolve_socket_presets`].
 #[derive(Debug, Clone)]
 pub struct SocketPresetOptions<'a> {
-    pub build: &'a str,
+    pub build: Option<&'a str>,
     pub max_charm_slots: i32,
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
@@ -118,7 +118,7 @@ pub struct SocketPresetOptions<'a> {
 impl Default for SocketPresetOptions<'_> {
     fn default() -> Self {
         Self {
-            build: "all",
+            build: None,
             max_charm_slots: 28,
             keep_equipped: KeepGearSpec::None,
             targets: 1,
@@ -370,7 +370,7 @@ fn resolve_sorc_socket_presets(
     } = inputs;
     let diff_name = current_difficulty(primary_char).to_string();
     let sorc_opts = SorcPresetOptions {
-        build: opts.build,
+        build: opts.build.unwrap_or("all"),
         max_charm_slots: opts.max_charm_slots,
         limit: 1,
         bo_base_bonus: None,
@@ -417,7 +417,7 @@ fn resolve_paladin_socket_presets(
     } = inputs;
     let char_name = primary_char.char_name();
     let resolved = resolve_build_expr(
-        opts.build,
+        opts.build.unwrap_or("all"),
         CharClass::Paladin,
         opts.overrides,
         opts.user_presets_dir,

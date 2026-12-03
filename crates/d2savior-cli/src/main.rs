@@ -5,7 +5,6 @@ mod config;
 mod optimize;
 
 use std::env;
-use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write as _};
@@ -607,18 +606,7 @@ fn cmd_parse(args: &ParseArgs) -> Result<ExitCode> {
 }
 
 fn run() -> Result<ExitCode> {
-    let mut argv: Vec<OsString> = env::args_os().collect();
-    if argv.get(1).and_then(|s| s.to_str()) == Some("optimize") {
-        let sub_offset = match argv.get(2).and_then(|s| s.to_str()) {
-            Some("socket" | "respec") => 3,
-            _ => 2,
-        };
-        let norm = optimize::normalize_keep_gear_argv(&argv[sub_offset..]);
-        argv.truncate(sub_offset);
-        argv.extend(norm);
-    }
-
-    let cli = Cli::parse_from(argv);
+    let cli = Cli::parse();
     match cli.command {
         Some(Command::List(args)) => cmd_list(&args),
         Some(Command::Stash(args)) => cmd_stash(&args),
