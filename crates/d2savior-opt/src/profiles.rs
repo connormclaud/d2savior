@@ -41,7 +41,7 @@ pub enum ProfileError {
     Sorc(#[from] SorcPresetError),
     #[error(transparent)]
     Paladin(#[from] PaladinError),
-    #[error("optimizer engine error: {0}")]
+    #[error("optimizer engine error")]
     Engine(#[from] engine::EngineError),
     #[error("socket evaluation worker thread panicked")]
     WorkerPanicked,

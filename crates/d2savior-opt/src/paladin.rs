@@ -174,7 +174,7 @@ pub enum PaladinError {
     UnknownSpec { spec: String },
     #[error("Unknown difficulty '{raw}'; expected normal, nightmare, or hell")]
     UnknownDifficulty { raw: String },
-    #[error("Optimizer engine error: {0}")]
+    #[error("optimizer engine error")]
     Engine(#[from] engine::EngineError),
 }
 
