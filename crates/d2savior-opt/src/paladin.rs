@@ -175,7 +175,7 @@ pub enum PaladinError {
     #[error("Unknown difficulty '{raw}'; expected normal, nightmare, or hell")]
     UnknownDifficulty { raw: String },
     #[error("Optimizer engine error: {0}")]
-    Engine(String),
+    Engine(#[from] engine::EngineError),
 }
 
 const fn is_elemental_aura_skill(id: SkillId) -> bool {

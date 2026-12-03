@@ -20,6 +20,24 @@ pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
 
+/// Errors returned by engine search, scoring, and evaluation entry points.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineError {
+    InvalidConstraint(String),
+    Interrupted,
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidConstraint(msg) => f.write_str(msg),
+            Self::Interrupted => f.write_str("search interrupted"),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
 /// Non-zero identifier grouping items belonging to the same Diablo II set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SetId(NonZeroU16);
@@ -869,8 +887,10 @@ impl Default for BuildConstraints {
 }
 
 impl BuildConstraints {
-    pub fn validate(&self) -> Result<(), String> {
-        self.offense.validate_for_class(self.character.char_class)
+    pub fn validate(&self) -> Result<(), EngineError> {
+        self.offense
+            .validate_for_class(self.character.char_class)
+            .map_err(EngineError::InvalidConstraint)
     }
 
     pub fn is_slot_fixed(&self, slot: Slot) -> bool {

@@ -2,7 +2,7 @@ use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
 use crate::stats::{Stats, compute_effective_gear_stats_and_reqs, equipped_hand_weapon};
 use crate::types::{
     BASE_MAX_RES, BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats,
-    CharmSpec, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, SkillModel, Slot,
+    CharmSpec, EngineError, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, SkillModel, Slot,
 };
 
 pub(crate) fn bp_tier(val: i32, bps: &[i32]) -> i32 {
@@ -724,7 +724,7 @@ pub fn evaluate_build_core(
     base_max_lr: i32,
     base_max_cr: i32,
     base_max_pr: i32,
-) -> Result<BuildResult, String> {
+) -> Result<BuildResult, EngineError> {
     let item_refs: Vec<&ItemSpec> = items.iter().collect();
     let charm_refs: Vec<&CharmSpec> = charms.iter().collect();
     let c = BuildConstraints {

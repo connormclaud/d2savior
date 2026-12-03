@@ -5639,7 +5639,7 @@ fn test_optimize_builds_interruptible_stops_early() {
     };
     let err = optimize_builds_with_baseline_interruptible(&items, &[], &c, None, Some(&mut stop))
         .unwrap_err();
-    assert_eq!(err, SearchError::Interrupted);
+    assert_eq!(err, EngineError::Interrupted);
     assert_eq!(calls, 1);
 }
 

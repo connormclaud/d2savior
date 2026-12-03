@@ -114,7 +114,7 @@ fn evaluate_candidate_groups(
 
     let eval_one = |cand: &CandidateItem<'_>,
                     variants: &[SocketCandidateVariant]|
-     -> Result<Vec<BuildResult>, String> {
+     -> Result<Vec<BuildResult>, engine::EngineError> {
         let base_slice = &filtered_base_by_slot[cand.slot];
         let mut trial_items = Vec::with_capacity(base_slice.len() + variants.len());
         trial_items.extend_from_slice(base_slice);
@@ -134,7 +134,7 @@ fn evaluate_candidate_groups(
         .unwrap_or(4)
         .min(active_groups.len());
     let next_idx = AtomicUsize::new(0);
-    let mut slots: Vec<Option<Result<Vec<BuildResult>, String>>> =
+    let mut slots: Vec<Option<Result<Vec<BuildResult>, engine::EngineError>>> =
         (0..active_groups.len()).map(|_| None).collect();
 
     let mut worker_panicked = false;
@@ -171,16 +171,12 @@ fn evaluate_candidate_groups(
     });
 
     if worker_panicked {
-        return Err(ProfileError::Engine(
-            "socket evaluation worker thread panicked".to_owned(),
-        ));
+        return Err(ProfileError::WorkerPanicked);
     }
 
     let mut out = Vec::with_capacity(active_groups.len());
     for slot in slots {
-        let res = slot
-            .unwrap_or_else(|| Err("socket evaluation worker thread panicked".to_owned()))
-            .map_err(ProfileError::Engine)?;
+        let res = slot.ok_or(ProfileError::WorkerPanicked)??;
         out.push(res);
     }
     Ok(out)

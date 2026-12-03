@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use engine::{
-    BuildConstraints, BuildResult, CharmSpec, ItemSpec, OffenseProfile, SearchMode,
+    BuildConstraints, BuildResult, CharmSpec, EngineError, ItemSpec, OffenseProfile, SearchMode,
     optimize_builds_with_baseline,
 };
 
@@ -289,7 +289,7 @@ pub fn probe_leveling_opt1(
     baseline: &CharacterBaseline,
     cfg: &LevelingProbeConfig<'_>,
     overrides: Option<&ConstraintOverrides>,
-) -> Result<Option<BuildResult>, String> {
+) -> Result<Option<BuildResult>, EngineError> {
     let builder = ProbeBuilder {
         baseline,
         overrides,
@@ -347,7 +347,7 @@ pub fn collect_leveling_alternatives(
     limit: usize,
     cfg: &LevelingProbeConfig<'_>,
     overrides: Option<&ConstraintOverrides>,
-) -> Result<Vec<(String, BuildResult)>, String> {
+) -> Result<Vec<(String, BuildResult)>, EngineError> {
     let builder = ProbeBuilder {
         baseline,
         overrides,
@@ -366,7 +366,7 @@ pub fn collect_leveling_alternatives(
 
     let mut try_add = |c: &BuildConstraints,
                        score_baseline: Option<&BuildResult>|
-     -> Result<Option<BuildResult>, String> {
+     -> Result<Option<BuildResult>, EngineError> {
         if extras.len() >= max_extras {
             return Ok(None);
         }

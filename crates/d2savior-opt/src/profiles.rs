@@ -42,7 +42,9 @@ pub enum ProfileError {
     #[error(transparent)]
     Paladin(#[from] PaladinError),
     #[error("optimizer engine error: {0}")]
-    Engine(String),
+    Engine(#[from] engine::EngineError),
+    #[error("socket evaluation worker thread panicked")]
+    WorkerPanicked,
 }
 
 /// Request parameters for [`OptimizerProfile::run_optimize`].
@@ -251,8 +253,7 @@ fn run_sorc_optimize(
     let presets = select_sorc_presets(primary, extras, stashes, resolver, formulas, &sorc_opts)?;
     let mut reports = Vec::with_capacity(presets.len());
     for (title, constraints) in presets {
-        let results =
-            optimize_builds_core(items, charms, &constraints).map_err(ProfileError::Engine)?;
+        let results = optimize_builds_core(items, charms, &constraints)?;
         let report_ctx = ReportContext {
             char_class: CharClass::Sorceress,
             diff_name: &diff_name,
@@ -368,8 +369,7 @@ fn run_paladin_optimize(
             let preset_out = build_paladin_preset_constraints(
                 primary, preset, extras, stashes, resolver, formulas, &pal_opts,
             )?;
-            let results = optimize_builds_core(items, charms, &preset_out.constraints)
-                .map_err(ProfileError::Engine)?;
+            let results = optimize_builds_core(items, charms, &preset_out.constraints)?;
             let (skill_name, base_skill_lvl) =
                 paladin_primary_skill_info(primary, preset_out.resolved_spec);
             let report_ctx = ReportContext {
@@ -503,8 +503,7 @@ fn resolve_paladin_socket_presets(
                 &pb.baseline,
                 &cfg,
                 Some(&preset_overrides),
-            )
-            .map_err(ProfileError::Engine)?;
+            )?;
 
             let mut constraints = pb
                 .baseline

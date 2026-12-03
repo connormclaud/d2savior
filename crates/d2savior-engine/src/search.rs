@@ -14,8 +14,8 @@ use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
 use crate::types::{
-    BuildConstraints, BuildResult, CharClass, CharmSpec, HARD_MAX_PDR_PCT, ItemSpec, SearchMode,
-    SetId, Slot,
+    BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError, HARD_MAX_PDR_PCT, ItemSpec,
+    SearchMode, SetId, Slot,
 };
 
 const SINGLE_SLOTS: [Slot; 6] = [
@@ -904,12 +904,6 @@ impl GlobalSetBounds {
 const INTERRUPT_CHECK_MASK: u64 = 0x7FF;
 const LEAF_INTERRUPT_CHECK_MASK: usize = 0x3F;
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum SearchError {
-    InvalidConstraints(String),
-    Interrupted,
-}
-
 struct SearchPool<'a> {
     hands: &'a [ItemPair],
     groups: &'a [Vec<ItemSpec>],
@@ -1556,7 +1550,10 @@ fn build_score_of_result(res: &BuildResult, c: &BuildConstraints) -> BuildScore 
 }
 
 /// Compute the comparable Rust score tuple (without locality) for an evaluated `BuildResult`.
-pub fn score_of_result_core(res: &BuildResult, c: &BuildConstraints) -> Result<ScoreTuple, String> {
+pub fn score_of_result_core(
+    res: &BuildResult,
+    c: &BuildConstraints,
+) -> Result<ScoreTuple, EngineError> {
     c.validate()?;
     Ok(build_score_of_result(res, c).without_locality_tuple())
 }
@@ -1566,7 +1563,7 @@ fn run_search_pass<'b, 's>(
     c: &BuildConstraints,
     score_floor: Option<BuildScore>,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
-) -> Result<(Vec<BuildResult>, bool), SearchError> {
+) -> Result<(Vec<BuildResult>, bool), EngineError> {
     let charm_solver = CharmSolver::new(pool.raw_pool, c);
     let has_cold_sunder = charm_solver.has_cold_sunder();
     let ch = charm_solver.charm_ub_stats();
@@ -1677,7 +1674,7 @@ fn run_search_pass<'b, 's>(
     );
 
     if state.interrupted {
-        return Err(SearchError::Interrupted);
+        return Err(EngineError::Interrupted);
     }
     let total_evals = state.evals;
     Ok((state.top_results.finish(total_evals), has_cold_sunder))
@@ -1687,7 +1684,7 @@ pub fn optimize_builds_core(
     items: &[ItemSpec],
     charms: &[CharmSpec],
     c: &BuildConstraints,
-) -> Result<Vec<BuildResult>, String> {
+) -> Result<Vec<BuildResult>, EngineError> {
     optimize_builds_with_baseline(items, charms, c, None)
 }
 
@@ -1696,13 +1693,8 @@ pub fn optimize_builds_with_baseline(
     charms: &[CharmSpec],
     c: &BuildConstraints,
     baseline: Option<&BuildResult>,
-) -> Result<Vec<BuildResult>, String> {
-    optimize_builds_with_baseline_interruptible(items, charms, c, baseline, None).map_err(|err| {
-        match err {
-            SearchError::InvalidConstraints(msg) => msg,
-            SearchError::Interrupted => "search interrupted".to_string(),
-        }
-    })
+) -> Result<Vec<BuildResult>, EngineError> {
+    optimize_builds_with_baseline_interruptible(items, charms, c, baseline, None)
 }
 
 pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
@@ -1711,8 +1703,8 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     c: &BuildConstraints,
     baseline: Option<&BuildResult>,
     mut should_stop: Option<&mut (dyn FnMut() -> bool + 's)>,
-) -> Result<Vec<BuildResult>, SearchError> {
-    c.validate().map_err(SearchError::InvalidConstraints)?;
+) -> Result<Vec<BuildResult>, EngineError> {
+    c.validate()?;
     let class = c.character.char_class;
     let offense = c.offense;
     let mode = c.mode;

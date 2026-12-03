@@ -12,5 +12,6 @@ pub use objective::ScoreTuple;
 pub use search::{optimize_builds_core, optimize_builds_with_baseline, score_of_result_core};
 pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
-    ItemSpec, MeleeSkillModel, SearchMode, SetId, SkillModel, Slot, TargetProfile, TargetType,
+    EngineError, ItemSpec, MeleeSkillModel, SearchMode, SetId, SkillModel, Slot, TargetProfile,
+    TargetType,
 };
