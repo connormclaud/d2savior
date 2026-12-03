@@ -154,7 +154,7 @@ impl SearchMode {
         };
         let eff_fcr_bp = if offense.uses_fcr() { sum.fcr_bp } else { 0 };
         match self {
-            SearchMode::Mf => BuildScore {
+            Self::Mf => BuildScore {
                 primary: sum.mf,
                 secondary: eff_primary,
                 tertiary: eff_fcr_bp,
@@ -169,7 +169,7 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
-            SearchMode::Power => BuildScore {
+            Self::Power => BuildScore {
                 primary: if offense.uses_caster_dps(c) {
                     sum.dps.floor() as i32
                 } else {
@@ -192,7 +192,7 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
-            SearchMode::MaxRes => BuildScore {
+            Self::MaxRes => BuildScore {
                 primary: res_sum,
                 secondary: eff_primary,
                 tertiary: eff_fcr_bp,
@@ -207,7 +207,7 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
-            SearchMode::Speed => BuildScore {
+            Self::Speed => BuildScore {
                 primary: eff_fcr_bp,
                 secondary: sum.frw,
                 tertiary: sum.life_bo,
@@ -222,7 +222,7 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
-            SearchMode::Leveling => BuildScore {
+            Self::Leveling => BuildScore {
                 primary: off,
                 secondary: res_base,
                 tertiary: i32::from(sum.cbf),
@@ -249,7 +249,7 @@ impl SearchMode {
                 },
                 locality: 0,
             },
-            SearchMode::LevelingRes => BuildScore {
+            Self::LevelingRes => BuildScore {
                 primary: res_base,
                 secondary: off,
                 tertiary: i32::from(sum.cbf),
@@ -283,17 +283,15 @@ impl SearchMode {
         let level_ub = || {
             let eff_primary_ub = ub_ch.primary_power_skills_for(offense, has_aura);
             let off_ub = if offense.uses_dps_tables(c) {
-                match hand {
-                    Some(hw) => OffenseProfile::dps_bucket(offense.compute_dps(hw, ub_ch, c).0),
-                    None => max_hand_ub_dps,
-                }
+                hand.map_or(max_hand_ub_dps, |hw| {
+                    OffenseProfile::dps_bucket(offense.compute_dps(hw, ub_ch, c).0)
+                })
             } else if offense.uses_caster_dps(c) {
                 OffenseProfile::dps_bucket(offense.compute_caster_dps(ub_ch, c))
             } else {
-                let ub_ias = match hand {
-                    Some(hw) => offense.attack_speed(hw.wclass, hw.wsm, ub_ch.ias).0,
-                    None => ub_ch.ias,
-                };
+                let ub_ias = hand.map_or(ub_ch.ias, |hw| {
+                    offense.attack_speed(hw.wclass, hw.wsm, ub_ch.ias).0
+                });
                 offense.score(eff_primary_ub, ub_ias, ub_ch.cb)
             };
             let res_base = res_base_ub(ub_ch, caps, c);
@@ -302,7 +300,7 @@ impl SearchMode {
             (off_ub, res_base, cbf_ub, life_ub)
         };
         match self {
-            SearchMode::Power => {
+            Self::Power => {
                 let power_ub = if offense.uses_caster_dps(c) {
                     offense.compute_caster_dps(ub_ch, c).floor() as i32
                 } else {
@@ -310,12 +308,12 @@ impl SearchMode {
                 };
                 BuildScore::ub_prefix1(power_ub)
             }
-            SearchMode::Mf => BuildScore::ub_prefix1(ub_ch.mf),
-            SearchMode::MaxRes => BuildScore::ub_prefix2(
+            Self::Mf => BuildScore::ub_prefix1(ub_ch.mf),
+            Self::MaxRes => BuildScore::ub_prefix2(
                 capped_res_sum(ub_ch.fr, ub_ch.lr, ub_ch.cr, ub_ch.pr, caps),
                 ub_ch.primary_power_skills_for(offense, has_aura),
             ),
-            SearchMode::Speed => {
+            Self::Speed => {
                 let fcr_bp_ub = if offense.uses_fcr() {
                     bp_tier(ub_ch.fcr, c.character.char_class.fcr_bps())
                 } else {
@@ -323,11 +321,11 @@ impl SearchMode {
                 };
                 BuildScore::ub_prefix2(fcr_bp_ub, ub_ch.frw)
             }
-            SearchMode::Leveling => {
+            Self::Leveling => {
                 let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
                 BuildScore::ub_prefix4(off_ub, res_base, cbf_ub, life_ub)
             }
-            SearchMode::LevelingRes => {
+            Self::LevelingRes => {
                 let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
                 BuildScore::ub_prefix4(res_base, off_ub, cbf_ub, life_ub)
             }
@@ -345,18 +343,18 @@ impl SearchMode {
     ) -> i32 {
         let offense = c.offense;
         match self {
-            SearchMode::LevelingRes => {
+            Self::LevelingRes => {
                 let caps_l = res_caps(leaf, c);
                 let cur_sum = res_base_ub(leaf, caps_l, c);
                 (cut_primary - cur_sum).max(0)
             }
-            SearchMode::MaxRes => {
+            Self::MaxRes => {
                 let caps_l = res_caps(leaf, c);
                 let cur_sum = capped_res_sum(leaf.fr, leaf.lr, leaf.cr, leaf.pr, caps_l);
                 (cut_primary - cur_sum).max(0)
             }
-            SearchMode::Mf => (cut_primary - leaf.mf).max(0),
-            SearchMode::Speed => {
+            Self::Mf => (cut_primary - leaf.mf).max(0),
+            Self::Speed => {
                 let leaf_fcr_bp = if offense.uses_fcr() {
                     bp_tier(leaf.fcr, c.character.char_class.fcr_bps())
                 } else {
@@ -370,7 +368,7 @@ impl SearchMode {
                     i32::MAX
                 }
             }
-            SearchMode::Power => {
+            Self::Power => {
                 if offense.uses_caster_dps(c) {
                     let max_k = (ch.all_skills
                         + ch.class_skills
@@ -391,7 +389,7 @@ impl SearchMode {
                     (cut_primary - cur_sk).max(0)
                 }
             }
-            SearchMode::Leveling => 0,
+            Self::Leveling => 0,
         }
     }
 }

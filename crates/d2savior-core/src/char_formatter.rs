@@ -67,10 +67,10 @@ pub fn format_timestamp(ts: u32) -> String {
     if ts == 0 || ts == u32::MAX {
         return "N/A".to_owned();
     }
-    match Timestamp::from_second(i64::from(ts)) {
-        Ok(t) => t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
-        Err(_) => format!("Unknown({ts})"),
-    }
+    Timestamp::from_second(i64::from(ts)).map_or_else(
+        |_| format!("Unknown({ts})"),
+        |t| t.strftime("%Y-%m-%d %H:%M:%S UTC").to_string(),
+    )
 }
 
 /// Format a play-time duration in seconds (e.g. `"2d 3h 15m 4s"`), or `"N/A"` if unset.

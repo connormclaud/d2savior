@@ -204,11 +204,12 @@ impl<'a> TsvRow<'a> {
 }
 
 fn parse_int_i64(raw: &str) -> Option<i64> {
-    if let Some(hex) = raw.strip_prefix("0x").or_else(|| raw.strip_prefix("0X")) {
-        i64::from_str_radix(hex, 16).ok()
-    } else {
-        raw.parse::<i64>().ok()
-    }
+    raw.strip_prefix("0x")
+        .or_else(|| raw.strip_prefix("0X"))
+        .map_or_else(
+            || raw.parse::<i64>().ok(),
+            |hex| i64::from_str_radix(hex, 16).ok(),
+        )
 }
 
 /// Zero-copy tab-separated reader matching Diablo II `.txt` table conventions.

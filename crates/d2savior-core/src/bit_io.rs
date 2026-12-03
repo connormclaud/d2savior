@@ -117,10 +117,10 @@ pub fn write_padded_bytes(bs: &mut OBitStream, count: usize, data: &[u8]) {
 /// Decode bytes as UTF-8 (borrowing when valid), falling back to Latin-1 (ISO-8859-1).
 #[must_use]
 pub fn decode_utf8_or_latin1(bytes: &[u8]) -> Cow<'_, str> {
-    match std::str::from_utf8(bytes) {
-        Ok(s) => Cow::Borrowed(s),
-        Err(_) => Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
-    }
+    std::str::from_utf8(bytes).map_or_else(
+        |_| Cow::Owned(bytes.iter().map(|&b| char::from(b)).collect()),
+        Cow::Borrowed,
+    )
 }
 
 #[cfg(test)]

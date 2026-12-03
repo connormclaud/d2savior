@@ -41,10 +41,8 @@ fn expand_tilde(raw: &str) -> PathBuf {
 /// Load `save_dir` from `config.toml` if present and valid.
 #[must_use]
 pub fn load_save_dir(config_path: Option<&Path>) -> Option<PathBuf> {
-    let path: Cow<'_, Path> = match config_path {
-        Some(p) => Cow::Borrowed(p),
-        None => Cow::Owned(get_config_path()),
-    };
+    let path: Cow<'_, Path> =
+        config_path.map_or_else(|| Cow::Owned(get_config_path()), Cow::Borrowed);
     if !path.is_file() {
         return None;
     }
@@ -71,10 +69,8 @@ pub fn update_save_dir(save_dir: &Path, config_path: Option<&Path>, if_empty: bo
         return false;
     };
 
-    let path: Cow<'_, Path> = match config_path {
-        Some(p) => Cow::Borrowed(p),
-        None => Cow::Owned(get_config_path()),
-    };
+    let path: Cow<'_, Path> =
+        config_path.map_or_else(|| Cow::Owned(get_config_path()), Cow::Borrowed);
 
     let mut doc = if path.is_file() {
         let content = match fs::read_to_string(path.as_ref()) {

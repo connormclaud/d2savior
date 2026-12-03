@@ -916,7 +916,7 @@ impl FastLeafDps {
         }
     }
 
-    pub(crate) fn with_non_skill_deltas(&self, d: NonSkillDeltas) -> FastLeafDps {
+    pub(crate) fn with_non_skill_deltas(&self, d: NonSkillDeltas) -> Self {
         let mut out = *self;
         if d.str_bonus != 0 || d.dex_bonus != 0 {
             out.base_str += d.str_bonus;

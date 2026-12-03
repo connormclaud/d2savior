@@ -412,15 +412,17 @@ impl SkillFormulas {
                 def_reduction_pct: 0,
             };
         }
-        let (par3, par4, par5, par6) = match self.formulas.get(&SkillId::CONVICTION) {
-            Some(cf) => (
-                cf.param(3, 30),
-                cf.param(4, 5),
-                cf.param(5, 40),
-                cf.param(6, 100),
-            ),
-            None => (30, 5, 40, 100),
-        };
+        let (par3, par4, par5, par6) =
+            self.formulas
+                .get(&SkillId::CONVICTION)
+                .map_or((30, 5, 40, 100), |cf| {
+                    (
+                        cf.param(3, 30),
+                        cf.param(4, 5),
+                        cf.param(5, 40),
+                        cf.param(6, 100),
+                    )
+                });
         let ele_res_reduction = (par3 + (slvl - 1) * par4).min(150);
         let def_reduction_pct = diminishing_returns(par5, par6, slvl);
         ConvictionAuraEffect {
@@ -922,14 +924,8 @@ pub fn resolve_sorc_filler_skill(
     let gs_pts = hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::GLACIAL_SPIKE);
 
     let (active_left, active_right) = active_skill_bindings(char_data);
-    let eff_left = match left_skill {
-        Some(ov) => ov.skill_id(),
-        None => Some(active_left),
-    };
-    let eff_right = match right_skill {
-        Some(ov) => ov.skill_id(),
-        None => Some(active_right),
-    };
+    let eff_left = left_skill.map_or(Some(active_left), SkillOverride::skill_id);
+    let eff_right = right_skill.map_or(Some(active_right), SkillOverride::skill_id);
     for (sid_opt, explicit) in [
         (eff_left, left_skill.is_some()),
         (eff_right, right_skill.is_some()),

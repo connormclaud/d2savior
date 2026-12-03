@@ -222,8 +222,8 @@ pub(super) enum CharmGroup {
 impl CharmGroup {
     pub(super) fn max_pos_total(&self) -> StatTotals {
         match self {
-            CharmGroup::Unique { max_pos, .. } => *max_pos,
-            CharmGroup::Multi { members, stats, .. } => {
+            Self::Unique { max_pos, .. } => *max_pos,
+            Self::Multi { members, stats, .. } => {
                 StatTotals::default().add_scaled(stats.clamp_non_neg(), members.len() as i32)
             }
         }
@@ -231,8 +231,8 @@ impl CharmGroup {
 
     pub(super) fn min_neg_res(&self) -> [i32; 4] {
         match self {
-            CharmGroup::Unique { min_neg_res, .. } => *min_neg_res,
-            CharmGroup::Multi { members, stats, .. } => {
+            Self::Unique { min_neg_res, .. } => *min_neg_res,
+            Self::Multi { members, stats, .. } => {
                 let k = members.len() as i32;
                 [
                     stats.res[0].min(0) * k,
@@ -250,7 +250,7 @@ impl CharmGroup {
         extract: impl Fn(&CharmSpec) -> i32,
     ) -> Option<(i32, i32, i32)> {
         match self {
-            CharmGroup::Unique {
+            Self::Unique {
                 options, min_size, ..
             } => {
                 let max_val = options.iter().map(|&i| extract(pool[i])).max().unwrap_or(0);
@@ -260,7 +260,7 @@ impl CharmGroup {
                     None
                 }
             }
-            CharmGroup::Multi { members, size, .. } => {
+            Self::Multi { members, size, .. } => {
                 let val = extract(pool[members[0]]);
                 if val > 0 {
                     Some((val, *size, members.len() as i32))

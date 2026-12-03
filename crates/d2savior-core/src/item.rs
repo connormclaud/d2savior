@@ -245,7 +245,7 @@ impl ExtItemInfo {
         match (&self.quality, &self.quality_data) {
             (ItemQuality::Low, QualityData::LowQuality(v))
             | (ItemQuality::High, QualityData::HighQuality(v)) => {
-                bs.write_bits(3, u64::from(*v))?
+                bs.write_bits(3, u64::from(*v))?;
             }
             (ItemQuality::Low | ItemQuality::High, _) => bs.write_bits(3, 0)?,
             (ItemQuality::Normal, QualityData::Charm(v)) if meta.is_some_and(|m| m.is_charm) => {
@@ -627,7 +627,7 @@ pub struct D2Item {
     pub stored_in: StoredIn,
     pub payload: ItemPayload,
     pub chronicle: Option<ChronicleData>,
-    pub gem_items: Vec<D2Item>,
+    pub gem_items: Vec<Self>,
 }
 
 impl D2Item {
@@ -761,7 +761,7 @@ impl D2Item {
     #[must_use]
     pub fn socket_properties(
         &self,
-        socket_item: &D2Item,
+        socket_item: &Self,
         resolver: &GameDataResolver<'_>,
     ) -> Vec<ParsedProperty> {
         if let Some(tp) = socket_item.type_specific_info() {

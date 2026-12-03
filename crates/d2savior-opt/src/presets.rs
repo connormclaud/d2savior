@@ -679,10 +679,10 @@ fn check_class_compatibility(
             names[names.len() - 1]
         )
     };
-    let target = match char_name {
-        Some(cn) => format!("'{cn}' is {class}"),
-        None => format!("class is {}", class.as_str().to_ascii_lowercase()),
-    };
+    let target = char_name.map_or_else(
+        || format!("class is {}", class.as_str().to_ascii_lowercase()),
+        |cn| format!("'{cn}' is {class}"),
+    );
     Err(PresetError::Invalid(format!(
         "Build preset '{preset_name}' is only supported for {allowed_label}; {target}"
     )))

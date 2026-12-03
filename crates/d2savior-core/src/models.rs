@@ -82,10 +82,10 @@ impl ItemCode {
     /// Return the trimmed UTF-8/ASCII code string (lossy if non-UTF-8).
     #[must_use]
     pub fn trimmed(&self) -> Cow<'_, str> {
-        match std::str::from_utf8(&self.0) {
-            Ok(s) => Cow::Borrowed(s.trim()),
-            Err(_) => Cow::Owned(String::from_utf8_lossy(&self.0).trim().to_owned()),
-        }
+        std::str::from_utf8(&self.0).map_or_else(
+            |_| Cow::Owned(String::from_utf8_lossy(&self.0).trim().to_owned()),
+            |s| Cow::Borrowed(s.trim()),
+        )
     }
 }
 
@@ -1006,10 +1006,11 @@ impl VersionData {
             return 0;
         }
         let item_type = ascii_lowercase_cow(item_info.item_class.trim());
-        match self.type_max_sockets.get(item_type.as_ref()) {
-            Some(spec) => item_info.gemsockets.min(spec.cap_for_ilvl(ilvl)),
-            None => item_info.gemsockets,
-        }
+        self.type_max_sockets
+            .get(item_type.as_ref())
+            .map_or(item_info.gemsockets, |spec| {
+                item_info.gemsockets.min(spec.cap_for_ilvl(ilvl))
+            })
     }
 }
 

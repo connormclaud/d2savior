@@ -141,10 +141,9 @@ fn write_charm_diff_lines(
             .map(|c| c.loc.as_str())
     });
 
-    let inv_charms: Vec<&CharmSpec> = match inv_loc {
-        Some(loc) => pool_charms.iter().filter(|c| c.loc == loc).collect(),
-        None => Vec::new(),
-    };
+    let inv_charms: Vec<&CharmSpec> = inv_loc.map_or_else(Vec::new, |loc| {
+        pool_charms.iter().filter(|c| c.loc == loc).collect()
+    });
     if res_charms.is_empty() && inv_charms.is_empty() {
         return;
     }
@@ -293,20 +292,21 @@ fn write_paladin_option(
     ctx: &ReportContext<'_>,
 ) {
     let _ = writeln!(out, "{header}");
-    let skill_str = if let Some(pname) = ctx.primary_skill_name {
-        let is_aura = ctx
-            .has_aura
-            .unwrap_or(matches!(pname, "Holy Fire" | "Holy Freeze" | "Holy Shock"));
-        let extra = if is_aura {
-            res.aura_skill_bonus
-        } else {
-            res.action_skill_bonus
-        };
-        let total_lvl = ctx.primary_skill_base + res.skills + res.primary_skill_bonus + extra;
-        format!("Skills: +{} ({pname} lvl {total_lvl})", res.skills)
-    } else {
-        format!("Skills: +{}", res.skills)
-    };
+    let skill_str = ctx.primary_skill_name.map_or_else(
+        || format!("Skills: +{}", res.skills),
+        |pname| {
+            let is_aura = ctx
+                .has_aura
+                .unwrap_or(matches!(pname, "Holy Fire" | "Holy Freeze" | "Holy Shock"));
+            let extra = if is_aura {
+                res.aura_skill_bonus
+            } else {
+                res.action_skill_bonus
+            };
+            let total_lvl = ctx.primary_skill_base + res.skills + res.primary_skill_bonus + extra;
+            format!("Skills: +{} ({pname} lvl {total_lvl})", res.skills)
+        },
+    );
 
     out.push_str("  ");
     if res.dps > 0.0 {

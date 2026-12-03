@@ -504,24 +504,23 @@ fn resolve_item_set_info(
         return SetResolution::default();
     };
 
-    let group_id = match set_group_ids {
-        Some(ids) => {
-            let next = engine::SetId::new((ids.len() + 1) as u16).unwrap_or(engine::SetId::ONE);
-            Some(*ids.entry(group_key.clone()).or_insert(next))
-        }
-        None => Some(engine::SetId::ONE),
-    };
+    let group_id = set_group_ids.map_or(Some(engine::SetId::ONE), |ids| {
+        let next = engine::SetId::new((ids.len() + 1) as u16).unwrap_or(engine::SetId::ONE);
+        Some(*ids.entry(group_key.clone()).or_insert(next))
+    });
 
     let bonuses = extract_set_bonuses(item, env, is_weapon, slot, code);
 
     let cache_key = (group_key.clone(), resolver.version());
-    let global_bonuses = match global_set_cache {
-        Some(cache) => cache
-            .entry(cache_key)
-            .or_insert_with(|| extract_global_set_bonuses(&group_key, resolver, formulas, ctx))
-            .clone(),
-        None => extract_global_set_bonuses(&group_key, resolver, formulas, ctx),
-    };
+    let global_bonuses = global_set_cache.map_or_else(
+        || extract_global_set_bonuses(&group_key, resolver, formulas, ctx),
+        |cache| {
+            cache
+                .entry(cache_key)
+                .or_insert_with(|| extract_global_set_bonuses(&group_key, resolver, formulas, ctx))
+                .clone()
+        },
+    );
 
     SetResolution {
         group_id,
@@ -701,13 +700,15 @@ pub fn item_to_spec(
         return None;
     }
 
-    let (mut display_name, canonical_name) = match opts.name_override {
-        Some(name) => (name.to_owned(), name.to_owned()),
-        None => (
-            get_item_display_name(item, resolver),
-            get_item_canonical_name(item, resolver),
-        ),
-    };
+    let (mut display_name, canonical_name) = opts.name_override.map_or_else(
+        || {
+            (
+                get_item_display_name(item, resolver),
+                get_item_canonical_name(item, resolver),
+            )
+        },
+        |name| (name.to_owned(), name.to_owned()),
+    );
     if item.is_ethereal() && !display_name.ends_with(" (eth)") {
         display_name.push_str(" (eth)");
     }
@@ -790,10 +791,8 @@ pub fn resolve_extraction_context(
         None
     };
     let pal_aura = if is_pal {
-        match resolve_paladin_aura_id(primary_char, &resolved_pal_spec, right_skill) {
-            Some(id) => PalAuraMode::Skill(id),
-            None => PalAuraMode::Disabled,
-        }
+        resolve_paladin_aura_id(primary_char, &resolved_pal_spec, right_skill)
+            .map_or(PalAuraMode::Disabled, PalAuraMode::Skill)
     } else {
         PalAuraMode::Disabled
     };
@@ -820,21 +819,17 @@ pub fn extract_pool_with_context(
 ) -> Result<ExtractedPool, CommonError> {
     let kept_slots = parse_keep_gear(&opts.keep_equipped)?;
     let keep_all = kept_slots.len() == ALL_GEAR_SLOTS.len();
-    let owned_ctx;
-    let eff_ctx = match opts.ctx {
-        Some(ctx) => ctx,
-        None => {
-            owned_ctx = resolve_extraction_context(
-                primary_char,
-                opts.pal_spec,
-                opts.left_skill,
-                opts.right_skill,
-                opts.targets,
-                opts.char_level_override,
-            );
-            &owned_ctx
-        }
-    };
+    let owned_ctx = opts.ctx.is_none().then(|| {
+        resolve_extraction_context(
+            primary_char,
+            opts.pal_spec,
+            opts.left_skill,
+            opts.right_skill,
+            opts.targets,
+            opts.char_level_override,
+        )
+    });
+    let eff_ctx = opts.ctx.or(owned_ctx.as_ref()).expect("context resolved");
 
     let mut set_group_ids: HashMap<String, engine::SetId> = HashMap::new();
     let mut global_set_cache: GlobalSetCache = HashMap::new();

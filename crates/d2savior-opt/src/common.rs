@@ -207,14 +207,11 @@ pub fn title_case_dashed(s: &str) -> String {
     s.split('-')
         .map(|w| {
             let mut chars = w.chars();
-            match chars.next() {
-                None => String::new(),
-                Some(first) => {
-                    let mut out = first.to_uppercase().to_string();
-                    out.push_str(&chars.as_str().to_lowercase());
-                    out
-                }
-            }
+            chars.next().map_or_else(String::new, |first| {
+                let mut out = first.to_uppercase().to_string();
+                out.push_str(&chars.as_str().to_lowercase());
+                out
+            })
         })
         .collect::<Vec<_>>()
         .join(" ")

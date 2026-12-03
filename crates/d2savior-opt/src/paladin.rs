@@ -214,14 +214,14 @@ pub fn paladin_offense_profile(
         let has_smite = skills.get(PAL_SMITE).copied().unwrap_or(0) > 0;
         let has_zeal = skills.get(PAL_ZEAL).copied().unwrap_or(0) > 0;
         let (active_left, active_right) = active_skill_bindings(cd);
-        let eff_left = match left_skill {
-            Some(ov) => ov.skill_id(),
-            None => (active_left.raw() != 0).then_some(active_left),
-        };
-        let eff_right = match right_skill {
-            Some(ov) => ov.skill_id(),
-            None => (active_right.raw() != 0).then_some(active_right),
-        };
+        let eff_left = left_skill.map_or_else(
+            || (active_left.raw() != 0).then_some(active_left),
+            SkillOverride::skill_id,
+        );
+        let eff_right = right_skill.map_or_else(
+            || (active_right.raw() != 0).then_some(active_right),
+            SkillOverride::skill_id,
+        );
         let has_bindings = left_skill.is_some()
             || right_skill.is_some()
             || active_left.raw() != 0
@@ -263,10 +263,7 @@ pub fn detect_paladin_spec(
         return "smite";
     }
     if right_skill == Some(SkillOverride::Disabled) {
-        let eff_left = match left_skill {
-            Some(ov) => ov.skill_id(),
-            None => Some(active_left),
-        };
+        let eff_left = left_skill.map_or(Some(active_left), SkillOverride::skill_id);
         return match eff_left {
             Some(SkillId::SMITE) => "smite",
             Some(SkillId::ZEAL) => "zeal",
@@ -358,14 +355,8 @@ pub fn detect_paladin_spec(
         ),
     ];
 
-    let eff_left = match left_skill {
-        Some(ov) => ov.skill_id(),
-        None => Some(active_left),
-    };
-    let eff_right = match right_skill {
-        Some(ov) => ov.skill_id(),
-        None => Some(active_right),
-    };
+    let eff_left = left_skill.map_or(Some(active_left), SkillOverride::skill_id);
+    let eff_right = right_skill.map_or(Some(active_right), SkillOverride::skill_id);
 
     let mut best_key = (0i32, 0i32, 0u8);
     let mut best_spec = "leveling";

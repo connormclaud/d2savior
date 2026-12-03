@@ -99,12 +99,14 @@ impl ResistanceStats {
     /// Format resistances for character summary output.
     #[must_use]
     pub fn format_summary(self, penalty: Option<i32>, max_res: Option<Self>) -> String {
-        match penalty {
-            None => format!(
-                "Fire: {:+}%, Cold: {:+}%, Lightning: {:+}%, Poison: {:+}%",
-                self.fire, self.cold, self.lightning, self.poison
-            ),
-            Some(pen) => {
+        penalty.map_or_else(
+            || {
+                format!(
+                    "Fire: {:+}%, Cold: {:+}%, Lightning: {:+}%, Poison: {:+}%",
+                    self.fire, self.cold, self.lightning, self.poison
+                )
+            },
+            |pen| {
                 let eff = self.effective(pen, max_res);
                 format!(
                     "Fire: {}% ({:+}%), Cold: {}% ({:+}%), Lightning: {}% ({:+}%), Poison: {}% ({:+}%)",
@@ -117,8 +119,8 @@ impl ResistanceStats {
                     eff.poison,
                     self.poison
                 )
-            }
-        }
+            },
+        )
     }
 }
 

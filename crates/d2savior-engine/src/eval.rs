@@ -384,16 +384,15 @@ pub(crate) fn eval_build_summary_with_reqs(
 
     let class = c.character.char_class;
     let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl, cold_armor_kind, cold_armor_base_lvl) =
-        match c.skills.caster() {
-            Some(caster) => (
+        c.skills.caster().map_or((0, 0, 0, 0, 0), |caster| {
+            (
                 caster.blizz_base_lvl,
                 caster.blizz_syn_pts,
                 caster.cm_base_lvl,
                 caster.cold_armor_kind,
                 caster.cold_armor_base_lvl,
-            ),
-            None => (0, 0, 0, 0, 0),
-        };
+            )
+        });
     let (holy_shield_base_lvl, defiance_base_lvl) = (
         c.skills.holy_shield_base_lvl(),
         c.skills.defiance_base_lvl(),
