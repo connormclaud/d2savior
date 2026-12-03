@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser};
+use clap::{Args, Subcommand};
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
 use d2savior_core::loader::GameData;
@@ -188,11 +188,25 @@ struct SharedOptimizeArgs {
     max_block: bool,
 }
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "d2savior optimize",
-    about = "Optimize Sorceress or Paladin leveling builds across characters and shared stash (use 'optimize socket' for Larzuk's Socket Quest or 'optimize respec' for stat allocation)"
-)]
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub(crate) struct OptimizeCommand {
+    #[command(subcommand)]
+    subcommand: Option<OptimizeSubcommand>,
+
+    #[command(flatten)]
+    args: OptimizeArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum OptimizeSubcommand {
+    /// Find the best unsocketed gear or runeword base for Larzuk's Socket Quest across characters and shared stash
+    Socket(Box<OptimizeSocketArgs>),
+    /// Jointly optimize gear, charms, and Str/Dex/Vit stat allocation for a character respec
+    Respec(Box<OptimizeRespecArgs>),
+}
+
+#[derive(Debug, Args)]
 struct OptimizeArgs {
     #[command(flatten)]
     shared: SharedOptimizeArgs,
@@ -202,11 +216,7 @@ struct OptimizeArgs {
     limit: usize,
 }
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "d2savior optimize socket",
-    about = "Find the best unsocketed gear or runeword base for Larzuk's Socket Quest across characters and shared stash"
-)]
+#[derive(Debug, Args)]
 struct OptimizeSocketArgs {
     #[command(flatten)]
     shared: SharedOptimizeArgs,
@@ -224,11 +234,7 @@ struct OptimizeSocketArgs {
     no_quest: bool,
 }
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "d2savior optimize respec",
-    about = "Jointly optimize gear, charms, and Str/Dex/Vit stat allocation for a character respec"
-)]
+#[derive(Debug, Args)]
 struct OptimizeRespecArgs {
     #[command(flatten)]
     shared: SharedOptimizeArgs,
@@ -280,7 +286,7 @@ fn has_other_optimize_target(argv: &[OsString]) -> bool {
 }
 
 /// Prevent bare `--keep-gear` from greedily consuming a following positional target.
-fn normalize_keep_gear_argv(argv: &[OsString]) -> Vec<OsString> {
+pub(crate) fn normalize_keep_gear_argv(argv: &[OsString]) -> Vec<OsString> {
     if !argv.iter().any(|s| s == "--keep-gear") {
         return argv.to_vec();
     }
@@ -723,12 +729,7 @@ fn run_profile_optimize(
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_optimize_socket(argv: &[OsString]) -> Result<ExitCode> {
-    let norm = normalize_keep_gear_argv(argv);
-    let args = OptimizeSocketArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior optimize socket"))
-            .chain(norm.iter().map(OsString::as_os_str)),
-    );
+fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     let prep = match prepare_optimize(&args.shared, None)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
@@ -767,12 +768,7 @@ fn cmd_optimize_socket(argv: &[OsString]) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_optimize_respec(argv: &[OsString]) -> Result<ExitCode> {
-    let norm = normalize_keep_gear_argv(argv);
-    let args = OptimizeRespecArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior optimize respec"))
-            .chain(norm.iter().map(OsString::as_os_str)),
-    );
+fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
     let mut prep = match prepare_optimize(&args.shared, args.level)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
@@ -812,23 +808,18 @@ fn cmd_optimize_respec(argv: &[OsString]) -> Result<ExitCode> {
     run_profile_optimize(prep, &args.shared, args.limit, Some(&respec))
 }
 
-pub fn cmd_optimize(argv: &[OsString]) -> Result<ExitCode> {
-    match argv.first().and_then(|s| s.to_str()) {
-        Some("socket") => return cmd_optimize_socket(&argv[1..]),
-        Some("respec") => return cmd_optimize_respec(&argv[1..]),
-        _ => {}
+pub(crate) fn run_optimize(cmd: OptimizeCommand) -> Result<ExitCode> {
+    match cmd.subcommand {
+        Some(OptimizeSubcommand::Socket(args)) => run_optimize_socket(&args),
+        Some(OptimizeSubcommand::Respec(args)) => run_optimize_respec(&args),
+        None => {
+            let prep = match prepare_optimize(&cmd.args.shared, None)? {
+                PrepareOutcome::Ready(p) => *p,
+                PrepareOutcome::Exit(code) => return Ok(code),
+            };
+            run_profile_optimize(prep, &cmd.args.shared, cmd.args.limit, None)
+        }
     }
-
-    let norm = normalize_keep_gear_argv(argv);
-    let args = OptimizeArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior optimize"))
-            .chain(norm.iter().map(OsString::as_os_str)),
-    );
-    let prep = match prepare_optimize(&args.shared, None)? {
-        PrepareOutcome::Ready(p) => *p,
-        PrepareOutcome::Exit(code) => return Ok(code),
-    };
-    run_profile_optimize(prep, &args.shared, args.limit, None)
 }
 
 #[cfg(test)]
@@ -901,9 +892,17 @@ mod tests {
         assert_eq!(ch3.as_deref(), Some("CustomName"));
     }
 
+    use clap::Parser;
+
+    #[derive(Parser)]
+    struct TestOptimize {
+        #[command(flatten)]
+        args: OptimizeArgs,
+    }
+
     #[test]
     fn build_overrides_handles_flags_and_shorthands() {
-        let parsed = OptimizeArgs::parse_from([
+        let parsed = TestOptimize::parse_from([
             "d2savior optimize",
             "--no-cbf",
             "--mf",
@@ -916,7 +915,7 @@ mod tests {
             "--min-fr",
             "-10",
         ]);
-        let ov = build_overrides(&parsed.shared).expect("non-empty overrides");
+        let ov = build_overrides(&parsed.args.shared).expect("non-empty overrides");
         assert_eq!(ov.require_cbf, Some(false));
         assert_eq!(ov.allow_mf, Some(true));
         assert_eq!(ov.min_block, Some(75)); // --max-block overrides --min-block
@@ -924,7 +923,7 @@ mod tests {
         assert_eq!(ov.min_pr, Some(0)); // --ignore-pr forces min_pr=0
         assert_eq!(ov.min_fr, Some(-10));
 
-        let empty = OptimizeArgs::parse_from(["d2savior optimize"]);
-        assert!(build_overrides(&empty.shared).is_none());
+        let empty = TestOptimize::parse_from(["d2savior optimize"]);
+        assert!(build_overrides(&empty.args.shared).is_none());
     }
 }

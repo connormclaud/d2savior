@@ -5,7 +5,7 @@ mod config;
 mod optimize;
 
 use std::env;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io::{self, Write as _};
@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser};
+use clap::{Args, Parser, Subcommand};
 use d2savior_core::bitstream_debug::{search_bits, search_bytes};
 use d2savior_core::char_formatter::{
     CharListRow, format_char_find, format_char_info, format_char_list, format_char_summary,
@@ -55,19 +55,35 @@ pub(crate) struct CommonArgs {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "d2savior list",
-    about = "List Diablo II characters in save directory"
+    name = "d2savior",
+    about = "Diablo II Save and Shared Stash File Parser",
+    args_conflicts_with_subcommands = true
 )]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+
+    #[command(flatten)]
+    parse: ParseArgs,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// List Diablo II characters in save directory
+    List(ListArgs),
+    /// Display Diablo II shared stash in save directory
+    Stash(StashArgs),
+    /// Optimize character gear and charms across saves and shared stash
+    Optimize(Box<optimize::OptimizeCommand>),
+}
+
+#[derive(Debug, Args)]
 struct ListArgs {
     #[command(flatten)]
     common: CommonArgs,
 }
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "d2savior stash",
-    about = "Display Diablo II shared stash in save directory"
-)]
+#[derive(Debug, Args)]
 struct StashArgs {
     #[command(flatten)]
     common: CommonArgs,
@@ -85,11 +101,7 @@ struct StashArgs {
     debug: bool,
 }
 
-#[derive(Debug, Parser)]
-#[command(
-    name = "d2savior",
-    about = "Diablo II Save and Shared Stash File Parser"
-)]
+#[derive(Debug, Args)]
 struct ParseArgs {
     #[command(flatten)]
     common: CommonArgs,
@@ -477,10 +489,7 @@ fn file_mtime_secs(path: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-fn cmd_list(argv: &[OsString]) -> Result<ExitCode> {
-    let args = ListArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior list")).chain(argv.iter().map(OsString::as_os_str)),
-    );
+fn cmd_list(args: &ListArgs) -> Result<ExitCode> {
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
         return Ok(ExitCode::FAILURE);
@@ -552,10 +561,7 @@ fn cmd_list(argv: &[OsString]) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn cmd_stash(argv: &[OsString]) -> Result<ExitCode> {
-    let args = StashArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior stash")).chain(argv.iter().map(OsString::as_os_str)),
-    );
+fn cmd_stash(args: &StashArgs) -> Result<ExitCode> {
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
         return Ok(ExitCode::FAILURE);
@@ -582,10 +588,7 @@ fn cmd_stash(argv: &[OsString]) -> Result<ExitCode> {
     process_files(&stash_files, &opts, &ctx, &resolver)
 }
 
-fn cmd_parse(argv: &[OsString]) -> Result<ExitCode> {
-    let args = ParseArgs::parse_from(
-        std::iter::once(OsStr::new("d2savior")).chain(argv.iter().map(OsString::as_os_str)),
-    );
+fn cmd_parse(args: &ParseArgs) -> Result<ExitCode> {
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
         return Ok(ExitCode::FAILURE);
@@ -604,12 +607,23 @@ fn cmd_parse(argv: &[OsString]) -> Result<ExitCode> {
 }
 
 fn run() -> Result<ExitCode> {
-    let argv: Vec<OsString> = env::args_os().skip(1).collect();
-    match argv.first().and_then(|s| s.to_str()) {
-        Some("list") => cmd_list(&argv[1..]),
-        Some("stash") => cmd_stash(&argv[1..]),
-        Some("optimize") => optimize::cmd_optimize(&argv[1..]),
-        _ => cmd_parse(&argv),
+    let mut argv: Vec<OsString> = env::args_os().collect();
+    if argv.get(1).and_then(|s| s.to_str()) == Some("optimize") {
+        let sub_offset = match argv.get(2).and_then(|s| s.to_str()) {
+            Some("socket" | "respec") => 3,
+            _ => 2,
+        };
+        let norm = optimize::normalize_keep_gear_argv(&argv[sub_offset..]);
+        argv.truncate(sub_offset);
+        argv.extend(norm);
+    }
+
+    let cli = Cli::parse_from(argv);
+    match cli.command {
+        Some(Command::List(args)) => cmd_list(&args),
+        Some(Command::Stash(args)) => cmd_stash(&args),
+        Some(Command::Optimize(cmd)) => optimize::run_optimize(*cmd),
+        None => cmd_parse(&cli.parse),
     }
 }
 
