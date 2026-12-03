@@ -178,7 +178,7 @@ pub fn select_sorc_presets(
     );
     let cold_armor = resolve_sorc_cold_armor(char_data);
     let monster = synthesize_monster_stats(diff, opts.target_type, char_level);
-    let (fixed_all, fixed_slots) = resolve_fixed_gear(&opts.keep_equipped)?;
+    let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
 
     let ps = &char_data.player_stats;
     let character = CharacterStats {
@@ -226,8 +226,7 @@ pub fn select_sorc_presets(
             ..CasterSkillModel::default()
         }),
         max_charm_slots: opts.max_charm_slots,
-        fixed_gear: fixed_all,
-        fixed_slots,
+        gear_policy,
     };
 
     let mut out = Vec::with_capacity(resolved_presets.len());

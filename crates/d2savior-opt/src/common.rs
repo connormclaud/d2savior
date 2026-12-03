@@ -13,7 +13,8 @@ use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
 pub use engine::TargetType;
 use engine::{
-    BuildConstraints, CharacterStats, OffenseProfile, SearchMode, SkillModel, Slot, TargetProfile,
+    BuildConstraints, CharacterStats, GearPolicy, OffenseProfile, SearchMode, SkillModel, Slot,
+    TargetProfile,
 };
 use thiserror::Error;
 
@@ -115,17 +116,20 @@ pub fn parse_keep_gear(spec: &KeepGearSpec) -> Result<BTreeSet<&'static str>, Co
     }
 }
 
-/// Resolve `(fixed_all, fixed_slots)` for [`CharacterBaseline`] / [`BuildConstraints`].
-pub fn resolve_fixed_gear(spec: &KeepGearSpec) -> Result<(bool, Vec<Slot>), CommonError> {
+/// Resolve [`GearPolicy`] for [`CharacterBaseline`] / [`BuildConstraints`].
+pub fn resolve_fixed_gear(spec: &KeepGearSpec) -> Result<GearPolicy, CommonError> {
     let kept = parse_keep_gear(spec)?;
+    if kept.is_empty() {
+        return Ok(GearPolicy::Free);
+    }
     if kept.len() == ALL_GEAR_SLOTS.len() {
-        return Ok((true, Vec::new()));
+        return Ok(GearPolicy::AllFixed);
     }
     let slots = kept
         .into_iter()
         .filter_map(|s| s.parse::<Slot>().ok())
         .collect();
-    Ok((false, slots))
+    Ok(GearPolicy::Fixed(slots))
 }
 
 /// Return `(left_skill, right_skill)` for the character's currently active weapon set.
@@ -594,8 +598,7 @@ pub struct CharacterBaseline {
     pub target: TargetProfile,
     pub skills: SkillModel,
     pub max_charm_slots: i32,
-    pub fixed_gear: bool,
-    pub fixed_slots: Vec<Slot>,
+    pub gear_policy: GearPolicy,
 }
 
 impl CharacterBaseline {
@@ -615,8 +618,7 @@ impl CharacterBaseline {
             max_charm_slots: self.max_charm_slots,
             mode,
             limit,
-            fixed_gear: self.fixed_gear,
-            fixed_slots: self.fixed_slots.clone(),
+            gear_policy: self.gear_policy.clone(),
             offense: OffenseProfile::Caster,
             require_cbf: false,
             min_frw: 0,
@@ -648,24 +650,21 @@ mod tests {
     fn keep_gear_parsing_and_aliases() {
         assert_eq!(
             resolve_fixed_gear(&KeepGearSpec::None).unwrap(),
-            (false, Vec::new())
+            GearPolicy::Free
         );
         assert_eq!(
             resolve_fixed_gear(&KeepGearSpec::All).unwrap(),
-            (true, Vec::new())
+            GearPolicy::AllFixed
         );
         assert_eq!(
             resolve_fixed_gear(&KeepGearSpec::Expr("weapon+helmet+body".to_owned())).unwrap(),
-            (
-                false,
-                vec![
-                    Slot::Armor,
-                    Slot::Helm,
-                    Slot::Shield,
-                    Slot::Weapon,
-                    Slot::Weapon2h,
-                ]
-            )
+            GearPolicy::Fixed(vec![
+                Slot::Armor,
+                Slot::Helm,
+                Slot::Shield,
+                Slot::Weapon,
+                Slot::Weapon2h,
+            ])
         );
         assert!(parse_keep_gear(&KeepGearSpec::Expr("bogus".to_owned())).is_err());
     }

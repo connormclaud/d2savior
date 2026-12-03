@@ -566,7 +566,7 @@ pub fn build_paladin_baseline(
     };
 
     let monster = synthesize_monster_stats(diff, opts.target_type, char_level);
-    let (fixed_all, fixed_slots) = resolve_fixed_gear(&opts.keep_equipped)?;
+    let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
     let ps = &char_data.player_stats;
 
     let baseline = CharacterBaseline {
@@ -607,8 +607,7 @@ pub fn build_paladin_baseline(
         },
         skills: skill_model,
         max_charm_slots: opts.max_charm_slots,
-        fixed_gear: fixed_all,
-        fixed_slots,
+        gear_policy,
     };
 
     Ok(PaladinBaseline {

@@ -2,8 +2,8 @@ use super::*;
 use crate::dps::WeaponClass;
 use crate::stats::equipped_hand_weapon;
 use crate::types::{
-    CasterSkillModel, CharClass, CharacterStats, Half, MeleeSkillModel, SkillModel, TargetProfile,
-    TargetType, mk_test_item as mk_item, test_constraints,
+    CasterSkillModel, CharClass, CharacterStats, GearPolicy, Half, MeleeSkillModel, SkillModel,
+    TargetProfile, TargetType, mk_test_item as mk_item, test_constraints,
 };
 
 #[test]
@@ -2380,7 +2380,7 @@ fn test_fixed_gear_keeps_zero_stat_equipped_items() {
         min_cr: 0,
         min_pr: 0,
         limit: 3,
-        fixed_gear: true,
+        gear_policy: GearPolicy::AllFixed,
         character: CharacterStats {
             char_class: CharClass::Paladin,
             use_bo: false,
@@ -3395,7 +3395,7 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
         sigon_wrap.clone(),
     ];
     let c_fixed = BuildConstraints {
-        fixed_gear: true,
+        gear_policy: GearPolicy::AllFixed,
         min_ll: 0,
         ..c_2pc.clone()
     };
@@ -3431,7 +3431,7 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
     let c_wep = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Zeal,
-        fixed_slots: vec![Slot::Weapon, Slot::Weapon2h, Slot::Shield],
+        gear_policy: GearPolicy::Fixed(vec![Slot::Weapon, Slot::Weapon2h, Slot::Shield]),
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3472,7 +3472,7 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
     let c_jew = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Caster,
-        fixed_slots: vec![Slot::Amulet, Slot::Ring],
+        gear_policy: GearPolicy::Fixed(vec![Slot::Amulet, Slot::Ring]),
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3539,7 +3539,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let c_zeal = BuildConstraints {
         mode: SearchMode::Leveling,
         offense: OffenseProfile::Zeal,
-        fixed_slots: vec![Slot::Shield],
+        gear_policy: GearPolicy::Fixed(vec![Slot::Shield]),
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,

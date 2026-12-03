@@ -1041,6 +1041,53 @@ impl SkillModel {
     }
 }
 
+/// Equipment locking policy controlling which gear slots may be swapped during search.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum GearPolicy {
+    /// All equipment slots may be freely swapped.
+    #[default]
+    Free,
+    /// Keep all currently equipped items fixed (only charms may change).
+    AllFixed,
+    /// Keep only the specified slots fixed.
+    Fixed(Vec<Slot>),
+}
+
+impl GearPolicy {
+    #[must_use]
+    pub const fn is_all_fixed(&self) -> bool {
+        matches!(self, Self::AllFixed)
+    }
+
+    #[must_use]
+    pub fn is_slot_fixed(&self, slot: Slot) -> bool {
+        match self {
+            Self::Free => false,
+            Self::AllFixed => true,
+            Self::Fixed(slots) => slots.contains(&slot),
+        }
+    }
+
+    #[must_use]
+    pub fn is_weapon_fixed(&self) -> bool {
+        match self {
+            Self::Free => false,
+            Self::AllFixed => true,
+            Self::Fixed(slots) => slots.iter().any(|s| s.is_weapon()),
+        }
+    }
+
+    #[must_use]
+    pub fn is_shield_fixed(&self) -> bool {
+        self.is_slot_fixed(Slot::Shield)
+    }
+
+    #[must_use]
+    pub fn is_hands_fixed(&self) -> bool {
+        self.is_weapon_fixed() || self.is_shield_fixed()
+    }
+}
+
 /// Search constraints, character baseline, target profile, and skill model.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BuildConstraints {
@@ -1056,8 +1103,7 @@ pub struct BuildConstraints {
     pub max_charm_slots: i32,
     pub mode: SearchMode,
     pub limit: usize,
-    pub fixed_gear: bool,
-    pub fixed_slots: Vec<Slot>,
+    pub gear_policy: GearPolicy,
     pub offense: OffenseProfile,
     pub require_cbf: bool,
     pub min_frw: i32,
@@ -1088,8 +1134,7 @@ impl Default for BuildConstraints {
             max_charm_slots: 23,
             mode: SearchMode::Power,
             limit: 5,
-            fixed_gear: false,
-            fixed_slots: Vec::new(),
+            gear_policy: GearPolicy::Free,
             offense: OffenseProfile::Caster,
             require_cbf: false,
             min_frw: 0,
@@ -1113,19 +1158,19 @@ impl BuildConstraints {
     }
 
     pub fn is_slot_fixed(&self, slot: Slot) -> bool {
-        self.fixed_gear || self.fixed_slots.contains(&slot)
+        self.gear_policy.is_slot_fixed(slot)
     }
 
     pub fn is_weapon_fixed(&self) -> bool {
-        self.fixed_gear || self.fixed_slots.iter().any(|s| s.is_weapon())
+        self.gear_policy.is_weapon_fixed()
     }
 
     pub fn is_shield_fixed(&self) -> bool {
-        self.fixed_gear || self.fixed_slots.contains(&Slot::Shield)
+        self.gear_policy.is_shield_fixed()
     }
 
     pub fn is_hands_fixed(&self) -> bool {
-        self.is_weapon_fixed() || self.is_shield_fixed()
+        self.gear_policy.is_hands_fixed()
     }
 }
 

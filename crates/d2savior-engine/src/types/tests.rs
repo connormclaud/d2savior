@@ -43,7 +43,7 @@ fn test_build_constraints_default_matches_expected() {
         (0, 0, 0, 0)
     );
     assert!(d.character.use_bo);
-    assert!(!d.fixed_gear);
+    assert_eq!(d.gear_policy, GearPolicy::Free);
     assert_eq!(d.offense, OffenseProfile::Caster);
     assert_eq!(d.target.target_type, TargetType::Champion);
 }

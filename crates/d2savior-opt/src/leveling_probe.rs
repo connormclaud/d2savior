@@ -469,7 +469,7 @@ pub fn collect_leveling_alternatives(
     );
     let _ = try_add(&c_max_res, Some(&opt1))?;
 
-    if !baseline.fixed_gear {
+    if !baseline.gear_policy.is_all_fixed() {
         let c_res_lim = builder.build(SearchMode::LevelingRes, limit, floor_fcr, floor_fhr, None);
         let _ = try_add(&c_res_lim, None)?;
 
