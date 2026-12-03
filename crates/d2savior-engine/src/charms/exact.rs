@@ -13,7 +13,7 @@ use crate::types::{CharmSpec, SearchMode};
 impl<'a> CharmSolver<'a> {
     #[inline]
     fn res_main_axes(&self) -> usize {
-        if self.c.ignore_pr && self.c.mode == SearchMode::LevelingRes {
+        if self.c.ignore_pr && self.mode == SearchMode::LevelingRes {
             3
         } else {
             4
@@ -21,7 +21,7 @@ impl<'a> CharmSolver<'a> {
     }
 
     fn main_score_of_indices(&self, idxs: &[usize], room: [i32; 4]) -> i32 {
-        match self.c.mode {
+        match self.mode {
             SearchMode::Power | SearchMode::Leveling => {
                 idxs.iter().map(|&i| self.pool[i].skills_total()).sum()
             }
@@ -142,7 +142,7 @@ impl<'a> CharmSolver<'a> {
         incumbent: Option<(i32, Vec<usize>)>,
         min_main_needed: i32,
     ) -> Option<Vec<usize>> {
-        if is_res_mode(self.c.mode) && min_main_needed > 0 {
+        if is_res_mode(self.mode) && min_main_needed > 0 {
             let room_sum: i32 = (0..4).map(|r| room[r].max(0)).sum();
             let slack = room_sum - min_main_needed;
             if slack < 0 {
@@ -175,7 +175,7 @@ impl<'a> CharmSolver<'a> {
         ) {
             let s = ctx.solver;
             let nd = &s.non_dps;
-            let cur_main = match s.c.mode {
+            let cur_main = match s.mode {
                 SearchMode::Power | SearchMode::Leveling | SearchMode::Mf | SearchMode::Speed => {
                     cur_scalar
                 }
@@ -255,7 +255,7 @@ impl<'a> CharmSolver<'a> {
             // Objective upper-bound pruning once an incumbent or floor exists.
             let rem_dfs_slots = rem_slots - must_pure_slots as i32;
             if let Some(best) = ctx.best_main {
-                let can_beat = match s.c.mode {
+                let can_beat = match s.mode {
                     SearchMode::Power | SearchMode::Leveling => {
                         cur_scalar + eval_sorted_ub(&nd.order_skills, g_idx, rem_dfs_slots) > best
                     }
@@ -331,7 +331,7 @@ impl<'a> CharmSolver<'a> {
                         {
                             continue;
                         }
-                        let ch_scalar = match s.c.mode {
+                        let ch_scalar = match s.mode {
                             SearchMode::Power | SearchMode::Leveling => ch.skills_total(),
                             SearchMode::Mf => ch.mf,
                             SearchMode::Speed => ch.frw,
@@ -371,7 +371,7 @@ impl<'a> CharmSolver<'a> {
                     stats,
                 } => {
                     let max_k = ((rem_slots / *size).min(members.len() as i32)).max(0);
-                    let has_main = match s.c.mode {
+                    let has_main = match s.mode {
                         SearchMode::Power | SearchMode::Leveling => stats.skills > 0,
                         SearchMode::Mf => stats.mf > 0,
                         SearchMode::Speed => stats.frw > 0,
@@ -417,7 +417,7 @@ impl<'a> CharmSolver<'a> {
                         cap.min(max_k)
                     };
 
-                    let group_scalar = match s.c.mode {
+                    let group_scalar = match s.mode {
                         SearchMode::Power | SearchMode::Leveling => stats.skills,
                         SearchMode::Mf => stats.mf,
                         SearchMode::Speed => stats.frw,
@@ -502,7 +502,7 @@ impl<'a> CharmSolver<'a> {
         slot_budget: i32,
         min_main_needed: i32,
     ) -> Option<Vec<&'a CharmSpec>> {
-        let caps_t = res_caps(leaf, &self.c);
+        let caps_t = res_caps(leaf, self.c);
         let caps = [caps_t.0, caps_t.1, caps_t.2, caps_t.3];
         if self.c.min_fr > caps[0]
             || self.c.min_lr > caps[1]
@@ -526,7 +526,7 @@ impl<'a> CharmSolver<'a> {
                 .map(|idxs| idxs.into_iter().map(|i| self.pool[i]).collect());
         }
 
-        let mode = self.c.mode;
+        let mode = self.mode;
         let sunder_main = |ch: &CharmSpec| -> i32 {
             match mode {
                 SearchMode::Power | SearchMode::Leveling => ch.skills_total(),
@@ -578,15 +578,15 @@ impl<'a> CharmSolver<'a> {
             };
             let rem_main = self.main_score_of_indices(&idxs, [0; 4]);
             let total_cr = leaf_s.cr + idxs.iter().map(|&i| self.pool[i].cr).sum::<i32>();
-            let total_life = charm_eff_life(sunder, self.c.class)
+            let total_life = charm_eff_life(sunder, self.c.character.char_class)
                 + idxs
                     .iter()
-                    .map(|&i| charm_eff_life(self.pool[i], self.c.class))
+                    .map(|&i| charm_eff_life(self.pool[i], self.c.character.char_class))
                     .sum::<i32>();
-            let total_mana = charm_eff_mana(sunder, self.c.class)
+            let total_mana = charm_eff_mana(sunder, self.c.character.char_class)
                 + idxs
                     .iter()
-                    .map(|&i| charm_eff_mana(self.pool[i], self.c.class))
+                    .map(|&i| charm_eff_mana(self.pool[i], self.c.character.char_class))
                     .sum::<i32>();
             let total_fhr = leaf_s.fhr + idxs.iter().map(|&i| self.pool[i].fhr).sum::<i32>();
             let total_slots = sunder.size + idxs.iter().map(|&i| self.pool[i].size).sum::<i32>();
@@ -641,9 +641,9 @@ impl<'a> CharmSolver<'a> {
             leaf_res[2].saturating_sub(mins[2]).min(-self.sum_neg[2]),
             leaf_res[3].saturating_sub(mins[3]).min(-self.sum_neg[3]),
         ];
-        let uses_room_in_cache = is_res_mode(self.c.mode) || self.c.mode == SearchMode::Leveling;
-        let room = if is_res_mode(self.c.mode) {
-            let opt_caps = res_opt_caps(caps, self.c.mode, &self.c);
+        let uses_room_in_cache = is_res_mode(self.mode) || self.mode == SearchMode::Leveling;
+        let room = if is_res_mode(self.mode) {
+            let opt_caps = res_opt_caps(caps, self.mode, self.c);
             [
                 (opt_caps[0] - leaf.fr).max(self.sum_neg[0]),
                 (opt_caps[1] - leaf.lr).max(self.sum_neg[1]),
@@ -654,7 +654,7 @@ impl<'a> CharmSolver<'a> {
                     0
                 },
             ]
-        } else if self.c.mode == SearchMode::Leveling {
+        } else if self.mode == SearchMode::Leveling {
             [
                 (caps[0] - leaf.fr).max(0),
                 (caps[1] - leaf.lr).max(0),
@@ -721,7 +721,7 @@ impl<'a> CharmSolver<'a> {
                 .or_insert(min_main_needed);
         };
 
-        let ub_main = match self.c.mode {
+        let ub_main = match self.mode {
             SearchMode::Power | SearchMode::Leveling => {
                 eval_sorted_ub(&self.non_dps.order_skills, 0, slot_budget)
             }
@@ -736,7 +736,7 @@ impl<'a> CharmSolver<'a> {
             return None;
         }
 
-        if is_res_mode(self.c.mode) && min_main_needed > 0 {
+        if is_res_mode(self.mode) && min_main_needed > 0 {
             let rem_room_init = [
                 room[0].max(0),
                 room[1].max(0),
@@ -759,7 +759,8 @@ impl<'a> CharmSolver<'a> {
         let greedy_scored = greedy_charms_indices(
             leaf,
             &self.pool,
-            &self.c,
+            self.c,
+            self.mode,
             reqs,
             slot_budget,
             forbidden_uid,
@@ -868,7 +869,7 @@ impl<'a> CharmSolver<'a> {
             state.pick(idx);
         }
         let res_targets = [self.c.min_fr, self.c.min_lr, self.c.min_cr, self.c.min_pr];
-        greedy_fill_remaining(&mut state, &self.c, caps, res_targets, true);
+        greedy_fill_remaining(&mut state, self.c, self.mode, caps, res_targets, true);
         state.chosen_indices
     }
 }

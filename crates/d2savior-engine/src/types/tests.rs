@@ -10,7 +10,7 @@ fn test_build_constraints_default_matches_expected() {
     assert_eq!(d.min_fhr, 86);
     assert_eq!((d.min_fr, d.min_lr, d.min_cr, d.min_pr), (75, 75, 75, 0));
     assert_eq!(d.max_charm_slots, 23);
-    assert_eq!(d.mode, "power");
+    assert_eq!(d.mode, SearchMode::Power);
     assert_eq!(d.character.base_hell_res, -100);
     assert_eq!(d.character.bo_base_bonus, 4);
     let caster = d.skills.caster().expect("default skills should be Caster");
@@ -32,7 +32,7 @@ fn test_build_constraints_default_matches_expected() {
         ),
         (0, 0, 0, 0)
     );
-    assert_eq!(d.character.char_class, 1);
+    assert_eq!(d.character.char_class, CharClass::Sorceress);
     assert_eq!(
         (
             d.character.base_max_fr,
@@ -44,8 +44,8 @@ fn test_build_constraints_default_matches_expected() {
     );
     assert!(d.character.use_bo);
     assert!(!d.fixed_gear);
-    assert_eq!(d.offense, "caster");
-    assert_eq!(d.target.target_type, "champion");
+    assert_eq!(d.offense, OffenseProfile::Caster);
+    assert_eq!(d.target.target_type, TargetType::Champion);
 }
 
 #[test]
@@ -119,9 +119,9 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
         ..Default::default()
     };
     let base_c = BuildConstraints {
-        offense: "melee".to_string(),
+        offense: OffenseProfile::Melee,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             char_level: 85,
             ..Default::default()
         },
@@ -188,7 +188,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
             },
             BuildConstraints {
                 target: TargetProfile {
-                    target_type: "trash".to_string(),
+                    target_type: TargetType::Trash,
                     ..base_c.target.clone()
                 },
                 skills: SkillModel::Melee(MeleeSkillModel {
@@ -212,7 +212,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
             },
             BuildConstraints {
                 target: TargetProfile {
-                    target_type: "trash".to_string(),
+                    target_type: TargetType::Trash,
                     ..base_c.target.clone()
                 },
                 ..base_c.clone()
@@ -230,7 +230,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
             BuildConstraints {
                 target: TargetProfile {
                     target_def: 0,
-                    target_type: "boss".to_string(),
+                    target_type: TargetType::Boss,
                     ..base_c.target.clone()
                 },
                 ..base_c.clone()
@@ -248,7 +248,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
             },
             BuildConstraints {
                 target: TargetProfile {
-                    target_type: "champion".to_string(),
+                    target_type: TargetType::Champion,
                     ..base_c.target.clone()
                 },
                 ..base_c.clone()
@@ -291,7 +291,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
                 ..Default::default()
             },
             BuildConstraints {
-                offense: "smite".to_string(),
+                offense: OffenseProfile::Smite,
                 skills: SkillModel::Melee(MeleeSkillModel {
                     action_hits: vec![1],
                     action_ed: vec![15, 30, 45],
@@ -306,8 +306,8 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
     ];
 
     for (idx, (offense, hand, leaf, c)) in scenarios.iter().enumerate() {
-        let rc = ResolvedConstraints::resolve(c).unwrap();
-        let fast = offense.fast_leaf_dps(*hand, *leaf, &rc);
+        let rc = c;
+        let fast = offense.fast_leaf_dps(*hand, *leaf, rc);
         for &(add_ar, add_phys, add_elem, add_fire, add_psn) in &deltas {
             let eff_add_phys = if *offense == OffenseProfile::Smite {
                 0
@@ -322,7 +322,7 @@ fn test_fast_leaf_dps_matches_compute_dps_detailed() {
                 psn_dps_2x: leaf.psn_dps_2x + add_psn,
                 ..*leaf
             };
-            let exact = offense.compute_dps_detailed(*hand, s, &rc).eff_dps;
+            let exact = offense.compute_dps_detailed(*hand, s, rc).eff_dps;
             let approx = fast.eval_dps(add_ar, add_phys, add_elem, add_fire, add_psn);
             assert!(
                 (exact - approx).abs() <= 1e-9 * exact.abs().max(1.0),
@@ -352,7 +352,7 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
     };
     let base_c = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             char_level: 85,
             ..Default::default()
         },
@@ -398,13 +398,13 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
     };
     let trash_c = BuildConstraints {
         target: TargetProfile {
-            target_type: "trash".to_string(),
+            target_type: TargetType::Trash,
             ..base_c.target.clone()
         },
         ..base_c.clone()
     };
-    let trash_rc = ResolvedConstraints::resolve(&trash_c).unwrap();
-    let itd = OffenseProfile::Zeal.compute_dps_detailed(sword, itd_stats, &trash_rc);
+    let trash_rc = &trash_c;
+    let itd = OffenseProfile::Zeal.compute_dps_detailed(sword, itd_stats, trash_rc);
     assert!(itd.total_ar > 0);
     assert_eq!(itd.cth_pct, 95);
     let (_, exp_ias, exp_disp, exp_last, exp_zeal) =
@@ -437,7 +437,7 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
     };
     let bow_c = BuildConstraints {
         target: TargetProfile {
-            target_type: "trash".to_string(),
+            target_type: TargetType::Trash,
             ..base_c.target.clone()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
@@ -446,8 +446,8 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
         }),
         ..base_c.clone()
     };
-    let bow_rc = ResolvedConstraints::resolve(&bow_c).unwrap();
-    let fast_bow = OffenseProfile::Melee.fast_leaf_dps(bow, bow_stats, &bow_rc);
+    let bow_rc = &bow_c;
+    let fast_bow = OffenseProfile::Melee.fast_leaf_dps(bow, bow_stats, bow_rc);
     let bow_d = fast_bow.eval_detailed();
     assert_eq!(bow_d.eff_dps, fast_bow.eval_dps(0, 0, 0, 0, 0));
     assert!(bow_d.raw_dps > bow_d.eff_dps);
@@ -468,8 +468,8 @@ fn test_fast_leaf_dps_eval_detailed_fields() {
         psn_dps_2x: -20,
         ..Default::default()
     };
-    let base_rc = ResolvedConstraints::resolve(&base_c).unwrap();
-    let neg = OffenseProfile::Melee.compute_dps_detailed(neg_weapon, neg_stats, &base_rc);
+    let base_rc = &base_c;
+    let neg = OffenseProfile::Melee.compute_dps_detailed(neg_weapon, neg_stats, base_rc);
     assert!(neg.eff_dps >= 0.0 && neg.raw_dps >= 0.0);
     assert!(neg.total_ar >= 0);
     assert!((5..=95).contains(&neg.cth_pct));
@@ -559,75 +559,41 @@ fn test_stats_combine_and_itemspec_roundtrip() {
 }
 
 #[test]
-fn test_resolved_constraints_validation_and_with_raw() {
+fn test_constraints_validation_and_enum_parsing() {
     let default_c = BuildConstraints::default();
-    let rc_default = ResolvedConstraints::resolve(&default_c).expect("default constraints valid");
-    assert_eq!(rc_default.class, CharClass::Sorceress);
-    assert_eq!(rc_default.offense, OffenseProfile::Caster);
-    assert_eq!(rc_default.target_type, TargetType::Champion);
-    assert_eq!(rc_default.mode, SearchMode::Power);
-    assert_eq!(rc_default.min_cr, default_c.min_cr);
+    default_c.validate().expect("default constraints valid");
+    assert_eq!(default_c.character.char_class, CharClass::Sorceress);
+    assert_eq!(default_c.offense, OffenseProfile::Caster);
+    assert_eq!(default_c.target.target_type, TargetType::Champion);
+    assert_eq!(default_c.mode, SearchMode::Power);
 
     let pal_c = BuildConstraints {
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             ..Default::default()
         },
-        offense: "Zeal".to_string(),
-        mode: "leveling-res".to_string(),
+        offense: "Zeal".parse().expect("valid offense"),
+        mode: SearchMode::LevelingRes,
         target: TargetProfile {
-            target_type: "Boss".to_string(),
+            target_type: "Boss".parse().expect("valid target"),
             ..Default::default()
         },
         ..Default::default()
     };
-    let rc_pal = ResolvedConstraints::resolve(&pal_c).expect("valid paladin constraints");
-    assert_eq!(rc_pal.class, CharClass::Paladin);
-    assert_eq!(rc_pal.offense, OffenseProfile::Zeal);
-    assert_eq!(rc_pal.target_type, TargetType::Boss);
-    assert_eq!(rc_pal.mode, SearchMode::LevelingRes);
+    pal_c.validate().expect("valid paladin constraints");
+    assert_eq!(pal_c.character.char_class, CharClass::Paladin);
+    assert_eq!(pal_c.offense, OffenseProfile::Zeal);
+    assert_eq!(pal_c.target.target_type, TargetType::Boss);
+    assert_eq!(pal_c.mode, SearchMode::LevelingRes);
 
-    let mut relaxed = pal_c.clone();
-    relaxed.min_cr = -1_000_000;
-    let rc_relaxed = rc_pal.with_raw(&relaxed);
-    assert_eq!(rc_relaxed.min_cr, -1_000_000);
-    assert_eq!(rc_relaxed.class, CharClass::Paladin);
-    assert_eq!(rc_relaxed.offense, OffenseProfile::Zeal);
-    assert_eq!(rc_relaxed.target_type, TargetType::Boss);
-    assert_eq!(rc_relaxed.mode, SearchMode::LevelingRes);
-
-    let rc_mode = rc_pal.with_mode(SearchMode::Power);
-    assert_eq!(rc_mode.mode, SearchMode::Power);
-    assert_eq!(rc_mode.class, CharClass::Paladin);
-
-    let mut bad_class = default_c.clone();
-    bad_class.character.char_class = 99;
-    assert!(ResolvedConstraints::resolve(&bad_class).is_err());
-
-    let bad_offense = BuildConstraints {
-        offense: "berserk".to_string(),
-        ..default_c.clone()
-    };
-    assert!(ResolvedConstraints::resolve(&bad_offense).is_err());
+    assert!(CharClass::from_id(99).is_err());
+    assert!("berserk".parse::<OffenseProfile>().is_err());
+    assert!("uber".parse::<TargetType>().is_err());
+    assert!("hardcore".parse::<SearchMode>().is_err());
 
     let sorc_melee = BuildConstraints {
-        offense: "melee".to_string(),
-        ..default_c.clone()
-    };
-    assert!(ResolvedConstraints::resolve(&sorc_melee).is_err());
-
-    let bad_target = BuildConstraints {
-        target: TargetProfile {
-            target_type: "uber".to_string(),
-            ..Default::default()
-        },
-        ..default_c.clone()
-    };
-    assert!(ResolvedConstraints::resolve(&bad_target).is_err());
-
-    let bad_mode = BuildConstraints {
-        mode: "hardcore".to_string(),
+        offense: OffenseProfile::Melee,
         ..default_c
     };
-    assert!(ResolvedConstraints::resolve(&bad_mode).is_err());
+    assert!(sorc_melee.validate().is_err());
 }

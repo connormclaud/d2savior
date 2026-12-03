@@ -6,7 +6,7 @@ use crate::stats::Stats;
 use crate::stats::compute_effective_gear_stats;
 #[cfg(test)]
 use crate::types::ItemSpec;
-use crate::types::{BuildConstraints, CharClass, CharmSpec, ResolvedConstraints, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
 
 pub(super) fn is_res_mode(mode: SearchMode) -> bool {
     matches!(mode, SearchMode::MaxRes | SearchMode::LevelingRes)
@@ -262,13 +262,13 @@ fn greedy_stat_loop(
 
 pub(super) fn greedy_fill_remaining(
     state: &mut CharmState<'_, '_>,
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
+    mode: SearchMode,
     caps: [i32; 4],
     res_targets: [i32; 4],
     include_stats_tail: bool,
 ) {
-    let mode = c.mode;
-    let class = c.class;
+    let class = c.character.char_class;
     let uses_ar = c.offense.uses_ar();
     let pool = state.pool;
     let mut mf_indices: Vec<usize> = (0..pool.len())
@@ -423,15 +423,15 @@ pub(super) fn greedy_fill_remaining(
 fn greedy_charms_pass_indices(
     leaf: Stats,
     pool: &[&CharmSpec],
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
+    mode: SearchMode,
     reqs: (i32, i32),
     fhr_first: bool,
     slot_budget: i32,
     forbidden_uid: Option<i32>,
     include_stats_tail: bool,
 ) -> Option<Vec<usize>> {
-    let mode = c.mode;
-    let class = c.class;
+    let class = c.character.char_class;
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(leaf, c);
     if c.min_fr > cap_fr || c.min_lr > cap_lr || c.min_cr > cap_cr || c.min_pr > cap_pr {
         return None;
@@ -528,7 +528,7 @@ fn greedy_charms_pass_indices(
         );
     }
 
-    greedy_fill_remaining(&mut state, c, caps, res_targets, include_stats_tail);
+    greedy_fill_remaining(&mut state, c, mode, caps, res_targets, include_stats_tail);
 
     if state.cur_fhr < c.min_fhr
         || state.cur_frw < c.min_frw
@@ -563,13 +563,11 @@ pub(super) fn greedy_charms_pass<'a>(
         dex_bonus: gear.dex_bonus + c.character.eff_init_dex(),
         ..gear
     };
-    let rc = ResolvedConstraints::resolve(c)
-        .expect("valid test constraints")
-        .with_mode(mode);
     greedy_charms_pass_indices(
         leaf,
         pool,
-        &rc,
+        c,
+        mode,
         reqs,
         fhr_first,
         c.max_charm_slots,
@@ -595,10 +593,15 @@ pub(crate) fn greedy_charms<'a>(
     None
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pending parameter struct refactor"
+)]
 pub(super) fn greedy_charms_indices(
     leaf: Stats,
     pool: &[&CharmSpec],
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
+    mode: SearchMode,
     reqs: (i32, i32),
     slot_budget: i32,
     forbidden_uid: Option<i32>,
@@ -609,6 +612,7 @@ pub(super) fn greedy_charms_indices(
             leaf,
             pool,
             c,
+            mode,
             reqs,
             fhr_first,
             slot_budget,

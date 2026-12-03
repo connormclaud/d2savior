@@ -1,18 +1,14 @@
 use super::*;
-use crate::dps::WeaponClass;
-use crate::types::{CharacterStats, MeleeSkillModel, SkillModel, TargetProfile};
+use crate::dps::{OffenseProfile, WeaponClass};
+use crate::types::{CharClass, CharacterStats, MeleeSkillModel, SkillModel, TargetProfile};
 
 fn new_solver<'a>(
     pool: &[&'a CharmSpec],
     c: &'a BuildConstraints,
     mode: SearchMode,
 ) -> CharmSolver<'a> {
-    super::CharmSolver::new(
-        pool,
-        ResolvedConstraints::resolve(c)
-            .expect("valid test constraints")
-            .with_mode(mode),
-    )
+    c.validate().expect("valid test constraints");
+    super::CharmSolver::new_with_mode(pool, c, mode)
 }
 
 #[test]
@@ -570,7 +566,7 @@ fn test_leveling_res_caps_at_75_and_paladin_never_forces_sunder() {
     // it prefers Amber SC (+10 effective LR up to 75) over Ruby SC (+10 over 75).
     let c_lvl_res = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             ..Default::default()
         },
@@ -626,7 +622,7 @@ fn test_leveling_res_caps_at_75_and_paladin_never_forces_sunder() {
     let pal_pool: Vec<&CharmSpec> = pal_charms.iter().collect();
     let c_passive_fr = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             base_max_fr: 10,
             ..Default::default()
@@ -698,7 +694,7 @@ fn test_leveling_charm_cache_does_not_collide_across_res_deficits_and_prioritize
     let pool: Vec<&CharmSpec> = charms.iter().collect();
     let c = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             ..Default::default()
         },
@@ -1491,7 +1487,7 @@ fn test_charm_solver_handles_all_skills_and_vit_ene_tiebreak() {
     let pool = vec![&torch_low, &torch_high, &anni];
     let c = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_hell_res: 45,
             ..Default::default()
         },
@@ -1539,7 +1535,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     };
     let c_neg = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             char_level: 80,
             base_hell_res: -100,
             ..Default::default()
@@ -1550,8 +1546,8 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         min_cr: -100,
         min_pr: -100,
         max_charm_slots: 1,
-        offense: "melee".to_string(),
-        mode: "leveling-res".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::LevelingRes,
         target: TargetProfile {
             target_def: 1000,
             ..Default::default()
@@ -1579,11 +1575,10 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         ..Default::default()
     };
     let pool_neg = vec![&ruby_sc, &fiery_sc];
-    let rc_neg = ResolvedConstraints::resolve(&c_neg).unwrap();
     let mut solver_neg = new_solver(&pool_neg, &c_neg, SearchMode::LevelingRes);
     let best_charms = solver_neg.solve_with_min_main(leaf, (0, 0), 0).unwrap();
-    let best_sum = eval_build_summary(gear, 0, hw, false, &best_charms, &rc_neg);
-    let best_score = score_eval_summary(&best_sum, &rc_neg);
+    let best_sum = eval_build_summary(gear, 0, hw, false, &best_charms, &c_neg);
+    let best_score = score_eval_summary(&best_sum, &c_neg);
     assert!(best_score.primary < 0);
 
     // Without ruby_sc (only fiery_sc in pool), res_base stays -400 (< 0), so improve_for_dps
@@ -1591,8 +1586,8 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     let pool_fire_only = vec![&fiery_sc];
     let mut solver_fire = new_solver(&pool_fire_only, &c_neg, SearchMode::LevelingRes);
     let mut best_c2: Vec<&CharmSpec> = Vec::new();
-    let mut best_s2 = eval_build_summary(gear, 0, hw, false, &best_c2, &rc_neg);
-    let mut best_sc2 = score_eval_summary(&best_s2, &rc_neg);
+    let mut best_s2 = eval_build_summary(gear, 0, hw, false, &best_c2, &c_neg);
+    let mut best_sc2 = score_eval_summary(&best_s2, &c_neg);
     solver_fire.improve_for_dps(
         gear,
         0,
@@ -1653,7 +1648,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     let pure_pool: Vec<&CharmSpec> = pure_items.iter().collect();
     let base_c = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             char_level: 80,
             base_hell_res: 0,
             ..Default::default()
@@ -1664,8 +1659,8 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
         min_cr: 0,
         min_pr: 0,
         max_charm_slots: 5,
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         target: TargetProfile {
             targets: 2,
             target_def: 1500,
@@ -1752,9 +1747,8 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     ];
 
     for (idx, (c_case, hw_case, leaf_case)) in cases.iter().enumerate() {
-        let rc_case = ResolvedConstraints::resolve(c_case).unwrap();
-        let solver = super::CharmSolver::new(&pure_pool, rc_case);
-        let fast = OffenseProfile::Melee.fast_leaf_dps(*hw_case, *leaf_case, &rc_case);
+        let solver = super::CharmSolver::new(&pure_pool, c_case);
+        let fast = OffenseProfile::Melee.fast_leaf_dps(*hw_case, *leaf_case, c_case);
         let dp_res = solver
             .dps
             .as_ref()
@@ -1786,7 +1780,7 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
                     + picks.iter().map(|ch| ch.psn_dps_2x).sum::<i32>(),
                 ..*leaf_case
             };
-            let dps = OffenseProfile::Melee.compute_dps(*hw_case, s, &rc_case).0;
+            let dps = OffenseProfile::Melee.compute_dps(*hw_case, s, c_case).0;
             bf_best_dps = bf_best_dps.max(dps);
         }
         assert!(
@@ -1814,14 +1808,13 @@ fn test_improve_for_dps_negative_res_leveling_res_and_pure_dps_solver_parity() {
     let many_pool: Vec<&CharmSpec> = many_pure.iter().collect();
     let mut c_many = base_c;
     c_many.max_charm_slots = 1;
-    let rc_many = ResolvedConstraints::resolve(&c_many).unwrap();
-    let mut solver_many = super::CharmSolver::new(&many_pool, rc_many);
+    let mut solver_many = super::CharmSolver::new(&many_pool, &c_many);
     let many_dps = &solver_many.dps.as_ref().unwrap().index;
     assert_eq!(many_dps.pure_dps.item_indices.len(), 64);
     assert_eq!(many_dps.groups.len(), 1);
     let mut best_c3: Vec<&CharmSpec> = Vec::new();
-    let mut best_s3 = eval_build_summary(gear, 0, hw, false, &best_c3, &rc_many);
-    let mut best_sc3 = score_eval_summary(&best_s3, &rc_many);
+    let mut best_s3 = eval_build_summary(gear, 0, hw, false, &best_c3, &c_many);
+    let mut best_sc3 = score_eval_summary(&best_s3, &c_many);
     solver_many.improve_for_dps(
         gear,
         0,
@@ -1866,21 +1859,20 @@ fn test_caster_and_smite_do_not_pick_ar_dex_filler_charms() {
     };
 
     for (profile, expect_steel_dex) in [
-        ("caster", false),
-        ("smite", false),
-        ("melee", true),
-        ("zeal", true),
+        (OffenseProfile::Caster, false),
+        (OffenseProfile::Smite, false),
+        (OffenseProfile::Melee, true),
+        (OffenseProfile::Zeal, true),
     ] {
-        for mode in ["leveling", "leveling-res"] {
+        for mode in [SearchMode::Leveling, SearchMode::LevelingRes] {
             let mut c = BuildConstraints::default();
-            c.character.char_class = 3; // Paladin
+            c.character.char_class = CharClass::Paladin; // Paladin
             c.min_fcr = 0;
             c.min_fhr = 0;
-            c.mode = mode.to_string();
-            c.offense = profile.to_string();
+            c.mode = mode;
+            c.offense = profile;
             c.max_charm_slots = 4;
-            let rc = ResolvedConstraints::resolve(&c).unwrap();
-            let mut solver = super::CharmSolver::new(&pool, rc);
+            let mut solver = super::CharmSolver::new(&pool, &c);
             let picked = solver
                 .solve(&[], gear, (0, 0))
                 .expect("feasible charm loadout");
@@ -1940,7 +1932,7 @@ fn test_speed_mode_maximizes_frw_and_skips_cold_sunder_and_skillers() {
     };
     let pool = vec![&sunder, &skiller, &frw_sc, &frw_gc, &res_sc, &life_sc];
     let c = BuildConstraints {
-        mode: "speed".to_string(),
+        mode: SearchMode::Speed,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 75,

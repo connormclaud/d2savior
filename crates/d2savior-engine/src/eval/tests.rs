@@ -1,5 +1,5 @@
 use super::*;
-use crate::types::{MeleeSkillModel, ResolvedConstraints, TargetProfile, mk_test_item};
+use crate::types::{MeleeSkillModel, SearchMode, TargetProfile, TargetType, mk_test_item};
 
 fn eval_build_core(
     items: &[&ItemSpec],
@@ -7,8 +7,8 @@ fn eval_build_core(
     c: &BuildConstraints,
     evaluated_candidates: usize,
 ) -> BuildResult {
-    let rc = ResolvedConstraints::resolve(c).expect("valid test constraints");
-    super::eval_build_core(items, charms, &rc, evaluated_candidates)
+    c.validate().expect("valid test constraints");
+    super::eval_build_core(items, charms, c, evaluated_candidates)
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
         0,
         0,
         0,
-        3,
+        CharClass::Paladin,
         false,
         2,
         1,
@@ -188,8 +188,7 @@ fn test_paladin_eval_breakpoints_vit_ene_no_bo_and_passive_max_res() {
         (77, 76, 75, 75)
     );
 
-    let err =
-        evaluate_build_core(&[], &[], 0, 0, -100, 4, 20, 54, 20, 99, true, 0, 0, 0, 0).unwrap_err();
+    let err = CharClass::from_id(99).unwrap_err();
     assert!(err.contains("unsupported char_class 99"));
 }
 
@@ -240,7 +239,7 @@ fn test_charm_vit_ene_and_all_skills_bo_scaling() {
     // ene_mana = (20 + 15) * 2 = 70 (not BO-scaled).
     let sorc_c = BuildConstraints {
         character: CharacterStats {
-            char_class: 1,
+            char_class: CharClass::Sorceress,
             base_life: 500,
             base_mana: 300,
             bo_base_bonus: 4,
@@ -260,7 +259,7 @@ fn test_charm_vit_ene_and_all_skills_bo_scaling() {
     // vit_life = 35 * 3 = 105; ene_mana = 35 * 3 / 2 = 52.
     let pal_c = BuildConstraints {
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_life: 500,
             base_mana: 300,
             use_bo: false,
@@ -286,7 +285,7 @@ fn test_pct_life_scales_bo_able_life_only() {
 
     let c_bo = BuildConstraints {
         character: CharacterStats {
-            char_class: 1,
+            char_class: CharClass::Sorceress,
             base_life: 500,
             bo_base_bonus: 6, // bo_pct = 32 + 18 = 50%
             use_bo: true,
@@ -342,10 +341,10 @@ fn test_ar_and_chance_to_hit_scaling() {
     wep_eth.target_def_pct = 50;
 
     let c_base = BuildConstraints {
-        offense: "zeal".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Zeal,
+        mode: SearchMode::Leveling,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_str: 0,
             base_dex: 20,
             use_bo: false,
@@ -399,7 +398,7 @@ fn test_ar_and_chance_to_hit_scaling() {
     // target_type="boss": same -50% gear Target Def halving as champion.
     let c_boss = BuildConstraints {
         target: TargetProfile {
-            target_type: "boss".into(),
+            target_type: TargetType::Boss,
             ..c_base.target.clone()
         },
         ..c_base.clone()
@@ -412,7 +411,7 @@ fn test_ar_and_chance_to_hit_scaling() {
     // eff_dr = 300 * 0.5 * 0.5 = 75 -> CTH = 579 / (579 + 75) = 579 / 654 (~89%).
     let c_trash = BuildConstraints {
         target: TargetProfile {
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..c_base.target.clone()
         },
         ..c_base.clone()
@@ -467,7 +466,7 @@ fn test_ar_and_chance_to_hit_scaling() {
         ..Default::default()
     };
     let c_exp = BuildConstraints {
-        offense: "melee".into(),
+        offense: OffenseProfile::Melee,
         target: TargetProfile {
             targets: 3,
             ..c_base.target.clone()
@@ -542,17 +541,17 @@ fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
     };
 
     let c_trash = BuildConstraints {
-        offense: "melee".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_str: 0,
             base_dex: 20,
             use_bo: false,
             ..Default::default()
         },
         target: TargetProfile {
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..Default::default()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
@@ -583,7 +582,7 @@ fn test_ds_cs_oskill_torch_vs_anni_and_ed_demon_undead() {
     // Boss target_type: ed_demon 100%, ed_undead 0% => eff_ed = 300% (phys mult = 4.0).
     let c_boss = BuildConstraints {
         target: TargetProfile {
-            target_type: "boss".into(),
+            target_type: TargetType::Boss,
             ..c_trash.target.clone()
         },
         ..c_trash.clone()
@@ -615,17 +614,17 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     armor.ctc_venom_dps_2x = 300; // non-stacking max -> stays 400 from wep
 
     let c_trash = BuildConstraints {
-        offense: "melee".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 30,
             base_dex: 20,
             use_bo: false,
             ..Default::default()
         },
         target: TargetProfile {
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             target_hp: 1000,
             targets: 4,
             ..Default::default()
@@ -658,7 +657,7 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     // Champion halves CB (12.5%) and halves OW.
     let c_champ = BuildConstraints {
         target: TargetProfile {
-            target_type: "champion".into(),
+            target_type: TargetType::Champion,
             target_def: 0,
             ..c_trash.target.clone()
         },
@@ -735,10 +734,10 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     armor.fbr = 60; // total fbr = 90 -> BP 86, 1f with Holy Shield
 
     let c_pal = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_dex: 115,
             char_level: 85,
             ..Default::default()
@@ -775,7 +774,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     assert_eq!((res_pal.fbr_bp, res_pal.fbr_frames), (86, 1));
     // Caster Paladin (e.g. Hammerdin) also receives +Combat charm bonus to Holy Shield.
     let c_pal_caster = BuildConstraints {
-        offense: String::from("caster"),
+        offense: OffenseProfile::Caster,
         ..c_pal.clone()
     };
     let res_pal_caster = eval_build_core(&[&hoz, &armor], &[&combat_gc], &c_pal_caster, 1);
@@ -829,7 +828,7 @@ fn test_defense_block_fbr_paladin_holy_shield_and_sorc_cold_armors() {
     orb.def_skill = 1;
     let c_sorc = BuildConstraints {
         character: CharacterStats {
-            char_class: CharClass::SORCERESS_ID,
+            char_class: CharClass::Sorceress,
             base_dex: 100,
             char_level: 80,
             ..Default::default()
@@ -961,10 +960,10 @@ fn test_smite_dps_and_crushing_blow() {
     };
 
     let c_champ = BuildConstraints {
-        offense: "smite".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Smite,
+        mode: SearchMode::Leveling,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 60,
             base_str: 100,
             base_dex: 100,
@@ -972,7 +971,7 @@ fn test_smite_dps_and_crushing_blow() {
             ..Default::default()
         },
         target: TargetProfile {
-            target_type: "champion".into(),
+            target_type: TargetType::Champion,
             target_hp: 10_000,
             targets: 1,
             ..Default::default()
@@ -1028,7 +1027,7 @@ fn test_smite_dps_and_crushing_blow() {
     // Trash target doubles CB fraction (0.25) and OW target multiplier (1.0).
     let c_trash = BuildConstraints {
         target: TargetProfile {
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..c_champ.target.clone()
         },
         ..c_champ
@@ -1076,10 +1075,10 @@ fn test_paladin_caster_spell_aura_dps_and_holy_shield() {
         ..Default::default()
     };
     let c = BuildConstraints {
-        mode: "leveling".into(),
-        offense: "caster".into(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Caster,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 75,
             base_dex: 150,
             ..Default::default()
@@ -1145,7 +1144,7 @@ fn test_enemy_conviction_ele_res_and_defense() {
     // base_def = 500 + 500 + 0 = 1000; net_def_pct = 100 - 90 = 10% -> defense = 100.
     let c_no_hs = BuildConstraints {
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 90,
             base_hell_res: -100,
             enemy_ele_res_penalty: -125,

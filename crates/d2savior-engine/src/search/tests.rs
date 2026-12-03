@@ -2,7 +2,7 @@ use super::*;
 use crate::stats::equipped_hand_weapon;
 use crate::types::{
     CasterSkillModel, CharClass, CharacterStats, MeleeSkillModel, SkillModel, TargetProfile,
-    mk_test_item as mk_item, test_constraints,
+    TargetType, mk_test_item as mk_item, test_constraints,
 };
 
 #[test]
@@ -146,7 +146,7 @@ fn test_mf_charms_do_not_starve_resistances() {
 
     let c_mf = BuildConstraints {
         min_cr: 50,
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         ..test_constraints()
     };
     let res = optimize_builds_core(&items, &charms, &c_mf).unwrap();
@@ -461,7 +461,7 @@ fn test_max_res_build_mode_prioritizes_max_effective_resistances() {
     );
 
     let c_maxres = BuildConstraints {
-        mode: "max-res".to_string(),
+        mode: SearchMode::MaxRes,
         ..c_power
     };
     let res_maxres = optimize_builds_core(&items, &charms, &c_maxres).unwrap();
@@ -677,7 +677,7 @@ fn test_belt_potion_capacity_and_defense_break_ties_and_prevent_domination() {
     ];
 
     let c = BuildConstraints {
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         min_fhr: 60,
         min_pr: 0,
         limit: 2,
@@ -809,8 +809,7 @@ fn test_ring_pruning_keeps_single_dominated_partner_and_drops_double_dominated()
         limit: 1,
         ..test_constraints()
     };
-    let rc_ring_1 = ResolvedConstraints::resolve(&c_ring_1).unwrap();
-    let pruned1 = prune_slot_items(rings_only.clone(), true, &rc_ring_1);
+    let pruned1 = prune_slot_items(rings_only.clone(), true, &c_ring_1);
     let names1: HashSet<&str> = pruned1.iter().map(|i| i.name.as_str()).collect();
     assert!(names1.contains("Ring A") && names1.contains("Ring B"));
     assert!(names1.contains("Ring FR") && names1.contains("Ring LR"));
@@ -821,8 +820,7 @@ fn test_ring_pruning_keeps_single_dominated_partner_and_drops_double_dominated()
         limit: 2,
         ..c_ring_1
     };
-    let rc_ring_2 = ResolvedConstraints::resolve(&c_ring_2).unwrap();
-    let pruned2 = prune_slot_items(rings_only, true, &rc_ring_2);
+    let pruned2 = prune_slot_items(rings_only, true, &c_ring_2);
     let names2: HashSet<&str> = pruned2.iter().map(|i| i.name.as_str()).collect();
     assert!(names2.contains("Ring C"));
     assert!(!names2.contains("Ring D"));
@@ -855,9 +853,8 @@ fn validate_and_score_result(
     c: &BuildConstraints,
     mode: SearchMode,
 ) -> BuildScore {
-    let rc = ResolvedConstraints::resolve(c)
-        .expect("valid test constraints")
-        .with_mode(mode);
+    c.validate().expect("valid test constraints");
+    let rc = BuildConstraints { mode, ..c.clone() };
     let item_refs: Vec<&ItemSpec> = res.items.iter().collect();
     let (gear, all_sk_non_wep, reqs) = compute_effective_gear_stats_and_reqs(&item_refs);
     let charm_refs: Vec<&CharmSpec> = res.charms.iter().collect();
@@ -907,10 +904,9 @@ fn brute_force_top_scores(
     c: &BuildConstraints,
     mode: SearchMode,
 ) -> Vec<BuildScore> {
-    let rc = ResolvedConstraints::resolve(c)
-        .expect("valid test constraints")
-        .with_mode(mode);
-    let class = rc.class;
+    c.validate().expect("valid test constraints");
+    let rc = BuildConstraints { mode, ..c.clone() };
+    let class = rc.character.char_class;
     let offense = rc.offense;
     let require_shield = offense.requires_shield();
     let require_melee = offense.requires_melee() && !c.is_hands_fixed();
@@ -1254,13 +1250,13 @@ fn gen_random_case(
         });
     }
 
-    let (mode_str, mode) = match seed_idx % 3 {
+    let (_mode_str, mode) = match seed_idx % 3 {
         0 => ("power", SearchMode::Power),
         1 => ("mf", SearchMode::Mf),
         _ => ("max-res", SearchMode::MaxRes),
     };
     let c = BuildConstraints {
-        mode: mode_str.to_string(),
+        mode,
         min_fcr: rng.pick(&[0, 37, 63]),
         min_fhr: rng.pick(&[0, 20, 42, 60]),
         min_fr: rng.pick(&[0, 40, 75]),
@@ -1431,7 +1427,7 @@ fn test_top_n_finds_builds_beyond_old_slack_and_prunes_by_nth_score() {
     pow_items.push(mk_item("Amu", "amulet", 10, 0, 1, 30, 0));
 
     let c_pow = BuildConstraints {
-        mode: "power".to_string(),
+        mode: SearchMode::Power,
         min_pr: 75,
         limit: 3,
         ..test_constraints()
@@ -1448,7 +1444,7 @@ fn test_top_n_finds_builds_beyond_old_slack_and_prunes_by_nth_score() {
     mf_items.push(mk_item("Amu 0MF", "amulet", 10, 0, 1, 30, 0));
 
     let c_mf = BuildConstraints {
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         min_pr: 75,
         limit: 3,
         ..test_constraints()
@@ -1503,7 +1499,7 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
         },
     ];
     let c = BuildConstraints {
-        mode: "max-res".to_string(),
+        mode: SearchMode::MaxRes,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -1590,7 +1586,7 @@ fn test_exhaustive_brute_force_max_res_negative_res_overcap() {
             });
         }
         let fc = BuildConstraints {
-            mode: "max-res".to_string(),
+            mode: SearchMode::MaxRes,
             min_fcr: 0,
             min_fhr: rng.pick(&[0, 5]),
             min_fr: 0,
@@ -1660,7 +1656,7 @@ fn test_cold_sunder_forced_with_min_cr_fallback_and_max_res_optional() {
 
     // 1. When 75 CR is achievable WITH Cold Rupture, min_cr=75 is strictly honored (picks ColdRes Armor).
     let c_pow = BuildConstraints {
-        mode: "power".to_string(),
+        mode: SearchMode::Power,
         min_fcr: 105,
         min_fhr: 60,
         min_fr: 75,
@@ -1700,7 +1696,7 @@ fn test_cold_sunder_forced_with_min_cr_fallback_and_max_res_optional() {
     );
 
     let c_mf = BuildConstraints {
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         ..c_pow.clone()
     };
     let res_fallback_mf = optimize_builds_core(&items_unachievable, &charms, &c_mf).unwrap();
@@ -1715,7 +1711,7 @@ fn test_cold_sunder_forced_with_min_cr_fallback_and_max_res_optional() {
 
     // 3. MaxRes mode keeps Cold Rupture optional so CR stays capped at 75.
     let c_max = BuildConstraints {
-        mode: "max-res".to_string(),
+        mode: SearchMode::MaxRes,
         ..c_pow
     };
     let res_max = optimize_builds_core(&items_unachievable, &charms, &c_max).unwrap();
@@ -1769,7 +1765,7 @@ fn test_leveling_res_and_smite_modes_and_require_shield() {
     // LevelingRes caps res score at 75, so once 75/75/75/75 is achieved via Rondache + Amulet + Belt (124 res -> capped 75 in Normal),
     // Spirit Shroud (+1 all_skills, CBF) beats Darkglow (+5 max_res).
     let c_lvl_res = BuildConstraints {
-        mode: "leveling-res".to_string(),
+        mode: SearchMode::LevelingRes,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -1778,7 +1774,7 @@ fn test_leveling_res_and_smite_modes_and_require_shield() {
         min_pr: 0,
         limit: 3,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 0,
             ..Default::default()
@@ -1792,8 +1788,8 @@ fn test_leveling_res_and_smite_modes_and_require_shield() {
 
     // Smite offense profile requires a shield (excludes Kinemil's Awl weapon2h) and equips Black + Rondache + Goblin Toe.
     let c_smite = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "smite".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
         ..c_lvl_res
     };
     let res_smite = optimize_builds_core(&items, &[], &c_smite).unwrap();
@@ -1846,8 +1842,8 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
     let plain_boots = mk_item("Plain Boots", "boots", 0, 0, 0, 0, 0);
 
     let c_smite_base = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "smite".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -1856,7 +1852,7 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
         min_pr: 0,
         limit: 2,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             char_level: 80,
             base_str: 100,
             use_bo: false,
@@ -1864,7 +1860,7 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
             ..Default::default()
         },
         target: TargetProfile {
-            target_type: "boss".to_string(),
+            target_type: TargetType::Boss,
             target_hp: 10_000,
             ..Default::default()
         },
@@ -1902,7 +1898,7 @@ fn test_smite_dps_drives_search_ranking_and_ignores_weapon_base_and_2h() {
     // With Grief (+380 flat_phys_2x): Grief beats Black on higher flat Smite DPS against lower-HP targets.
     let c_trash_low_hp = BuildConstraints {
         target: TargetProfile {
-            target_type: "trash".to_string(),
+            target_type: TargetType::Trash,
             target_hp: 200,
             ..c_smite_base.target.clone()
         },
@@ -1977,8 +1973,8 @@ fn test_leveling_and_dps_tables_optimize_against_passive_max_res_cap_ignoring_it
             SearchMode::Leveling
         };
         let c = BuildConstraints {
-            offense: "melee".to_string(),
-            mode: mode_str.to_string(),
+            offense: OffenseProfile::Melee,
+            mode,
             min_fcr: 0,
             min_fhr: 0,
             min_fr: 0,
@@ -1988,7 +1984,7 @@ fn test_leveling_and_dps_tables_optimize_against_passive_max_res_cap_ignoring_it
             max_charm_slots: 1,
             limit: 3,
             character: CharacterStats {
-                char_class: CharClass::PALADIN_ID,
+                char_class: CharClass::Paladin,
                 use_bo: false,
                 base_hell_res: -40,
                 base_max_fr: 5,
@@ -2122,8 +2118,8 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
         };
         let uses_dps = matches!(offense_str, "melee" | "zeal");
         let c = BuildConstraints {
-            offense: offense_str.to_string(),
-            mode: mode_str.to_string(),
+            offense: offense_str.parse().unwrap(),
+            mode,
             min_fcr: 0,
             min_fhr: rng.pick(&[0, 15]),
             min_fr: 0,
@@ -2133,7 +2129,7 @@ fn test_exhaustive_brute_force_passive_max_res_modes() {
             max_charm_slots: rng.pick(&[3, 4, 5]),
             limit: rng.gen_range(1, 3) as usize,
             character: CharacterStats {
-                char_class: CharClass::PALADIN_ID,
+                char_class: CharClass::Paladin,
                 use_bo: false,
                 base_hell_res: -40,
                 base_max_fr: rng.pick(&[0, 3, 6, 10]),
@@ -2304,8 +2300,8 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
             _ => ("max-res", SearchMode::MaxRes, "caster"),
         };
         let c = BuildConstraints {
-            offense: offense_str.to_string(),
-            mode: mode_str.to_string(),
+            offense: offense_str.parse().unwrap(),
+            mode,
             min_fcr: rng.pick(&[0, 9]),
             min_fhr: rng.pick(&[0, 7, 15, 27]),
             min_fr: rng.pick(&[0, 30]),
@@ -2315,7 +2311,7 @@ fn test_exhaustive_brute_force_paladin_leveling_modes() {
             max_charm_slots: rng.pick(&[3, 4, 6]),
             limit: rng.gen_range(1, 3) as usize,
             character: CharacterStats {
-                char_class: CharClass::PALADIN_ID,
+                char_class: CharClass::Paladin,
                 use_bo: false,
                 base_hell_res: 0,
                 base_str: rng.pick(&[50, 70]),
@@ -2366,7 +2362,7 @@ fn test_fixed_gear_keeps_zero_stat_equipped_items() {
 
     let items = vec![bow, helm, armor, amulet, belt, gloves, boots, ring1, ring2];
     let c_fixed = BuildConstraints {
-        mode: "leveling-res".to_string(),
+        mode: SearchMode::LevelingRes,
         min_fcr: 0,
         min_fhr: 15,
         min_fr: 0,
@@ -2376,7 +2372,7 @@ fn test_fixed_gear_keeps_zero_stat_equipped_items() {
         limit: 3,
         fixed_gear: true,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 0,
             ..Default::default()
@@ -2456,9 +2452,9 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
         halo_2.clone(),
     ];
     let c_ias = BuildConstraints {
-        offense: "melee".to_string(),
+        offense: OffenseProfile::Melee,
         allow_mf: false,
-        mode: "leveling-res".to_string(),
+        mode: SearchMode::LevelingRes,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 75,
@@ -2467,7 +2463,7 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
         min_pr: 75,
         limit: 3,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 0,
             ..Default::default()
@@ -2544,7 +2540,7 @@ fn test_power_mode_pruning_respects_primary_skill_bonus() {
     w_str.str_bonus = 50;
 
     let c = BuildConstraints {
-        mode: "power".to_string(),
+        mode: SearchMode::Power,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -2553,7 +2549,7 @@ fn test_power_mode_pruning_respects_primary_skill_bonus() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 0,
             ..Default::default()
@@ -2582,7 +2578,7 @@ fn test_prune_candidates_does_not_crowd_out_distinct_names_with_duplicate_rolls(
     tarnhelm.defense = 10;
 
     let c = BuildConstraints {
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -2621,8 +2617,8 @@ fn test_non_caster_offense_zeroes_fcr_weight_against_manald_heal() {
     angelic_halo.life = 20;
 
     let c = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -2631,7 +2627,7 @@ fn test_non_caster_offense_zeroes_fcr_weight_against_manald_heal() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 0,
             ..Default::default()
@@ -2682,8 +2678,8 @@ fn test_locality_tiebreaker_order_equipped_inv_stash_shared_mule() {
     let r_eq = mk_ring("Ring Equipped", "smite Equipped");
 
     let c = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 75,
@@ -2692,7 +2688,7 @@ fn test_locality_tiebreaker_order_equipped_inv_stash_shared_mule() {
         min_pr: 75,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 75,
             ..Default::default()
@@ -2838,8 +2834,8 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
         helm_sk,
     ];
     let mut c = BuildConstraints {
-        offense: "zeal".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Zeal,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -2849,7 +2845,7 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
         max_charm_slots: 6,
         limit: 3,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             base_str: 60,
             base_dex: 20,
@@ -2872,7 +2868,7 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
         ("leveling", SearchMode::Leveling),
         ("leveling-res", SearchMode::LevelingRes),
     ] {
-        c.mode = mode_str.to_string();
+        c.mode = mode_enum;
         let opt = optimize_builds_core(&items, &charms, &c).unwrap();
         let bf = brute_force_top_scores(&items, &charms, &c, mode_enum);
         let opt_scores: Vec<BuildScore> = opt
@@ -2893,12 +2889,12 @@ fn test_paladin_dps_zeal_vs_bow_fallback_and_brute_force_parity() {
         ias: 20,
         ..Default::default()
     };
-    let rc = ResolvedConstraints::resolve(&c).unwrap();
-    let (bow_dps, _, _, _, bow_zeal) = OffenseProfile::Zeal.compute_dps(bow.hand_weapon(), s, &rc);
+    let rc = &c;
+    let (bow_dps, _, _, _, bow_zeal) = OffenseProfile::Zeal.compute_dps(bow.hand_weapon(), s, rc);
     let (flail_dps, _, _, _, flail_zeal) =
-        OffenseProfile::Zeal.compute_dps(fast_1h.hand_weapon(), s, &rc);
+        OffenseProfile::Zeal.compute_dps(fast_1h.hand_weapon(), s, rc);
     let (thrust_dps, _, _, _, thrust_zeal) =
-        OffenseProfile::Zeal.compute_dps(thrust_1h.hand_weapon(), s, &rc);
+        OffenseProfile::Zeal.compute_dps(thrust_1h.hand_weapon(), s, rc);
     assert!(!bow_zeal);
     assert!(flail_zeal && thrust_zeal);
     assert!(
@@ -2958,8 +2954,8 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
     };
     let items = vec![spirit, shield, raven_claw];
     let mut c = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -2969,7 +2965,7 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
         max_charm_slots: 0,
         limit: 2,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             base_str: 50,
             base_dex: 50,
@@ -3018,7 +3014,7 @@ fn paladin_explosive_arrow_splash_targets_and_brute_force_parity() {
     assert_eq!(res_cold[0].items[0].name, "Spirit");
 
     // 3 targets with Holy Fire in Zeal mode: ranged weapons (Raven Claw) are excluded; Spirit Zeals.
-    c.offense = "zeal".to_string();
+    c.offense = OffenseProfile::Zeal;
     if let SkillModel::Melee(ref mut m) = c.skills {
         m.aura_is_fire = true;
         m.action_hits = vec![5; 11];
@@ -3044,8 +3040,8 @@ fn sorc_blizzard_caster_dps_cold_pct_fcr_and_brute_force_parity() {
     let items = vec![fathom, hoto, nightwing, shako, spirit, viper, arach, trang];
 
     let mut c = BuildConstraints {
-        offense: "caster".to_string(),
-        mode: "power".to_string(),
+        offense: OffenseProfile::Caster,
+        mode: SearchMode::Power,
         min_fcr: 105,
         min_fhr: 0,
         min_fr: 0,
@@ -3055,7 +3051,7 @@ fn sorc_blizzard_caster_dps_cold_pct_fcr_and_brute_force_parity() {
         max_charm_slots: 0,
         limit: 2,
         character: CharacterStats {
-            char_class: CharClass::SORCERESS_ID,
+            char_class: CharClass::Sorceress,
             base_hell_res: 0,
             use_bo: false,
             ..Default::default()
@@ -3196,8 +3192,8 @@ fn test_hard_constraint_floors_and_brute_force_parity() {
     let charms = vec![ch_frw_1, ch_frw_2, ch_mf_1, ch_mf_2, ch_sk];
 
     let base_c = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3207,7 +3203,7 @@ fn test_hard_constraint_floors_and_brute_force_parity() {
         max_charm_slots: 5,
         limit: 3,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 75,
             ..Default::default()
@@ -3301,8 +3297,8 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
 
     // 1. 2pc Sigon's (Guard + Gage) + Bloodletter (8% LL) => 18% LL (NOT 28%!).
     let c_2pc = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "melee".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Melee,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3312,7 +3308,7 @@ fn test_global_set_bonuses_applied_once_and_respect_constraints() {
         min_ll: 18,
         limit: 3,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             use_bo: false,
             base_hell_res: 0,
             ..Default::default()
@@ -3383,8 +3379,8 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
     // 1. Fixed weapon/hands: keeps non-melee Raven Claw even under zeal offense,
     //    while still optimizing helm and rings.
     let c_wep = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "zeal".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Zeal,
         fixed_slots: vec![
             "weapon".to_string(),
             "weapon2h".to_string(),
@@ -3398,7 +3394,7 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             use_bo: false,
             ..Default::default()
@@ -3428,8 +3424,8 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
     let mut ring_plain_req = ring_plain;
     ring_plain_req.req_str = 10;
     let c_jew = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "caster".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Caster,
         fixed_slots: vec!["amulet".to_string(), "ring".to_string()],
         min_fcr: 0,
         min_fhr: 0,
@@ -3439,7 +3435,7 @@ fn test_partial_fixed_slots_keeps_only_selected_slots() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             base_str: 20,
             use_bo: false,
@@ -3489,8 +3485,8 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     let pool = [plain_shield, big_2h, caster_wand, melee_flail];
 
     let c_zeal = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "zeal".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Zeal,
         fixed_slots: vec!["shield".to_string()],
         min_fcr: 0,
         min_fhr: 0,
@@ -3500,7 +3496,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             use_bo: false,
             ..Default::default()
@@ -3523,7 +3519,7 @@ fn test_fixed_shield_only_keeps_shield_and_optimizes_melee_weapon() {
     assert!(!names_zeal.contains(&"Caster Wand"));
 
     let c_caster = BuildConstraints {
-        offense: "caster".to_string(),
+        offense: OffenseProfile::Caster,
         ..c_zeal
     };
     let res_caster = optimize_builds_core(&pool, &[], &c_caster).unwrap();
@@ -3579,7 +3575,7 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     noisy_power.aura_skill_bonus = 2;
 
     let c_power = BuildConstraints {
-        mode: "power".to_string(),
+        mode: SearchMode::Power,
         min_fcr: 0,
         min_fhr: 0,
         min_mf: 0,
@@ -3591,11 +3587,11 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
         }),
         ..test_constraints()
     };
-    let rc_power = ResolvedConstraints::resolve(&c_power).unwrap();
+    let rc_power = &c_power;
     let pruned_pow = prune_slot_items(
         vec![base_item.clone(), noisy_power.clone()],
         false,
-        &rc_power,
+        rc_power,
     );
     assert_eq!(pruned_pow.len(), 1);
     assert_eq!(pruned_pow[0].name, "Base Helm");
@@ -3623,12 +3619,8 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
         },
     ] {
         c_keep.limit = 1;
-        let rc_keep = ResolvedConstraints::resolve(&c_keep).unwrap();
-        let kept = prune_slot_items(
-            vec![base_item.clone(), noisy_power.clone()],
-            false,
-            &rc_keep,
-        );
+        let rc_keep = &c_keep;
+        let kept = prune_slot_items(vec![base_item.clone(), noisy_power.clone()], false, rc_keep);
         assert_eq!(kept.len(), 2);
     }
     let mut cold_helm = base_item.clone();
@@ -3636,7 +3628,7 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     cold_helm.life = 30;
     cold_helm.cold_dmg_pct = 15;
     assert_eq!(
-        prune_slot_items(vec![base_item.clone(), cold_helm], false, &rc_power).len(),
+        prune_slot_items(vec![base_item.clone(), cold_helm], false, rc_power).len(),
         2
     );
 
@@ -3653,7 +3645,7 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     noisy_res.mf = 40;
     noisy_res.mdr = 10;
     let c_max_res = BuildConstraints {
-        mode: "max-res".to_string(),
+        mode: SearchMode::MaxRes,
         min_fcr: 0,
         min_fhr: 0,
         min_mf: 0,
@@ -3661,8 +3653,8 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
         limit: 1,
         ..test_constraints()
     };
-    let rc_max_res = ResolvedConstraints::resolve(&c_max_res).unwrap();
-    let pruned_res = prune_slot_items(vec![base_item.clone(), noisy_res], false, &rc_max_res);
+    let rc_max_res = &c_max_res;
+    let pruned_res = prune_slot_items(vec![base_item.clone(), noisy_res], false, rc_max_res);
     assert_eq!(pruned_res.len(), 1);
     assert_eq!(pruned_res[0].name, "Base Helm");
 
@@ -3679,12 +3671,12 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     noisy_mf.mana = 80;
     noisy_mf.cold_dmg_pct = 15;
     let c_mf = BuildConstraints {
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         limit: 1,
         ..test_constraints()
     };
-    let rc_mf = ResolvedConstraints::resolve(&c_mf).unwrap();
-    let pruned_mf = prune_slot_items(vec![base_item.clone(), noisy_mf], false, &rc_mf);
+    let rc_mf = &c_mf;
+    let pruned_mf = prune_slot_items(vec![base_item.clone(), noisy_mf], false, rc_mf);
     assert_eq!(pruned_mf.len(), 1);
     assert_eq!(pruned_mf[0].name, "Base Helm");
 
@@ -3699,7 +3691,7 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
         def_skill: 2,
         ..Default::default()
     };
-    assert_eq!(empty_dominators(&[mdr_only], &rc_power), 0);
+    assert_eq!(empty_dominators(&[mdr_only], rc_power), 0);
 
     // 5. Leveling + Smite preserves pdr_pct, cb, ias, cbf, frw.
     let mut smite_extra = base_item.clone();
@@ -3707,18 +3699,18 @@ fn test_stats_for_mode_prunes_irrelevant_stats_and_preserves_tiebreakers() {
     smite_extra.life = 30;
     smite_extra.pdr_pct = 8;
     let c_smite = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "smite".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             ..test_constraints().character
         },
         ..test_constraints()
     };
-    let rc_smite = ResolvedConstraints::resolve(&c_smite).unwrap();
+    let rc_smite = &c_smite;
     assert_eq!(
-        prune_slot_items(vec![base_item, smite_extra], false, &rc_smite).len(),
+        prune_slot_items(vec![base_item, smite_extra], false, rc_smite).len(),
         2
     );
 }
@@ -3738,8 +3730,8 @@ fn test_item_sort_key_uses_for_mode_so_higher_locality_duplicate_wins() {
     ring_eq.loc = "Equipped".to_string();
 
     let c = BuildConstraints {
-        mode: "power".to_string(),
-        offense: "melee".to_string(),
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Melee,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3748,7 +3740,7 @@ fn test_item_sort_key_uses_for_mode_so_higher_locality_duplicate_wins() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 75,
             ..test_constraints().character
         },
@@ -3774,8 +3766,8 @@ fn test_smite_pdr_cap_at_50_ties_and_breaks_on_frw() {
     belt_capped_frw.frw = 20;
 
     let mut c = BuildConstraints {
-        mode: "leveling".to_string(),
-        offense: "smite".to_string(),
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3784,7 +3776,7 @@ fn test_smite_pdr_cap_at_50_ties_and_breaks_on_frw() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 75,
             use_bo: false,
             ..test_constraints().character
@@ -3819,7 +3811,7 @@ fn test_pct_life_breaks_life_bo_tie_and_is_not_pareto_pruned() {
     helm_jah.pct_life = 5;
 
     let c = BuildConstraints {
-        mode: "power".to_string(),
+        mode: SearchMode::Power,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3902,8 +3894,8 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     ];
 
     let c = BuildConstraints {
-        offense: "zeal".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Zeal,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -3913,7 +3905,7 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
         max_charm_slots: 2,
         limit: 3,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 75,
             base_str: 50,
             base_dex: 20, // base AR = 85
@@ -3940,7 +3932,7 @@ fn test_ar_cth_angelic_itd_target_def_and_brute_force_parity() {
     // 1. Against trash, Plain Sword CTH is terrible (85 / (85+1200) ~ 6.6%) so ITD Sword wins easily!
     let c_trash = BuildConstraints {
         target: TargetProfile {
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..c.target.clone()
         },
         ..c.clone()
@@ -4021,8 +4013,8 @@ fn test_ar_charms_brute_force_parity_all_cases() {
         ..Default::default()
     };
     let c_base = BuildConstraints {
-        offense: "zeal".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Zeal,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4032,7 +4024,7 @@ fn test_ar_charms_brute_force_parity_all_cases() {
         max_charm_slots: 3,
         limit: 3,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             base_hell_res: 75,
             base_str: 50,
             base_dex: 20,
@@ -4080,7 +4072,7 @@ fn test_ar_charms_brute_force_parity_all_cases() {
     );
     assert_eq!(opt1[0].charms[0].name, "Steel GC");
     let c_lres = BuildConstraints {
-        mode: "leveling-res".into(),
+        mode: SearchMode::LevelingRes,
         ..c_base.clone()
     };
     let opt1_lres = assert_bf_parity(
@@ -4184,7 +4176,7 @@ fn test_ar_charms_brute_force_parity_all_cases() {
         &charms_case4,
         &BuildConstraints {
             target: TargetProfile {
-                target_type: "trash".into(),
+                target_type: TargetType::Trash,
                 ..c_1slot.target.clone()
             },
             ..c_1slot.clone()
@@ -4329,8 +4321,8 @@ fn test_damage_charms_and_combat_stats_brute_force_parity() {
             SearchMode::LevelingRes
         };
         let c = BuildConstraints {
-            offense: "zeal".into(),
-            mode: mode_str.into(),
+            offense: OffenseProfile::Zeal,
+            mode,
             min_fcr: 0,
             min_fhr: 0,
             min_fr: 50,
@@ -4341,7 +4333,7 @@ fn test_damage_charms_and_combat_stats_brute_force_parity() {
             max_charm_slots: 4,
             limit: 2,
             character: CharacterStats {
-                char_class: CharClass::PALADIN_ID,
+                char_class: CharClass::Paladin,
                 char_level: 60,
                 base_hell_res: 40,
                 base_str: 50,
@@ -4501,9 +4493,8 @@ fn test_optimize_builds_with_baseline_prunes_and_preserves_ties() {
 
 #[test]
 fn test_score_of_result_core_parity_and_no_locality() {
-    let eval = |items: &[&ItemSpec], c: &BuildConstraints| {
-        crate::eval::eval_build_core(items, &[], &ResolvedConstraints::resolve(c).unwrap(), 1)
-    };
+    let eval =
+        |items: &[&ItemSpec], c: &BuildConstraints| crate::eval::eval_build_core(items, &[], c, 1);
 
     let mut w_eq = mk_item("Sword", "weapon", 0, 0, 1, 75, 0);
     w_eq.loc = "Equipped".to_string();
@@ -4513,7 +4504,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
 
     // 1. Locality is excluded so identical items in different locations produce equal scores.
     let c_mf = BuildConstraints {
-        mode: "mf".to_string(),
+        mode: SearchMode::Mf,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4541,8 +4532,8 @@ fn test_score_of_result_core_parity_and_no_locality() {
     let mut helm_80 = mk_item("Helm80", "helm", 0, 0, 0, 75, 0);
     helm_80.fr = 80;
     let c_pal_res = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling-res".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::LevelingRes,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4550,7 +4541,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
         min_cr: 0,
         min_pr: 0,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_max_fr: 5,
             base_hell_res: 0,
             ..test_constraints().character
@@ -4570,8 +4561,8 @@ fn test_score_of_result_core_parity_and_no_locality() {
     smite_wep.cb = 25;
     let shield = mk_item("Shield", "shield", 0, 0, 0, 0, 0);
     let c_smite = BuildConstraints {
-        offense: "smite".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Smite,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4579,7 +4570,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
         min_cr: 0,
         min_pr: 0,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             ..test_constraints().character
         },
@@ -4597,8 +4588,8 @@ fn test_score_of_result_core_parity_and_no_locality() {
     zeal_wep.wep_phys_2x = 66;
     zeal_wep.can_zeal = true;
     let c_zeal = BuildConstraints {
-        offense: "zeal".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Zeal,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4606,7 +4597,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
         min_cr: 0,
         min_pr: 0,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             char_level: 80,
             base_hell_res: 0,
             ..test_constraints().character
@@ -4631,7 +4622,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
     let mut blizz_orb = mk_item("Orb", "weapon", 37, 0, 1, 75, 0);
     blizz_orb.blizz_skills = 2;
     let mut c_power_nodps = BuildConstraints {
-        mode: "power".to_string(),
+        mode: SearchMode::Power,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4663,7 +4654,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
     let mut over_helm = mk_item("OverHelm", "helm", 0, 0, 0, 75, 0);
     over_helm.fr = 85;
     let c_max_res = BuildConstraints {
-        mode: "max-res".to_string(),
+        mode: SearchMode::MaxRes,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4690,8 +4681,8 @@ fn test_score_of_result_core_parity_and_no_locality() {
     melee_wep.action_skill_bonus = 5;
     melee_wep.ias = 20;
     let c_melee = BuildConstraints {
-        offense: "melee".to_string(),
-        mode: "leveling".to_string(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4699,7 +4690,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
         min_cr: 0,
         min_pr: 0,
         character: CharacterStats {
-            char_class: 3,
+            char_class: CharClass::Paladin,
             base_hell_res: 0,
             ..test_constraints().character
         },
@@ -4716,33 +4707,12 @@ fn test_score_of_result_core_parity_and_no_locality() {
         OffenseProfile::Melee.score(1 + 2, r_melee.ias_bp, r_melee.cb)
     );
 
-    // 8. Invalid mode, offense, char_class, or target_type yields an error.
-    for bad in [
-        BuildConstraints {
-            mode: "bogus".to_string(),
-            ..c_mf.clone()
-        },
-        BuildConstraints {
-            offense: "smite".to_string(),
-            ..c_mf.clone()
-        },
-        BuildConstraints {
-            character: CharacterStats {
-                char_class: 99,
-                ..c_mf.character.clone()
-            },
-            ..c_mf.clone()
-        },
-        BuildConstraints {
-            target: TargetProfile {
-                target_type: "uber".to_string(),
-                ..c_mf.target.clone()
-            },
-            ..c_mf
-        },
-    ] {
-        assert!(score_of_result_core(&r_eq, &bad).is_err());
-    }
+    // 8. Incompatible class/offense combination yields an error.
+    let bad = BuildConstraints {
+        offense: OffenseProfile::Smite,
+        ..c_mf
+    };
+    assert!(score_of_result_core(&r_eq, &bad).is_err());
 }
 
 #[test]
@@ -4777,8 +4747,8 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
         ..Default::default()
     };
     let c = BuildConstraints {
-        offense: "melee".into(),
-        mode: "leveling".into(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Leveling,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4787,7 +4757,7 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
         min_pr: 0,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 30,
             base_str: 0,
             base_dex: 50,
@@ -4796,7 +4766,7 @@ fn test_no_cbf_chill_penalty_affects_dps_ranking() {
         },
         target: TargetProfile {
             target_def: 0,
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..Default::default()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
@@ -4863,8 +4833,8 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
         ..Default::default()
     };
     let mut c = BuildConstraints {
-        offense: "melee".into(),
-        mode: "leveling-res".into(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::LevelingRes,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4875,7 +4845,7 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
         max_charm_slots: 1,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 30,
             base_str: 50,
             base_dex: 50,
@@ -4884,7 +4854,7 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
         },
         target: TargetProfile {
             target_def: 0,
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..Default::default()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
@@ -4976,8 +4946,8 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         ..Default::default()
     };
     let base_melee_c = BuildConstraints {
-        offense: "melee".into(),
-        mode: "mf".into(),
+        offense: OffenseProfile::Melee,
+        mode: SearchMode::Mf,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -4987,7 +4957,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         max_charm_slots: 1,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 30,
             base_str: 50,
             base_dex: 50,
@@ -4996,7 +4966,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         },
         target: TargetProfile {
             target_def: 0,
-            target_type: "trash".into(),
+            target_type: TargetType::Trash,
             ..Default::default()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
@@ -5077,8 +5047,8 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         ..Default::default()
     };
     let mut sorc_c = BuildConstraints {
-        offense: "caster".into(),
-        mode: "mf".into(),
+        offense: OffenseProfile::Caster,
+        mode: SearchMode::Mf,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -5088,7 +5058,7 @@ fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
         max_charm_slots: 3,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::SORCERESS_ID,
+            char_class: CharClass::Sorceress,
             char_level: 80,
             base_str: 50,
             base_dex: 50,
@@ -5136,8 +5106,8 @@ fn test_min_block_filters_gear_preserves_block_stats_and_uses_dex_charms() {
     dex_sc.loc = "inv".to_string();
 
     let mut c = BuildConstraints {
-        mode: String::from("power"),
-        offense: String::from("caster"),
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -5148,7 +5118,7 @@ fn test_min_block_filters_gear_preserves_block_stats_and_uses_dex_charms() {
         max_charm_slots: 3,
         limit: 1,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 50,
             base_str: 100,
             base_dex: 80,
@@ -5209,8 +5179,8 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
 
     // Level 55 Paladin: start stats 25/20/25/15, 270 stat points (54*5), zero_vit_life = 55 + 54*2 = 163.
     let mut c = BuildConstraints {
-        mode: String::from("power"),
-        offense: String::from("caster"),
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -5221,7 +5191,7 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
         max_charm_slots: 3,
         limit: 2,
         character: CharacterStats {
-            char_class: CharClass::PALADIN_ID,
+            char_class: CharClass::Paladin,
             char_level: 55,
             base_life: 163,
             base_mana: 96,
@@ -5333,8 +5303,8 @@ fn test_respec_stat_allocation_max_block_life_tradeoff_and_tight_budget() {
 #[test]
 fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
     let mut c = test_constraints();
-    c.mode = "leveling".into();
-    c.offense = "caster".into();
+    c.mode = SearchMode::Leveling;
+    c.offense = OffenseProfile::Caster;
     c.min_fcr = 0;
     c.min_fhr = 0;
     c.min_fr = 0;
@@ -5344,7 +5314,7 @@ fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
     c.min_block = 75;
     c.max_charm_slots = 6;
     c.character = CharacterStats {
-        char_class: CharClass::PALADIN_ID,
+        char_class: CharClass::Paladin,
         char_level: 60,
         base_life: 200,
         base_mana: 100,
@@ -5409,7 +5379,7 @@ fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
     // In Power mode with only 3 charm slots, Combat GC (+25% dmg) must beat Offensive GC (+5% mult)
     // even when Offensive GC has more life (testing improve_for_dps in SearchMode::Power).
     let mut c_pow = c.clone();
-    c_pow.mode = "power".into();
+    c_pow.mode = SearchMode::Power;
     c_pow.max_charm_slots = 3;
     let mut off_gc_life = charms[1].clone();
     off_gc_life.life = 45;
@@ -5422,8 +5392,8 @@ fn test_paladin_caster_dps_leveling_picks_fcr_and_combat_offensive_charms() {
 #[test]
 fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force() {
     let mut c = test_constraints();
-    c.mode = "leveling".into();
-    c.offense = "smite".into();
+    c.mode = SearchMode::Leveling;
+    c.offense = OffenseProfile::Smite;
     c.limit = 1;
     c.min_fcr = 0;
     c.min_fhr = 0;
@@ -5434,7 +5404,7 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
     c.min_block = 75;
     c.max_charm_slots = 6;
     c.character = CharacterStats {
-        char_class: CharClass::PALADIN_ID,
+        char_class: CharClass::Paladin,
         char_level: 99,
         base_life: 251,
         base_mana: 162,
@@ -5607,8 +5577,8 @@ fn test_respec_lvl99_smite_fanaticism_max_block_prunes_and_matches_brute_force()
 #[test]
 fn test_optimize_builds_interruptible_stops_early() {
     let mut c = test_constraints();
-    c.mode = "leveling".into();
-    c.offense = "caster".into();
+    c.mode = SearchMode::Leveling;
+    c.offense = OffenseProfile::Caster;
     c.min_fcr = 0;
     c.min_fhr = 0;
     c.min_fr = 0;
@@ -5650,8 +5620,8 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     // Include set items + charms so init_acc, set-leaf reconstruction, and the charm solver
     // are all exercised against brute force.
     let mut c = test_constraints();
-    c.mode = "leveling".into();
-    c.offense = "melee".into();
+    c.mode = SearchMode::Leveling;
+    c.offense = OffenseProfile::Melee;
     c.min_fcr = 0;
     c.min_fhr = 0;
     c.min_fr = 75;
@@ -5661,7 +5631,7 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     c.max_charm_slots = 4;
     c.limit = 3;
     c.character = CharacterStats {
-        char_class: CharClass::PALADIN_ID,
+        char_class: CharClass::Paladin,
         char_level: 90,
         base_str: 200,
         base_dex: 200,
@@ -5736,9 +5706,10 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
     let bf_scores = brute_force_top_scores(&items, &charms, &c, SearchMode::Leveling);
     assert!(!opt.is_empty());
     assert_eq!(opt.len(), bf_scores.len().min(c.limit));
-    let rc = ResolvedConstraints::resolve(&c)
-        .expect("valid")
-        .with_mode(SearchMode::Leveling);
+    let rc = BuildConstraints {
+        mode: SearchMode::Leveling,
+        ..c.clone()
+    };
     for (o, &bf_sc) in opt.iter().zip(bf_scores.iter()) {
         assert_eq!(
             score_of_result_core(o, &rc).expect("score ok"),
@@ -5758,8 +5729,8 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
 #[test]
 fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force() {
     let mut c = BuildConstraints {
-        mode: "speed".to_string(),
-        offense: "caster".to_string(),
+        mode: SearchMode::Speed,
+        offense: OffenseProfile::Caster,
         min_fcr: 105,
         min_fhr: 60,
         min_fr: 75,
@@ -5770,7 +5741,7 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
         max_charm_slots: 5,
         limit: 5,
         character: CharacterStats {
-            char_class: 1, // Sorceress
+            char_class: CharClass::Sorceress, // Sorceress
             char_level: 90,
             base_life: 900,
             base_mana: 400,
@@ -5965,10 +5936,9 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
     let bf_scores = brute_force_top_scores(&items, &charms, &c, SearchMode::Speed);
     assert!(!opt.is_empty());
     assert_eq!(opt.len(), bf_scores.len().min(c.limit));
-    let rc = ResolvedConstraints::resolve(&c).expect("valid");
     for (o, &bf_sc) in opt.iter().zip(bf_scores.iter()) {
         assert_eq!(
-            score_of_result_core(o, &rc).expect("score ok"),
+            score_of_result_core(o, &c).expect("score ok"),
             bf_sc.without_locality_tuple()
         );
     }
@@ -5990,9 +5960,8 @@ fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force
     assert!(!opt_105.is_empty());
     assert_eq!(opt_105[0].fcr_bp, 105);
     assert_eq!(opt_105[0].frw, 121);
-    let rc_105 = ResolvedConstraints::resolve(&c).expect("valid");
     assert_eq!(
-        score_of_result_core(&opt_105[0], &rc_105).expect("score ok"),
+        score_of_result_core(&opt_105[0], &c).expect("score ok"),
         bf_105[0].without_locality_tuple()
     );
 }
@@ -6044,7 +6013,7 @@ fn test_canonical_key_deduplicates_eth_and_base_variants_in_pruning_and_top_resu
     viper.loc = "Stash Tab 2".to_string();
 
     let c = BuildConstraints {
-        mode: "speed".to_string(),
+        mode: SearchMode::Speed,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,
@@ -6106,7 +6075,7 @@ fn test_no_ctc_teleport_excludes_items_with_ctc_teleport() {
     spirit_sword.canonical_name = "Spirit".to_string();
 
     let mut c = BuildConstraints {
-        mode: "speed".to_string(),
+        mode: SearchMode::Speed,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: 0,

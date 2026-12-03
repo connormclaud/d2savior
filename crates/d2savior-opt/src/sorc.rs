@@ -182,7 +182,7 @@ pub fn select_sorc_presets(
 
     let ps = &char_data.player_stats;
     let character = CharacterStats {
-        char_class: CharClass::Sorceress.raw(),
+        char_class: engine::CharClass::Sorceress,
         char_level,
         base_life: opts
             .respec
@@ -208,7 +208,7 @@ pub fn select_sorc_presets(
         character,
         target: TargetProfile {
             targets: eff_targets,
-            target_type: opts.target_type.as_str().to_owned(),
+            target_type: opts.target_type,
             target_def: monster.target_def,
             target_ar: monster.target_ar,
             target_lvl: monster.target_lvl,
@@ -232,7 +232,8 @@ pub fn select_sorc_presets(
 
     let mut out = Vec::with_capacity(resolved_presets.len());
     for preset in resolved_presets {
-        let mut c = baseline.build_constraints(&preset.mode, opts.limit);
+        let mode = engine::SearchMode::parse(&preset.mode).unwrap_or(engine::SearchMode::Power);
+        let mut c = baseline.build_constraints(mode, opts.limit);
         preset.apply_to_constraints(&mut c);
         let mut title = preset.title.unwrap_or(preset.name);
         if eff_targets > 1 {
@@ -277,6 +278,9 @@ mod tests {
         )
         .unwrap();
         assert!(profiles.len() >= 3);
-        assert_eq!(profiles[0].1.character.char_class, 1);
+        assert_eq!(
+            profiles[0].1.character.char_class,
+            engine::CharClass::Sorceress
+        );
     }
 }

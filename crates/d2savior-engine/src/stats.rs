@@ -1,5 +1,5 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::types::{CharClass, ItemSpec, ResolvedConstraints, SearchMode, TargetType};
+use crate::types::{BuildConstraints, CharClass, ItemSpec, SearchMode, TargetType};
 
 macro_rules! with_stat_fields {
     ($mac:ident) => {
@@ -150,7 +150,7 @@ impl Stats {
     }
 
     /// Zero fields unused by active constraints or `BuildScore` for exact dominance pruning.
-    pub(crate) fn for_mode(mut self, c: &ResolvedConstraints<'_>) -> Self {
+    pub(crate) fn for_mode(mut self, c: &BuildConstraints) -> Self {
         let mode = c.mode;
         let offense = c.offense;
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);
@@ -170,8 +170,9 @@ impl Stats {
         if !(mode == SearchMode::Power && offense == OffenseProfile::Caster) {
             self.cm_skills = 0;
         }
-        let need_hs_block =
-            c.min_block > 0 && c.class == CharClass::Paladin && c.skills.holy_shield_base_lvl() > 0;
+        let need_hs_block = c.min_block > 0
+            && c.character.char_class == CharClass::Paladin
+            && c.skills.holy_shield_base_lvl() > 0;
         let need_caster_action = need_caster_dps
             && c.skills
                 .caster()
@@ -207,13 +208,13 @@ impl Stats {
             self.itd = 0;
             self.target_def_pct = 0;
         } else {
-            if !c.target_type.allows_itd() {
+            if !c.target.target_type.allows_itd() {
                 self.itd = 0;
             }
             if c.target.target_hp <= 0 {
                 self.ctc_static_pct = 0;
             }
-            if matches!(c.target_type, TargetType::Boss) {
+            if matches!(c.target.target_type, TargetType::Boss) {
                 self.ed_undead = 0;
             }
             if c.target.targets <= 1 {

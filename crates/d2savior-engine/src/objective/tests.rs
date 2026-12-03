@@ -1,7 +1,7 @@
 use super::*;
 use crate::eval::eval_build_summary;
 use crate::stats::{compute_effective_gear_stats, equipped_hand_weapon};
-use crate::types::{BuildConstraints, CharacterStats, ItemSpec, TargetProfile};
+use crate::types::{BuildConstraints, CharClass, CharacterStats, ItemSpec, TargetProfile};
 
 #[test]
 fn ub_prefix_ordering_matches_exact_prefix_comparison() {
@@ -58,8 +58,8 @@ fn score_upper_bound_dominates_score_for_all_modes() {
     let gear: Vec<&ItemSpec> = items.iter().collect();
     let hw = equipped_hand_weapon(&gear);
     let base_c = BuildConstraints {
-        mode: "power".to_string(),
-        offense: "caster".to_string(),
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: -100,
@@ -68,7 +68,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
         min_pr: -100,
         max_charm_slots: 0,
         character: CharacterStats {
-            char_class: 3, // Paladin
+            char_class: CharClass::Paladin, // Paladin
             base_hell_res: -100,
             ..CharacterStats::default()
         },
@@ -76,7 +76,11 @@ fn score_upper_bound_dominates_score_for_all_modes() {
         ..BuildConstraints::default()
     };
 
-    let profiles = ["caster", "zeal", "smite"];
+    let profiles = [
+        OffenseProfile::Caster,
+        OffenseProfile::Zeal,
+        OffenseProfile::Smite,
+    ];
     let modes = [
         SearchMode::Power,
         SearchMode::Mf,
@@ -87,28 +91,28 @@ fn score_upper_bound_dominates_score_for_all_modes() {
     ];
     for prof in profiles {
         let mut c = base_c.clone();
-        c.offense = prof.to_string();
-        let rc_base = ResolvedConstraints::resolve(&c).unwrap();
+        c.offense = prof;
         let (gear_stats, all_sk_non_wep) = compute_effective_gear_stats(&gear);
         // Mirror SearchState's base_stats (base_hell_res + base_str/base_dex).
-        let base_res = rc_base.character.base_hell_res;
+        let base_res = c.character.base_hell_res;
         let ub_ch = Stats {
-            str_bonus: gear_stats.str_bonus + rc_base.character.base_str,
-            dex_bonus: gear_stats.dex_bonus + rc_base.character.base_dex,
+            str_bonus: gear_stats.str_bonus + c.character.base_str,
+            dex_bonus: gear_stats.dex_bonus + c.character.base_dex,
             fr: gear_stats.fr + base_res,
             lr: gear_stats.lr + base_res,
             cr: gear_stats.cr + base_res,
             pr: gear_stats.pr + base_res,
             ..gear_stats
         };
-        let caps = res_caps(ub_ch, &rc_base);
+        let caps = res_caps(ub_ch, &c);
 
         for mode in modes {
-            let rc = rc_base.with_mode(mode);
-            let sum = eval_build_summary(gear_stats, all_sk_non_wep, hw, false, &[], &rc);
-            let score = mode.score(&sum, &rc);
-            let max_hand_dps = if rc.offense.uses_dps_tables(&rc) {
-                OffenseProfile::dps_bucket(rc.offense.compute_dps(hw, ub_ch, &rc).0)
+            let mut cm = c.clone();
+            cm.mode = mode;
+            let sum = eval_build_summary(gear_stats, all_sk_non_wep, hw, false, &[], &cm);
+            let score = mode.score(&sum, &cm);
+            let max_hand_dps = if cm.offense.uses_dps_tables(&cm) {
+                OffenseProfile::dps_bucket(cm.offense.compute_dps(hw, ub_ch, &cm).0)
             } else {
                 0
             };
@@ -118,8 +122,8 @@ fn score_upper_bound_dominates_score_for_all_modes() {
                     hand_opt,
                     max_hand_dps,
                     caps,
-                    rc.character.respec_stat_budget.max(0),
-                    &rc,
+                    cm.character.respec_stat_budget.max(0),
+                    &cm,
                 );
                 assert!(
                     score <= ub,
@@ -133,16 +137,16 @@ fn score_upper_bound_dominates_score_for_all_modes() {
 #[test]
 fn min_charm_main_needed_matches_each_mode() {
     let c = BuildConstraints {
-        mode: "power".to_string(),
-        offense: "caster".to_string(),
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
         character: CharacterStats {
-            char_class: 3, // Paladin
+            char_class: CharClass::Paladin, // Paladin
             base_hell_res: 0,
             ..CharacterStats::default()
         },
         ..BuildConstraints::default()
     };
-    let rc_base = ResolvedConstraints::resolve(&c).unwrap();
+    let with_mode = |mode: SearchMode| BuildConstraints { mode, ..c.clone() };
     let leaf = Stats {
         all_skills: 3,
         class_skills: 2,
@@ -163,53 +167,35 @@ fn min_charm_main_needed_matches_each_mode() {
 
     // Power (non-caster-dps): cur_sk = 3 + 2 = 5
     assert_eq!(
-        SearchMode::Power.min_charm_main_needed(
-            leaf,
-            ch,
-            8,
-            0,
-            &rc_base.with_mode(SearchMode::Power)
-        ),
+        SearchMode::Power.min_charm_main_needed(leaf, ch, 8, 0, &with_mode(SearchMode::Power)),
         3
     );
     assert_eq!(
-        SearchMode::Power.min_charm_main_needed(
-            leaf,
-            ch,
-            4,
-            0,
-            &rc_base.with_mode(SearchMode::Power)
-        ),
+        SearchMode::Power.min_charm_main_needed(leaf, ch, 4, 0, &with_mode(SearchMode::Power)),
         0
     );
     // Mf: leaf.mf = 120
     assert_eq!(
-        SearchMode::Mf.min_charm_main_needed(leaf, ch, 155, 0, &rc_base.with_mode(SearchMode::Mf)),
+        SearchMode::Mf.min_charm_main_needed(leaf, ch, 155, 0, &with_mode(SearchMode::Mf)),
         35
     );
     // Speed: Paladin fcr=75 -> fcr_bp=75, frw=40
-    let rc_speed = rc_base.with_mode(SearchMode::Speed);
+    let c_speed = with_mode(SearchMode::Speed);
     assert_eq!(
-        SearchMode::Speed.min_charm_main_needed(leaf, ch, 48, 99, &rc_speed),
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 48, 99, &c_speed),
         0
     );
     assert_eq!(
-        SearchMode::Speed.min_charm_main_needed(leaf, ch, 75, 55, &rc_speed),
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 75, 55, &c_speed),
         15
     );
     assert_eq!(
-        SearchMode::Speed.min_charm_main_needed(leaf, ch, 125, 0, &rc_speed),
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 125, 0, &c_speed),
         i32::MAX
     );
     // MaxRes: caps = (80, 75, 75, 75), cur_sum = 80 + 70 + 60 + 50 = 260
     assert_eq!(
-        SearchMode::MaxRes.min_charm_main_needed(
-            leaf,
-            ch,
-            285,
-            0,
-            &rc_base.with_mode(SearchMode::MaxRes)
-        ),
+        SearchMode::MaxRes.min_charm_main_needed(leaf, ch, 285, 0, &with_mode(SearchMode::MaxRes)),
         25
     );
     // LevelingRes: base caps = (75, 75, 75, 75), cur_sum = 75 + 70 + 60 + 50 = 255
@@ -219,7 +205,7 @@ fn min_charm_main_needed_matches_each_mode() {
             ch,
             285,
             0,
-            &rc_base.with_mode(SearchMode::LevelingRes)
+            &with_mode(SearchMode::LevelingRes)
         ),
         30
     );
@@ -230,7 +216,7 @@ fn min_charm_main_needed_matches_each_mode() {
             ch,
             999,
             0,
-            &rc_base.with_mode(SearchMode::Leveling)
+            &with_mode(SearchMode::Leveling)
         ),
         0
     );

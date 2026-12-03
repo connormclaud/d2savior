@@ -14,8 +14,7 @@ use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
 use crate::types::{
-    BuildConstraints, BuildResult, CharClass, CharmSpec, HARD_MAX_PDR_PCT, ItemSpec,
-    ResolvedConstraints, SearchMode,
+    BuildConstraints, BuildResult, CharClass, CharmSpec, HARD_MAX_PDR_PCT, ItemSpec, SearchMode,
 };
 
 const SINGLE_SLOTS: [&str; 6] = ["helm", "armor", "amulet", "belt", "gloves", "boots"];
@@ -331,7 +330,7 @@ fn item_sort_key(
     }
 }
 
-fn respec_req_eq_flags(c: &ResolvedConstraints<'_>) -> (bool, bool) {
+fn respec_req_eq_flags(c: &BuildConstraints) -> (bool, bool) {
     if c.character.is_respec()
         && (matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) || c.min_dps > 0)
         && c.offense.uses_dps_tables(c)
@@ -442,11 +441,7 @@ fn prune_candidates<T, S: Eq + std::hash::Hash + Clone>(
         .collect()
 }
 
-fn prune_slot_items(
-    items: Vec<ItemSpec>,
-    is_ring: bool,
-    c: &ResolvedConstraints<'_>,
-) -> Vec<ItemSpec> {
+fn prune_slot_items(items: Vec<ItemSpec>, is_ring: bool, c: &BuildConstraints) -> Vec<ItemSpec> {
     prune_candidates(
         items,
         c.limit,
@@ -465,7 +460,7 @@ fn prune_slot_items(
     )
 }
 
-fn empty_dominators(items: &[ItemSpec], c: &ResolvedConstraints<'_>) -> usize {
+fn empty_dominators(items: &[ItemSpec], c: &BuildConstraints) -> usize {
     items
         .iter()
         .filter(|it| {
@@ -483,7 +478,7 @@ fn empty_dominators(items: &[ItemSpec], c: &ResolvedConstraints<'_>) -> usize {
 fn build_hands(
     items: &[ItemSpec],
     valid_item: &impl Fn(&ItemSpec) -> bool,
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
 ) -> Vec<ItemPair> {
     let mode = c.mode;
     let offense = c.offense;
@@ -965,7 +960,7 @@ struct SearchState<'a, 'b, 's> {
     has_overflow_set_ub: bool,
     ch: Stats,
     charm_solver: CharmSolver<'a>,
-    c: ResolvedConstraints<'a>,
+    c: &'a BuildConstraints,
     chosen_hand: usize,
     chosen_slots: Vec<usize>,
     evals: usize,
@@ -1014,7 +1009,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 self.max_hand_ub_dps,
                 caps,
                 max_inv_vit,
-                &self.c,
+                self.c,
             ) < cutoff
         })
     }
@@ -1047,7 +1042,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         {
             return true;
         }
-        let caps_ub = res_caps(ub, &self.c);
+        let caps_ub = res_caps(ub, self.c);
         if caps_ub.0 < self.c.min_fr
             || caps_ub.1 < self.c.min_lr
             || caps_ub.2 < self.c.min_cr
@@ -1067,15 +1062,22 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 );
                 let hs_bonus_ub = ub_ch.total_skills()
                     + ub_ch.def_skill
-                    + if self.c.class == CharClass::Paladin {
+                    + if self.c.character.char_class == CharClass::Paladin {
                         ub_ch.action_skill_bonus
                     } else {
                         0
                     };
-                let (_, _, hs_block_ub) =
-                    compute_holy_shield(self.c.class, true, hs_base, def_base, hs_bonus_ub);
-                let shield_block_ub =
-                    (ub_ch.block_pct + self.c.class.class_block_bonus() + hs_block_ub).max(0);
+                let (_, _, hs_block_ub) = compute_holy_shield(
+                    self.c.character.char_class,
+                    true,
+                    hs_base,
+                    def_base,
+                    hs_bonus_ub,
+                );
+                let shield_block_ub = (ub_ch.block_pct
+                    + self.c.character.char_class.class_block_bonus()
+                    + hs_block_ub)
+                    .max(0);
                 let Some(min_tdex_ub) = min_dex_for_block(
                     self.c.min_block,
                     shield_block_ub,
@@ -1103,11 +1105,16 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         self.c.skills.holy_shield_base_lvl(),
                         self.c.skills.defiance_base_lvl(),
                     );
-                    let (_, _, hs_block_min) =
-                        compute_holy_shield(self.c.class, true, hs_base, def_base, 0);
+                    let (_, _, hs_block_min) = compute_holy_shield(
+                        self.c.character.char_class,
+                        true,
+                        hs_base,
+                        def_base,
+                        0,
+                    );
                     let shield_block_min = (shield_block_pct
                         + self.min_non_hand_block
-                        + self.c.class.class_block_bonus()
+                        + self.c.character.char_class.class_block_bonus()
                         + hs_block_min)
                         .max(0);
                     min_dex_for_block(
@@ -1138,15 +1145,22 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 );
                 let hs_bonus_ub = ub_ch.total_skills()
                     + ub_ch.def_skill
-                    + if self.c.class == CharClass::Paladin {
+                    + if self.c.character.char_class == CharClass::Paladin {
                         ub_ch.action_skill_bonus
                     } else {
                         0
                     };
-                let (_, _, hs_block_ub) =
-                    compute_holy_shield(self.c.class, true, hs_base, def_base, hs_bonus_ub);
-                let shield_block_ub =
-                    (ub_ch.block_pct + self.c.class.class_block_bonus() + hs_block_ub).max(0);
+                let (_, _, hs_block_ub) = compute_holy_shield(
+                    self.c.character.char_class,
+                    true,
+                    hs_base,
+                    def_base,
+                    hs_bonus_ub,
+                );
+                let shield_block_ub = (ub_ch.block_pct
+                    + self.c.character.char_class.class_block_bonus()
+                    + hs_block_ub)
+                    .max(0);
                 let block_ub = compute_block_pct(
                     shield_block_ub,
                     ub_ch.dex_bonus,
@@ -1160,14 +1174,14 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let hw_opt = hand.map(|(hw, _, _)| hw);
         if self.c.min_dps > 0 {
             let min_dps_f = f64::from(self.c.min_dps) - 1e-6;
-            if self.c.offense.uses_dps_tables(&self.c) {
+            if self.c.offense.uses_dps_tables(self.c) {
                 if let Some(hw) = hw_opt
-                    && self.c.offense.compute_eff_dps(hw, ub_ch_score, &self.c) < min_dps_f
+                    && self.c.offense.compute_eff_dps(hw, ub_ch_score, self.c) < min_dps_f
                 {
                     return true;
                 }
-            } else if self.c.offense.uses_caster_dps(&self.c) {
-                if self.c.offense.compute_caster_dps(ub_ch_score, &self.c) < min_dps_f {
+            } else if self.c.offense.uses_caster_dps(self.c) {
+                if self.c.offense.compute_caster_dps(ub_ch_score, self.c) < min_dps_f {
                     return true;
                 }
             } else {
@@ -1258,7 +1272,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
 
             let min_main_needed = self.top_results.kth_cutoff().map_or(0, |cut| {
-                mode.min_charm_main_needed(leaf, self.ch, cut.primary, cut.secondary, &self.c)
+                mode.min_charm_main_needed(leaf, self.ch, cut.primary, cut.secondary, self.c)
             });
             let is_respec = self.c.character.is_respec();
             let charm_reqs = if is_respec {
@@ -1279,7 +1293,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 has_shield,
                 &charms_sel,
                 (final_req_str, final_req_dex),
-                &self.c,
+                self.c,
             );
             let mut eff_req_dex = final_req_dex;
             if is_respec {
@@ -1322,7 +1336,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                                     has_shield,
                                     &retry_charms,
                                     (final_req_str, final_req_dex),
-                                    &self.c,
+                                    self.c,
                                 );
                                 if retry_sum.respec_feasible
                                     && retry_sum.block_pct >= self.c.min_block
@@ -1363,7 +1377,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         has_shield,
                         &charms_sel,
                         (final_req_str, final_req_dex),
-                        &self.c,
+                        self.c,
                     );
                 }
                 if sum.block_pct < self.c.min_block {
@@ -1390,7 +1404,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             {
                 continue;
             }
-            let mut score = score_eval_summary(&sum, &self.c);
+            let mut score = score_eval_summary(&sum, self.c);
             let items_ref = items_ref_opt
                 .unwrap_or_else(|| leaf_items_ref(hand, self.groups, &self.chosen_slots, rp));
             score.locality = items_ref
@@ -1398,10 +1412,10 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 .map(|it| item_locality_score(&it.loc))
                 .sum();
             let min_dps_f = f64::from(self.c.min_dps);
-            let need_dps_refine = if offense.uses_dps_tables(&self.c) {
+            let need_dps_refine = if offense.uses_dps_tables(self.c) {
                 matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
                     || (self.c.min_dps > 0 && sum.dps < min_dps_f)
-            } else if offense.uses_caster_dps(&self.c) {
+            } else if offense.uses_caster_dps(self.c) {
                 matches!(
                     mode,
                     SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Power
@@ -1520,7 +1534,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
     }
 }
 
-fn build_score_of_result(res: &BuildResult, c: &ResolvedConstraints<'_>) -> BuildScore {
+fn build_score_of_result(res: &BuildResult, c: &BuildConstraints) -> BuildScore {
     let item_refs: Vec<&ItemSpec> = res.items.iter().collect();
     let charm_refs: Vec<&CharmSpec> = res.charms.iter().collect();
     let (gear, all_sk_non_wep, reqs) = compute_effective_gear_stats_and_reqs(&item_refs);
@@ -1540,13 +1554,13 @@ fn build_score_of_result(res: &BuildResult, c: &ResolvedConstraints<'_>) -> Buil
 
 /// Compute the comparable Rust score tuple (without locality) for an evaluated `BuildResult`.
 pub fn score_of_result_core(res: &BuildResult, c: &BuildConstraints) -> Result<ScoreTuple, String> {
-    let rc = ResolvedConstraints::resolve(c)?;
-    Ok(build_score_of_result(res, &rc).without_locality_tuple())
+    c.validate()?;
+    Ok(build_score_of_result(res, c).without_locality_tuple())
 }
 
 fn run_search_pass<'b, 's>(
     pool: &SearchPool<'_>,
-    c: ResolvedConstraints<'_>,
+    c: &BuildConstraints,
     score_floor: Option<BuildScore>,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
 ) -> Result<(Vec<BuildResult>, bool), SearchError> {
@@ -1565,7 +1579,7 @@ fn run_search_pass<'b, 's>(
     };
 
     let mut hand_order: Vec<usize> = (0..pool.hands.len()).collect();
-    let max_hand_ub_dps = if c.offense.uses_dps_tables(&c) {
+    let max_hand_ub_dps = if c.offense.uses_dps_tables(c) {
         let tail_ub = init_acc.add(pool.suf[1]).add(ch);
         let hand_ubs: Vec<i32> = pool
             .hands
@@ -1586,7 +1600,7 @@ fn run_search_pass<'b, 's>(
                         let has_shield = h.second.slot == "shield" && h.second.name != "(empty)";
                         if has_shield {
                             let (_, _, hs_block_min) = compute_holy_shield(
-                                c.class,
+                                c.character.char_class,
                                 true,
                                 c.skills.holy_shield_base_lvl(),
                                 c.skills.defiance_base_lvl(),
@@ -1594,7 +1608,7 @@ fn run_search_pass<'b, 's>(
                             );
                             let shield_block_min = (h.second.block_pct
                                 + pool.min_non_hand_block
-                                + c.class.class_block_bonus()
+                                + c.character.char_class.class_block_bonus()
                                 + hs_block_min)
                                 .max(0);
                             min_dex_for_block(c.min_block, shield_block_min, c.character.char_level)
@@ -1611,7 +1625,7 @@ fn run_search_pass<'b, 's>(
                         .max(max_block_dex)
                         .min(ub_h.dex_bonus + budget);
                 }
-                OffenseProfile::dps_bucket(c.offense.compute_dps(h.first.hand_weapon(), ub_h, &c).0)
+                OffenseProfile::dps_bucket(c.offense.compute_dps(h.first.hand_weapon(), ub_h, c).0)
             })
             .collect();
         if matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) {
@@ -1695,23 +1709,23 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     baseline: Option<&BuildResult>,
     mut should_stop: Option<&mut (dyn FnMut() -> bool + 's)>,
 ) -> Result<Vec<BuildResult>, SearchError> {
-    let rc = ResolvedConstraints::resolve(c).map_err(SearchError::InvalidConstraints)?;
-    let class = rc.class;
-    let offense = rc.offense;
-    let mode = rc.mode;
+    c.validate().map_err(SearchError::InvalidConstraints)?;
+    let class = c.character.char_class;
+    let offense = c.offense;
+    let mode = c.mode;
 
     let valid_item =
-        |i: &ItemSpec| (rc.allow_mf || i.mf == 0) && (!rc.no_ctc_teleport || !i.ctc_teleport);
+        |i: &ItemSpec| (c.allow_mf || i.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
     let norm_items = normalize_set_items(
         items,
-        rc.allow_mf,
-        rc.no_ctc_teleport,
+        c.allow_mf,
+        c.no_ctc_teleport,
         offense.requires_shield(),
-        offense.requires_melee() && !rc.is_weapon_fixed(),
-        |slot| rc.is_slot_fixed(slot),
+        offense.requires_melee() && !c.is_weapon_fixed(),
+        |slot| c.is_slot_fixed(slot),
     );
 
-    let hands = build_hands(&norm_items, &valid_item, &rc);
+    let hands = build_hands(&norm_items, &valid_item, c);
 
     let mut groups: Vec<Vec<ItemSpec>> = Vec::with_capacity(SINGLE_SLOTS.len());
     for slot in SINGLE_SLOTS {
@@ -1720,10 +1734,10 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
             .filter(|i| i.slot == slot && valid_item(i))
             .cloned()
             .collect();
-        let need_empty = if rc.is_slot_fixed(slot) {
+        let need_empty = if c.is_slot_fixed(slot) {
             slot_items.is_empty()
         } else {
-            empty_dominators(&slot_items, &rc) == 0
+            empty_dominators(&slot_items, c) == 0
         };
         if need_empty {
             slot_items.push(ItemSpec::empty(slot));
@@ -1733,12 +1747,12 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
             Reverse(item_sort_key(
                 mode,
                 offense,
-                &max_s.for_mode(&rc),
+                &max_s.for_mode(c),
                 item_locality_score(&it.loc),
                 max_s.defense,
             ))
         });
-        groups.push(prune_slot_items(slot_items, false, &rc));
+        groups.push(prune_slot_items(slot_items, false, c));
     }
 
     let mut rngs: Vec<ItemSpec> = norm_items
@@ -1746,10 +1760,10 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         .filter(|i| i.slot == "ring" && valid_item(i))
         .cloned()
         .collect();
-    let empty_rings_needed = if rc.is_slot_fixed("ring") {
+    let empty_rings_needed = if c.is_slot_fixed("ring") {
         2usize.saturating_sub(rngs.len())
     } else {
-        2usize.saturating_sub(empty_dominators(&rngs, &rc))
+        2usize.saturating_sub(empty_dominators(&rngs, c))
     };
     for _ in 0..empty_rings_needed {
         rngs.push(ItemSpec::empty("ring"));
@@ -1759,12 +1773,12 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         Reverse(item_sort_key(
             mode,
             offense,
-            &max_s.for_mode(&rc),
+            &max_s.for_mode(c),
             item_locality_score(&it.loc),
             max_s.defense,
         ))
     });
-    let rngs = prune_slot_items(rngs, true, &rc);
+    let rngs = prune_slot_items(rngs, true, c);
 
     let mut all_pairs: Vec<ItemPair> = Vec::with_capacity(rngs.len() * rngs.len() / 2);
     for i in 0..rngs.len() {
@@ -1776,7 +1790,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         Reverse(item_sort_key(
             mode,
             offense,
-            &rp.max_stats.for_mode(&rc),
+            &rp.max_stats.for_mode(c),
             rp.locality,
             rp.max_stats.defense,
         ))
@@ -1784,7 +1798,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let mut ring_pairs: Vec<ItemPair> = Vec::with_capacity(all_pairs.len());
     let mut seen_rp: HashMap<RingPairDedupKey, RingPairNames> = HashMap::new();
     for rp in all_pairs {
-        let comb_stats = rp.combined.stats().for_mode(&rc);
+        let comb_stats = rp.combined.stats().for_mode(c);
         let first_key = rp.first.canonical_key();
         let second_key = rp.second.canonical_key();
         let name_pair = if first_key <= second_key {
@@ -1795,7 +1809,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
         let names = seen_rp
             .entry((comb_stats, rp.reqs.0, rp.reqs.1, rp.set_sig.clone()))
             .or_default();
-        if names.contains(&name_pair) || (rc.limit > 0 && names.len() >= rc.limit) {
+        if names.contains(&name_pair) || (c.limit > 0 && names.len() >= c.limit) {
             continue;
         }
         names.insert(name_pair);
@@ -1847,7 +1861,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let raw_pool: Vec<&CharmSpec> = charms
         .iter()
         .filter(|ch| {
-            (rc.allow_mf || ch.mf == 0)
+            (c.allow_mf || ch.mf == 0)
                 && (!class.excludes_light_skill_charms() || ch.light_skills == 0)
         })
         .collect();
@@ -1863,20 +1877,19 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     };
     let strict_floor = baseline
         .filter(|b| {
-            b.cr >= rc.min_cr
-                && b.block_pct >= rc.min_block
-                && (rc.min_dps <= 0 || b.dps >= f64::from(rc.min_dps))
+            b.cr >= c.min_cr
+                && b.block_pct >= c.min_block
+                && (c.min_dps <= 0 || b.dps >= f64::from(c.min_dps))
         })
-        .map(|b| build_score_of_result(b, &rc));
+        .map(|b| build_score_of_result(b, c));
     let (results, has_cold_sunder) =
-        run_search_pass(&pool, rc, strict_floor, should_stop.as_deref_mut())?;
-    if results.is_empty() && strict_floor.is_none() && has_cold_sunder && rc.min_cr > RELAXED_MIN_CR
+        run_search_pass(&pool, c, strict_floor, should_stop.as_deref_mut())?;
+    if results.is_empty() && strict_floor.is_none() && has_cold_sunder && c.min_cr > RELAXED_MIN_CR
     {
         let mut relaxed = c.clone();
         relaxed.min_cr = RELAXED_MIN_CR;
-        let relaxed_rc = rc.with_raw(&relaxed);
-        let relaxed_floor = baseline.map(|b| build_score_of_result(b, &relaxed_rc));
-        return Ok(run_search_pass(&pool, relaxed_rc, relaxed_floor, should_stop)?.0);
+        let relaxed_floor = baseline.map(|b| build_score_of_result(b, &relaxed));
+        return Ok(run_search_pass(&pool, &relaxed, relaxed_floor, should_stop)?.0);
     }
     Ok(results)
 }

@@ -9,12 +9,13 @@ use super::greedy::{
     shrink_sunder_pool,
 };
 use crate::stats::Stats;
-use crate::types::{CharClass, CharmSpec, ResolvedConstraints, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
 
 pub(crate) struct CharmSolver<'a> {
     pub(crate) pool: Vec<&'a CharmSpec>,
     pub(super) sunder_opts: Vec<&'a CharmSpec>,
-    pub(super) c: ResolvedConstraints<'a>,
+    pub(super) c: &'a BuildConstraints,
+    pub(super) mode: SearchMode,
     pub(super) raw_max_slots: i32,
     pub(super) max_slots: i32,
     pub(super) sum_neg: [i32; 4],
@@ -43,17 +44,26 @@ impl<'a> CharmSolver<'a> {
         s
     }
 
-    pub(crate) fn new(raw_pool: &[&'a CharmSpec], c: ResolvedConstraints<'a>) -> Self {
-        Self::new_inner(raw_pool, c, true)
+    pub(crate) fn new(raw_pool: &[&'a CharmSpec], c: &'a BuildConstraints) -> Self {
+        Self::new_inner(raw_pool, c, c.mode, true)
+    }
+
+    #[cfg(test)]
+    pub(super) fn new_with_mode(
+        raw_pool: &[&'a CharmSpec],
+        c: &'a BuildConstraints,
+        mode: SearchMode,
+    ) -> Self {
+        Self::new_inner(raw_pool, c, mode, true)
     }
 
     fn new_inner(
         raw_pool: &[&'a CharmSpec],
-        c: ResolvedConstraints<'a>,
+        c: &'a BuildConstraints,
+        mode: SearchMode,
         build_dps_refiner_flag: bool,
     ) -> Self {
-        let mode = c.mode;
-        let class = c.class;
+        let class = c.character.char_class;
         let raw_max_slots = c.max_charm_slots.max(0);
         let (sunder_opts, max_slots, pool) =
             partition_sunder_pool(raw_pool, class, mode, raw_max_slots);
@@ -68,15 +78,15 @@ impl<'a> CharmSolver<'a> {
 
         let ub = StatTotals::from_pool_ub(&pool, max_slots);
 
-        let non_dps = build_non_dps_index(&pool, &c, max_slots);
+        let non_dps = build_non_dps_index(&pool, c, mode, max_slots);
         let need_dps_refiner = ((matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
             || c.min_dps > 0)
-            && c.offense.uses_dps_tables(&c))
+            && c.offense.uses_dps_tables(c))
             || ((matches!(
                 mode,
                 SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Power
             ) || c.min_dps > 0)
-                && c.offense.uses_caster_dps(&c));
+                && c.offense.uses_caster_dps(c));
         let dps = if build_dps_refiner_flag && need_dps_refiner {
             Some(Box::new(build_dps_refiner(&pool, c, max_slots)))
         } else {
@@ -87,6 +97,7 @@ impl<'a> CharmSolver<'a> {
             pool,
             sunder_opts,
             c,
+            mode,
             raw_max_slots,
             max_slots,
             sum_neg,
@@ -196,11 +207,11 @@ pub(super) struct NonDpsIndex {
 
 fn build_non_dps_index(
     pool: &[&CharmSpec],
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
+    mode: SearchMode,
     max_slots: i32,
 ) -> NonDpsIndex {
-    let mode = c.mode;
-    let class = c.class;
+    let class = c.character.char_class;
     let main_val_of = |ch: &CharmSpec| main_val_for_mode(ch, mode);
     let is_relevant = |ch: &CharmSpec| {
         let helps_feas = ch.str_bonus > 0
@@ -501,11 +512,11 @@ pub(super) struct DpsRefiner<'a> {
 
 fn build_dps_refiner<'a>(
     pool: &[&'a CharmSpec],
-    c: ResolvedConstraints<'a>,
+    c: &'a BuildConstraints,
     max_slots: i32,
 ) -> DpsRefiner<'a> {
-    let class = c.class;
-    let caster_mode = c.offense.uses_caster_dps(&c);
+    let class = c.character.char_class;
+    let caster_mode = c.offense.uses_caster_dps(c);
     let is_pure_dps = |ch: &CharmSpec| {
         !caster_mode
             && (ch.ar > 0
@@ -770,7 +781,7 @@ fn build_dps_refiner<'a>(
         SearchMode::Leveling | SearchMode::LevelingRes => SearchMode::LevelingRes,
         other => other,
     };
-    let non_dps_solver = CharmSolver::new_inner(&non_dps_pool, c.with_mode(non_dps_mode), false);
+    let non_dps_solver = CharmSolver::new_inner(&non_dps_pool, c, non_dps_mode, false);
     let slots_len = (max_slots.max(0) as usize) + 1;
     let nd_res_at: Vec<[i32; 4]> = (0..slots_len)
         .map(|s| {

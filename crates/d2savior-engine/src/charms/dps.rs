@@ -9,7 +9,7 @@ use crate::eval::{
 };
 use crate::objective::{BuildScore, score_eval_summary};
 use crate::stats::Stats;
-use crate::types::{CharClass, CharmSpec, ResolvedConstraints, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
 
 impl<'a> CharmSolver<'a> {
     #[expect(
@@ -34,7 +34,7 @@ impl<'a> CharmSolver<'a> {
         }
         let offense = self.c.offense;
         let is_leveling = matches!(self.c.mode, SearchMode::Leveling | SearchMode::LevelingRes);
-        let caster_mode = offense.uses_caster_dps(&self.c);
+        let caster_mode = offense.uses_caster_dps(self.c);
         let min_dps_f = f64::from(self.c.min_dps);
         let min_dps_ub_f = min_dps_f - 1e-6;
         let respec_max_min_tdex =
@@ -44,14 +44,16 @@ impl<'a> CharmSolver<'a> {
                     self.c.skills.defiance_base_lvl(),
                 );
                 let (_, _, hs_block_min) = compute_holy_shield(
-                    self.c.class,
+                    self.c.character.char_class,
                     true,
                     hs_base,
                     def_base,
                     gear.total_skills() + gear.def_skill,
                 );
-                let shield_block_min =
-                    (gear.block_pct + self.c.class.class_block_bonus() + hs_block_min).max(0);
+                let shield_block_min = (gear.block_pct
+                    + self.c.character.char_class.class_block_bonus()
+                    + hs_block_min)
+                    .max(0);
                 min_dex_for_block(
                     self.c.min_block,
                     shield_block_min,
@@ -73,7 +75,7 @@ impl<'a> CharmSolver<'a> {
         let base_fast = if caster_mode {
             FastLeafDps::default()
         } else {
-            offense.fast_leaf_dps(hw, dps_leaf, &self.c)
+            offense.fast_leaf_dps(hw, dps_leaf, self.c)
         };
         let gear_bucket = if caster_mode {
             0
@@ -96,16 +98,16 @@ impl<'a> CharmSolver<'a> {
                 .min(ub_leaf.dex_bonus + budget);
         }
         let global_ub_dps = if caster_mode {
-            offense.compute_caster_dps(ub_leaf, &self.c)
+            offense.compute_caster_dps(ub_leaf, self.c)
         } else {
-            offense.compute_eff_dps(hw, ub_leaf, &self.c)
+            offense.compute_eff_dps(hw, ub_leaf, self.c)
         };
         if self.c.min_dps > 0 && global_ub_dps < min_dps_ub_f {
             return;
         }
         let global_ub_bucket = OffenseProfile::dps_bucket(global_ub_dps);
-        let caps_t = res_caps(leaf, &self.c);
-        let bc_t = base_res_caps(&self.c);
+        let caps_t = res_caps(leaf, self.c);
+        let bc_t = base_res_caps(self.c);
         let base_caps = [
             caps_t.0.min(bc_t.0),
             caps_t.1.min(bc_t.1),
@@ -154,7 +156,7 @@ impl<'a> CharmSolver<'a> {
 
         struct DpsStatic<'b, 'a> {
             pool: &'b [&'a CharmSpec],
-            c: ResolvedConstraints<'a>,
+            c: &'a BuildConstraints,
             is_leveling: bool,
             caster_mode: bool,
             min_dps_f: f64,
@@ -407,7 +409,7 @@ impl<'a> CharmSolver<'a> {
             }
 
             if g_idx == dps.groups.len() {
-                let leaf_d = leaf_with_cur(leaf, cur, st.c.class);
+                let leaf_d = leaf_with_cur(leaf, cur, st.c.character.char_class);
                 if leaf_d.fhr + dps.nd_fhr_at[rs_idx] < st.c.min_fhr
                     || leaf_d.frw + dps.nd_frw_at[rs_idx] < st.c.min_frw
                     || leaf_d.mf + dps.nd_mf_at[rs_idx] < st.c.min_mf
@@ -419,7 +421,7 @@ impl<'a> CharmSolver<'a> {
                     return;
                 }
                 if st.caster_mode {
-                    let cand_dps = st.c.offense.compute_caster_dps(leaf_d, &st.c);
+                    let cand_dps = st.c.offense.compute_caster_dps(leaf_d, st.c);
                     if st.c.min_dps > 0 && cand_dps < st.min_dps_ub_f {
                         return;
                     }
@@ -447,7 +449,7 @@ impl<'a> CharmSolver<'a> {
                         st.has_shield,
                         &cand_charms,
                         st.reqs,
-                        &st.c,
+                        st.c,
                     );
                     if !cand_sum.respec_feasible
                         || (!st.c.allow_mf && cand_sum.mf > 0)
@@ -463,7 +465,7 @@ impl<'a> CharmSolver<'a> {
                     {
                         return;
                     }
-                    let mut cand_score = score_eval_summary(&cand_sum, &st.c);
+                    let mut cand_score = score_eval_summary(&cand_sum, st.c);
                     cand_score.locality = mut_ctx.best_score.locality;
                     if cand_score > *mut_ctx.best_score {
                         *mut_ctx.best_charms = cand_charms;
@@ -508,7 +510,7 @@ impl<'a> CharmSolver<'a> {
                     } else {
                         leaf_d
                     };
-                    st.c.offense.fast_leaf_dps(st.hw, eff_leaf_d, &st.c)
+                    st.c.offense.fast_leaf_dps(st.hw, eff_leaf_d, st.c)
                 };
                 let max_pure_s = (dps_rem_slots.max(0) as usize).min(st.max_slots.max(0) as usize);
                 let leaf_d_res = [leaf_d.fr, leaf_d.lr, leaf_d.cr, leaf_d.pr];
@@ -636,7 +638,7 @@ impl<'a> CharmSolver<'a> {
                         st.has_shield,
                         &cand_charms,
                         st.reqs,
-                        &st.c,
+                        st.c,
                     );
                     if !cand_sum.respec_feasible
                         || (!st.c.allow_mf && cand_sum.mf > 0)
@@ -652,7 +654,7 @@ impl<'a> CharmSolver<'a> {
                     {
                         continue;
                     }
-                    let mut cand_score = score_eval_summary(&cand_sum, &st.c);
+                    let mut cand_score = score_eval_summary(&cand_sum, st.c);
                     cand_score.locality = mut_ctx.best_score.locality;
                     if cand_score > *mut_ctx.best_score {
                         *mut_ctx.best_charms = cand_charms;
@@ -700,7 +702,7 @@ impl<'a> CharmSolver<'a> {
                     ..Default::default()
                 }
                 .add_to_stats(leaf);
-                st.c.offense.compute_caster_dps(ub_dps_stats, &st.c)
+                st.c.offense.compute_caster_dps(ub_dps_stats, st.c)
             } else if cur.all_skills + rem_all_sk == 0
                 && cur.class_skills + rem_cls_sk == 0
                 && cur.action_skills + rem_act_sk == 0
@@ -759,7 +761,7 @@ impl<'a> CharmSolver<'a> {
                     ..Default::default()
                 }
                 .add_to_stats(st.dps_leaf);
-                st.c.offense.compute_eff_dps(st.hw, ub_dps_stats, &st.c)
+                st.c.offense.compute_eff_dps(st.hw, ub_dps_stats, st.c)
             };
             if st.c.min_dps > 0 && ub_dps < st.min_dps_ub_f {
                 return;

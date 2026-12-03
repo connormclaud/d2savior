@@ -2,7 +2,7 @@ use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
 use crate::stats::{Stats, compute_effective_gear_stats_and_reqs, equipped_hand_weapon};
 use crate::types::{
     BASE_MAX_RES, BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats,
-    CharmSpec, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, ResolvedConstraints, SkillModel,
+    CharmSpec, HARD_MAX_PDR_PCT, HARD_MAX_RES, ItemSpec, SkillModel,
 };
 
 pub(crate) fn bp_tier(val: i32, bps: &[i32]) -> i32 {
@@ -334,7 +334,7 @@ pub(crate) fn eval_build_summary(
     hand: HandWeapon,
     has_shield: bool,
     charms: &[&CharmSpec],
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
 ) -> EvalSummary {
     eval_build_summary_with_reqs(gear, all_sk_non_wep, hand, has_shield, charms, (0, 0), c)
 }
@@ -346,7 +346,7 @@ pub(crate) fn eval_build_summary_with_reqs(
     has_shield: bool,
     charms: &[&CharmSpec],
     reqs: (i32, i32),
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
 ) -> EvalSummary {
     let charm_all_skills: i32 = charms.iter().map(|ch| ch.all_skills).sum();
     let charm_skills: i32 = charms.iter().map(|ch| ch.general_skills()).sum();
@@ -384,7 +384,7 @@ pub(crate) fn eval_build_summary_with_reqs(
     let cr_raw = base_ele_res + gear.cr + charm_cr;
     let pr_raw = c.character.base_hell_res + gear.pr + charm_pr;
 
-    let class = c.class;
+    let class = c.character.char_class;
     let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl, cold_armor_kind, cold_armor_base_lvl) =
         match c.skills.caster() {
             Some(caster) => (
@@ -692,7 +692,7 @@ pub(crate) fn eval_build_summary_with_reqs(
 pub(crate) fn eval_build_core(
     items: &[&ItemSpec],
     charms: &[&CharmSpec],
-    c: &ResolvedConstraints<'_>,
+    c: &BuildConstraints,
     evaluated_candidates: usize,
 ) -> BuildResult {
     let (gear, all_sk_non_wep, reqs) = compute_effective_gear_stats_and_reqs(items);
@@ -718,7 +718,7 @@ pub fn evaluate_build_core(
     blizz_base_lvl: i32,
     blizz_syn_pts: i32,
     cm_base_lvl: i32,
-    char_class: u8,
+    char_class: CharClass,
     use_bo: bool,
     base_max_fr: i32,
     base_max_lr: i32,
@@ -749,8 +749,8 @@ pub fn evaluate_build_core(
         }),
         ..Default::default()
     };
-    let rc = ResolvedConstraints::resolve(&c)?;
-    Ok(eval_build_core(&item_refs, &charm_refs, &rc, 1))
+    c.validate()?;
+    Ok(eval_build_core(&item_refs, &charm_refs, &c, 1))
 }
 
 #[cfg(test)]

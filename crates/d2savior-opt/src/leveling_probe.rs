@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use engine::{BuildConstraints, BuildResult, CharmSpec, ItemSpec, optimize_builds_with_baseline};
+use engine::{
+    BuildConstraints, BuildResult, CharmSpec, ItemSpec, OffenseProfile, SearchMode,
+    optimize_builds_with_baseline,
+};
 
 use crate::common::CharacterBaseline;
 use crate::presets::{ConstraintOverrides, ResolvedPreset};
@@ -255,7 +258,7 @@ struct ProbeBuilder<'a> {
 impl ProbeBuilder<'_> {
     fn build(
         &self,
-        mode: &str,
+        mode: SearchMode,
         limit: usize,
         min_fcr: i32,
         min_fhr: i32,
@@ -265,9 +268,9 @@ impl ProbeBuilder<'_> {
         if let Some(ov) = self.overrides {
             ov.apply_to(&mut c);
         }
-        c.mode = mode.to_owned();
+        c.mode = mode;
         c.limit = limit;
-        c.offense = self.offense.to_owned();
+        c.offense = OffenseProfile::parse_raw(self.offense).unwrap_or(OffenseProfile::Caster);
         c.min_fcr = min_fcr;
         c.min_fhr = min_fhr;
         if let Some((fr, lr, cr)) = res_floors {
@@ -306,7 +309,7 @@ pub fn probe_leveling_opt1(
         }
         let mut found_fcr = false;
         for fcr_cand in fcr_cands.into_iter().rev() {
-            let c = builder.build("leveling-res", 1, fcr_cand, floor_fhr, None);
+            let c = builder.build(SearchMode::LevelingRes, 1, fcr_cand, floor_fhr, None);
             if !optimize_builds_with_baseline(items, charms, &c, None)?.is_empty() {
                 best_fcr_bp = fcr_cand;
                 found_fcr = true;
@@ -326,7 +329,7 @@ pub fn probe_leveling_opt1(
         }
     }
     for fhr_cand in fhr_cands.into_iter().rev() {
-        let c = builder.build("leveling-res", 1, best_fcr_bp, fhr_cand, None);
+        let c = builder.build(SearchMode::LevelingRes, 1, best_fcr_bp, fhr_cand, None);
         let probe = optimize_builds_with_baseline(items, charms, &c, None)?;
         if let Some(first) = probe.into_iter().next() {
             return Ok(Some(first));
@@ -403,7 +406,7 @@ pub fn collect_leveling_alternatives(
     let mut best_res_owned: Option<BuildResult> = None;
     if let Some(fhr_b) = fhr_below {
         let c = builder.build(
-            "leveling-res",
+            SearchMode::LevelingRes,
             1,
             caster_fcr_floor,
             fhr_b.max(floor_fhr),
@@ -418,7 +421,7 @@ pub fn collect_leveling_alternatives(
         && let Some(fcr_b) = fcr_below
     {
         let c = builder.build(
-            "leveling-res",
+            SearchMode::LevelingRes,
             1,
             fcr_b.max(floor_fcr),
             fhr_below.unwrap_or(0).max(floor_fhr),
@@ -429,7 +432,7 @@ pub fn collect_leveling_alternatives(
     }
     if let Some(fhr_b2) = fhr_below_2 {
         let c = builder.build(
-            "leveling-res",
+            SearchMode::LevelingRes,
             1,
             caster_fcr_floor,
             fhr_b2.max(floor_fhr),
@@ -443,16 +446,22 @@ pub fn collect_leveling_alternatives(
     if fhr_below_2.is_some_and(|b| b > floor_fhr)
         || (cfg.is_caster && fcr_below.is_some_and(|b| b > floor_fcr))
     {
-        let c = builder.build("leveling-res", 1, floor_fcr, floor_fhr, None);
+        let c = builder.build(SearchMode::LevelingRes, 1, floor_fcr, floor_fhr, None);
         let base_ref = best_res_owned.as_ref().unwrap_or(&opt1);
         let _ = try_add(&c, Some(base_ref))?;
     }
 
-    let c_dps = builder.build("leveling", 1, floor_fcr, floor_fhr, dps_res_floors);
+    let c_dps = builder.build(
+        SearchMode::Leveling,
+        1,
+        floor_fcr,
+        floor_fhr,
+        dps_res_floors,
+    );
     let _ = try_add(&c_dps, Some(&opt1))?;
 
     let c_max_res = builder.build(
-        "max-res",
+        SearchMode::MaxRes,
         1,
         floor_fcr,
         fhr_below.unwrap_or(0).max(floor_fhr),
@@ -461,10 +470,16 @@ pub fn collect_leveling_alternatives(
     let _ = try_add(&c_max_res, Some(&opt1))?;
 
     if !baseline.fixed_gear {
-        let c_res_lim = builder.build("leveling-res", limit, floor_fcr, floor_fhr, None);
+        let c_res_lim = builder.build(SearchMode::LevelingRes, limit, floor_fcr, floor_fhr, None);
         let _ = try_add(&c_res_lim, None)?;
 
-        let c_dps_lim = builder.build("leveling", limit, floor_fcr, floor_fhr, dps_res_floors);
+        let c_dps_lim = builder.build(
+            SearchMode::Leveling,
+            limit,
+            floor_fcr,
+            floor_fhr,
+            dps_res_floors,
+        );
         let _ = try_add(&c_dps_lim, None)?;
     }
 

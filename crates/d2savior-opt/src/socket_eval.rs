@@ -203,8 +203,8 @@ pub fn evaluate_socket_candidates_for_preset(
         optimize_builds_core(base_items, charms, &c1).map_err(ProfileError::Engine)?;
     let baseline = base_res_list.into_iter().next();
 
-    let mode = c1.mode.clone();
-    let offense = c1.offense.clone();
+    let mode = c1.mode;
+    let offense = c1.offense;
     let has_aura = c1.skills.melee().is_some_and(|m| m.has_aura);
 
     let base_keys = match &baseline {
@@ -274,8 +274,8 @@ pub fn evaluate_socket_candidates_for_preset(
 
     Ok(PresetSocketReport {
         title,
-        mode,
-        offense,
+        mode: mode.as_str().to_owned(),
+        offense: offense.as_str().to_owned(),
         has_aura,
         diff_name,
         baseline,

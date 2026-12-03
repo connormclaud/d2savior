@@ -11,7 +11,10 @@ use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stash::SharedStash;
 use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
-use engine::{BuildConstraints, CharacterStats, SkillModel, TargetProfile};
+pub use engine::TargetType;
+use engine::{
+    BuildConstraints, CharacterStats, OffenseProfile, SearchMode, SkillModel, TargetProfile,
+};
 use thiserror::Error;
 
 /// Supported character classes for the build optimizer.
@@ -541,38 +544,6 @@ pub fn detect_cta_bo_bonus(
     best.unwrap_or(default)
 }
 
-/// Normalized target monster class for DPS/hit-chance evaluation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TargetType {
-    Trash,
-    Champion,
-    Boss,
-}
-
-impl TargetType {
-    /// Parse a target type string (`"trash"`, `"champion"`, or `"boss"`).
-    pub fn parse(raw: &str) -> Result<Self, CommonError> {
-        let norm = raw.trim().to_ascii_lowercase();
-        match norm.as_str() {
-            "trash" => Ok(Self::Trash),
-            "champion" => Ok(Self::Champion),
-            "boss" => Ok(Self::Boss),
-            _ => Err(CommonError::UnknownTargetType {
-                raw: raw.to_owned(),
-            }),
-        }
-    }
-
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Trash => "trash",
-            Self::Champion => "champion",
-            Self::Boss => "boss",
-        }
-    }
-}
-
 /// Synthesized monster stats `(target_def, target_ar, target_lvl, target_hp)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonsterStats {
@@ -641,7 +612,7 @@ pub struct CharacterBaseline {
 impl CharacterBaseline {
     /// Construct a [`BuildConstraints`] seeded with this baseline and `mode` / `limit`.
     #[must_use]
-    pub fn build_constraints(&self, mode: &str, limit: usize) -> BuildConstraints {
+    pub fn build_constraints(&self, mode: SearchMode, limit: usize) -> BuildConstraints {
         BuildConstraints {
             allow_mf: true,
             min_fcr: 0,
@@ -653,11 +624,11 @@ impl CharacterBaseline {
             ignore_pr: false,
             no_ctc_teleport: false,
             max_charm_slots: self.max_charm_slots,
-            mode: mode.to_owned(),
+            mode,
             limit,
             fixed_gear: self.fixed_gear,
             fixed_slots: self.fixed_slots.clone(),
-            offense: String::from("caster"),
+            offense: OffenseProfile::Caster,
             require_cbf: false,
             min_frw: 0,
             min_ias: 0,

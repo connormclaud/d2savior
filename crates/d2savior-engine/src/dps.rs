@@ -1,5 +1,8 @@
+use std::fmt;
+use std::str::FromStr;
+
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, CharClass, ResolvedConstraints, SearchMode, TargetType};
+use crate::types::{BuildConstraints, CharClass, SearchMode, TargetType};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum WeaponClass {
@@ -97,12 +100,27 @@ pub(crate) fn holy_shield_smite_dmg_2x(slvl: i32) -> i32 {
     9 + 2 * (bonus + rem * 4)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OffenseProfile {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OffenseProfile {
+    #[default]
     Caster,
     Melee,
     Zeal,
     Smite,
+}
+
+impl FromStr for OffenseProfile {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse_raw(s)
+    }
+}
+
+impl fmt::Display for OffenseProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 const DPS_BUCKET_TABLE_LEN: usize = 1024;
@@ -119,25 +137,45 @@ const DPS_BUCKET_MIN_TABLE: [f64; DPS_BUCKET_TABLE_LEN] = {
 };
 
 impl OffenseProfile {
-    pub(crate) fn parse(s: &str, class: CharClass) -> Result<Self, String> {
-        let profile = if s.eq_ignore_ascii_case("caster") {
-            Self::Caster
-        } else if s.eq_ignore_ascii_case("melee") {
-            Self::Melee
-        } else if s.eq_ignore_ascii_case("zeal") {
-            Self::Zeal
-        } else if s.eq_ignore_ascii_case("smite") {
-            Self::Smite
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Caster => "caster",
+            Self::Melee => "melee",
+            Self::Zeal => "zeal",
+            Self::Smite => "smite",
+        }
+    }
+
+    pub fn parse_raw(s: &str) -> Result<Self, String> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("caster") {
+            Ok(Self::Caster)
+        } else if trimmed.eq_ignore_ascii_case("melee") {
+            Ok(Self::Melee)
+        } else if trimmed.eq_ignore_ascii_case("zeal") {
+            Ok(Self::Zeal)
+        } else if trimmed.eq_ignore_ascii_case("smite") {
+            Ok(Self::Smite)
         } else {
-            return Err(format!(
+            Err(format!(
                 "invalid offense profile '{s}'; expected 'caster', 'melee', 'zeal', or 'smite'"
-            ));
-        };
-        if class == CharClass::Sorceress && profile != Self::Caster {
+            ))
+        }
+    }
+
+    pub fn validate_for_class(self, class: CharClass) -> Result<(), String> {
+        if class == CharClass::Sorceress && self != Self::Caster {
             return Err(format!(
-                "offense profile '{s}' is not supported for Sorceress; expected 'caster'"
+                "offense profile '{self}' is not supported for Sorceress; expected 'caster'"
             ));
         }
+        Ok(())
+    }
+
+    pub fn parse(s: &str, class: CharClass) -> Result<Self, String> {
+        let profile = Self::parse_raw(s)?;
+        profile.validate_for_class(class)?;
         Ok(profile)
     }
 
@@ -225,7 +263,7 @@ impl OffenseProfile {
                 caster.spell_aura_mult[eff_aura.min(caster.spell_aura_mult.len() - 1)]
             };
             let target_mult = if caster.spell_is_aoe { targets } else { 1.0 };
-            let (cast_f, action_f) = if c.character.char_class == CharClass::PALADIN_ID {
+            let (cast_f, action_f) = if c.character.char_class == CharClass::Paladin {
                 Self::paladin_cast_and_action_frames(s.fcr)
             } else {
                 Self::sorc_cast_and_action_frames(s.fcr)
@@ -410,7 +448,7 @@ impl OffenseProfile {
         self,
         hand: HandWeapon,
         s: Stats,
-        c: &ResolvedConstraints<'_>,
+        c: &BuildConstraints,
     ) -> DpsBreakdown {
         self.fast_leaf_dps(hand, s, c).eval_detailed()
     }
@@ -419,7 +457,7 @@ impl OffenseProfile {
         self,
         hand: HandWeapon,
         s: Stats,
-        c: &ResolvedConstraints<'_>,
+        c: &BuildConstraints,
     ) -> (f64, i32, i32, i32, bool) {
         let d = self.compute_dps_detailed(hand, s, c);
         (
@@ -431,12 +469,7 @@ impl OffenseProfile {
         )
     }
 
-    pub(crate) fn compute_eff_dps(
-        self,
-        hand: HandWeapon,
-        s: Stats,
-        c: &ResolvedConstraints<'_>,
-    ) -> f64 {
+    pub(crate) fn compute_eff_dps(self, hand: HandWeapon, s: Stats, c: &BuildConstraints) -> f64 {
         self.fast_leaf_dps(hand, s, c).eval_eff_dps()
     }
 
@@ -445,7 +478,7 @@ impl OffenseProfile {
         self,
         hand: HandWeapon,
         leaf: Stats,
-        c: &ResolvedConstraints<'_>,
+        c: &BuildConstraints,
     ) -> FastLeafDps {
         let is_smite = self == Self::Smite;
         let melee = c.skills.melee();
@@ -498,7 +531,7 @@ impl OffenseProfile {
         let total_dex = leaf.dex_bonus.max(0);
         let stat_ed = (total_str * str_pct + total_dex * dex_pct) / 100;
 
-        let target_type = c.target_type;
+        let target_type = c.target.target_type;
         let (demon_w, undead_w) = if is_smite {
             (0.0, 0.0)
         } else if matches!(target_type, TargetType::Boss) {
@@ -526,7 +559,7 @@ impl OffenseProfile {
         };
         let phys_scale = (1.0 + eff_ed / 100.0) * crit_mult;
 
-        let class = c.class;
+        let class = c.character.char_class;
         let dex_base_ar = class.base_ar_from_dex(total_dex);
         let act_ar_pct = if !is_smite
             && (used_zeal || (self == Self::Melee && !hand.wclass.is_ranged()))

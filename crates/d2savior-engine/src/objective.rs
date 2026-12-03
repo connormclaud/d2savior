@@ -1,7 +1,7 @@
 use crate::dps::{HandWeapon, OffenseProfile};
 use crate::eval::{EvalSummary, base_res_caps, bp_tier, res_caps};
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, ResolvedConstraints, SearchMode};
+use crate::types::{BuildConstraints, SearchMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct BuildScore {
@@ -88,13 +88,13 @@ impl BuildScore {
     }
 }
 
-fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &ResolvedConstraints<'_>) -> i32 {
+fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &BuildConstraints) -> i32 {
     let eff_base_life = if c.character.is_respec() {
-        c.character.zero_vit_life + c.class.life_per_vit(max_inv_vit.max(0))
+        c.character.zero_vit_life + c.character.char_class.life_per_vit(max_inv_vit.max(0))
     } else {
         c.character.base_life
     };
-    let vit_life = c.class.life_per_vit(ub_ch.vit);
+    let vit_life = c.character.char_class.life_per_vit(ub_ch.vit);
     let bo_able_life = eff_base_life + ub_ch.life;
     if c.character.use_bo {
         let bo_lvl = c.character.bo_base_bonus + ub_ch.all_skills;
@@ -130,7 +130,7 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
 }
 
 impl SearchMode {
-    pub(crate) fn score(self, sum: &EvalSummary, c: &ResolvedConstraints<'_>) -> BuildScore {
+    pub(crate) fn score(self, sum: &EvalSummary, c: &BuildConstraints) -> BuildScore {
         let offense = c.offense;
         let has_aura = c.skills.has_aura();
         let eff_primary = if offense.is_melee_dps()
@@ -276,7 +276,7 @@ impl SearchMode {
         max_hand_ub_dps: i32,
         caps: (i32, i32, i32, i32),
         max_inv_vit: i32,
-        c: &ResolvedConstraints<'_>,
+        c: &BuildConstraints,
     ) -> BuildScore {
         let offense = c.offense;
         let has_aura = c.skills.has_aura();
@@ -317,7 +317,7 @@ impl SearchMode {
             ),
             SearchMode::Speed => {
                 let fcr_bp_ub = if offense.uses_fcr() {
-                    bp_tier(ub_ch.fcr, c.class.fcr_bps())
+                    bp_tier(ub_ch.fcr, c.character.char_class.fcr_bps())
                 } else {
                     0
                 };
@@ -341,7 +341,7 @@ impl SearchMode {
         ch: Stats,
         cut_primary: i32,
         cut_secondary: i32,
-        c: &ResolvedConstraints<'_>,
+        c: &BuildConstraints,
     ) -> i32 {
         let offense = c.offense;
         match self {
@@ -358,7 +358,7 @@ impl SearchMode {
             SearchMode::Mf => (cut_primary - leaf.mf).max(0),
             SearchMode::Speed => {
                 let leaf_fcr_bp = if offense.uses_fcr() {
-                    bp_tier(leaf.fcr, c.class.fcr_bps())
+                    bp_tier(leaf.fcr, c.character.char_class.fcr_bps())
                 } else {
                     0
                 };
@@ -396,7 +396,7 @@ impl SearchMode {
     }
 }
 
-pub(crate) fn score_eval_summary(sum: &EvalSummary, c: &ResolvedConstraints<'_>) -> BuildScore {
+pub(crate) fn score_eval_summary(sum: &EvalSummary, c: &BuildConstraints) -> BuildScore {
     c.mode.score(sum, c)
 }
 

@@ -1,3 +1,6 @@
+use std::fmt;
+use std::str::FromStr;
+
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 use crate::stats::{SetBonusSig, Stats, with_stat_fields};
 
@@ -16,18 +19,18 @@ pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum CharClass {
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CharClass {
     #[default]
     Sorceress,
     Paladin,
 }
 
 impl CharClass {
-    pub(crate) const SORCERESS_ID: u8 = 1;
-    pub(crate) const PALADIN_ID: u8 = 3;
+    pub const SORCERESS_ID: u8 = 1;
+    pub const PALADIN_ID: u8 = 3;
 
-    pub(crate) fn from_id(id: u8) -> Result<Self, String> {
+    pub fn from_id(id: u8) -> Result<Self, String> {
         match id {
             Self::SORCERESS_ID => Ok(Self::Sorceress),
             Self::PALADIN_ID => Ok(Self::Paladin),
@@ -36,6 +39,14 @@ impl CharClass {
                 Self::SORCERESS_ID,
                 Self::PALADIN_ID,
             )),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(self) -> u8 {
+        match self {
+            Self::Sorceress => Self::SORCERESS_ID,
+            Self::Paladin => Self::PALADIN_ID,
         }
     }
 
@@ -109,8 +120,16 @@ impl CharClass {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum TargetType {
+impl TryFrom<u8> for CharClass {
+    type Error = String;
+
+    fn try_from(id: u8) -> Result<Self, Self::Error> {
+        Self::from_id(id)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TargetType {
     Trash,
     #[default]
     Champion,
@@ -118,12 +137,22 @@ pub(crate) enum TargetType {
 }
 
 impl TargetType {
-    pub(crate) fn parse(s: &str) -> Result<Self, String> {
-        if s.eq_ignore_ascii_case("trash") {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Trash => "trash",
+            Self::Champion => "champion",
+            Self::Boss => "boss",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let trimmed = s.trim();
+        if trimmed.eq_ignore_ascii_case("trash") {
             Ok(Self::Trash)
-        } else if s.eq_ignore_ascii_case("champion") {
+        } else if trimmed.eq_ignore_ascii_case("champion") {
             Ok(Self::Champion)
-        } else if s.eq_ignore_ascii_case("boss") {
+        } else if trimmed.eq_ignore_ascii_case("boss") {
             Ok(Self::Boss)
         } else {
             Err(format!(
@@ -146,8 +175,23 @@ impl TargetType {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SearchMode {
+impl FromStr for TargetType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl fmt::Display for TargetType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SearchMode {
+    #[default]
     Power,
     Mf,
     MaxRes,
@@ -157,8 +201,20 @@ pub(crate) enum SearchMode {
 }
 
 impl SearchMode {
-    pub(crate) fn parse(s: &str) -> Result<Self, String> {
-        match s.to_ascii_lowercase().as_str() {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Power => "power",
+            Self::Mf => "mf",
+            Self::MaxRes => "max-res",
+            Self::Speed => "speed",
+            Self::Leveling => "leveling",
+            Self::LevelingRes => "leveling-res",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
             "power" => Ok(Self::Power),
             "mf" => Ok(Self::Mf),
             "max-res" => Ok(Self::MaxRes),
@@ -172,58 +228,17 @@ impl SearchMode {
     }
 }
 
-/// Validated `BuildConstraints` with enum fields parsed once at API entry.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ResolvedConstraints<'a> {
-    pub(crate) raw: &'a BuildConstraints,
-    pub(crate) class: CharClass,
-    pub(crate) offense: OffenseProfile,
-    pub(crate) target_type: TargetType,
-    pub(crate) mode: SearchMode,
-}
+impl FromStr for SearchMode {
+    type Err = String;
 
-impl std::ops::Deref for ResolvedConstraints<'_> {
-    type Target = BuildConstraints;
-
-    #[inline]
-    fn deref(&self) -> &BuildConstraints {
-        self.raw
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
     }
 }
 
-impl<'a> ResolvedConstraints<'a> {
-    pub(crate) fn resolve(raw: &'a BuildConstraints) -> Result<Self, String> {
-        let class = CharClass::from_id(raw.character.char_class)?;
-        let offense = OffenseProfile::parse(&raw.offense, class)?;
-        let target_type = TargetType::parse(&raw.target.target_type)?;
-        let mode = SearchMode::parse(&raw.mode)?;
-        Ok(Self {
-            raw,
-            class,
-            offense,
-            target_type,
-            mode,
-        })
-    }
-
-    pub(crate) fn with_raw<'b>(self, raw: &'b BuildConstraints) -> ResolvedConstraints<'b> {
-        debug_assert!(
-            ResolvedConstraints::resolve(raw).is_ok_and(|r| r.class == self.class
-                && r.offense == self.offense
-                && r.target_type == self.target_type
-                && r.mode == self.mode)
-        );
-        ResolvedConstraints {
-            raw,
-            class: self.class,
-            offense: self.offense,
-            target_type: self.target_type,
-            mode: self.mode,
-        }
-    }
-
-    pub(crate) fn with_mode(self, mode: SearchMode) -> Self {
-        Self { mode, ..self }
+impl fmt::Display for SearchMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -464,7 +479,7 @@ with_charm_direct_stats!(define_charm_spec);
 /// Character baseline stats and passive modifiers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterStats {
-    pub char_class: u8,
+    pub char_class: CharClass,
     pub char_level: i32,
     pub base_life: i32,
     pub base_mana: i32,
@@ -525,7 +540,7 @@ impl CharacterStats {
 impl Default for CharacterStats {
     fn default() -> Self {
         Self {
-            char_class: CharClass::SORCERESS_ID,
+            char_class: CharClass::Sorceress,
             char_level: 1,
             base_life: 0,
             base_mana: 0,
@@ -554,7 +569,7 @@ impl Default for CharacterStats {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetProfile {
     pub targets: i32,
-    pub target_type: String,
+    pub target_type: TargetType,
     pub target_def: i32,
     pub target_ar: i32,
     pub target_lvl: i32,
@@ -565,7 +580,7 @@ impl Default for TargetProfile {
     fn default() -> Self {
         Self {
             targets: 1,
-            target_type: String::from("champion"),
+            target_type: TargetType::Champion,
             target_def: 180,
             target_ar: 0,
             target_lvl: 0,
@@ -692,11 +707,11 @@ pub struct BuildConstraints {
     pub ignore_pr: bool,
     pub no_ctc_teleport: bool,
     pub max_charm_slots: i32,
-    pub mode: String,
+    pub mode: SearchMode,
     pub limit: usize,
     pub fixed_gear: bool,
     pub fixed_slots: Vec<String>,
-    pub offense: String,
+    pub offense: OffenseProfile,
     pub require_cbf: bool,
     pub min_frw: i32,
     pub min_ias: i32,
@@ -724,11 +739,11 @@ impl Default for BuildConstraints {
             ignore_pr: false,
             no_ctc_teleport: false,
             max_charm_slots: 23,
-            mode: String::from("power"),
+            mode: SearchMode::Power,
             limit: 5,
             fixed_gear: false,
             fixed_slots: Vec::new(),
-            offense: String::from("caster"),
+            offense: OffenseProfile::Caster,
             require_cbf: false,
             min_frw: 0,
             min_ias: 0,
@@ -746,6 +761,10 @@ impl Default for BuildConstraints {
 }
 
 impl BuildConstraints {
+    pub fn validate(&self) -> Result<(), String> {
+        self.offense.validate_for_class(self.character.char_class)
+    }
+
     pub fn is_slot_fixed(&self, slot: &str) -> bool {
         self.fixed_gear || self.fixed_slots.iter().any(|s| s == slot)
     }

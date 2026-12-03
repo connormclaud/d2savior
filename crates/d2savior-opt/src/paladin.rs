@@ -575,7 +575,7 @@ pub fn build_paladin_baseline(
 
     let baseline = CharacterBaseline {
         character: CharacterStats {
-            char_class: CharClass::Paladin.raw(),
+            char_class: engine::CharClass::Paladin,
             char_level,
             base_life: opts
                 .respec
@@ -603,7 +603,7 @@ pub fn build_paladin_baseline(
         },
         target: TargetProfile {
             targets: opts.targets.max(1),
-            target_type: opts.target_type.as_str().to_owned(),
+            target_type: opts.target_type,
             target_def: monster.target_def,
             target_ar: monster.target_ar,
             target_lvl: monster.target_lvl,
@@ -663,9 +663,11 @@ pub fn build_paladin_preset_constraints(
         opts.right_skill,
     );
 
-    let mut constraints = pb.baseline.build_constraints(&preset.mode, opts.limit);
+    let mode = engine::SearchMode::parse(&preset.mode).unwrap_or(engine::SearchMode::Power);
+    let mut constraints = pb.baseline.build_constraints(mode, opts.limit);
     preset.apply_to_constraints(&mut constraints);
-    constraints.offense = offense.to_owned();
+    constraints.offense =
+        engine::OffenseProfile::parse_raw(offense).unwrap_or(engine::OffenseProfile::Caster);
 
     let target_type_str = opts.target_type.as_str();
     let target_type_part = if opts.target_type != TargetType::Champion {
@@ -888,7 +890,7 @@ mod tests {
             &PaladinOptions::default(),
         )
         .unwrap();
-        assert_eq!(pb.baseline.character.char_class, CharClass::Paladin.raw());
+        assert_eq!(pb.baseline.character.char_class, engine::CharClass::Paladin);
         assert!(pb.char_level >= 1);
     }
 }
