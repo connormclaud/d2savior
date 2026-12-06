@@ -24,7 +24,7 @@ struct SunderSolveReq<'a> {
 impl<'a> CharmSolver<'a> {
     #[inline]
     fn res_main_axes(&self) -> usize {
-        if self.c.ignore_pr && self.mode == SearchMode::LevelingRes {
+        if self.c.ignore_pr && matches!(self.mode, SearchMode::LevelingRes | SearchMode::Survival) {
             3
         } else {
             4
@@ -38,7 +38,7 @@ impl<'a> CharmSolver<'a> {
             }
             SearchMode::Mf => idxs.iter().map(|&i| self.pool[i].mf).sum(),
             SearchMode::Speed => idxs.iter().map(|&i| self.pool[i].frw).sum(),
-            SearchMode::MaxRes | SearchMode::LevelingRes => {
+            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 let mut sum_r = [0i32; 4];
                 for &i in idxs {
                     let ch = self.pool[i];
@@ -190,7 +190,8 @@ impl<'a> CharmSolver<'a> {
                 SearchMode::Power | SearchMode::Leveling | SearchMode::Mf | SearchMode::Speed => {
                     cur_scalar
                 }
-                SearchMode::MaxRes | SearchMode::LevelingRes => (0..s.res_main_axes())
+                SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => (0..s
+                    .res_main_axes())
                     .map(|r| cur_res_added[r].min(ctx.room[r]) - ctx.room[r].min(0))
                     .sum(),
             };
@@ -276,7 +277,7 @@ impl<'a> CharmSolver<'a> {
                     SearchMode::Speed => {
                         cur_scalar + eval_sorted_ub(&nd.order_frw, g_idx, rem_dfs_slots) > best
                     }
-                    SearchMode::MaxRes | SearchMode::LevelingRes => {
+                    SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                         let cur_gain = cur_main;
                         let min_needed = best - cur_gain + 1;
                         if min_needed <= 0 {
@@ -346,7 +347,9 @@ impl<'a> CharmSolver<'a> {
                             SearchMode::Power | SearchMode::Leveling => ch.skills_total(),
                             SearchMode::Mf => ch.mf,
                             SearchMode::Speed => ch.frw,
-                            SearchMode::MaxRes | SearchMode::LevelingRes => 0,
+                            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
+                                0
+                            }
                         };
                         ctx.cur_indices.push(opt_idx);
                         dfs_charms(
@@ -386,7 +389,7 @@ impl<'a> CharmSolver<'a> {
                         SearchMode::Power | SearchMode::Leveling => stats.skills > 0,
                         SearchMode::Mf => stats.mf > 0,
                         SearchMode::Speed => stats.frw > 0,
-                        SearchMode::MaxRes | SearchMode::LevelingRes => {
+                        SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                             let neg_next = nd.suf_neg_res[g_idx + 1];
                             (0..s.res_main_axes()).any(|r| {
                                 stats.res[r] > 0 && cur_res_added[r] + neg_next[r] < ctx.room[r]
@@ -432,7 +435,7 @@ impl<'a> CharmSolver<'a> {
                         SearchMode::Power | SearchMode::Leveling => stats.skills,
                         SearchMode::Mf => stats.mf,
                         SearchMode::Speed => stats.frw,
-                        SearchMode::MaxRes | SearchMode::LevelingRes => 0,
+                        SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => 0,
                     };
                     for k in (1..=max_useful).rev() {
                         let ku = k as usize;
@@ -543,7 +546,7 @@ impl<'a> CharmSolver<'a> {
                 SearchMode::Power | SearchMode::Leveling => ch.skills_total(),
                 SearchMode::Mf => ch.mf,
                 SearchMode::Speed => ch.frw,
-                SearchMode::MaxRes | SearchMode::LevelingRes => 0,
+                SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => 0,
             }
         };
 
@@ -742,7 +745,8 @@ impl<'a> CharmSolver<'a> {
             }
             SearchMode::Mf => eval_sorted_ub(&self.non_dps.order_mf, 0, slot_budget),
             SearchMode::Speed => eval_sorted_ub(&self.non_dps.order_frw, 0, slot_budget),
-            SearchMode::MaxRes | SearchMode::LevelingRes => (0..self.res_main_axes())
+            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => (0..self
+                .res_main_axes())
                 .map(|r| room[r].max(0).min(self.ub.res[r]))
                 .sum(),
         };

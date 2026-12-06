@@ -18,6 +18,9 @@ use crate::common::{
     KeepGearSpec, TargetType, effective_char_level, parse_keep_gear, validate_supported_class,
 };
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
+use crate::merc::{
+    MercOptimizeOptions, merc_extraction_context, resolve_merc_presets, validate_act2_merc,
+};
 use crate::presets::ConstraintOverrides;
 use crate::profiles::{
     OptimizeInputs, ProfileError, SocketPresetOptions, engine_class, resolve_socket_presets,
@@ -44,6 +47,8 @@ pub struct SocketQuestOptions<'a> {
     pub overrides: Option<&'a ConstraintOverrides>,
     pub theoretical: bool,
     pub no_quest: bool,
+    pub merc: bool,
+    pub required_auras: u32,
     pub user_presets_dir: Option<&'a Path>,
 }
 
@@ -61,6 +66,8 @@ impl Default for SocketQuestOptions<'_> {
             overrides: None,
             theoretical: false,
             no_quest: false,
+            merc: false,
+            required_auras: 0,
             user_presets_dir: None,
         }
     }
@@ -290,20 +297,33 @@ pub fn optimize_socket_quests(
     formulas: &SkillFormulas,
     opts: &SocketQuestOptions<'_>,
 ) -> Result<SocketQuestReport, ProfileError> {
-    validate_supported_class(primary_char)?;
-    let class = engine_class(primary_char.char_class())?;
-
-    let char_level = effective_char_level(primary_char);
-    let level_override = opts.theoretical.then_some(THEORETICAL_CHAR_LEVEL);
     let kept_slots = parse_keep_gear(&opts.keep_equipped)?;
-    let ctx = resolve_extraction_context(
-        primary_char,
-        None,
-        opts.left_skill,
-        opts.right_skill,
-        opts.targets,
-        level_override,
-    );
+    let (char_level, char_class_name, ctx, merc_base_opt) = if opts.merc {
+        let merc_lvl_override = opts.theoretical.then_some(98);
+        let merc_base = validate_act2_merc(primary_char, &resolver, merc_lvl_override)?;
+        let ver = primary_char.version.or_default_d2r();
+        let ver_res = resolver.for_version(ver);
+        let merc_name = ver_res.get_localized_mercenary_name(
+            primary_char.merc_type_id(),
+            usize::from(primary_char.merc_name_id()),
+        );
+        let cls_name = format!("Act 2 Mercenary ({merc_name})");
+        let mctx = merc_extraction_context(primary_char, merc_base.level);
+        (merc_base.level, cls_name, mctx, Some(merc_base))
+    } else {
+        validate_supported_class(primary_char)?;
+        let char_level = effective_char_level(primary_char);
+        let level_override = opts.theoretical.then_some(THEORETICAL_CHAR_LEVEL);
+        let cctx = resolve_extraction_context(
+            primary_char,
+            None,
+            opts.left_skill,
+            opts.right_skill,
+            opts.targets,
+            level_override,
+        );
+        (char_level, cctx.char_class.to_string(), cctx, None)
+    };
 
     let mut pool = extract_pool_with_context(
         primary_char,
@@ -359,30 +379,50 @@ pub fn optimize_socket_quests(
         &mut variant_env,
     );
 
-    let preset_specs = resolve_socket_presets(
-        class,
-        OptimizeInputs {
-            primary: primary_char,
-            extras: extra_chars,
-            stashes,
-            resolver,
-            formulas,
-        },
-        &pool.items,
-        &pool.charms,
-        &SocketPresetOptions {
-            build: Some(opts.build),
-            max_charm_slots: opts.max_charm_slots,
-            keep_equipped: opts.keep_equipped.clone(),
-            targets: opts.targets,
-            target_type: opts.target_type,
-            left_skill: opts.left_skill,
-            right_skill: opts.right_skill,
-            overrides: opts.overrides,
-            char_level_override: level_override,
-            user_presets_dir: opts.user_presets_dir,
-        },
-    )?;
+    let preset_specs = if let Some(merc_base) = &merc_base_opt {
+        resolve_merc_presets(
+            primary_char,
+            &resolver,
+            merc_base,
+            &MercOptimizeOptions {
+                build: opts.build,
+                limit: opts.limit,
+                keep_gear: opts.keep_equipped.clone(),
+                targets: opts.targets,
+                target_type: (opts.target_type != TargetType::Champion).then_some(opts.target_type),
+                required_auras: opts.required_auras,
+                overrides: opts.overrides,
+                level_override: opts.theoretical.then_some(98),
+            },
+        )?
+    } else {
+        let class = engine_class(primary_char.char_class())?;
+        let level_override = opts.theoretical.then_some(THEORETICAL_CHAR_LEVEL);
+        resolve_socket_presets(
+            class,
+            OptimizeInputs {
+                primary: primary_char,
+                extras: extra_chars,
+                stashes,
+                resolver,
+                formulas,
+            },
+            &pool.items,
+            &pool.charms,
+            &SocketPresetOptions {
+                build: Some(opts.build),
+                max_charm_slots: opts.max_charm_slots,
+                keep_equipped: opts.keep_equipped.clone(),
+                targets: opts.targets,
+                target_type: opts.target_type,
+                left_skill: opts.left_skill,
+                right_skill: opts.right_skill,
+                overrides: opts.overrides,
+                char_level_override: level_override,
+                user_presets_dir: opts.user_presets_dir,
+            },
+        )?
+    };
 
     let diff_name = preset_specs
         .first()
@@ -404,7 +444,7 @@ pub fn optimize_socket_quests(
 
     Ok(SocketQuestReport {
         char_name: primary_char.char_name().into_owned(),
-        char_class_name: ctx.char_class.to_string(),
+        char_class_name,
         char_level,
         diff_name,
         quest_status: get_socket_quest_status(primary_char),

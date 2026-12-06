@@ -1229,3 +1229,132 @@ fn test_enemy_conviction_ele_res_and_defense() {
     assert_eq!(res_hs.defense, 650);
     assert!(res_hs.enemy_cth < res_no_hs.enemy_cth);
 }
+
+#[test]
+fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
+    use crate::dps::{HandWeapon, WeaponClass};
+    use crate::search::optimize_builds_core;
+    use crate::types::{SearchMode, merc_aura};
+
+    // Verify exact D2R Act 2 Merc Jab breakpoints for Thresher (WSM -10) and Cryptic Axe (WSM 0).
+    let thresher = HandWeapon {
+        wclass: WeaponClass::TwoHandThrust,
+        wsm: -10,
+        phys_2x: Half::from_whole(100),
+        str_pct: 100,
+        dex_pct: 0,
+        can_zeal: true,
+        splash_fire: false,
+        splash_fire_2x: Half::ZERO,
+    };
+    for (ias, exp_bp, exp_frames) in [
+        (0, 0, 13),
+        (7, 0, 13),
+        (8, 8, 12),
+        (22, 22, 11),
+        (42, 42, 10),
+        (75, 75, 9),
+        (142, 142, 8),
+    ] {
+        let (rate, bp, frames, _, _) =
+            OffenseProfile::Jab.attack_rate_and_frames(thresher, ias, 2, 0);
+        assert_eq!((bp, frames), (exp_bp, exp_frames), "Thresher IAS {ias}");
+        assert!((rate - 50.0 / f64::from(exp_frames)).abs() < 1e-9);
+    }
+
+    let ca = HandWeapon { wsm: 0, ..thresher };
+    for (ias, exp_bp, exp_frames) in [
+        (0, 0, 14),
+        (9, 9, 13),
+        (20, 20, 12),
+        (37, 37, 11),
+        (63, 63, 10),
+        (105, 105, 9),
+    ] {
+        let (_, bp, frames, _, _) = OffenseProfile::Jab.attack_rate_and_frames(ca, ias, 2, 0);
+        assert_eq!((bp, frames), (exp_bp, exp_frames), "Cryptic Axe IAS {ias}");
+    }
+
+    // Vitality does not grant life to Act 2 mercs; Defiance scales base + gear defense.
+    let mut armor = ItemSpec::empty(Slot::Armor);
+    armor.name = "Eth Armor".into();
+    armor.is_empty = false;
+    armor.stats.vit = 30;
+    armor.stats.life = 50;
+    armor.stats.defense = 1000;
+
+    let mut c = BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Jab,
+        max_charm_slots: 0,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        character: CharacterStats {
+            char_class: CharClass::Act2Merc,
+            char_level: 85,
+            base_life: 1500,
+            base_str: 180,
+            base_dex: 140,
+            base_ar: 1500,
+            base_defense: 1000,
+            base_phys_2x: Half::from_whole(100),
+            base_hell_res: 40,
+            use_bo: false,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![2; 10],
+            action_ed: vec![40; 10],
+            action_ar_pct: vec![150; 10],
+            defiance_base_lvl: 16,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let ev = eval_build_core(&[&armor], &[], &c, 1);
+    assert_eq!(ev.life_no_bo, 1550, "Vit must give 0 life to Act 2 merc");
+    // base_def = 1000 + 1000 + 140/4 = 2035; Defiance Lv16 = 70 + 150 = +220% -> 2035 * 320 / 100 = 6512
+    assert_eq!(ev.defense, 6512);
+
+    // SearchMode::Survival + required_auras constraint picks the Insight weapon over a higher-LL weapon.
+    let mut insight = ItemSpec::empty(Slot::Weapon2h);
+    insight.name = "Insight".into();
+    insight.is_empty = false;
+    insight.wsm = -10;
+    insight.wclass = Some(WeaponClass::TwoHandThrust);
+    insight.wep_phys_2x = Half::from_whole(300);
+    insight.wep_str_pct = 100;
+    insight.stats.aura_mask = merc_aura::MEDITATION;
+
+    let mut reaper = ItemSpec::empty(Slot::Weapon2h);
+    reaper.name = "Reaper's Toll".into();
+    reaper.is_empty = false;
+    reaper.wsm = -10;
+    reaper.wclass = Some(WeaponClass::TwoHandThrust);
+    reaper.wep_phys_2x = Half::from_whole(350);
+    reaper.wep_str_pct = 100;
+    reaper.stats.life_leech = 15;
+
+    let pool = vec![insight.clone(), reaper.clone(), armor.clone()];
+    let res_free = optimize_builds_core(&pool, &[], &c).unwrap();
+    let free_wep = res_free[0]
+        .items
+        .iter()
+        .find(|it| it.slot == Slot::Weapon2h)
+        .unwrap();
+    assert_eq!(free_wep.name, "Reaper's Toll");
+
+    c.required_auras = merc_aura::MEDITATION;
+    let res_med = optimize_builds_core(&pool, &[], &c).unwrap();
+    assert_eq!(res_med.len(), 1);
+    let med_wep = res_med[0]
+        .items
+        .iter()
+        .find(|it| it.slot == Slot::Weapon2h)
+        .unwrap();
+    assert_eq!(med_wep.name, "Insight");
+}

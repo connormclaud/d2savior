@@ -864,6 +864,7 @@ fn load_hirelings(content: &str) -> HashMap<u16, HirelingInfo> {
                     name_last: row.get("NameLast").to_owned(),
                     hire_desc: row.get("HireDesc").to_owned(),
                     skill_1: row.get("Skill1").to_owned(),
+                    skill_2: row.get("Skill2").to_owned(),
                     levels: Vec::new(),
                 },
                 Vec::new(),
@@ -872,10 +873,19 @@ fn load_hirelings(content: &str) -> HashMap<u16, HirelingInfo> {
         entry.1.push(HirelingLevelInfo {
             level: row.get_int("Level", 0),
             exp_per_lvl: row.get_int("Exp/Lvl", 0),
+            hp_base: row.get_int("HP", 0),
+            hp_per_lvl: row.get_int("HP/Lvl", 0),
+            def_base: row.get_int("Defense", 0),
+            def_per_lvl: row.get_int("Def/Lvl", 0),
             str_base: row.get_int("Str", 0),
             str_per_lvl: row.get_int("Str/Lvl", 0),
             dex_base: row.get_int("Dex", 0),
             dex_per_lvl: row.get_int("Dex/Lvl", 0),
+            ar_base: row.get_int("AR", 0),
+            ar_per_lvl: row.get_int("AR/Lvl", 0),
+            dmg_min: row.get_int("Dmg-Min", 0),
+            dmg_max: row.get_int("Dmg-Max", 0),
+            dmg_per_lvl: row.get_int("Dmg/Lvl", 0),
             resist_fire: row.get_int("ResistFire", 0),
             resist_fire_per_lvl: row.get_int("ResistFire/Lvl", 0),
             resist_cold: row.get_int("ResistCold", 0),
@@ -884,6 +894,10 @@ fn load_hirelings(content: &str) -> HashMap<u16, HirelingInfo> {
             resist_lightning_per_lvl: row.get_int("ResistLightning/Lvl", 0),
             resist_poison: row.get_int("ResistPoison", 0),
             resist_poison_per_lvl: row.get_int("ResistPoison/Lvl", 0),
+            skill_1_lvl: row.get_int("Level1", 0),
+            skill_1_lvl_per_lvl: row.get_int("LvlPerLvl1", 0),
+            skill_2_lvl: row.get_int("Level2", 0),
+            skill_2_lvl_per_lvl: row.get_int("LvlPerLvl2", 0),
         });
     }
 

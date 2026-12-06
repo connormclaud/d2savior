@@ -103,6 +103,9 @@ pub(crate) struct EvalSummary {
     pub cb: i32,
     pub cbf: bool,
     pub pdr_pct: i32,
+    pub dr_flat: i32,
+    pub mdr: i32,
+    pub aura_mask: u32,
     pub life_leech: i32,
     pub ctc_lifetap_pct: i32,
     pub mf: i32,
@@ -571,7 +574,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         }
     };
 
-    let base_def = (gear.defense + total_dex.max(0) / 4).max(0);
+    let base_def = (c.character.base_defense + gear.defense + total_dex.max(0) / 4).max(0);
     let shield_info = compute_shield_block_info(has_shield, gear, total_dex, hs_bonus, c);
     let skill_def_pct = match class {
         CharClass::Paladin if shield_info.hs_slvl > 0 => shield_info.hs_def_pct,
@@ -583,6 +586,10 @@ pub(crate) fn eval_build_summary_with_reqs(
                 3 => 60 + 9 * (ca_slvl - 1),
                 _ => 0,
             }
+        }
+        CharClass::Act2Merc if c.skills.defiance_base_lvl() > 0 => {
+            let def_slvl = (c.skills.defiance_base_lvl() + skills).max(1);
+            70 + 10 * (def_slvl - 1)
         }
         _ => 0,
     };
@@ -629,6 +636,9 @@ pub(crate) fn eval_build_summary_with_reqs(
         cb: gear.cb,
         cbf: gear.cbf > 0,
         pdr_pct: gear.pdr_pct.min(HARD_MAX_PDR_PCT),
+        dr_flat: gear.dr_flat,
+        mdr: gear.mdr,
+        aura_mask: gear.aura_mask,
         life_leech: gear.life_leech,
         ctc_lifetap_pct: gear.ctc_lifetap_pct,
         mf,

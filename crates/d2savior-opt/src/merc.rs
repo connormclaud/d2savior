@@ -1,0 +1,825 @@
+//! Act 2 Desert Mercenary optimization: baseline stats, Jab/aura skill tables, presets, and reports.
+
+use std::fmt::Write as _;
+
+use d2savior_core::d2s_struct::D2SStruct;
+use d2savior_core::enums::StatId;
+use d2savior_core::item_formatter::get_item_display_name;
+use d2savior_core::resolver::GameDataResolver;
+use d2savior_core::stats::{
+    MercenaryBaseStats, calculate_mercenary_base_stats, collect_item_properties,
+    current_difficulty, difficulty_resist_penalty,
+};
+use engine::{
+    BuildConstraints, BuildResult, CharClass, CharacterStats, GearPolicy, Half, ItemSpec,
+    MeleeSkillModel, OffenseProfile, SearchMode, SkillModel, Slot, TargetProfile, TargetType,
+    merc_aura, optimize_builds_core,
+};
+use thiserror::Error;
+
+use crate::common::{KeepGearSpec, resolve_fixed_gear, synthesize_monster_stats};
+use crate::extract_props::ExtractionContext;
+use crate::presets::ConstraintOverrides;
+use crate::profiles::{OptimizeInputs, ProfileError, SocketPreset};
+
+/// Act 2 Mercenary FHR breakpoints and frame counts (identical to Sorceress 15f base).
+pub const ACT2_MERC_FHR_FRAMES: [(i32, i32); 11] = [
+    (0, 15),
+    (5, 14),
+    (9, 13),
+    (14, 12),
+    (20, 11),
+    (30, 10),
+    (42, 9),
+    (60, 8),
+    (86, 7),
+    (142, 6),
+    (280, 5),
+];
+
+/// Built-in mercenary preset names and short descriptions.
+pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 5] = [
+    ("all", "Run all applicable Act 2 mercenary presets"),
+    (
+        "survival",
+        "Survival / Tank (max resists, life leech, PDR%, CBF, FHR, life/defense)",
+    ),
+    (
+        "dps",
+        "DPS / Boss Killer (Jab IAS breakpoints, weapon DPS, CB, DS, leech)",
+    ),
+    (
+        "aura",
+        "Utility / Aura (keep required or currently equipped item auras + optimize survival)",
+    ),
+    (
+        "leveling",
+        "Leveling (balanced resists & Jab DPS for current merc level/Str/Dex)",
+    ),
+];
+
+const MAX_SKILL_TABLE_BONUS: usize = 20;
+
+/// Errors returned during Act 2 mercenary validation or preset resolution.
+#[derive(Debug, Error)]
+pub enum MercError {
+    #[error("Character '{name}' does not have a mercenary hired")]
+    NoMercenary { name: String },
+    #[error(
+        "Character '{name}' has an Act {act} mercenary ({details}); only Act 2 Desert Mercenaries are supported yet"
+    )]
+    UnsupportedMercAct {
+        name: String,
+        act: u8,
+        details: String,
+    },
+    #[error(
+        "Unknown mercenary aura '{raw}'; expected one of: {valid} (or aliases: insight, infinity, cure, pride)"
+    )]
+    UnknownAura { raw: String, valid: String },
+    #[error(
+        "Unknown mercenary build preset '{raw}'; expected one of: all, survival, dps, aura, leveling"
+    )]
+    UnknownPreset { raw: String },
+}
+
+/// Validate that `char_data` has an Act 2 Desert Mercenary and return its naked base stats.
+pub fn validate_act2_merc(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    level_override: Option<i32>,
+) -> Result<MercenaryBaseStats, MercError> {
+    let char_name = char_data.char_name().into_owned();
+    let Some(base) = calculate_mercenary_base_stats(char_data, resolver, level_override) else {
+        return Err(MercError::NoMercenary { name: char_name });
+    };
+    if base.act != 2 {
+        let ver = char_data.version.or_default_d2r();
+        let ver_res = resolver.for_version(ver);
+        let details = ver_res.get_localized_mercenary_details(char_data.merc_type_id());
+        return Err(MercError::UnsupportedMercAct {
+            name: char_name,
+            act: base.act,
+            details,
+        });
+    }
+    Ok(base)
+}
+
+/// Parse one or more aura names/aliases (comma- or `+`-separated) into a `merc_aura` bitmask.
+pub fn parse_required_auras(raw_list: &[String]) -> Result<u32, MercError> {
+    let mut mask = 0u32;
+    for entry in raw_list {
+        for token in entry.split([',', '+']) {
+            let trimmed = token.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let Some(bit) = merc_aura::parse_name(trimmed) else {
+                return Err(MercError::UnknownAura {
+                    raw: trimmed.to_owned(),
+                    valid: merc_aura::ALL_NAMES.join(", "),
+                });
+            };
+            mask |= bit;
+        }
+    }
+    Ok(mask)
+}
+
+/// Detect all `StatId::ITEM_AURA` (151) bitmask flags currently equipped on the character's merc.
+#[must_use]
+pub fn detect_merc_equipped_auras(char_data: &D2SStruct, resolver: &GameDataResolver<'_>) -> u32 {
+    if !char_data.is_expansion() || !char_data.has_mercenary() {
+        return 0;
+    }
+    let Some(merc_items) = &char_data.mercenary.items else {
+        return 0;
+    };
+    let ver = char_data.version.or_default_d2r();
+    let ver_res = resolver.for_version(ver);
+    let mut mask = 0u32;
+    for item in &merc_items.items {
+        for prop in collect_item_properties(item, &ver_res, ver, None, false) {
+            if prop.stat_id == StatId::ITEM_AURA
+                && let Some(&raw_sid) = prop.params.first()
+                && let Ok(sid) = u16::try_from(raw_sid)
+            {
+                mask |= merc_aura::from_skill_id(sid);
+            }
+        }
+    }
+    mask
+}
+
+/// Build the [`ExtractionContext`] for an Act 2 Desert Mercenary.
+#[must_use]
+pub fn merc_extraction_context(char_data: &D2SStruct, merc_level: i32) -> ExtractionContext {
+    ExtractionContext {
+        char_class: char_data.char_class(),
+        char_level: merc_level,
+        pal_spec: String::new(),
+        pal_offense: String::from("melee"),
+        sorc_filler_id: None,
+        sorc_armor_id: None,
+        pal_aura: crate::extract_props::PalAuraMode::Disabled,
+        is_act2_merc: true,
+    }
+}
+
+/// Build the [`SkillModel`] for an Act 2 Desert Mercenary (Jab + native aura from `hireling.txt`).
+#[must_use]
+pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
+    let jab_base = base.skill_1_lvl.max(1);
+    let aura_base = base.skill_2_lvl.max(0);
+    let len = MAX_SKILL_TABLE_BONUS + 1;
+
+    // Jab (skills.txt): 2 hits, ED% = -15 + 3*(slvl - 1), AR% = 10 + 9*(slvl - 1)
+    let mut action_hits = Vec::with_capacity(len);
+    let mut action_ed = Vec::with_capacity(len);
+    let mut action_ar_pct = Vec::with_capacity(len);
+    for bonus in 0..len {
+        let slvl = jab_base + bonus as i32;
+        action_hits.push(2);
+        action_ed.push(-15 + 3 * (slvl - 1));
+        action_ar_pct.push(10 + 9 * (slvl - 1));
+    }
+
+    let mut aura_ed = Vec::new();
+    let mut aura_ar_pct = Vec::new();
+    let mut aura_hit_dmg = Vec::new();
+    let mut aura_pulse_dps = Vec::new();
+    let mut defiance_base_lvl = 0i32;
+    let mut has_aura = false;
+
+    let aura_lc = base.skill_2.trim().to_ascii_lowercase();
+    if aura_base > 0 {
+        if aura_lc == "might" {
+            has_aura = true;
+            for bonus in 0..len {
+                let slvl = aura_base + bonus as i32;
+                // Might (skills.txt): +40% + 10%*(slvl - 1)
+                aura_ed.push(40 + 10 * (slvl - 1));
+            }
+        } else if aura_lc == "blessed aim" {
+            has_aura = true;
+            for bonus in 0..len {
+                let slvl = aura_base + bonus as i32;
+                // Blessed Aim (skills.txt): +75% + 15%*(slvl - 1)
+                aura_ar_pct.push(75 + 15 * (slvl - 1));
+            }
+        } else if aura_lc == "holy freeze" {
+            has_aura = true;
+            for bonus in 0..len {
+                let slvl = aura_base + bonus as i32;
+                // Holy Freeze pulse avg cold dmg -> added hit dmg is 5x pulse.
+                let pulse_min = holy_freeze_pulse_min(slvl);
+                let pulse_max = pulse_min + 1;
+                let pulse_avg = f64::from(pulse_min + pulse_max) * 0.5;
+                aura_hit_dmg.push(pulse_avg * 5.0);
+                aura_pulse_dps.push(pulse_avg / 2.0);
+            }
+        } else if aura_lc == "defiance" {
+            has_aura = true;
+            defiance_base_lvl = aura_base;
+        }
+    }
+
+    SkillModel::Melee(MeleeSkillModel {
+        aura_hit_dmg,
+        aura_pulse_dps,
+        action_ed,
+        action_hits,
+        has_aura,
+        aura_is_fire: false,
+        action_ar_pct,
+        aura_ar_pct,
+        aura_target_def_pct: Vec::new(),
+        holy_shield_base_lvl: 0,
+        defiance_base_lvl,
+        aura_ed,
+        aura_ias: Vec::new(),
+    })
+}
+
+fn holy_freeze_pulse_min(slvl: i32) -> i32 {
+    if slvl <= 0 {
+        return 0;
+    }
+    let mut dmg = 4;
+    for l in 2..=slvl {
+        dmg += if l <= 8 {
+            2
+        } else if l <= 16 {
+            3
+        } else if l <= 22 {
+            4
+        } else if l <= 28 {
+            5
+        } else {
+            6
+        };
+    }
+    dmg
+}
+
+/// Request parameters for Act 2 mercenary optimization.
+#[derive(Debug, Clone)]
+pub struct MercOptimizeOptions<'a> {
+    pub build: &'a str,
+    pub limit: usize,
+    pub keep_gear: KeepGearSpec,
+    pub targets: i32,
+    pub target_type: Option<TargetType>,
+    pub required_auras: u32,
+    pub overrides: Option<&'a ConstraintOverrides>,
+    pub level_override: Option<i32>,
+}
+
+impl Default for MercOptimizeOptions<'_> {
+    fn default() -> Self {
+        Self {
+            build: "all",
+            limit: 3,
+            keep_gear: KeepGearSpec::None,
+            targets: 1,
+            target_type: None,
+            required_auras: 0,
+            overrides: None,
+            level_override: None,
+        }
+    }
+}
+
+/// Build base [`BuildConstraints`] for an Act 2 Desert Mercenary.
+pub fn build_act2_merc_baseline(
+    char_data: &D2SStruct,
+    base: &MercenaryBaseStats,
+    keep_gear: &KeepGearSpec,
+    targets: i32,
+    target_type: TargetType,
+    mode: SearchMode,
+) -> Result<BuildConstraints, ProfileError> {
+    let diff = current_difficulty(char_data);
+    let penalty = difficulty_resist_penalty(char_data, Some(diff));
+    let monster = synthesize_monster_stats(diff, target_type, base.level);
+    let gear_policy = resolve_fixed_gear(keep_gear)?;
+
+    // Act 2 mercs have equal innate Fire/Cold/Light/Poison resistances in hireling.txt.
+    let net_base_res = base.resistances.fire + penalty;
+
+    Ok(BuildConstraints {
+        allow_mf: true,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        ignore_pr: false,
+        no_ctc_teleport: false,
+        max_charm_slots: 0,
+        mode,
+        limit: 3,
+        gear_policy,
+        offense: OffenseProfile::Jab,
+        require_cbf: false,
+        min_frw: 0,
+        min_ias: 0,
+        min_cb: 0,
+        min_ll: 0,
+        min_pdr: 0,
+        min_mf: 0,
+        min_dps: 0,
+        min_block: 0,
+        required_auras: 0,
+        character: CharacterStats {
+            char_class: CharClass::Act2Merc,
+            char_level: base.level,
+            base_life: base.hp,
+            base_mana: 0,
+            base_str: base.strength,
+            base_dex: base.dexterity,
+            base_ar: base.ar,
+            base_defense: base.defense,
+            base_phys_2x: Half::from_raw(base.dmg_min + base.dmg_max),
+            base_hell_res: net_base_res,
+            enemy_ele_res_penalty: 0,
+            enemy_def_pct: 0,
+            base_max_fr: 0,
+            base_max_lr: 0,
+            base_max_cr: 0,
+            base_max_pr: 0,
+            bo_base_bonus: 0,
+            use_bo: false,
+            respec_stat_budget: -1,
+            start_str: 0,
+            start_dex: 0,
+            start_vit: 0,
+            start_ene: 0,
+            zero_vit_life: 0,
+        },
+        target: TargetProfile {
+            targets: targets.max(1),
+            target_type,
+            target_def: monster.target_def,
+            target_ar: monster.target_ar,
+            target_lvl: monster.target_lvl,
+            target_hp: monster.target_hp,
+        },
+        skills: build_act2_merc_skill_model(base),
+    })
+}
+
+/// Resolve a mercenary build expression (`all`, `survival`, `dps`, `aura`, `leveling`, comma-separated)
+/// into concrete [`SocketPreset`] entries (used by both `optimize merc` and `optimize socket --merc`).
+pub fn resolve_merc_presets(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    base: &MercenaryBaseStats,
+    opts: &MercOptimizeOptions<'_>,
+) -> Result<Vec<SocketPreset>, ProfileError> {
+    let equipped_auras = detect_merc_equipped_auras(char_data, resolver);
+    let diff = current_difficulty(char_data);
+    let diff_name = diff.to_string();
+
+    let raw_expr = opts.build.trim();
+    let names: Vec<String> = if raw_expr.is_empty() || raw_expr.eq_ignore_ascii_case("all") {
+        let mut v = vec![
+            "survival".to_owned(),
+            "dps".to_owned(),
+            "leveling".to_owned(),
+        ];
+        if opts.required_auras != 0 || equipped_auras != 0 {
+            v.insert(2, "aura".to_owned());
+        }
+        v
+    } else {
+        raw_expr
+            .split(',')
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect()
+    };
+
+    let mut presets = Vec::with_capacity(names.len());
+    for name in names {
+        let (title_base, mode, default_target, preset_auras, force_keep_weapon) =
+            match name.as_str() {
+                "survival" | "tank" => (
+                    "Merc Survival / Tank (Max Res, Leech, PDR%, CBF, Life)".to_owned(),
+                    SearchMode::Survival,
+                    TargetType::Champion,
+                    opts.required_auras,
+                    false,
+                ),
+                "dps" | "boss" => (
+                    "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS)".to_owned(),
+                    SearchMode::Leveling,
+                    TargetType::Boss,
+                    opts.required_auras,
+                    false,
+                ),
+                "aura" | "utility" => {
+                    let eff_auras = if opts.required_auras != 0 {
+                        opts.required_auras
+                    } else {
+                        equipped_auras
+                    };
+                    if eff_auras != 0 {
+                        let aura_names = merc_aura::format_mask(eff_auras).join(" + ");
+                        (
+                            format!("Merc Utility / Aura ({aura_names} + Survival)"),
+                            SearchMode::Survival,
+                            TargetType::Champion,
+                            eff_auras,
+                            false,
+                        )
+                    } else {
+                        (
+                            "Merc Utility (Keep Weapon + Survival)".to_owned(),
+                            SearchMode::Survival,
+                            TargetType::Champion,
+                            0,
+                            true,
+                        )
+                    }
+                }
+                "leveling" | "level" => (
+                    "Merc Leveling (Balanced Resists & Jab DPS)".to_owned(),
+                    SearchMode::LevelingRes,
+                    TargetType::Champion,
+                    opts.required_auras,
+                    false,
+                ),
+                other => {
+                    return Err(ProfileError::Merc(MercError::UnknownPreset {
+                        raw: other.to_owned(),
+                    }));
+                }
+            };
+
+        let target_type = opts.target_type.unwrap_or(default_target);
+        let mut bc = build_act2_merc_baseline(
+            char_data,
+            base,
+            &opts.keep_gear,
+            opts.targets,
+            target_type,
+            mode,
+        )?;
+        bc.limit = opts.limit;
+        bc.required_auras = preset_auras;
+        if force_keep_weapon && bc.gear_policy == GearPolicy::Free {
+            bc.gear_policy = GearPolicy::Fixed(vec![Slot::Weapon2h]);
+        }
+
+        let mut title = title_base;
+        if let Some(ov) = opts.overrides {
+            ov.apply_to(&mut bc);
+            let tags = ov.summary_tags();
+            if !tags.is_empty() {
+                title = format!("{title} [{}]", tags.join(", "));
+            }
+        }
+        if opts.required_auras != 0 && !matches!(name.as_str(), "aura" | "utility") {
+            let aura_names = merc_aura::format_mask(opts.required_auras).join("+");
+            title = format!("{title} [Aura: {aura_names}]");
+        }
+
+        presets.push(SocketPreset {
+            title,
+            constraints: bc,
+            diff_name: diff_name.clone(),
+        });
+    }
+
+    Ok(presets)
+}
+
+fn lookup_fhr_frames(bp: i32) -> i32 {
+    ACT2_MERC_FHR_FRAMES
+        .iter()
+        .find(|&&(k, _)| k == bp)
+        .map_or(15, |&(_, v)| v)
+}
+
+fn format_merc_header(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    base: &MercenaryBaseStats,
+) -> String {
+    let ver = char_data.version.or_default_d2r();
+    let ver_res = resolver.for_version(ver);
+    let merc_name = ver_res.get_localized_mercenary_name(
+        char_data.merc_type_id(),
+        usize::from(char_data.merc_name_id()),
+    );
+    let details = ver_res.get_localized_mercenary_details(char_data.merc_type_id());
+    let diff = current_difficulty(char_data);
+    let penalty = difficulty_resist_penalty(char_data, Some(diff));
+    let net_res = base.resistances.fire + penalty;
+    let aura_desc = if base.skill_2.is_empty() {
+        "None".to_owned()
+    } else {
+        format!("{} (Lv{})", base.skill_2, base.skill_2_lvl)
+    };
+
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Mercenary: {merc_name} ({details}) | Owner: {}",
+        char_data.char_name()
+    );
+    let _ = writeln!(
+        out,
+        "  Base Stats (Lv{}): HP {} | Str {} | Dex {} | AR {} | Def {} | Base {} Res {}% | Jab Lv{} | Aura: {}",
+        base.level,
+        base.hp,
+        base.strength,
+        base.dexterity,
+        base.ar,
+        base.defense,
+        diff,
+        net_res,
+        base.skill_1_lvl,
+        aura_desc,
+    );
+    if let Some(merc_items) = &char_data.mercenary.items
+        && !merc_items.items.is_empty()
+    {
+        let names: Vec<String> = merc_items
+            .items
+            .iter()
+            .map(|it| get_item_display_name(it, &ver_res))
+            .collect();
+        let _ = writeln!(out, "  Equipped: {}", names.join(" | "));
+    }
+    out
+}
+
+/// Format a single preset's Act 2 mercenary optimization results.
+#[must_use]
+pub fn format_merc_build_report(
+    title: &str,
+    results: &[BuildResult],
+    diff_name: &str,
+    native_aura_name: &str,
+    native_aura_base: i32,
+) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "=== {title} ===");
+    if results.is_empty() {
+        let _ = writeln!(
+            out,
+            "  No feasible mercenary build found with current gear and constraints."
+        );
+        return out;
+    }
+
+    for (idx, res) in results.iter().enumerate() {
+        let fhr_frames = lookup_fhr_frames(res.fhr_bp);
+        let jab_fpa = f64::from(res.ias_frames) / 2.0;
+        let aura_str = if !native_aura_name.is_empty() && native_aura_base > 0 {
+            format!(
+                " | {} Lv{}",
+                native_aura_name,
+                native_aura_base + res.skills
+            )
+        } else {
+            String::new()
+        };
+
+        let _ = writeln!(
+            out,
+            "\nOption {}: +{} All Skills{aura_str} | HP {} | Jab DPS {:.0} (raw {:.0}, AR {}, CTH {}%)",
+            idx + 1,
+            res.skills,
+            res.life_no_bo,
+            res.dps,
+            res.raw_dps,
+            res.ar,
+            res.cth,
+        );
+        let _ = writeln!(
+            out,
+            "  {} Res: F:{}%({}) L:{}%({}) C:{}%({}) P:{}%({})",
+            diff_name,
+            res.fr,
+            res.fr_raw,
+            res.lr,
+            res.lr_raw,
+            res.cr,
+            res.cr_raw,
+            res.pr,
+            res.pr_raw,
+        );
+        let _ = writeln!(
+            out,
+            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% | PDR {}% | CBF {} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
+            res.ias,
+            res.ias_bp,
+            jab_fpa,
+            res.ias_frames,
+            res.cb,
+            res.life_leech,
+            res.pdr_pct,
+            if res.cbf { "Yes" } else { "No" },
+            res.fhr,
+            res.fhr_bp,
+            fhr_frames,
+            res.defense,
+            res.enemy_cth,
+        );
+
+        let equipped_aura_mask: u32 = res.items.iter().fold(0, |acc, it| acc | it.stats.aura_mask);
+        if equipped_aura_mask != 0 {
+            let names = merc_aura::format_mask(equipped_aura_mask);
+            let _ = writeln!(out, "  Item Auras: {}", names.join(", "));
+        }
+
+        let _ = writeln!(out, "  Gear:");
+        for slot in [Slot::Weapon2h, Slot::Helm, Slot::Armor] {
+            if let Some(item) = res.items.iter().find(|it| it.slot == slot) {
+                let slot_label = match slot {
+                    Slot::Weapon2h => "weapon",
+                    Slot::Helm => "helm",
+                    Slot::Armor => "armor",
+                    other => other.as_str(),
+                };
+                let _ = writeln!(out, "    {slot_label:8}: {} [{}]", item.name, item.loc);
+            }
+        }
+    }
+    out
+}
+
+/// Run Act 2 mercenary optimization across all resolved presets and return formatted reports.
+pub fn run_merc_optimize(
+    inputs: OptimizeInputs<'_>,
+    items: &[ItemSpec],
+    opts: &MercOptimizeOptions<'_>,
+) -> Result<Vec<String>, ProfileError> {
+    let base = validate_act2_merc(inputs.primary, &inputs.resolver, opts.level_override)?;
+    let presets = resolve_merc_presets(inputs.primary, &inputs.resolver, &base, opts)?;
+
+    let mut reports = Vec::with_capacity(presets.len() + 1);
+    reports.push(format_merc_header(inputs.primary, &inputs.resolver, &base));
+
+    for preset in presets {
+        let res = optimize_builds_core(items, &[], &preset.constraints)?;
+        reports.push(format_merc_build_report(
+            &preset.title,
+            &res,
+            &preset.diff_name,
+            &base.skill_2,
+            base.skill_2_lvl,
+        ));
+    }
+
+    Ok(reports)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
+    use d2savior_core::loader::{FsDataSource, GameData};
+    use d2savior_core::resolver::GameDataContext;
+
+    use super::*;
+    use crate::extract::{ExtractPoolOptions, extract_pool_with_context};
+    use crate::skill_tables::SkillFormulas;
+    use crate::socket_eval::{SocketQuestOptions, optimize_socket_quests};
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .canonicalize()
+            .unwrap()
+    }
+
+    #[test]
+    fn validates_act2_merc_and_parses_auras() {
+        let root = repo_root();
+        let src = FsDataSource::new(root.join("data"));
+        let ctx = GameDataContext::load(&src, "enUS").unwrap();
+        let gd: &GameData = &ctx.game_data;
+
+        let (sork, _) = load_d2s(root.join("tests/fixtures/sork.d2s"), gd).unwrap();
+        let res = ctx.resolver(sork.version.or_default_d2r());
+        let base = validate_act2_merc(&sork, &res, None).expect("sork has Act 2 merc");
+        assert_eq!(base.act, 2);
+        assert_eq!(base.level, 74);
+        assert_eq!(base.skill_1, "Jab");
+        assert_eq!(base.skill_2, "Holy Freeze");
+        assert_eq!(
+            detect_merc_equipped_auras(&sork, &res),
+            merc_aura::MEDITATION
+        );
+
+        // Sorc.d2s has an Act 1 Rogue merc -> UnsupportedMercAct.
+        let (sorc, _) = load_d2s(root.join("tests/fixtures/Sorc.d2s"), gd).unwrap();
+        let res_sorc = ctx.resolver(sorc.version.or_default_d2r());
+        assert!(matches!(
+            validate_act2_merc(&sorc, &res_sorc, None),
+            Err(MercError::UnsupportedMercAct { act: 1, .. })
+        ));
+
+        // mule_unique.d2s has no merc -> NoMercenary.
+        let (mule, _) = load_d2s(root.join("tests/fixtures/mule_unique.d2s"), gd).unwrap();
+        let res_mule = ctx.resolver(mule.version.or_default_d2r());
+        assert!(matches!(
+            validate_act2_merc(&mule, &res_mule, None),
+            Err(MercError::NoMercenary { .. })
+        ));
+
+        // Aura parser accepts both aura names and runeword aliases.
+        let mask = parse_required_auras(&["insight,cure".into(), "conviction".into()]).unwrap();
+        assert_eq!(
+            mask,
+            merc_aura::MEDITATION | merc_aura::CLEANSING | merc_aura::CONVICTION
+        );
+        assert!(matches!(
+            parse_required_auras(&["nonexistent".into()]),
+            Err(MercError::UnknownAura { .. })
+        ));
+    }
+
+    #[test]
+    fn runs_merc_optimize_and_merc_socket_eval_on_sork_fixture() {
+        let root = repo_root();
+        let src = FsDataSource::new(root.join("data"));
+        let ctx = GameDataContext::load(&src, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&src).unwrap();
+        let (sork, _) = load_d2s(root.join("tests/fixtures/sork.d2s"), &ctx.game_data).unwrap();
+        let (D2iContent::Stash(stash), _) = load_d2i(
+            root.join("tests/fixtures/ModernSharedStashSoftCoreV2.d2i"),
+            &ctx.game_data,
+        )
+        .unwrap() else {
+            panic!("expected shared stash");
+        };
+        let stashes = [stash];
+        let resolver = ctx.resolver(sork.version.or_default_d2r());
+        let base = validate_act2_merc(&sork, &resolver, None).unwrap();
+        let mctx = merc_extraction_context(&sork, base.level);
+
+        let pool = extract_pool_with_context(
+            &sork,
+            &[],
+            &stashes,
+            resolver,
+            &formulas,
+            &ExtractPoolOptions {
+                ctx: Some(&mctx),
+                ..ExtractPoolOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(pool.charms.is_empty(), "mercs must not extract charms");
+        assert!(
+            pool.items
+                .iter()
+                .all(|it| matches!(it.slot, Slot::Weapon2h | Slot::Helm | Slot::Armor)),
+            "Act 2 merc pool must only contain weapon2h, helm, armor"
+        );
+
+        let reports = run_merc_optimize(
+            OptimizeInputs {
+                primary: &sork,
+                extras: &[],
+                stashes: &stashes,
+                resolver,
+                formulas: &formulas,
+            },
+            &pool.items,
+            &MercOptimizeOptions::default(),
+        )
+        .unwrap();
+        let joined = reports.join("\n");
+        assert!(joined.contains("Mercenary: Waheed"));
+        assert!(joined.contains("Merc Survival / Tank"));
+        assert!(joined.contains("Merc DPS / Boss Killer"));
+        assert!(joined.contains("Merc Utility / Aura (Meditation + Survival)"));
+        assert!(joined.contains("Merc Leveling"));
+
+        let sock_report = optimize_socket_quests(
+            &sork,
+            &[],
+            &stashes,
+            resolver,
+            &formulas,
+            &SocketQuestOptions {
+                build: "survival,dps",
+                merc: true,
+                ..SocketQuestOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(sock_report.char_class_name.contains("Act 2 Mercenary"));
+        assert_eq!(sock_report.presets.len(), 2);
+        assert!(sock_report.eligible_item_count > 0);
+    }
+}

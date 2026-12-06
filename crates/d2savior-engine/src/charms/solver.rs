@@ -115,7 +115,7 @@ fn main_val_for_mode(ch: &CharmSpec, mode: SearchMode) -> i32 {
         SearchMode::Power | SearchMode::Leveling => ch.skills_total().max(0),
         SearchMode::Mf => ch.mf.max(0),
         SearchMode::Speed => ch.frw.max(0),
-        SearchMode::MaxRes | SearchMode::LevelingRes => {
+        SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
             ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + ch.pr.max(0)
         }
     }
@@ -227,7 +227,7 @@ fn build_non_dps_index(
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() > 0,
             SearchMode::Mf => ch.mf > 0,
             SearchMode::Speed => ch.frw > 0,
-            SearchMode::MaxRes | SearchMode::LevelingRes => {
+            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || ch.pr > 0
             }
         };
@@ -250,7 +250,7 @@ fn build_non_dps_index(
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() == 0,
             SearchMode::Mf => ch.mf == 0 && ch.skills_total() == 0,
             SearchMode::Speed => ch.frw == 0,
-            SearchMode::MaxRes | SearchMode::LevelingRes => {
+            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr == 0 && ch.lr == 0 && ch.cr == 0 && ch.pr == 0
             }
         };
@@ -789,7 +789,9 @@ fn build_dps_refiner<'a>(
     let order_frw = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.frw);
     let order_mf = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.mf);
     let non_dps_mode = match c.mode {
-        SearchMode::Leveling | SearchMode::LevelingRes => SearchMode::LevelingRes,
+        SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival => {
+            SearchMode::LevelingRes
+        }
         other => other,
     };
     let non_dps_solver = CharmSolver::new_inner(&non_dps_pool, c, non_dps_mode, false);

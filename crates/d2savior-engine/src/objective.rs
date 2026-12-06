@@ -1,7 +1,7 @@
 use crate::dps::{HandWeapon, OffenseProfile};
 use crate::eval::{EvalSummary, base_res_caps, bp_tier, res_caps};
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, SearchMode};
+use crate::types::{BuildConstraints, HARD_MAX_PDR_PCT, SearchMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct BuildScore {
@@ -288,6 +288,26 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
+            Self::Survival => {
+                let sustain = sum.pdr_pct
+                    + sum.life_leech.clamp(0, 20)
+                    + if sum.life_leech >= 5 { 15 } else { 0 };
+                BuildScore {
+                    primary: res_base,
+                    secondary: sustain,
+                    tertiary: i32::from(sum.cbf),
+                    tiebreakers: [
+                        sum.life_bo,
+                        sum.fhr_bp,
+                        off,
+                        sum.defense,
+                        res_sum,
+                        sum.dr_flat + sum.mdr,
+                        sum.gear_defense,
+                    ],
+                    locality: 0,
+                }
+            }
         }
     }
 
@@ -353,6 +373,15 @@ impl SearchMode {
                 let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
                 BuildScore::ub_prefix4(res_base, off_ub, cbf_ub, life_ub)
             }
+            Self::Survival => {
+                let res_base = res_base_ub(ub_ch, caps, c);
+                let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
+                let ub_ll = ub_ch.life_leech.max(0);
+                let sustain_ub = ub_pdr + ub_ll.min(20) + if ub_ll >= 5 { 15 } else { 0 };
+                let cbf_ub = i32::from(ub_ch.cbf > 0);
+                let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
+                BuildScore::ub_prefix4(res_base, sustain_ub, cbf_ub, life_ub)
+            }
         }
     }
 
@@ -367,7 +396,7 @@ impl SearchMode {
     ) -> i32 {
         let offense = c.offense;
         match self {
-            Self::LevelingRes => {
+            Self::LevelingRes | Self::Survival => {
                 let caps_l = res_caps(leaf, c);
                 let cur_sum = res_base_ub(leaf, caps_l, c);
                 (cut_primary - cur_sum).max(0)

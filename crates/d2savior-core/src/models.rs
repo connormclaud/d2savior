@@ -474,10 +474,19 @@ pub struct GemInfo {
 pub struct HirelingLevelInfo {
     pub level: i32,
     pub exp_per_lvl: i32,
+    pub hp_base: i32,
+    pub hp_per_lvl: i32,
+    pub def_base: i32,
+    pub def_per_lvl: i32,
     pub str_base: i32,
     pub str_per_lvl: i32,
     pub dex_base: i32,
     pub dex_per_lvl: i32,
+    pub ar_base: i32,
+    pub ar_per_lvl: i32,
+    pub dmg_min: i32,
+    pub dmg_max: i32,
+    pub dmg_per_lvl: i32,
     pub resist_fire: i32,
     pub resist_fire_per_lvl: i32,
     pub resist_cold: i32,
@@ -486,6 +495,10 @@ pub struct HirelingLevelInfo {
     pub resist_lightning_per_lvl: i32,
     pub resist_poison: i32,
     pub resist_poison_per_lvl: i32,
+    pub skill_1_lvl: i32,
+    pub skill_1_lvl_per_lvl: i32,
+    pub skill_2_lvl: i32,
+    pub skill_2_lvl_per_lvl: i32,
 }
 
 /// Metadata and level progression for a mercenary hireling type from `hireling.txt`.
@@ -499,6 +512,7 @@ pub struct HirelingInfo {
     pub name_last: String,
     pub hire_desc: String,
     pub skill_1: String,
+    pub skill_2: String,
     pub levels: Vec<HirelingLevelInfo>,
 }
 

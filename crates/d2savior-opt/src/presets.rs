@@ -647,6 +647,7 @@ fn extract_class_doc(
     let overlay_raw = match class {
         engine::CharClass::Sorceress => raw.sorceress.take(),
         engine::CharClass::Paladin => raw.paladin.take(),
+        engine::CharClass::Act2Merc => None,
     };
     let mut base = raw.into_partial(source_label, true)?;
     if let Some(overlay) = overlay_raw {
@@ -747,6 +748,7 @@ fn partial_to_resolved(
     let default_mode = match class {
         engine::CharClass::Sorceress => SearchMode::Power,
         engine::CharClass::Paladin => SearchMode::LevelingRes,
+        engine::CharClass::Act2Merc => SearchMode::Survival,
     };
     ResolvedPreset {
         name,

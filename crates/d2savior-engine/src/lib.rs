@@ -14,5 +14,5 @@ pub use stats::Stats;
 pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
     EngineError, GearPolicy, Half, ItemSpec, MeleeSkillModel, ParseEnumError, SearchMode, SetId,
-    SkillModel, Slot, TargetProfile, TargetType,
+    SkillModel, Slot, TargetProfile, TargetType, merc_aura,
 };

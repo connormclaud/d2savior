@@ -67,6 +67,7 @@ macro_rules! with_stat_fields {
             block_pct: i32 => add,
             fbr: i32 => add,
             def_skill: i32 => add,
+            aura_mask: u32 => bitor,
         );
     };
 }
@@ -77,6 +78,27 @@ macro_rules! stat_combine {
     };
     (max, $a:expr, $b:expr) => {
         $a.max($b)
+    };
+    (bitor, $a:expr, $b:expr) => {
+        $a | $b
+    };
+}
+
+macro_rules! stat_max_each {
+    (bitor, $a:expr, $b:expr) => {
+        $a | $b
+    };
+    ($other:ident, $a:expr, $b:expr) => {
+        $a.max($b)
+    };
+}
+
+macro_rules! stat_dominates {
+    (bitor, $a:expr, $b:expr) => {
+        ($a & $b) == $b
+    };
+    ($other:ident, $a:expr, $b:expr) => {
+        $a >= $b
     };
 }
 
@@ -102,12 +124,12 @@ macro_rules! define_stats {
 
             pub(crate) fn max_each(self, o: Stats) -> Stats {
                 Stats {
-                    $( $field: self.$field.max(o.$field), )*
+                    $( $field: stat_max_each!($combine, self.$field, o.$field), )*
                 }
             }
 
             pub(crate) fn dominates(self, o: Stats) -> bool {
-                and_all!( $( self.$field >= o.$field ),* )
+                and_all!( $( stat_dominates!($combine, self.$field, o.$field) ),* )
             }
         }
     };
@@ -152,10 +174,12 @@ impl Stats {
         let mode = c.mode;
         let offense = c.offense;
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);
+        let is_survival = mode == SearchMode::Survival;
         let caster_dps = offense.uses_caster_dps(c);
         let need_caster_dps =
             (mode == SearchMode::Power || is_leveling || c.min_dps > 0) && caster_dps;
-        let need_melee_dps = (is_leveling || c.min_dps > 0) && offense.uses_dps_tables(c);
+        let need_melee_dps =
+            (is_leveling || is_survival || c.min_dps > 0) && offense.uses_dps_tables(c);
         if !(c.min_fcr > 0 || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps))) {
             self.fcr = 0;
         }
@@ -261,23 +285,27 @@ impl Stats {
         {
             self.cb = 0;
         }
-        if !(is_leveling || need_melee_dps || c.require_cbf) {
+        if !(is_leveling || is_survival || need_melee_dps || c.require_cbf) {
             self.cbf = 0;
         }
         if !((mode == SearchMode::Leveling && offense == OffenseProfile::Smite)
             || mode == SearchMode::Speed
+            || is_survival
             || c.min_pdr > 0)
         {
             self.pdr_pct = 0;
         }
-        if c.min_ll <= 0 {
+        if !is_survival && c.min_ll <= 0 {
             self.life_leech = 0;
             self.ctc_lifetap_pct = 0;
         }
-        self.mdr = 0;
-        self.dr_flat = 0;
+        if !is_survival {
+            self.mdr = 0;
+            self.dr_flat = 0;
+            self.defense = 0;
+        }
         self.fire_abs_pct = 0;
-        self.defense = 0;
+        self.aura_mask &= c.required_auras;
         if c.min_block <= 0 {
             self.block_pct = 0;
         }

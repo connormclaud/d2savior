@@ -31,6 +31,7 @@ pub struct ExtractionContext {
     pub sorc_filler_id: Option<SkillId>,
     pub sorc_armor_id: Option<SkillId>,
     pub pal_aura: PalAuraMode,
+    pub is_act2_merc: bool,
 }
 
 impl Default for ExtractionContext {
@@ -43,6 +44,7 @@ impl Default for ExtractionContext {
             sorc_filler_id: None,
             sorc_armor_id: None,
             pal_aura: PalAuraMode::Auto,
+            is_act2_merc: false,
         }
     }
 }
@@ -140,6 +142,7 @@ pub struct PropAcc {
     pub fbr: i32,
     pub def_skill: i32,
     pub cold_sunder: i32,
+    pub aura_mask: u32,
 }
 
 impl PropAcc {
@@ -204,6 +207,7 @@ impl PropAcc {
             || self.fire_abs_pct != 0
             || self.str_bonus != 0
             || self.dex_bonus != 0
+            || self.aura_mask != 0
     }
 
     /// Convert accumulated stats into an engine [`engine::Stats`].
@@ -273,6 +277,7 @@ impl PropAcc {
             block_pct: self.block_pct,
             fbr: self.fbr,
             def_skill: self.def_skill,
+            aura_mask: self.aura_mask,
         }
     }
 
@@ -692,6 +697,64 @@ fn apply_paladin_prop(
     }
 }
 
+fn apply_act2_merc_prop(
+    acc: &mut PropAcc,
+    prop: &ParsedProperty,
+    resolver: &GameDataResolver<'_>,
+    formulas: &SkillFormulas,
+    ctx: &ExtractionContext,
+    is_weapon: bool,
+) {
+    let stat_id = prop.stat_id;
+    let pval_i64 = prop.params.first().copied().unwrap_or(prop.value);
+    let pval = pval_i64 as i32;
+    let params = &prop.params;
+
+    match stat_id.raw() {
+        93 => {
+            acc.ias += pval;
+            return;
+        }
+        136 => {
+            acc.cb += pval;
+            return;
+        }
+        60 => {
+            acc.life_leech += pval;
+            return;
+        }
+        151 => {
+            if params.len() >= 2
+                && let Ok(sid) = u16::try_from(params[0])
+            {
+                let slvl = (params[1] as i32).max(1);
+                acc.aura_mask |= engine::merc_aura::from_skill_id(sid);
+                match SkillId(sid) {
+                    SkillId::CONCENTRATION => acc.off_ed += 60 + 15 * (slvl - 1),
+                    SkillId::MIGHT => acc.off_ed += 40 + 10 * (slvl - 1),
+                    SkillId::FANATICISM => acc.off_ed += 50 + 17 * (slvl - 1),
+                    _ => {}
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
+
+    if stat_id == StatId::CRUSHING_BLOW_PER_LEVEL {
+        if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
+            acc.cb += s;
+        }
+        return;
+    }
+    if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
+        apply_paladin_ctc_prop(acc, params, "melee", formulas);
+        return;
+    }
+
+    apply_paladin_melee_combat_prop(acc, prop, resolver, ctx.char_level, is_weapon);
+}
+
 /// Accumulate parsed item/charm properties into `acc` using class/skill `ctx`.
 pub fn apply_props_to_acc(
     acc: &mut PropAcc,
@@ -765,6 +828,9 @@ pub fn apply_props_to_acc(
                 acc.ctc_teleport = true;
             }
             31 if include_defense_props => acc.defense += pval,
+            _ if ctx.is_act2_merc => {
+                apply_act2_merc_prop(acc, prop, resolver, formulas, ctx, is_weapon);
+            }
             _ => match ctx.char_class {
                 CharClass::Sorceress => {
                     apply_sorc_prop(acc, prop.stat_id, pval, &prop.params, ctx);

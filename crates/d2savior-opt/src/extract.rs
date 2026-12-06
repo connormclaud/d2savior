@@ -18,8 +18,8 @@ use d2savior_core::versions::SaveVersion;
 use engine::{CharmSpec, ItemSpec};
 
 use crate::common::{
-    ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_pool_items, effective_char_level,
-    item_levelreq, parse_keep_gear,
+    ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_merc_pool_items, collect_pool_items,
+    effective_char_level, item_levelreq, parse_keep_gear,
 };
 use crate::extract_props::{
     ExtractionContext, ItemSpecMeta, PalAuraMode, PropAcc, apply_props_to_acc,
@@ -186,6 +186,45 @@ pub fn classify_slot(
                     },
                 )
             })
+    }?;
+
+    Some((slot, info.reqstr, info.reqdex))
+}
+
+/// Classify an item into `(slot, reqstr, reqdex)` for an Act 2 Desert Mercenary, or `None`.
+///
+/// Act 2 mercenaries can equip non-class-exclusive helms/circlets, body armors, and
+/// polearms/spears/javelins (modeled as `"weapon2h"` since Act 2 mercs cannot use shields).
+#[must_use]
+pub fn classify_act2_merc_slot(
+    item: &D2Item,
+    resolver: &GameDataResolver<'_>,
+) -> Option<(&'static str, i32, i32)> {
+    let code = item.code_str();
+    let info = resolver.data().get_item(code.trim())?;
+    let raw_type = info.item_class.trim();
+    if raw_type.is_empty() {
+        return None;
+    }
+    let t = raw_type.to_ascii_lowercase();
+    if CLASS_EXCLUSIVE_TYPES
+        .iter()
+        .any(|&(cls_t, _)| resolver.is_descendant(&t, cls_t))
+    {
+        return None;
+    }
+
+    let slot = if resolver.is_descendant(&t, "helm") || resolver.is_descendant(&t, "circ") {
+        Some("helm")
+    } else if resolver.is_descendant(&t, "tors") {
+        Some("armor")
+    } else if resolver.is_descendant(&t, "pole")
+        || resolver.is_descendant(&t, "spea")
+        || resolver.is_descendant(&t, "jave")
+    {
+        Some("weapon2h")
+    } else {
+        None
     }?;
 
     Some((slot, info.reqstr, info.reqdex))
@@ -578,6 +617,9 @@ pub fn item_to_spec(
 
     let code = item.code_str().trim().to_ascii_lowercase();
     if let Some(size) = charm_size(&code) {
+        if ctx.is_act2_merc {
+            return None;
+        }
         let props = collect_item_properties(item, resolver, version, None, false);
         let mut acc = PropAcc::default();
         apply_props_to_acc(&mut acc, &props, resolver, formulas, ctx, false, false);
@@ -596,7 +638,11 @@ pub fn item_to_spec(
         )));
     }
 
-    let (slot, base_req_str, base_req_dex) = classify_slot(item, resolver, ctx.char_class)?;
+    let (slot, base_req_str, base_req_dex) = if ctx.is_act2_merc {
+        classify_act2_merc_slot(item, resolver)?
+    } else {
+        classify_slot(item, resolver, ctx.char_class)?
+    };
     if opts.exclude_slots.is_some_and(|ex| ex.contains(slot)) {
         return None;
     }
@@ -636,6 +682,7 @@ pub fn item_to_spec(
     }
 
     if !keep_slot
+        && !ctx.is_act2_merc
         && let Some(info) = item_info
         && is_eth_breakable(item, info, &props)
     {
@@ -693,9 +740,10 @@ pub fn item_to_spec(
 
     let has_useful_stat = acc.has_useful_stats();
     let has_weapon_dps = is_weapon
-        && matches!(ctx.pal_offense.as_str(), "zeal" | "melee")
         && wep_phys_2x > 0
-        && ctx.char_class == CharClass::Paladin;
+        && (ctx.is_act2_merc
+            || (matches!(ctx.pal_offense.as_str(), "zeal" | "melee")
+                && ctx.char_class == CharClass::Paladin));
     if !keep_slot && set_res.group_id.is_none() && !has_useful_stat && !has_weapon_dps {
         return None;
     }
@@ -805,6 +853,7 @@ pub fn resolve_extraction_context(
         sorc_filler_id,
         sorc_armor_id,
         pal_aura,
+        is_act2_merc: false,
     }
 }
 
@@ -836,7 +885,12 @@ pub fn extract_pool_with_context(
     let mut items_ranked: Vec<((usize, i32), ItemSpec)> = Vec::new();
     let mut charms_ranked: Vec<((usize, i32, u16, u16), CharmSpec)> = Vec::new();
 
-    for entry in collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true) {
+    let pool_entries = if eff_ctx.is_act2_merc {
+        collect_merc_pool_items(primary_char, extra_chars, stashes, resolver)
+    } else {
+        collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true)
+    };
+    for entry in pool_entries {
         let code = entry.item.code_str();
         let is_charm = charm_size(code.as_ref()).is_some();
         if keep_all && !(entry.is_active_primary || is_charm) {

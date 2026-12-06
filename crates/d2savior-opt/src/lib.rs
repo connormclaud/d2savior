@@ -4,6 +4,7 @@ pub mod common;
 pub mod extract;
 pub mod extract_props;
 pub mod leveling_probe;
+pub mod merc;
 pub mod paladin;
 pub mod presets;
 pub mod profiles;

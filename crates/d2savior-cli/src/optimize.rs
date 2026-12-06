@@ -1,4 +1,4 @@
-//! `d2savior optimize` (`optimize`, `optimize socket`, `optimize respec`) subcommand.
+//! `d2savior optimize` (`optimize`, `optimize merc`, `optimize socket`, `optimize respec`) subcommand.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,11 @@ use d2savior_opt::common::{
     KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, parse_keep_gear,
     supported_classes_label, validate_supported_class,
 };
-use d2savior_opt::extract::{ExtractPoolOptions, extract_pool};
+use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_context};
+use d2savior_opt::merc::{
+    MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, merc_extraction_context, parse_required_auras,
+    run_merc_optimize, validate_act2_merc,
+};
 use d2savior_opt::presets::{
     ConstraintOverrides, SearchMode, allowed_classes_for_expr, list_presets, resolve_build_expr,
 };
@@ -86,7 +90,7 @@ struct SharedOptimizeArgs {
     #[arg(long)]
     right_skill: Option<String>,
 
-    /// Override search mode (power, mf, max-res, speed, leveling, leveling-res)
+    /// Override search mode (power, mf, max-res, speed, leveling, leveling-res, survival)
     #[arg(long, value_name = "MODE")]
     mode: Option<SearchMode>,
 
@@ -183,10 +187,30 @@ pub(crate) struct OptimizeCommand {
 
 #[derive(Debug, Subcommand)]
 enum OptimizeSubcommand {
+    /// Optimize Act 2 Desert Mercenary gear across characters and shared stash
+    Merc(Box<OptimizeMercArgs>),
     /// Find the best unsocketed gear or runeword base for Larzuk's Socket Quest across characters and shared stash
     Socket(Box<OptimizeSocketArgs>),
     /// Jointly optimize gear, charms, and Str/Dex/Vit stat allocation for a character respec
     Respec(Box<OptimizeRespecArgs>),
+}
+
+#[derive(Debug, Args)]
+struct OptimizeMercArgs {
+    #[command(flatten)]
+    shared: SharedOptimizeArgs,
+
+    /// Maximum top options to show per build preset
+    #[arg(long, default_value_t = 3)]
+    limit: usize,
+
+    /// Require one or more item auras on mercenary gear (e.g. meditation, conviction, cleansing, insight, infinity, cure)
+    #[arg(long = "require-aura", value_name = "AURA")]
+    require_aura: Vec<String>,
+
+    /// Target mercenary level (1-98) to evaluate gear for (default: current merc level)
+    #[arg(long, value_name = "N")]
+    level: Option<i32>,
 }
 
 #[derive(Debug, Args)]
@@ -215,6 +239,14 @@ struct OptimizeSocketArgs {
     /// Evaluate only existing open sockets on already-socketed items without using Larzuk's Socket Quest
     #[arg(long)]
     no_quest: bool,
+
+    /// Evaluate Larzuk / open-socket upgrades for the target character's Act 2 mercenary instead of the character
+    #[arg(long)]
+    merc: bool,
+
+    /// Require one or more item auras when --merc is set (e.g. meditation, conviction, cleansing, insight, infinity, cure)
+    #[arg(long = "require-aura", value_name = "AURA")]
+    require_aura: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -416,7 +448,70 @@ enum PrepareOutcome {
     Exit(ExitCode),
 }
 
-fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Result<PrepareOutcome> {
+fn load_merc_optimize_pool(
+    files: &[PathBuf],
+    target_name: Option<&str>,
+    ctx: &GameDataContext,
+) -> Result<(D2SStruct, Vec<D2SStruct>, Vec<SharedStash>)> {
+    let mut chars = Vec::new();
+    let mut stashes = Vec::new();
+    for path in files {
+        match SaveFileKind::from_path(path) {
+            Some(SaveFileKind::Char) => match load_d2s(path, &ctx.game_data) {
+                Ok((ch, _)) => chars.push(ch),
+                Err(err) => report_parse_error(path, &err, false),
+            },
+            Some(SaveFileKind::Stash) => match load_d2i(path, &ctx.game_data) {
+                Ok((D2iContent::Stash(stash), _)) => stashes.push(stash),
+                Ok((D2iContent::Item(_), _)) => {}
+                Err(err) => report_parse_error(path, &err, false),
+            },
+            None => {}
+        }
+    }
+
+    if let Some(target) = target_name {
+        if let Some(pos) = chars
+            .iter()
+            .position(|ch| ch.char_name().eq_ignore_ascii_case(target))
+        {
+            let primary = chars.remove(pos);
+            return Ok((primary, chars, stashes));
+        }
+        bail!("Character '{target}' not found in target saves");
+    }
+
+    let matching_indices: Vec<usize> = chars
+        .iter()
+        .enumerate()
+        .filter_map(|(i, ch)| {
+            let res = ctx.resolver(ch.version.or_default_d2r());
+            validate_act2_merc(ch, &res, None).is_ok().then_some(i)
+        })
+        .collect();
+    if matching_indices.is_empty() {
+        bail!("No character with an Act 2 Desert Mercenary found in target saves");
+    }
+    if matching_indices.len() > 1 {
+        let names: Vec<String> = matching_indices
+            .iter()
+            .map(|&i| chars[i].char_name().into_owned())
+            .collect();
+        bail!(
+            "Multiple characters with an Act 2 mercenary found ({}); specify a character name",
+            names.join(", ")
+        );
+    }
+
+    let primary = chars.remove(matching_indices[0]);
+    Ok((primary, chars, stashes))
+}
+
+fn prepare_optimize(
+    shared: &SharedOptimizeArgs,
+    level_opt: Option<i32>,
+    merc_mode: bool,
+) -> Result<PrepareOutcome> {
     let user_presets_dir = if shared.common.no_config {
         None
     } else {
@@ -424,6 +519,20 @@ fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Resu
     };
 
     if shared.list_builds {
+        if merc_mode {
+            let col_w = MERC_PRESET_DESCRIPTIONS
+                .iter()
+                .map(|(n, _)| n.len())
+                .max()
+                .unwrap_or(0)
+                + 2;
+            for (name, desc) in MERC_PRESET_DESCRIPTIONS {
+                if !writeln_stdout(format_args!("  {name:<col_w$}{desc}"))? {
+                    break;
+                }
+            }
+            return Ok(PrepareOutcome::Exit(ExitCode::SUCCESS));
+        }
         let entries = list_presets(user_presets_dir.as_deref());
         if entries.is_empty() {
             let _ = writeln_stdout(format_args!("No build presets found."))?;
@@ -458,10 +567,11 @@ fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Resu
         eprintln!("Error: --min-block must be between 0 and 75");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
+    let max_level = if merc_mode { 98 } else { 99 };
     if let Some(lvl) = level_opt
-        && !(1..=99).contains(&lvl)
+        && !(1..=max_level).contains(&lvl)
     {
-        eprintln!("Error: --level must be between 1 and 99");
+        eprintln!("Error: --level must be between 1 and {max_level}");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
 
@@ -503,13 +613,18 @@ fn prepare_optimize(shared: &SharedOptimizeArgs, level_opt: Option<i32>) -> Resu
     let ctx = GameDataContext::load(&data_source, lang_key)
         .with_context(|| format!("failed to load game data from {}", data_source.describe()))?;
 
-    let (primary, extras, stashes) = match load_optimize_pool(
-        &files_to_process,
-        target_char.as_deref(),
-        &ctx.game_data,
-        &shared.build,
-        user_presets_dir.as_deref(),
-    ) {
+    let pool_res = if merc_mode {
+        load_merc_optimize_pool(&files_to_process, target_char.as_deref(), &ctx)
+    } else {
+        load_optimize_pool(
+            &files_to_process,
+            target_char.as_deref(),
+            &ctx.game_data,
+            &shared.build,
+            user_presets_dir.as_deref(),
+        )
+    };
+    let (primary, extras, stashes) = match pool_res {
         Ok(pool) => pool,
         Err(err) => {
             eprintln!("Error: {err:#}");
@@ -612,8 +727,91 @@ fn run_profile_optimize(
     Ok(ExitCode::SUCCESS)
 }
 
+fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
+    let required_auras = match parse_required_auras(&args.require_aura) {
+        Ok(mask) => mask,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let prep = match prepare_optimize(&args.shared, args.level, true)? {
+        PrepareOutcome::Ready(p) => *p,
+        PrepareOutcome::Exit(code) => return Ok(code),
+    };
+    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
+    let merc_base = match validate_act2_merc(&prep.primary, &resolver, args.level) {
+        Ok(b) => b,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    let mctx = merc_extraction_context(&prep.primary, merc_base.level);
+    let pool = match extract_pool_with_context(
+        &prep.primary,
+        &prep.extras,
+        &prep.stashes,
+        resolver,
+        &prep.formulas,
+        &ExtractPoolOptions {
+            ctx: Some(&mctx),
+            keep_equipped: prep.keep_gear.clone(),
+            targets: args.shared.targets,
+            ..ExtractPoolOptions::default()
+        },
+    ) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+
+    let reports = match run_merc_optimize(
+        OptimizeInputs {
+            primary: &prep.primary,
+            extras: &prep.extras,
+            stashes: &prep.stashes,
+            resolver,
+            formulas: &prep.formulas,
+        },
+        &pool.items,
+        &MercOptimizeOptions {
+            build: &args.shared.build,
+            limit: args.limit,
+            keep_gear: prep.keep_gear,
+            targets: args.shared.targets,
+            target_type: prep.target_type,
+            required_auras,
+            overrides: prep.overrides.as_ref(),
+            level_override: args.level,
+        },
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+
+    for report in reports {
+        if !writeln_stdout(format_args!("{report}\n"))? {
+            break;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
-    let prep = match prepare_optimize(&args.shared, None)? {
+    let required_auras = match parse_required_auras(&args.require_aura) {
+        Ok(mask) => mask,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let prep = match prepare_optimize(&args.shared, None, args.merc)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
     };
@@ -637,6 +835,8 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             overrides: prep.overrides.as_ref(),
             theoretical: args.theoretical,
             no_quest: args.no_quest,
+            merc: args.merc,
+            required_auras,
             user_presets_dir: prep.user_presets_dir.as_deref(),
         },
     ) {
@@ -652,7 +852,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
 }
 
 fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
-    let mut prep = match prepare_optimize(&args.shared, args.level)? {
+    let mut prep = match prepare_optimize(&args.shared, args.level, false)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
     };
@@ -693,10 +893,11 @@ fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
 
 pub(crate) fn run_optimize(cmd: OptimizeCommand) -> Result<ExitCode> {
     match cmd.subcommand {
+        Some(OptimizeSubcommand::Merc(args)) => run_optimize_merc(&args),
         Some(OptimizeSubcommand::Socket(args)) => run_optimize_socket(&args),
         Some(OptimizeSubcommand::Respec(args)) => run_optimize_respec(&args),
         None => {
-            let prep = match prepare_optimize(&cmd.args.shared, None)? {
+            let prep = match prepare_optimize(&cmd.args.shared, None, false)? {
                 PrepareOutcome::Ready(p) => *p,
                 PrepareOutcome::Exit(code) => return Ok(code),
             };

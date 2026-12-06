@@ -324,6 +324,13 @@ fn item_sort_key(
             s.fhr,
             s.belt_slots,
         ),
+        SearchMode::Survival => (
+            s.res_sum(),
+            s.pdr_pct + s.life_leech.clamp(0, 20),
+            s.cbf,
+            s.life,
+            s.fhr,
+        ),
     };
     ItemSortKey {
         k0,
@@ -338,7 +345,10 @@ fn item_sort_key(
 
 fn respec_req_eq_flags(c: &BuildConstraints) -> (bool, bool) {
     if c.character.is_respec()
-        && (matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) || c.min_dps > 0)
+        && (matches!(
+            c.mode,
+            SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival
+        ) || c.min_dps > 0)
         && c.offense.uses_dps_tables(c)
     {
         // Higher req_str can force higher Str (and thus off-weapon ED) in respec mode;
@@ -569,8 +579,13 @@ fn build_hands(
 
     let empty_hand = ItemSpec::empty(Slot::Weapon).hand_weapon();
     let empty_anim = offense.weapon_anim_key(mode, c.min_dps, empty_hand);
-    let fold_wep_phys = matches!(offense, OffenseProfile::Melee | OffenseProfile::Zeal)
-        && (matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) || c.min_dps > 0);
+    let fold_wep_phys = matches!(
+        offense,
+        OffenseProfile::Melee | OffenseProfile::Zeal | OffenseProfile::Jab
+    ) && (matches!(
+        mode,
+        SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival
+    ) || c.min_dps > 0);
     let wep_prune_stats = |it: &ItemSpec| {
         let mut s = it.stats().for_mode(c);
         if fold_wep_phys {
@@ -1027,6 +1042,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             || ub.cb < self.c.min_cb
             || (ub.life_leech + ub.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
             || ub.pdr_pct.min(HARD_MAX_PDR_PCT) < self.c.min_pdr
+            || (ub.aura_mask & self.c.required_auras) != self.c.required_auras
         {
             return true;
         }
@@ -1391,6 +1407,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 || sum.cb < self.c.min_cb
                 || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
                 || sum.pdr_pct < self.c.min_pdr
+                || (sum.aura_mask & self.c.required_auras) != self.c.required_auras
                 || sum.frw < self.c.min_frw
                 || sum.mf < self.c.min_mf
             {

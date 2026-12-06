@@ -14,6 +14,7 @@ use crate::common::{
     CommonError, KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, supported_classes_label,
 };
 use crate::leveling_probe::{LevelingProbeConfig, probe_leveling_opt1, uses_leveling_probe};
+use crate::merc::MercError;
 use crate::paladin::{
     PALADIN_FCR_BPS, PALADIN_FCR_FRAMES, PALADIN_FHR_BPS, PALADIN_FHR_FRAMES, PaladinError,
     PaladinOptions, build_paladin_baseline, build_paladin_preset_constraints,
@@ -45,6 +46,8 @@ pub enum ProfileError {
     Sorc(#[from] SorcPresetError),
     #[error(transparent)]
     Paladin(#[from] PaladinError),
+    #[error(transparent)]
+    Merc(#[from] MercError),
     #[error("optimizer engine error")]
     Engine(#[from] engine::EngineError),
     #[error("socket evaluation worker thread panicked")]
@@ -160,6 +163,10 @@ pub fn run_optimize(
     match class {
         engine::CharClass::Sorceress => run_sorc_optimize(inputs, items, charms, opts),
         engine::CharClass::Paladin => run_paladin_optimize(inputs, items, charms, opts),
+        engine::CharClass::Act2Merc => Err(ProfileError::UnsupportedClass {
+            actual: inputs.primary.char_class(),
+            expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
+        }),
     }
 }
 
@@ -176,6 +183,10 @@ pub fn resolve_socket_presets(
         engine::CharClass::Paladin => {
             resolve_paladin_socket_presets(inputs, base_items, charms, opts)
         }
+        engine::CharClass::Act2Merc => Err(ProfileError::UnsupportedClass {
+            actual: inputs.primary.char_class(),
+            expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
+        }),
     }
 }
 

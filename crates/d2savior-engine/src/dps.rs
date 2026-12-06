@@ -119,6 +119,7 @@ pub enum OffenseProfile {
     Melee,
     Zeal,
     Smite,
+    Jab,
 }
 
 impl FromStr for OffenseProfile {
@@ -134,6 +135,8 @@ impl FromStr for OffenseProfile {
             Ok(Self::Zeal)
         } else if trimmed.eq_ignore_ascii_case("smite") {
             Ok(Self::Smite)
+        } else if trimmed.eq_ignore_ascii_case("jab") {
+            Ok(Self::Jab)
         } else {
             Err(ParseEnumError::new("offense profile", s, Self::ALL_NAMES))
         }
@@ -182,7 +185,7 @@ pub(crate) struct NonSkillDeltas {
 }
 
 impl OffenseProfile {
-    pub const ALL_NAMES: &'static [&'static str] = &["caster", "melee", "zeal", "smite"];
+    pub const ALL_NAMES: &'static [&'static str] = &["caster", "melee", "zeal", "smite", "jab"];
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -191,11 +194,18 @@ impl OffenseProfile {
             Self::Melee => "melee",
             Self::Zeal => "zeal",
             Self::Smite => "smite",
+            Self::Jab => "jab",
         }
     }
 
     pub fn validate_for_class(self, class: CharClass) -> Result<(), EngineError> {
         if class == CharClass::Sorceress && self != Self::Caster {
+            return Err(EngineError::OffenseNotForClass {
+                offense: self,
+                class,
+            });
+        }
+        if class == CharClass::Act2Merc && self != Self::Jab {
             return Err(EngineError::OffenseNotForClass {
                 offense: self,
                 class,
@@ -217,11 +227,11 @@ impl OffenseProfile {
     }
 
     pub(crate) fn uses_ar(self) -> bool {
-        matches!(self, Self::Melee | Self::Zeal)
+        matches!(self, Self::Melee | Self::Zeal | Self::Jab)
     }
 
     pub(crate) fn is_melee_dps(self) -> bool {
-        matches!(self, Self::Melee | Self::Zeal | Self::Smite)
+        matches!(self, Self::Melee | Self::Zeal | Self::Smite | Self::Jab)
     }
 
     pub(crate) fn uses_dps_tables(self, c: &BuildConstraints) -> bool {
@@ -342,7 +352,10 @@ impl OffenseProfile {
         min_dps: i32,
         hand: HandWeapon,
     ) -> WeaponAnimKey {
-        if !(matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) || min_dps > 0)
+        if !(matches!(
+            mode,
+            SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival
+        ) || min_dps > 0)
             || self == Self::Caster
         {
             return WeaponAnimKey::default();
@@ -381,7 +394,12 @@ impl OffenseProfile {
         let eias = (120 * clamped_ias) / (120 + clamped_ias);
         let net_eias = (eias - wsm).clamp(-85, 75);
         let speed = (256 * (100 + net_eias)) / 100;
-        let (frames, min_speed) = if self == Self::Smite {
+        let (frames, min_speed) = if self == Self::Jab {
+            let fpd = 14;
+            let f = (256 * fpd + speed - 1) / speed;
+            let ms = (256 * fpd + f - 1) / f;
+            (f, ms)
+        } else if self == Self::Smite {
             let fpd = 12;
             let f = (256 * fpd + speed - 1) / speed - 1;
             let ms = (256 * fpd + f) / (f + 1);
@@ -413,7 +431,20 @@ impl OffenseProfile {
         let net_eias = (eias + skill_eias - hand.wsm).clamp(-85, 75);
         let speed = (256 * (100 + net_eias)) / 100;
 
-        if self == Self::Zeal && hand.can_zeal && zeal_hits >= 2 {
+        if self == Self::Jab {
+            // Act 2 Mercenary Jab: 14-frame base animation delivering 2 hits per cycle.
+            let fpd = 14;
+            let f_jab = (256 * fpd + speed - 1) / speed;
+            let ms = (256 * fpd + f_jab - 1) / f_jab;
+            let rate = 50.0 / f64::from(f_jab.max(1));
+            (
+                rate,
+                Self::ias_bp_for_min_speed(ms, hand.wsm, skill_eias),
+                f_jab,
+                0,
+                false,
+            )
+        } else if self == Self::Zeal && hand.can_zeal && zeal_hits >= 2 {
             let af = hand.wclass.action_frame();
             let f_rollback = (256 * af + speed - 1) / speed;
             let ms_rollback = (256 * af + f_rollback - 1) / f_rollback;
@@ -509,6 +540,7 @@ impl OffenseProfile {
         c: &BuildConstraints,
     ) -> FastLeafDps {
         let is_smite = self == Self::Smite;
+        let is_jab = self == Self::Jab;
         let melee = c.skills.melee();
         let action_hits = melee.map_or(&[][..], |m| m.action_hits.as_slice());
         let action_ed_tbl = melee.map_or(&[][..], |m| m.action_ed.as_slice());
@@ -539,12 +571,12 @@ impl OffenseProfile {
         };
         let (rate, ias_bp, display_frames, last_frames, used_zeal) =
             self.attack_rate_and_frames(hand, leaf.ias, hits, skill_eias);
-        let action_ed = if (used_zeal || is_smite) && !action_ed_tbl.is_empty() {
+        let action_ed = if (used_zeal || is_smite || is_jab) && !action_ed_tbl.is_empty() {
             action_ed_tbl[eff_action.min(action_ed_tbl.len() - 1)]
         } else {
             0
         };
-        let aura_ed = if is_smite && !aura_ed_tbl.is_empty() {
+        let aura_ed = if (is_smite || is_jab) && !aura_ed_tbl.is_empty() {
             aura_ed_tbl[eff_aura.min(aura_ed_tbl.len() - 1)]
         } else {
             0
@@ -588,9 +620,9 @@ impl OffenseProfile {
         let phys_scale = (1.0 + eff_ed / 100.0) * crit_mult;
 
         let class = c.character.char_class;
-        let dex_base_ar = class.base_ar_from_dex(total_dex);
+        let dex_base_ar = c.character.base_ar + class.base_ar_from_dex(total_dex);
         let act_ar_pct = if !is_smite
-            && (used_zeal || (self == Self::Melee && !hand.wclass.is_ranged()))
+            && (used_zeal || is_jab || (self == Self::Melee && !hand.wclass.is_ranged()))
             && !action_ar_tbl.is_empty()
         {
             action_ar_tbl[eff_action.min(action_ar_tbl.len() - 1)]
@@ -717,7 +749,7 @@ impl OffenseProfile {
         let phys_2x_0 = if is_smite {
             hs_dmg_2x + leaf.flat_phys_2x
         } else {
-            hand.phys_2x + leaf.flat_phys_2x
+            hand.phys_2x + c.character.base_phys_2x + leaf.flat_phys_2x
         };
 
         let psn_exp = (2.0 * rate).max(1.0);
@@ -735,6 +767,7 @@ impl OffenseProfile {
             last_frames,
             used_zeal,
             phys_scale,
+            base_ar: c.character.base_ar,
             dex_base_ar,
             leaf_ar: if is_smite { 0 } else { leaf.ar },
             total_ar_pct,
@@ -793,7 +826,7 @@ impl OffenseProfile {
     pub(crate) fn score(self, eff_primary: i32, ias_bp: i32, cb: i32) -> i32 {
         match self {
             Self::Caster => eff_primary,
-            Self::Melee | Self::Zeal => eff_primary * 20 + (ias_bp.min(80) * 3) / 2,
+            Self::Melee | Self::Zeal | Self::Jab => eff_primary * 20 + (ias_bp.min(80) * 3) / 2,
             Self::Smite => cb.min(100) * 4 + ias_bp.min(80) * 2 + eff_primary * 10,
         }
     }
@@ -817,6 +850,7 @@ pub(crate) struct FastLeafDps {
     pub(crate) last_frames: i32,
     pub(crate) used_zeal: bool,
     pub(crate) phys_scale: f64,
+    pub(crate) base_ar: i32,
     pub(crate) dex_base_ar: i32,
     pub(crate) leaf_ar: i32,
     pub(crate) total_ar_pct: i32,
@@ -927,7 +961,7 @@ impl FastLeafDps {
             let eff_ed = f64::from((stat_ed + out.base_ed_int).max(0)) + out.ed_du;
             out.phys_scale = (1.0 + eff_ed / 100.0) * out.crit_mult;
             if d.dex_bonus != 0 {
-                out.dex_base_ar = out.class.base_ar_from_dex(total_dex);
+                out.dex_base_ar = out.base_ar + out.class.base_ar_from_dex(total_dex);
             }
         }
         if !self.is_smite {

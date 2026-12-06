@@ -510,6 +510,115 @@ pub fn collect_pool_items<'a>(
     out
 }
 
+fn collect_merc_equipped_items<'a>(
+    out: &mut Vec<PoolItem<'a>>,
+    ch: &'a D2SStruct,
+    is_primary: bool,
+    source_idx: usize,
+    resolver: GameDataResolver<'a>,
+) {
+    if !ch.is_expansion() || !ch.has_mercenary() {
+        return;
+    }
+    let Some(merc_items) = &ch.mercenary.items else {
+        return;
+    };
+    let ver = ch.version.or_default_d2r();
+    let ver_res = resolver.for_version(ver);
+    let char_name = ch.char_name();
+    let loc = format!("{char_name} Merc Equipped");
+    let locality_rank = if is_primary { 0 } else { 100 };
+    for it in &merc_items.items {
+        out.push(PoolItem {
+            item: it,
+            loc: loc.clone(),
+            version: ver,
+            resolver: ver_res,
+            locality_rank,
+            stack_count: 1,
+            is_primary,
+            is_active_primary: is_primary,
+            is_stash: false,
+            source_idx,
+        });
+    }
+}
+
+/// Collect items across `primary_char` (including its mercenary's gear as active), `stashes`,
+/// and `extra_chars` (including their mercenaries' gear) for mercenary optimization.
+#[must_use]
+pub fn collect_merc_pool_items<'a>(
+    primary_char: &'a D2SStruct,
+    extra_chars: &'a [D2SStruct],
+    stashes: &'a [SharedStash],
+    resolver: GameDataResolver<'a>,
+) -> Vec<PoolItem<'a>> {
+    let mut out = Vec::new();
+    collect_merc_equipped_items(&mut out, primary_char, true, 0, resolver);
+
+    // Character's own items (stash, inv, equipped) are eligible in the full pool,
+    // but NOT marked `is_active_primary` because `--keep-gear` targets the mercenary's gear.
+    let mut char_items = Vec::new();
+    collect_char_pool_items(&mut char_items, primary_char, true, 0, resolver, false);
+    for mut pi in char_items {
+        pi.is_active_primary = false;
+        pi.locality_rank += 1;
+        out.push(pi);
+    }
+
+    for (stash_idx, stash) in stashes.iter().enumerate() {
+        let stash_source_idx = 1 + stash_idx;
+        for (idx, tab) in stash.tabs.iter().enumerate() {
+            let tab_num = idx + 1;
+            let ver = tab.item_format.or_default_d2r();
+            let ver_res = resolver.for_version(ver);
+            let loc = format!("Stash Tab {tab_num}");
+            let is_adv = tab.tab_type == StashTabType::Advanced;
+            for it in tab.items() {
+                let cnt = if is_adv {
+                    usize::from(it.stash_stack_size())
+                } else {
+                    1
+                };
+                if is_adv && cnt == 0 {
+                    continue;
+                }
+                out.push(PoolItem {
+                    item: it,
+                    loc: loc.clone(),
+                    version: ver,
+                    resolver: ver_res,
+                    locality_rank: 10 + tab_num as i32,
+                    stack_count: cnt,
+                    is_primary: false,
+                    is_active_primary: false,
+                    is_stash: true,
+                    source_idx: stash_source_idx,
+                });
+            }
+        }
+    }
+
+    let extra_base_idx = 1 + stashes.len();
+    for (i, ch) in extra_chars.iter().enumerate() {
+        collect_merc_equipped_items(&mut out, ch, false, extra_base_idx + i, resolver);
+        let mut extra_items = Vec::new();
+        collect_char_pool_items(
+            &mut extra_items,
+            ch,
+            false,
+            extra_base_idx + i,
+            resolver,
+            false,
+        );
+        for mut pi in extra_items {
+            pi.locality_rank += 1;
+            out.push(pi);
+        }
+    }
+    out
+}
+
 /// Return max Battle Orders bonus (`oskill + all_skills`) from any CTA in pool, else `default`.
 #[must_use]
 pub fn detect_cta_bo_bonus(
@@ -626,6 +735,7 @@ impl CharacterBaseline {
             min_mf: 0,
             min_dps: 0,
             min_block: 0,
+            required_auras: 0,
             character: self.character.clone(),
             target: self.target.clone(),
             skills: self.skills.clone(),

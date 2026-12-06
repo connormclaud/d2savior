@@ -21,6 +21,118 @@ pub(crate) const PALADIN_FBR_BPS: &[i32] = &[0, 13, 32, 86, 600];
 pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
+pub(crate) const ACT2_MERC_FCR_BPS: &[i32] = &[0];
+pub(crate) const ACT2_MERC_FHR_BPS: &[i32] = &[0, 5, 9, 14, 20, 30, 42, 60, 86, 142, 280];
+
+/// Bitmask constants and helpers for "Aura When Equipped" item stats (e.g. Insight, Infinity, Cure).
+pub mod merc_aura {
+    pub const MEDITATION: u32 = 1 << 0;
+    pub const CONVICTION: u32 = 1 << 1;
+    pub const CLEANSING: u32 = 1 << 2;
+    pub const CONCENTRATION: u32 = 1 << 3;
+    pub const FANATICISM: u32 = 1 << 4;
+    pub const MIGHT: u32 = 1 << 5;
+    pub const HOLY_FREEZE: u32 = 1 << 6;
+    pub const DEFIANCE: u32 = 1 << 7;
+    pub const PRAYER: u32 = 1 << 8;
+    pub const BLESSED_AIM: u32 = 1 << 9;
+    pub const THORNS: u32 = 1 << 10;
+    pub const VIGOR: u32 = 1 << 11;
+    pub const SANCTUARY: u32 = 1 << 12;
+    pub const HOLY_FIRE: u32 = 1 << 13;
+    pub const HOLY_SHOCK: u32 = 1 << 14;
+
+    pub const ALL_NAMES: &[&str] = &[
+        "meditation",
+        "conviction",
+        "cleansing",
+        "concentration",
+        "fanaticism",
+        "might",
+        "holy-freeze",
+        "defiance",
+        "prayer",
+        "blessed-aim",
+        "thorns",
+        "vigor",
+        "sanctuary",
+        "holy-fire",
+        "holy-shock",
+    ];
+
+    /// Map a D2R `skills.txt` skill ID to its bitmask flag, or `0` if unrecognized.
+    #[must_use]
+    pub const fn from_skill_id(skill_id: u16) -> u32 {
+        match skill_id {
+            120 => MEDITATION,
+            123 => CONVICTION,
+            109 => CLEANSING,
+            113 => CONCENTRATION,
+            122 => FANATICISM,
+            98 => MIGHT,
+            114 => HOLY_FREEZE,
+            104 => DEFIANCE,
+            99 => PRAYER,
+            108 => BLESSED_AIM,
+            103 => THORNS,
+            115 => VIGOR,
+            119 => SANCTUARY,
+            102 => HOLY_FIRE,
+            118 => HOLY_SHOCK,
+            _ => 0,
+        }
+    }
+
+    /// Parse a user-facing aura name or common runeword alias into its bitmask flag.
+    #[must_use]
+    pub fn parse_name(raw: &str) -> Option<u32> {
+        let norm = raw.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+        match norm.as_str() {
+            "meditation" | "med" | "insight" => Some(MEDITATION),
+            "conviction" | "conv" | "infinity" => Some(CONVICTION),
+            "cleansing" | "cleanse" | "cure" => Some(CLEANSING),
+            "concentration" | "conc" | "pride" => Some(CONCENTRATION),
+            "fanaticism" | "fana" | "fanat" | "faith" | "hustle" => Some(FANATICISM),
+            "might" | "last-wish" => Some(MIGHT),
+            "holy-freeze" | "hf" | "doom" => Some(HOLY_FREEZE),
+            "defiance" | "exile" => Some(DEFIANCE),
+            "prayer" => Some(PRAYER),
+            "blessed-aim" | "ba" => Some(BLESSED_AIM),
+            "thorns" | "bramble" | "edge" => Some(THORNS),
+            "vigor" | "harmony" => Some(VIGOR),
+            "sanctuary" | "lawbringer" | "azurewrath" => Some(SANCTUARY),
+            "holy-fire" | "dragon" | "hoj" | "hand-of-justice" => Some(HOLY_FIRE),
+            "holy-shock" | "dream" => Some(HOLY_SHOCK),
+            _ => None,
+        }
+    }
+
+    /// Format all set aura bits in `mask` as human-readable names.
+    #[must_use]
+    pub fn format_mask(mask: u32) -> Vec<&'static str> {
+        const TABLE: [(u32, &str); 15] = [
+            (MEDITATION, "Meditation"),
+            (CONVICTION, "Conviction"),
+            (CLEANSING, "Cleansing"),
+            (CONCENTRATION, "Concentration"),
+            (FANATICISM, "Fanaticism"),
+            (MIGHT, "Might"),
+            (HOLY_FREEZE, "Holy Freeze"),
+            (DEFIANCE, "Defiance"),
+            (PRAYER, "Prayer"),
+            (BLESSED_AIM, "Blessed Aim"),
+            (THORNS, "Thorns"),
+            (VIGOR, "Vigor"),
+            (SANCTUARY, "Sanctuary"),
+            (HOLY_FIRE, "Holy Fire"),
+            (HOLY_SHOCK, "Holy Shock"),
+        ];
+        TABLE
+            .iter()
+            .filter_map(|&(bit, name)| ((mask & bit) != 0).then_some(name))
+            .collect()
+    }
+}
 
 /// Error returned when parsing an engine enum from a string or numeric identifier fails.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -351,18 +463,21 @@ pub enum CharClass {
     #[default]
     Sorceress,
     Paladin,
+    Act2Merc,
 }
 
 impl CharClass {
     pub const SORCERESS_ID: u8 = 1;
     pub const PALADIN_ID: u8 = 3;
-    pub const ALL_NAMES: &'static [&'static str] = &["sorceress", "paladin"];
+    pub const ACT2_MERC_ID: u8 = 100;
+    pub const ALL_NAMES: &'static [&'static str] = &["sorceress", "paladin", "act2-merc"];
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Sorceress => "Sorceress",
             Self::Paladin => "Paladin",
+            Self::Act2Merc => "Act 2 Mercenary",
         }
     }
 
@@ -371,6 +486,7 @@ impl CharClass {
         match self {
             Self::Sorceress => Self::SORCERESS_ID,
             Self::Paladin => Self::PALADIN_ID,
+            Self::Act2Merc => Self::ACT2_MERC_ID,
         }
     }
 
@@ -378,6 +494,7 @@ impl CharClass {
         match self {
             Self::Sorceress => vit * 2,
             Self::Paladin => vit * 3,
+            Self::Act2Merc => 0,
         }
     }
 
@@ -385,6 +502,7 @@ impl CharClass {
         match self {
             Self::Sorceress => ene * 2,
             Self::Paladin => (ene * 3) / 2,
+            Self::Act2Merc => 0,
         }
     }
 
@@ -392,6 +510,7 @@ impl CharClass {
         match self {
             Self::Sorceress => (5 * dex - 50).max(0),
             Self::Paladin => (5 * dex - 15).max(0),
+            Self::Act2Merc => (5 * dex).max(0),
         }
     }
 
@@ -399,6 +518,7 @@ impl CharClass {
         match self {
             Self::Sorceress => SORCERESS_FCR_BPS,
             Self::Paladin => PALADIN_FCR_BPS,
+            Self::Act2Merc => ACT2_MERC_FCR_BPS,
         }
     }
 
@@ -406,6 +526,7 @@ impl CharClass {
         match self {
             Self::Sorceress => SORCERESS_FHR_BPS,
             Self::Paladin => PALADIN_FHR_BPS,
+            Self::Act2Merc => ACT2_MERC_FHR_BPS,
         }
     }
 
@@ -413,6 +534,7 @@ impl CharClass {
         match self {
             Self::Sorceress => 20,
             Self::Paladin => 30,
+            Self::Act2Merc => 0,
         }
     }
 
@@ -421,6 +543,7 @@ impl CharClass {
             Self::Sorceress => (SORCERESS_FBR_BPS, SORCERESS_FBR_FRAMES),
             Self::Paladin if holy_shield_active => (PALADIN_HS_FBR_BPS, PALADIN_HS_FBR_FRAMES),
             Self::Paladin => (PALADIN_FBR_BPS, PALADIN_FBR_FRAMES),
+            Self::Act2Merc => return (0, 0),
         };
         let mut best = (bps[0], frames[0]);
         for (&bp, &fr) in bps.iter().zip(frames.iter()) {
@@ -451,10 +574,11 @@ impl TryFrom<u8> for CharClass {
         match id {
             Self::SORCERESS_ID => Ok(Self::Sorceress),
             Self::PALADIN_ID => Ok(Self::Paladin),
+            Self::ACT2_MERC_ID => Ok(Self::Act2Merc),
             _ => Err(ParseEnumError::new(
                 "char_class",
                 id.to_string(),
-                &["1 (Sorceress)", "3 (Paladin)"],
+                &["1 (Sorceress)", "3 (Paladin)", "100 (Act 2 Mercenary)"],
             )),
         }
     }
@@ -469,6 +593,11 @@ impl FromStr for CharClass {
             Ok(Self::Sorceress)
         } else if trimmed.eq_ignore_ascii_case("paladin") {
             Ok(Self::Paladin)
+        } else if trimmed.eq_ignore_ascii_case("act2-merc")
+            || trimmed.eq_ignore_ascii_case("merc-act2")
+            || trimmed.eq_ignore_ascii_case("merc")
+        {
+            Ok(Self::Act2Merc)
         } else {
             Err(ParseEnumError::new("char_class", trimmed, Self::ALL_NAMES))
         }
@@ -547,6 +676,7 @@ pub enum SearchMode {
     Speed,
     Leveling,
     LevelingRes,
+    Survival,
 }
 
 impl SearchMode {
@@ -559,6 +689,7 @@ impl SearchMode {
             Self::Speed => "speed",
             Self::Leveling => "leveling",
             Self::LevelingRes => "leveling-res",
+            Self::Survival => "survival",
         }
     }
 
@@ -569,6 +700,7 @@ impl SearchMode {
         "speed",
         "leveling",
         "leveling-res",
+        "survival",
     ];
 }
 
@@ -583,6 +715,7 @@ impl FromStr for SearchMode {
             "speed" => Ok(Self::Speed),
             "leveling" => Ok(Self::Leveling),
             "leveling-res" => Ok(Self::LevelingRes),
+            "survival" => Ok(Self::Survival),
             other => Err(ParseEnumError::new("mode", other, Self::ALL_NAMES)),
         }
     }
@@ -832,6 +965,9 @@ pub struct CharacterStats {
     pub base_mana: i32,
     pub base_str: i32,
     pub base_dex: i32,
+    pub base_ar: i32,
+    pub base_defense: i32,
+    pub base_phys_2x: Half,
     pub base_hell_res: i32,
     /// Incoming enemy aura elemental resist penalty (e.g. -125 for Conviction Lv20).
     /// Applies to Fire, Lightning, and Cold resistances only (never Poison).
@@ -893,6 +1029,9 @@ impl Default for CharacterStats {
             base_mana: 0,
             base_str: 0,
             base_dex: 0,
+            base_ar: 0,
+            base_defense: 0,
+            base_phys_2x: Half::ZERO,
             base_hell_res: -100,
             enemy_ele_res_penalty: 0,
             enemy_def_pct: 0,
@@ -1114,6 +1253,8 @@ pub struct BuildConstraints {
     pub min_mf: i32,
     pub min_dps: i32,
     pub min_block: i32,
+    /// Bitmask of `merc_aura::*` item auras that must be granted by equipped gear.
+    pub required_auras: u32,
     pub character: CharacterStats,
     pub target: TargetProfile,
     pub skills: SkillModel,
@@ -1145,6 +1286,7 @@ impl Default for BuildConstraints {
             min_mf: 0,
             min_dps: 0,
             min_block: 0,
+            required_auras: 0,
             character: CharacterStats::default(),
             target: TargetProfile::default(),
             skills: SkillModel::default(),

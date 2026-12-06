@@ -230,3 +230,73 @@ fn find_supports_rg_regex_syntax_and_rejects_invalid_regex() {
         );
     }
 }
+
+#[test]
+fn optimize_merc_and_socket_merc_cli_workflows_and_validation() {
+    let list = run_raw(&["optimize", "merc", "--list-builds"]);
+    assert!(list.status.success());
+    let list_out = String::from_utf8_lossy(&list.stdout);
+    assert!(list_out.contains("survival"));
+    assert!(list_out.contains("dps"));
+    assert!(list_out.contains("aura"));
+    assert!(list_out.contains("leveling"));
+
+    // Invalid aura returns exit code 2.
+    let bad_aura = run_raw(&[
+        "optimize",
+        "merc",
+        "--no-config",
+        "--require-aura",
+        "not-an-aura",
+        "tests/fixtures/sork.d2s",
+    ]);
+    assert_eq!(bad_aura.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad_aura.stderr).contains("Unknown mercenary aura"));
+
+    // Act 1 merc returns a clear unsupported-act error.
+    let act1 = run_raw(&["optimize", "merc", "--no-config", "tests/fixtures/Sorc.d2s"]);
+    assert!(!act1.status.success());
+    assert!(String::from_utf8_lossy(&act1.stderr).contains("only Act 2 Desert Mercenaries"));
+
+    // Act 2 merc optimization with --require-aura insight succeeds and keeps Insight.
+    let merc_ok = run_raw(&[
+        "optimize",
+        "merc",
+        "--no-config",
+        "-b",
+        "survival",
+        "--require-aura",
+        "insight",
+        "tests/fixtures/sork.d2s",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ]);
+    assert!(
+        merc_ok.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&merc_ok.stderr)
+    );
+    let merc_out = String::from_utf8_lossy(&merc_ok.stdout);
+    assert!(merc_out.contains("Mercenary: Waheed"));
+    assert!(merc_out.contains("Item Auras: Meditation"));
+    assert!(merc_out.contains("Insight (Bill)"));
+
+    // `optimize socket --merc` evaluates socket upgrades for the Act 2 merc.
+    let sock_merc = run_raw(&[
+        "optimize",
+        "socket",
+        "--merc",
+        "--no-config",
+        "-b",
+        "survival",
+        "tests/fixtures/sork.d2s",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ]);
+    assert!(
+        sock_merc.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sock_merc.stderr)
+    );
+    let sock_out = String::from_utf8_lossy(&sock_merc.stdout);
+    assert!(sock_out.contains("Act 2 Mercenary (Waheed)"));
+    assert!(sock_out.contains("Merc Survival / Tank"));
+}

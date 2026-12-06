@@ -407,6 +407,7 @@ pub struct SkillId(pub u16);
 
 impl SkillId {
     pub const CRITICAL_STRIKE: Self = Self(9);
+    pub const JAB: Self = Self(10);
     pub const EXPLODING_ARROW: Self = Self(16);
     pub const ICE_BOLT: Self = Self(39);
     pub const FROZEN_ARMOR: Self = Self(40);
@@ -424,14 +425,17 @@ impl SkillId {
     pub const SACRIFICE: Self = Self(96);
     pub const SMITE: Self = Self(97);
     pub const MIGHT: Self = Self(98);
+    pub const PRAYER: Self = Self(99);
     pub const RESIST_FIRE: Self = Self(100);
     pub const HOLY_BOLT: Self = Self(101);
     pub const HOLY_FIRE: Self = Self(102);
+    pub const THORNS: Self = Self(103);
     pub const DEFIANCE: Self = Self(104);
     pub const RESIST_COLD: Self = Self(105);
     pub const ZEAL: Self = Self(106);
     pub const CHARGE: Self = Self(107);
     pub const BLESSED_AIM: Self = Self(108);
+    pub const CLEANSING: Self = Self(109);
     pub const RESIST_LIGHT: Self = Self(110);
     pub const VENGEANCE: Self = Self(111);
     pub const BLESSED_HAMMER: Self = Self(112);
@@ -440,6 +444,8 @@ impl SkillId {
     pub const VIGOR: Self = Self(115);
     pub const HOLY_SHIELD: Self = Self(117);
     pub const HOLY_SHOCK: Self = Self(118);
+    pub const SANCTUARY: Self = Self(119);
+    pub const MEDITATION: Self = Self(120);
     pub const FIST_OF_THE_HEAVENS: Self = Self(121);
     pub const FANATICISM: Self = Self(122);
     pub const CONVICTION: Self = Self(123);
@@ -498,6 +504,7 @@ impl StatId {
     pub const ELEM_SKILL: Self = Self(126);
     pub const ALL_SKILLS: Self = Self(127);
     pub const OPEN_WOUNDS: Self = Self(135);
+    pub const ITEM_AURA: Self = Self(151);
     pub const INDESTRUCTIBLE: Self = Self(152);
     pub const CANNOT_BE_FROZEN: Self = Self(153);
     pub const EXPLOSIVE_ARROW: Self = Self(158);

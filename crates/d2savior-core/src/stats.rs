@@ -213,6 +213,26 @@ pub struct MercenaryStats {
     pub max_resistances: ResistanceStats,
 }
 
+/// Naked (unequipped) mercenary base stats derived from `hireling.txt` at a given level.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MercenaryBaseStats {
+    pub hireling_id: u16,
+    pub act: u8,
+    pub level: i32,
+    pub hp: i32,
+    pub defense: i32,
+    pub strength: i32,
+    pub dexterity: i32,
+    pub ar: i32,
+    pub dmg_min: i32,
+    pub dmg_max: i32,
+    pub resistances: ResistanceStats,
+    pub skill_1: String,
+    pub skill_1_lvl: i32,
+    pub skill_2: String,
+    pub skill_2_lvl: i32,
+}
+
 /// Passive Paladin max resist bonuses from Resist Fire/Lightning/Cold hard points.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PaladinPassiveMaxRes {
@@ -606,6 +626,80 @@ pub fn calculate_mercenary_level(experience: u32, info: &HirelingInfo, max_level
         level += 1;
     }
     level
+}
+
+/// Calculate naked (unequipped) mercenary base stats from save data and `hireling.txt`.
+///
+/// If `level_override` is `Some(lvl)`, computes stats at `lvl.clamp(1, 98)` instead of the
+/// mercenary's current experience level.
+#[must_use]
+pub fn calculate_mercenary_base_stats(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    level_override: Option<i32>,
+) -> Option<MercenaryBaseStats> {
+    if !char_data.is_expansion() || !char_data.has_mercenary() {
+        return None;
+    }
+    let version = if char_data.version.is_valid() {
+        char_data.version
+    } else {
+        SaveVersion::D2R_1X
+    };
+    let char_resolver = resolver.for_version(version);
+    let hireling = char_resolver.get_hireling(char_data.merc_type_id())?;
+    if hireling.levels.is_empty() {
+        return None;
+    }
+
+    let level = level_override
+        .map(|lvl| lvl.clamp(1, 98))
+        .unwrap_or_else(|| calculate_mercenary_level(char_data.merc_experience(), hireling, 98));
+    let row = hireling.level_stats_for(level)?;
+    let level_ups = level - row.level;
+
+    let hp = (row.hp_base + level_ups * row.hp_per_lvl).max(1);
+    let defense = (row.def_base + level_ups * row.def_per_lvl).max(0);
+    let strength = (row.str_base + (level_ups * row.str_per_lvl) / 8).max(10);
+    let dexterity = (row.dex_base + (level_ups * row.dex_per_lvl) / 8).max(10);
+    let ar = (row.ar_base + level_ups * row.ar_per_lvl).max(0);
+    let dmg_bonus = (level_ups * row.dmg_per_lvl) / 8;
+    let dmg_min = (row.dmg_min + dmg_bonus).max(1);
+    let dmg_max = (row.dmg_max + dmg_bonus).max(dmg_min);
+    let resistances = ResistanceStats {
+        fire: (row.resist_fire + (level_ups * row.resist_fire_per_lvl) / 4).max(0),
+        cold: (row.resist_cold + (level_ups * row.resist_cold_per_lvl) / 4).max(0),
+        lightning: (row.resist_lightning + (level_ups * row.resist_lightning_per_lvl) / 4).max(0),
+        poison: (row.resist_poison + (level_ups * row.resist_poison_per_lvl) / 4).max(0),
+    };
+    let skill_1_lvl = if hireling.skill_1.is_empty() {
+        0
+    } else {
+        (row.skill_1_lvl + (level_ups * row.skill_1_lvl_per_lvl) / 32).max(1)
+    };
+    let skill_2_lvl = if hireling.skill_2.is_empty() {
+        0
+    } else {
+        (row.skill_2_lvl + (level_ups * row.skill_2_lvl_per_lvl) / 32).max(1)
+    };
+
+    Some(MercenaryBaseStats {
+        hireling_id: hireling.hireling_id,
+        act: hireling.act,
+        level,
+        hp,
+        defense,
+        strength,
+        dexterity,
+        ar,
+        dmg_min,
+        dmg_max,
+        resistances,
+        skill_1: hireling.skill_1.clone(),
+        skill_1_lvl,
+        skill_2: hireling.skill_2.clone(),
+        skill_2_lvl,
+    })
 }
 
 /// Calculate mercenary level, attributes, and resistances from save data and equipped gear.

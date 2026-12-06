@@ -9,13 +9,16 @@ use crate::types::ItemSpec;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
 
 pub(super) fn is_res_mode(mode: SearchMode) -> bool {
-    matches!(mode, SearchMode::MaxRes | SearchMode::LevelingRes)
+    matches!(
+        mode,
+        SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival
+    )
 }
 
 pub(super) fn res_opt_caps(caps: [i32; 4], mode: SearchMode, c: &BuildConstraints) -> [i32; 4] {
     match mode {
         SearchMode::MaxRes => caps,
-        SearchMode::LevelingRes | SearchMode::Leveling => {
+        SearchMode::LevelingRes | SearchMode::Leveling | SearchMode::Survival => {
             let bc = base_res_caps(c);
             [
                 caps[0].min(bc.0),

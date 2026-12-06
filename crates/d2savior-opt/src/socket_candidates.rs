@@ -16,9 +16,10 @@ use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
 use engine::ItemSpec;
 
-use crate::common::{ALL_GEAR_SLOTS, collect_pool_items, item_levelreq};
+use crate::common::{ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, item_levelreq};
 use crate::extract::{
-    ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_slot, item_to_spec,
+    ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_act2_merc_slot,
+    classify_slot, item_to_spec,
 };
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
@@ -476,7 +477,12 @@ pub fn collect_eligible_items<'a>(
     let keep_all = opts.kept_slots.len() == ALL_GEAR_SLOTS.len();
     let mut dedup: HashMap<CandidateDedupKey, CandidateItem<'a>> = HashMap::new();
 
-    for entry in collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true) {
+    let pool_entries = if opts.ctx.is_act2_merc {
+        collect_merc_pool_items(primary_char, extra_chars, stashes, resolver)
+    } else {
+        collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true)
+    };
+    for entry in pool_entries {
         if entry.item.location == ItemLocation::Socket || (keep_all && !entry.is_active_primary) {
             continue;
         }
@@ -497,8 +503,11 @@ pub fn collect_eligible_items<'a>(
             (range, 0, 0)
         };
 
-        let Some((slot, _, _)) = classify_slot(entry.item, &entry.resolver, opts.ctx.char_class)
-        else {
+        let Some((slot, _, _)) = (if opts.ctx.is_act2_merc {
+            classify_act2_merc_slot(entry.item, &entry.resolver)
+        } else {
+            classify_slot(entry.item, &entry.resolver, opts.ctx.char_class)
+        }) else {
             continue;
         };
         if !SOCKETABLE_SLOTS.contains(&slot)
