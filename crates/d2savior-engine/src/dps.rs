@@ -791,7 +791,15 @@ impl OffenseProfile {
         let fhr_uptime = if is_jab {
             let fhr_f = f64::from(act2_merc_fhr_frames(leaf.fhr));
             let extra_targets = f64::from((c.target.targets - 1).clamp(0, 4));
-            let recovery_interval = 75.0 / (1.0 + 0.15 * extra_targets);
+            let slow_cap = if matches!(c.target.target_type, TargetType::Boss) {
+                50.0
+            } else {
+                75.0
+            };
+            let eff_slow = f64::from(leaf.slow_target_pct.max(0)).min(slow_cap)
+                / f64::from(c.target.targets.max(1));
+            let slow_interval_mult = 1.0 / (1.0 - (eff_slow / 100.0).min(0.75));
+            let recovery_interval = (75.0 / (1.0 + 0.15 * extra_targets)) * slow_interval_mult;
             recovery_interval / (recovery_interval + fhr_f)
         } else {
             1.0

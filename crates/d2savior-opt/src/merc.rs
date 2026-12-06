@@ -40,15 +40,19 @@ pub const ACT2_MERC_FHR_FRAMES: [(i32, i32); 11] = [
 ];
 
 /// Built-in mercenary preset names and short descriptions.
-pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 5] = [
+pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 6] = [
     ("all", "Run all applicable Act 2 mercenary presets"),
     (
         "survival",
-        "Survival / Tank (max resists, life leech, PDR%, CBF, FHR, life/defense)",
+        "Survival / Tank (max resists, effective leech, PDR%, CBF, FHR vs pack)",
+    ),
+    (
+        "boss",
+        "Boss Tank / Lockdown (resists, Slows Target %, PDR%, CBF, life vs 1 Boss)",
     ),
     (
         "dps",
-        "DPS / Boss Killer (Jab IAS breakpoints, weapon DPS, CB, DS, leech)",
+        "DPS (Jab IAS breakpoints, weapon DPS, CB, DS, leech)",
     ),
     (
         "aura",
@@ -56,7 +60,7 @@ pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 5] = [
     ),
     (
         "leveling",
-        "Leveling (balanced resists & Jab DPS for current merc level/Str/Dex)",
+        "Leveling (balanced resists, Jab DPS, and leech for current merc level/Str/Dex)",
     ),
 ];
 
@@ -80,7 +84,7 @@ pub enum MercError {
     )]
     UnknownAura { raw: String, valid: String },
     #[error(
-        "Unknown mercenary build preset '{raw}'; expected one of: all, survival, dps, aura, leveling"
+        "Unknown mercenary build preset '{raw}'; expected one of: all, survival, boss, dps, aura, leveling"
     )]
     UnknownPreset { raw: String },
 }
@@ -522,11 +526,19 @@ pub fn resolve_merc_presets(
                     opts.required_auras,
                     false,
                 ),
-                "dps" | "boss" => (
+                "boss" => (
+                    "Merc Boss Tank / Lockdown (Res, Slow, PDR%, CBF, Life)".to_owned(),
+                    SearchMode::Survival,
+                    TargetType::Boss,
+                    0,
+                    opts.required_auras,
+                    false,
+                ),
+                "dps" => (
                     if opts.target.is_some_and(|t| t.leech_eff_pct(diff) == 0) {
-                        "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS)".to_owned()
+                        "Merc DPS (Jab IAS, Weapon DPS, CB, DS)".to_owned()
                     } else {
-                        "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS, LL>=5%)".to_owned()
+                        "Merc DPS (Jab IAS, Weapon DPS, CB, DS, LL>=5%)".to_owned()
                     },
                     SearchMode::Leveling,
                     TargetType::Boss,
@@ -1025,7 +1037,7 @@ mod tests {
         let joined = reports.join("\n");
         assert!(joined.contains("Mercenary: Waheed"));
         assert!(joined.contains("Merc Survival / Tank"));
-        assert!(joined.contains("Merc DPS / Boss Killer"));
+        assert!(joined.contains("Merc DPS"));
         assert!(joined.contains("Merc Utility / Aura (Meditation + Survival)"));
         assert!(joined.contains("Merc Leveling"));
 

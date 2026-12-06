@@ -301,8 +301,10 @@ impl Stats {
             self.life_leech = 0;
             self.ctc_lifetap_pct = 0;
         }
-        if !is_survival {
+        if !(is_survival || (need_melee_dps && offense == OffenseProfile::Jab)) {
             self.slow_target_pct = 0;
+        }
+        if !is_survival {
             self.mdr = 0;
             self.dr_flat = 0;
             self.defense = 0;
