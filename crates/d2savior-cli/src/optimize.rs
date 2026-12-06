@@ -17,8 +17,8 @@ use d2savior_opt::common::{
 };
 use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_context};
 use d2savior_opt::merc::{
-    MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, merc_extraction_context, parse_required_auras,
-    run_merc_optimize, validate_act2_merc,
+    MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
+    parse_required_auras, run_merc_optimize, validate_act2_merc,
 };
 use d2savior_opt::presets::{
     ConstraintOverrides, SearchMode, allowed_classes_for_expr, list_presets, resolve_build_expr,
@@ -215,6 +215,10 @@ struct OptimizeMercArgs {
     /// Do not assume CtC Fade (Treachery) or Chilling Armor (Fortitude) procs are active
     #[arg(long)]
     no_procs: bool,
+
+    /// Named target / boss profile with D2R drain effectiveness (andariel, mephisto, diablo, baal, unleechable)
+    #[arg(long, value_name = "TARGET")]
+    target: Option<MercTarget>,
 }
 
 #[derive(Debug, Args)]
@@ -255,6 +259,10 @@ struct OptimizeSocketArgs {
     /// Do not assume CtC Fade (Treachery) or Chilling Armor (Fortitude) procs are active when --merc is set
     #[arg(long)]
     no_procs: bool,
+
+    /// Named target / boss profile when --merc is set (andariel, mephisto, diablo, baal, unleechable)
+    #[arg(long, value_name = "TARGET")]
+    target: Option<MercTarget>,
 }
 
 #[derive(Debug, Args)]
@@ -792,6 +800,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             keep_gear: prep.keep_gear,
             targets: args.shared.targets,
             target_type: prep.target_type,
+            target: args.target,
             required_auras,
             overrides: prep.overrides.as_ref(),
             level_override: args.level,
@@ -814,8 +823,10 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
 }
 
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
-    if !args.merc && (!args.require_aura.is_empty() || args.no_procs) {
-        eprintln!("Error: --require-aura and --no-procs require --merc on `optimize socket`");
+    if !args.merc && (!args.require_aura.is_empty() || args.no_procs || args.target.is_some()) {
+        eprintln!(
+            "Error: --require-aura, --no-procs, and --target require --merc on `optimize socket`"
+        );
         return Ok(ExitCode::from(2));
     }
     let required_auras = match parse_required_auras(&args.require_aura) {
@@ -842,10 +853,9 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             max_charm_slots: args.shared.charm_slots,
             limit: args.limit,
             keep_equipped: prep.keep_gear,
-            targets: args.shared.targets.unwrap_or(1),
-            targets_override: args.shared.targets,
-            target_type: prep.target_type.unwrap_or(TargetType::Champion),
-            target_type_override: prep.target_type,
+            targets: args.shared.targets,
+            target_type: prep.target_type,
+            merc_target: args.target,
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,
             overrides: prep.overrides.as_ref(),

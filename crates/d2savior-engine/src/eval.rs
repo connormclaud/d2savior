@@ -704,7 +704,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         phys_dps,
         leech_hps: phys_dps
             * (f64::from(gear.life_leech.max(0)) / 100.0)
-            * (f64::from(c.target.leech_eff_pct.max(1)) / 100.0),
+            * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0),
     }
 }
 

@@ -1,6 +1,7 @@
 //! Act 2 Desert Mercenary optimization: baseline stats, Jab/aura skill tables, presets, and reports.
 
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
+use std::str::FromStr;
 
 use d2savior_core::constants::Difficulty;
 use d2savior_core::d2s_struct::D2SStruct;
@@ -281,6 +282,88 @@ pub const fn difficulty_leech_eff_pct(diff: Difficulty) -> i32 {
     }
 }
 
+/// Named boss / target profile with exact D2R drain effectiveness and level overrides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MercTarget {
+    Andariel,
+    Mephisto,
+    Diablo,
+    Baal,
+    Unleechable,
+}
+
+impl MercTarget {
+    pub const ALL_NAMES: &'static [&'static str] =
+        &["andariel", "mephisto", "diablo", "baal", "unleechable"];
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Andariel => "Andariel",
+            Self::Mephisto => "Mephisto",
+            Self::Diablo => "Diablo",
+            Self::Baal => "Baal",
+            Self::Unleechable => "Unleechable",
+        }
+    }
+
+    #[must_use]
+    pub const fn is_boss(self) -> bool {
+        !matches!(self, Self::Unleechable)
+    }
+
+    /// Effective leech % combining `monstats.txt` Drain and D2R difficulty penalty.
+    #[must_use]
+    pub const fn leech_eff_pct(self, diff: Difficulty) -> i32 {
+        match (self, diff) {
+            (Self::Mephisto | Self::Diablo | Self::Unleechable, _) => 0,
+            // Andariel: Drain(H)=33 -> 11%, Drain(N)=66 -> 33%, Normal=66 -> 66%.
+            (Self::Andariel, Difficulty::Hell) => 11,
+            (Self::Andariel, Difficulty::Nightmare) => 33,
+            (Self::Andariel, Difficulty::Normal) => 66,
+            // Baal: Drain(H)=20 -> 7%, Drain(N)=33 -> 17%, Normal=50 -> 50%.
+            (Self::Baal, Difficulty::Hell) => 7,
+            (Self::Baal, Difficulty::Nightmare) => 17,
+            (Self::Baal, Difficulty::Normal) => 50,
+        }
+    }
+
+    #[must_use]
+    pub const fn hell_level(self) -> Option<i32> {
+        match self {
+            Self::Andariel => Some(75),
+            Self::Mephisto => Some(87),
+            Self::Diablo => Some(94),
+            Self::Baal => Some(99),
+            Self::Unleechable => None,
+        }
+    }
+}
+
+impl FromStr for MercTarget {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "andariel" | "andy" => Ok(Self::Andariel),
+            "mephisto" | "meph" => Ok(Self::Mephisto),
+            "diablo" => Ok(Self::Diablo),
+            "baal" => Ok(Self::Baal),
+            "unleechable" | "skeleton" | "undead" => Ok(Self::Unleechable),
+            other => Err(format!(
+                "unknown target '{other}'; expected one of: {}",
+                Self::ALL_NAMES.join(", ")
+            )),
+        }
+    }
+}
+
+impl fmt::Display for MercTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// Request parameters for Act 2 mercenary optimization.
 #[derive(Debug, Clone)]
 pub struct MercOptimizeOptions<'a> {
@@ -290,6 +373,8 @@ pub struct MercOptimizeOptions<'a> {
     /// Optional explicit target count override (`None` uses 5 for pack Survival/Aura, 1 for Boss/DPS).
     pub targets: Option<i32>,
     pub target_type: Option<TargetType>,
+    /// Optional named boss / target profile (e.g. `mephisto` for 0% drain effectiveness).
+    pub target: Option<MercTarget>,
     pub required_auras: u32,
     pub overrides: Option<&'a ConstraintOverrides>,
     pub level_override: Option<i32>,
@@ -304,6 +389,7 @@ impl Default for MercOptimizeOptions<'_> {
             keep_gear: KeepGearSpec::None,
             targets: None,
             target_type: None,
+            target: None,
             required_auras: 0,
             overrides: None,
             level_override: None,
@@ -437,7 +523,11 @@ pub fn resolve_merc_presets(
                     false,
                 ),
                 "dps" | "boss" => (
-                    "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS, LL>=5%)".to_owned(),
+                    if opts.target.is_some_and(|t| t.leech_eff_pct(diff) == 0) {
+                        "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS)".to_owned()
+                    } else {
+                        "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS, LL>=5%)".to_owned()
+                    },
                     SearchMode::Leveling,
                     TargetType::Boss,
                     5,
@@ -486,7 +576,13 @@ pub fn resolve_merc_presets(
                 }
             };
 
-        let target_type = opts.target_type.unwrap_or(default_target);
+        let target_type = opts.target_type.unwrap_or_else(|| {
+            if opts.target.is_some_and(MercTarget::is_boss) {
+                TargetType::Boss
+            } else {
+                default_target
+            }
+        });
         let eff_targets = opts.targets.unwrap_or(match (mode, target_type) {
             (SearchMode::Survival, TargetType::Boss) => 1,
             (SearchMode::Survival, _) => 5,
@@ -500,14 +596,29 @@ pub fn resolve_merc_presets(
             target_type,
             mode,
         )?;
+        if let Some(mt) = opts.target {
+            bc.target.leech_eff_pct = mt.leech_eff_pct(diff);
+            if diff == Difficulty::Hell
+                && let Some(hlvl) = mt.hell_level()
+            {
+                bc.target.target_lvl = hlvl;
+            }
+        }
         bc.limit = opts.limit;
-        bc.min_ll = default_min_ll;
+        bc.min_ll = if bc.target.leech_eff_pct == 0 {
+            0
+        } else {
+            default_min_ll
+        };
         bc.required_auras = preset_auras;
         if force_keep_weapon && bc.gear_policy == GearPolicy::Free {
             bc.gear_policy = GearPolicy::Fixed(vec![Slot::Weapon2h]);
         }
 
         let mut title = title_base;
+        if let Some(mt) = opts.target {
+            title = format!("{title} [Target: {mt}, Drain {}%]", bc.target.leech_eff_pct);
+        }
         if let Some(ov) = opts.overrides {
             ov.apply_to(&mut bc);
             let tags = ov.summary_tags();

@@ -405,7 +405,7 @@ impl SearchMode {
                 };
                 let ub_leech_hps = ub_phys_dps
                     * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
-                    * (f64::from(c.target.leech_eff_pct.max(1)) / 100.0);
+                    * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0);
                 let sustain_ub = survival_sustain_score(
                     ub_pdr,
                     ub_leech_hps,

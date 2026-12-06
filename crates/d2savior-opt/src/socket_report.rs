@@ -74,6 +74,9 @@ fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> Stri
             parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
         }
     }
+    if offense != "caster" && res.slow_target_pct > 0 {
+        parts.push(format!("Slow: {}%", res.slow_target_pct));
+    }
     parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
     if res.mf != 0 {
         parts.push(format!("MF: {}%", res.mf));
@@ -117,6 +120,12 @@ fn format_delta_summary(cand: &SocketUpgradeResult, diff_name: &str, offense: &s
         deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
     } else if offense != "caster" && (r.leech_hps - b.leech_hps).abs() >= 1.0 {
         deltas.push(format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps));
+    }
+    if r.slow_target_pct != b.slow_target_pct {
+        deltas.push(format!(
+            "Slow {}%->{}%",
+            b.slow_target_pct, r.slow_target_pct
+        ));
     }
     if r.cbf != b.cbf {
         deltas.push(if r.cbf { "CBF gained" } else { "CBF lost" }.to_owned());

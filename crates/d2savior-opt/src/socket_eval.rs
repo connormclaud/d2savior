@@ -19,7 +19,7 @@ use crate::common::{
 };
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
 use crate::merc::{
-    MercOptimizeOptions, filter_items_for_merc_preset, merc_extraction_context,
+    MercOptimizeOptions, MercTarget, filter_items_for_merc_preset, merc_extraction_context,
     resolve_merc_presets, validate_act2_merc,
 };
 use crate::presets::ConstraintOverrides;
@@ -41,10 +41,9 @@ pub struct SocketQuestOptions<'a> {
     pub max_charm_slots: i32,
     pub limit: usize,
     pub keep_equipped: KeepGearSpec,
-    pub targets: i32,
-    pub targets_override: Option<i32>,
-    pub target_type: TargetType,
-    pub target_type_override: Option<TargetType>,
+    pub targets: Option<i32>,
+    pub target_type: Option<TargetType>,
+    pub merc_target: Option<MercTarget>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
@@ -63,10 +62,9 @@ impl Default for SocketQuestOptions<'_> {
             max_charm_slots: 23,
             limit: 5,
             keep_equipped: KeepGearSpec::None,
-            targets: 1,
-            targets_override: None,
-            target_type: TargetType::Champion,
-            target_type_override: None,
+            targets: None,
+            target_type: None,
+            merc_target: None,
             left_skill: None,
             right_skill: None,
             overrides: None,
@@ -326,7 +324,7 @@ pub fn optimize_socket_quests(
             None,
             opts.left_skill,
             opts.right_skill,
-            opts.targets,
+            opts.targets.unwrap_or(1),
             level_override,
         );
         (char_level, cctx.char_class.to_string(), cctx, None)
@@ -395,8 +393,9 @@ pub fn optimize_socket_quests(
                 build: opts.build,
                 limit: opts.limit,
                 keep_gear: opts.keep_equipped.clone(),
-                targets: opts.targets_override,
-                target_type: opts.target_type_override,
+                targets: opts.targets,
+                target_type: opts.target_type,
+                target: opts.merc_target,
                 required_auras: opts.required_auras,
                 overrides: opts.overrides,
                 level_override: opts.theoretical.then_some(98),
@@ -421,8 +420,8 @@ pub fn optimize_socket_quests(
                 build: Some(opts.build),
                 max_charm_slots: opts.max_charm_slots,
                 keep_equipped: opts.keep_equipped.clone(),
-                targets: opts.targets,
-                target_type: opts.target_type,
+                targets: opts.targets.unwrap_or(1),
+                target_type: opts.target_type.unwrap_or(TargetType::Champion),
                 left_skill: opts.left_skill,
                 right_skill: opts.right_skill,
                 overrides: opts.overrides,
@@ -446,12 +445,21 @@ pub fn optimize_socket_quests(
             None
         };
         let preset_items = filtered_opt.as_deref().unwrap_or(&pool.items);
+        let filtered_cands_opt = filtered_opt.as_ref().map(|_| {
+            let merc_loc = format!("{} Merc Equipped", primary_char.char_name());
+            candidate_groups
+                .iter()
+                .filter(|(cand, _)| cand.slot != "weapon2h" || cand.loc == merc_loc)
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        let preset_cands = filtered_cands_opt.as_deref().unwrap_or(&candidate_groups);
         let mut rep = evaluate_socket_candidates_for_preset(
             preset.title.clone(),
             &preset.constraints,
             preset_items,
             &pool.charms,
-            &candidate_groups,
+            preset_cands,
             preset.diff_name.clone(),
             opts.limit,
         )?;
@@ -467,7 +475,7 @@ pub fn optimize_socket_quests(
                 &preset.constraints,
                 preset_items,
                 &pool.charms,
-                &candidate_groups,
+                preset_cands,
                 preset.diff_name,
                 opts.limit,
             )?;
