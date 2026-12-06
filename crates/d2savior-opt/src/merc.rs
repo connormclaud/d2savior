@@ -287,7 +287,8 @@ pub struct MercOptimizeOptions<'a> {
     pub build: &'a str,
     pub limit: usize,
     pub keep_gear: KeepGearSpec,
-    pub targets: i32,
+    /// Optional explicit target count override (`None` uses 5 for pack Survival/Aura, 1 for Boss/DPS).
+    pub targets: Option<i32>,
     pub target_type: Option<TargetType>,
     pub required_auras: u32,
     pub overrides: Option<&'a ConstraintOverrides>,
@@ -301,7 +302,7 @@ impl Default for MercOptimizeOptions<'_> {
             build: "all",
             limit: 3,
             keep_gear: KeepGearSpec::None,
-            targets: 1,
+            targets: None,
             target_type: None,
             required_auras: 0,
             overrides: None,
@@ -486,11 +487,16 @@ pub fn resolve_merc_presets(
             };
 
         let target_type = opts.target_type.unwrap_or(default_target);
+        let eff_targets = opts.targets.unwrap_or(match (mode, target_type) {
+            (SearchMode::Survival, TargetType::Boss) => 1,
+            (SearchMode::Survival, _) => 5,
+            _ => 1,
+        });
         let mut bc = build_act2_merc_baseline(
             char_data,
             base,
             &opts.keep_gear,
-            opts.targets,
+            eff_targets,
             target_type,
             mode,
         )?;

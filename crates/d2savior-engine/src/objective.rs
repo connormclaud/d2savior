@@ -159,11 +159,12 @@ pub(crate) fn survival_sustain_score(
     leech_hps: f64,
     cbf: bool,
     slow_target_pct: i32,
+    targets: i32,
 ) -> i32 {
     let hps = leech_hps.max(0.0);
     let leech_pts = ((hps / 10.0).floor() as i32).min(20) + if hps >= 30.0 { 10 } else { 0 };
     let cbf_pts = if cbf { 12 } else { 0 };
-    let slow_pts = slow_target_pct.clamp(0, 75) / 5;
+    let slow_pts = (slow_target_pct.clamp(0, 75) / 5) / targets.max(1);
     pdr_pct + leech_pts + cbf_pts + slow_pts
 }
 
@@ -308,6 +309,7 @@ impl SearchMode {
                     sum.leech_hps,
                     sum.cbf,
                     sum.slow_target_pct,
+                    c.target.targets,
                 );
                 BuildScore {
                     primary: res_base,
@@ -409,6 +411,7 @@ impl SearchMode {
                     ub_leech_hps,
                     ub_ch.cbf > 0,
                     ub_ch.slow_target_pct,
+                    c.target.targets,
                 );
                 let cbf_ub = i32::from(ub_ch.cbf > 0);
                 let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);

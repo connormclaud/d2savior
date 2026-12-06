@@ -74,9 +74,9 @@ struct SharedOptimizeArgs {
     )]
     keep_gear: Option<KeepGearSpec>,
 
-    /// Number of simultaneous targets for AoE DPS (e.g. 1=boss, 3=pack)
-    #[arg(long, default_value_t = 1)]
-    targets: i32,
+    /// Number of simultaneous targets for AoE DPS / pack survival (default: 1, or 5 for merc survival)
+    #[arg(long)]
+    targets: Option<i32>,
 
     /// Target monster class for AR/CTH: champion (default), boss, or trash
     #[arg(long)]
@@ -565,7 +565,7 @@ fn prepare_optimize(
         return Ok(PrepareOutcome::Exit(ExitCode::SUCCESS));
     }
 
-    if shared.targets < 1 {
+    if shared.targets.is_some_and(|t| t < 1) {
         eprintln!("Error: --targets must be >= 1");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
@@ -675,7 +675,7 @@ fn run_profile_optimize(
             keep_equipped: prep.keep_gear.clone(),
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,
-            targets: shared.targets,
+            targets: shared.targets.unwrap_or(1),
             char_level_override: respec.map(|r| r.char_level),
             ..ExtractPoolOptions::default()
         },
@@ -710,7 +710,7 @@ fn run_profile_optimize(
             charm_slots: shared.charm_slots,
             limit,
             keep_gear: prep.keep_gear,
-            targets: shared.targets,
+            targets: shared.targets.unwrap_or(1),
             target_type: prep.target_type,
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,
@@ -766,7 +766,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
         &ExtractPoolOptions {
             ctx: Some(&mctx),
             keep_equipped: prep.keep_gear.clone(),
-            targets: args.shared.targets,
+            targets: args.shared.targets.unwrap_or(1),
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -842,7 +842,8 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             max_charm_slots: args.shared.charm_slots,
             limit: args.limit,
             keep_equipped: prep.keep_gear,
-            targets: args.shared.targets,
+            targets: args.shared.targets.unwrap_or(1),
+            targets_override: args.shared.targets,
             target_type: prep.target_type.unwrap_or(TargetType::Champion),
             target_type_override: prep.target_type,
             left_skill: prep.left_skill,
