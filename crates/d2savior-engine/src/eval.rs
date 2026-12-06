@@ -587,9 +587,19 @@ pub(crate) fn eval_build_summary_with_reqs(
                 _ => 0,
             }
         }
-        CharClass::Act2Merc if c.skills.defiance_base_lvl() > 0 => {
-            let def_slvl = (c.skills.defiance_base_lvl() + skills).max(1);
-            70 + 10 * (def_slvl - 1)
+        CharClass::Act2Merc => {
+            let def_aura = if c.skills.defiance_base_lvl() > 0 {
+                let def_slvl = (c.skills.defiance_base_lvl() + skills).max(1);
+                70 + 10 * (def_slvl - 1)
+            } else {
+                0
+            };
+            let chilling_proc = if gear.def_skill > 0 {
+                60 + 9 * (gear.def_skill - 1)
+            } else {
+                0
+            };
+            def_aura + chilling_proc
         }
         _ => 0,
     };

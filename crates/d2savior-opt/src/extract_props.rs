@@ -32,6 +32,7 @@ pub struct ExtractionContext {
     pub sorc_armor_id: Option<SkillId>,
     pub pal_aura: PalAuraMode,
     pub is_act2_merc: bool,
+    pub include_merc_procs: bool,
 }
 
 impl Default for ExtractionContext {
@@ -45,6 +46,7 @@ impl Default for ExtractionContext {
             sorc_armor_id: None,
             pal_aura: PalAuraMode::Auto,
             is_act2_merc: false,
+            include_merc_procs: false,
         }
     }
 }
@@ -747,6 +749,32 @@ fn apply_act2_merc_prop(
         }
         return;
     }
+    if stat_id == StatId::SKILL_ON_GETHIT {
+        if ctx.include_merc_procs
+            && params.len() >= 3
+            && params[2] > 0
+            && let Ok(sid) = u16::try_from(params[1])
+        {
+            let slvl = (params[0] as i32).max(1);
+            match SkillId(sid) {
+                SkillId::FADE => {
+                    // Fade (skills.txt): dm12(10, 75) all res, ln78(1, 1) = slvl% PDR.
+                    let fade_res = 10 + (65 * ((110 * slvl) / (slvl + 6))) / 100;
+                    acc.fr += fade_res;
+                    acc.lr += fade_res;
+                    acc.cr += fade_res;
+                    acc.pr += fade_res;
+                    acc.pdr_pct += slvl;
+                }
+                SkillId::CHILLING_ARMOR => {
+                    // Chilling Armor (skills.txt): 60 + 9*(slvl - 1)% defense.
+                    acc.def_skill = acc.def_skill.max(slvl);
+                }
+                _ => {}
+            }
+        }
+        return;
+    }
     if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
         apply_paladin_ctc_prop(acc, params, "melee", formulas);
         return;
@@ -973,5 +1001,65 @@ mod tests {
             false,
         );
         assert!(!other_acc.ctc_teleport);
+    }
+
+    #[test]
+    fn act2_merc_fade_and_chilling_armor_procs_respect_toggle() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let fade_prop = prop(
+            StatId::SKILL_ON_GETHIT,
+            0,
+            vec![15, i64::from(SkillId::FADE.raw()), 5],
+        );
+        let ca_prop = prop(
+            StatId::SKILL_ON_GETHIT,
+            0,
+            vec![15, i64::from(SkillId::CHILLING_ARMOR.raw()), 20],
+        );
+
+        let ctx_on = ExtractionContext {
+            char_level: 89,
+            is_act2_merc: true,
+            include_merc_procs: true,
+            ..ExtractionContext::default()
+        };
+        let mut acc_on = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc_on,
+            &[fade_prop.clone(), ca_prop.clone()],
+            &resolver,
+            &formulas,
+            &ctx_on,
+            false,
+            false,
+        );
+        assert_eq!(
+            (acc_on.fr, acc_on.lr, acc_on.cr, acc_on.pr),
+            (60, 60, 60, 60)
+        );
+        assert_eq!(acc_on.pdr_pct, 15);
+        assert_eq!(acc_on.def_skill, 15);
+
+        let ctx_off = ExtractionContext {
+            include_merc_procs: false,
+            ..ctx_on
+        };
+        let mut acc_off = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc_off,
+            &[fade_prop, ca_prop],
+            &resolver,
+            &formulas,
+            &ctx_off,
+            false,
+            false,
+        );
+        assert_eq!(
+            (acc_off.fr, acc_off.lr, acc_off.cr, acc_off.pr),
+            (0, 0, 0, 0)
+        );
+        assert_eq!(acc_off.pdr_pct, 0);
+        assert_eq!(acc_off.def_skill, 0);
     }
 }

@@ -854,6 +854,7 @@ pub fn resolve_extraction_context(
         sorc_armor_id,
         pal_aura,
         is_act2_merc: false,
+        include_merc_procs: false,
     }
 }
 

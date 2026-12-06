@@ -290,7 +290,7 @@ impl SearchMode {
             },
             Self::Survival => {
                 let sustain = sum.pdr_pct
-                    + sum.life_leech.clamp(0, 20)
+                    + sum.life_leech.clamp(0, 10)
                     + if sum.life_leech >= 5 { 15 } else { 0 };
                 BuildScore {
                     primary: res_base,
@@ -377,7 +377,7 @@ impl SearchMode {
                 let res_base = res_base_ub(ub_ch, caps, c);
                 let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
                 let ub_ll = ub_ch.life_leech.max(0);
-                let sustain_ub = ub_pdr + ub_ll.min(20) + if ub_ll >= 5 { 15 } else { 0 };
+                let sustain_ub = ub_pdr + ub_ll.min(10) + if ub_ll >= 5 { 15 } else { 0 };
                 let cbf_ub = i32::from(ub_ch.cbf > 0);
                 let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
                 BuildScore::ub_prefix4(res_base, sustain_ub, cbf_ub, life_ub)

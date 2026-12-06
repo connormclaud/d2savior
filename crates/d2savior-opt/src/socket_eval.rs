@@ -49,6 +49,7 @@ pub struct SocketQuestOptions<'a> {
     pub no_quest: bool,
     pub merc: bool,
     pub required_auras: u32,
+    pub include_merc_procs: bool,
     pub user_presets_dir: Option<&'a Path>,
 }
 
@@ -68,6 +69,7 @@ impl Default for SocketQuestOptions<'_> {
             no_quest: false,
             merc: false,
             required_auras: 0,
+            include_merc_procs: true,
             user_presets_dir: None,
         }
     }
@@ -308,7 +310,7 @@ pub fn optimize_socket_quests(
             usize::from(primary_char.merc_name_id()),
         );
         let cls_name = format!("Act 2 Mercenary ({merc_name})");
-        let mctx = merc_extraction_context(primary_char, merc_base.level);
+        let mctx = merc_extraction_context(primary_char, merc_base.level, opts.include_merc_procs);
         (merc_base.level, cls_name, mctx, Some(merc_base))
     } else {
         validate_supported_class(primary_char)?;
@@ -393,6 +395,7 @@ pub fn optimize_socket_quests(
                 required_auras: opts.required_auras,
                 overrides: opts.overrides,
                 level_override: opts.theoretical.then_some(98),
+                include_procs: opts.include_merc_procs,
             },
         )?
     } else {

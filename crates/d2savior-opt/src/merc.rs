@@ -154,7 +154,11 @@ pub fn detect_merc_equipped_auras(char_data: &D2SStruct, resolver: &GameDataReso
 
 /// Build the [`ExtractionContext`] for an Act 2 Desert Mercenary.
 #[must_use]
-pub fn merc_extraction_context(char_data: &D2SStruct, merc_level: i32) -> ExtractionContext {
+pub fn merc_extraction_context(
+    char_data: &D2SStruct,
+    merc_level: i32,
+    include_procs: bool,
+) -> ExtractionContext {
     ExtractionContext {
         char_class: char_data.char_class(),
         char_level: merc_level,
@@ -164,6 +168,7 @@ pub fn merc_extraction_context(char_data: &D2SStruct, merc_level: i32) -> Extrac
         sorc_armor_id: None,
         pal_aura: crate::extract_props::PalAuraMode::Disabled,
         is_act2_merc: true,
+        include_merc_procs: include_procs,
     }
 }
 
@@ -274,6 +279,7 @@ pub struct MercOptimizeOptions<'a> {
     pub required_auras: u32,
     pub overrides: Option<&'a ConstraintOverrides>,
     pub level_override: Option<i32>,
+    pub include_procs: bool,
 }
 
 impl Default for MercOptimizeOptions<'_> {
@@ -287,6 +293,7 @@ impl Default for MercOptimizeOptions<'_> {
             required_auras: 0,
             overrides: None,
             level_override: None,
+            include_procs: true,
         }
     }
 }
@@ -404,19 +411,21 @@ pub fn resolve_merc_presets(
 
     let mut presets = Vec::with_capacity(names.len());
     for name in names {
-        let (title_base, mode, default_target, preset_auras, force_keep_weapon) =
+        let (title_base, mode, default_target, default_min_ll, preset_auras, force_keep_weapon) =
             match name.as_str() {
                 "survival" | "tank" => (
                     "Merc Survival / Tank (Max Res, Leech, PDR%, CBF, Life)".to_owned(),
                     SearchMode::Survival,
                     TargetType::Champion,
+                    0,
                     opts.required_auras,
                     false,
                 ),
                 "dps" | "boss" => (
-                    "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS)".to_owned(),
+                    "Merc DPS / Boss Killer (Jab IAS, Weapon DPS, CB, DS, LL>=5%)".to_owned(),
                     SearchMode::Leveling,
                     TargetType::Boss,
+                    5,
                     opts.required_auras,
                     false,
                 ),
@@ -432,6 +441,7 @@ pub fn resolve_merc_presets(
                             format!("Merc Utility / Aura ({aura_names} + Survival)"),
                             SearchMode::Survival,
                             TargetType::Champion,
+                            0,
                             eff_auras,
                             false,
                         )
@@ -441,6 +451,7 @@ pub fn resolve_merc_presets(
                             SearchMode::Survival,
                             TargetType::Champion,
                             0,
+                            0,
                             true,
                         )
                     }
@@ -449,6 +460,7 @@ pub fn resolve_merc_presets(
                     "Merc Leveling (Balanced Resists & Jab DPS)".to_owned(),
                     SearchMode::LevelingRes,
                     TargetType::Champion,
+                    0,
                     opts.required_auras,
                     false,
                 ),
@@ -469,6 +481,7 @@ pub fn resolve_merc_presets(
             mode,
         )?;
         bc.limit = opts.limit;
+        bc.min_ll = default_min_ll;
         bc.required_auras = preset_auras;
         if force_keep_weapon && bc.gear_policy == GearPolicy::Free {
             bc.gear_policy = GearPolicy::Fixed(vec![Slot::Weapon2h]);
@@ -508,6 +521,7 @@ fn format_merc_header(
     char_data: &D2SStruct,
     resolver: &GameDataResolver<'_>,
     base: &MercenaryBaseStats,
+    include_procs: bool,
 ) -> String {
     let ver = char_data.version.or_default_d2r();
     let ver_res = resolver.for_version(ver);
@@ -554,6 +568,14 @@ fn format_merc_header(
             .map(|it| get_item_display_name(it, &ver_res))
             .collect();
         let _ = writeln!(out, "  Equipped: {}", names.join(" | "));
+    }
+    if include_procs {
+        let _ = writeln!(
+            out,
+            "  Procs: Fade (Treachery) & Chilling Armor (Fortitude) assumed active (--no-procs to disable)"
+        );
+    } else {
+        let _ = writeln!(out, "  Procs: disabled (--no-procs)");
     }
     out
 }
@@ -664,10 +686,23 @@ pub fn run_merc_optimize(
     let presets = resolve_merc_presets(inputs.primary, &inputs.resolver, &base, opts)?;
 
     let mut reports = Vec::with_capacity(presets.len() + 1);
-    reports.push(format_merc_header(inputs.primary, &inputs.resolver, &base));
+    reports.push(format_merc_header(
+        inputs.primary,
+        &inputs.resolver,
+        &base,
+        opts.include_procs,
+    ));
 
-    for preset in presets {
-        let res = optimize_builds_core(items, &[], &preset.constraints)?;
+    let explicit_min_ll = opts.overrides.and_then(|ov| ov.min_ll).is_some();
+    for mut preset in presets {
+        let mut res = optimize_builds_core(items, &[], &preset.constraints)?;
+        if res.is_empty() && !explicit_min_ll && preset.constraints.min_ll > 0 {
+            preset.constraints.min_ll = 0;
+            res = optimize_builds_core(items, &[], &preset.constraints)?;
+            if !res.is_empty() {
+                preset.title = format!("{} [fallback: LL>=0%]", preset.title);
+            }
+        }
         reports.push(format_merc_build_report(
             &preset.title,
             &res,
@@ -764,7 +799,7 @@ mod tests {
         let stashes = [stash];
         let resolver = ctx.resolver(sork.version.or_default_d2r());
         let base = validate_act2_merc(&sork, &resolver, None).unwrap();
-        let mctx = merc_extraction_context(&sork, base.level);
+        let mctx = merc_extraction_context(&sork, base.level, true);
 
         let pool = extract_pool_with_context(
             &sork,

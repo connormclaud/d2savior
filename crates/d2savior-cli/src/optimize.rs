@@ -211,6 +211,10 @@ struct OptimizeMercArgs {
     /// Target mercenary level (1-98) to evaluate gear for (default: current merc level)
     #[arg(long, value_name = "N")]
     level: Option<i32>,
+
+    /// Do not assume CtC Fade (Treachery) or Chilling Armor (Fortitude) procs are active
+    #[arg(long)]
+    no_procs: bool,
 }
 
 #[derive(Debug, Args)]
@@ -247,6 +251,10 @@ struct OptimizeSocketArgs {
     /// Require one or more item auras when --merc is set (e.g. meditation, conviction, cleansing, insight, infinity, cure)
     #[arg(long = "require-aura", value_name = "AURA")]
     require_aura: Vec<String>,
+
+    /// Do not assume CtC Fade (Treachery) or Chilling Armor (Fortitude) procs are active when --merc is set
+    #[arg(long)]
+    no_procs: bool,
 }
 
 #[derive(Debug, Args)]
@@ -747,7 +755,8 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             return Ok(ExitCode::FAILURE);
         }
     };
-    let mctx = merc_extraction_context(&prep.primary, merc_base.level);
+    let include_procs = !args.no_procs;
+    let mctx = merc_extraction_context(&prep.primary, merc_base.level, include_procs);
     let pool = match extract_pool_with_context(
         &prep.primary,
         &prep.extras,
@@ -786,6 +795,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             required_auras,
             overrides: prep.overrides.as_ref(),
             level_override: args.level,
+            include_procs,
         },
     ) {
         Ok(r) => r,
@@ -837,6 +847,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             no_quest: args.no_quest,
             merc: args.merc,
             required_auras,
+            include_merc_procs: !args.no_procs,
             user_presets_dir: prep.user_presets_dir.as_deref(),
         },
     ) {

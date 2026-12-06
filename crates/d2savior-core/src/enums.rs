@@ -450,6 +450,7 @@ impl SkillId {
     pub const FANATICISM: Self = Self(122);
     pub const CONVICTION: Self = Self(123);
     pub const BATTLE_ORDERS: Self = Self(149);
+    pub const FADE: Self = Self(267);
     pub const VENOM: Self = Self(278);
 
     /// Return the raw numeric skill ID.

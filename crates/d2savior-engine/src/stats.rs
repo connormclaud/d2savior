@@ -314,6 +314,7 @@ impl Stats {
             && offense == OffenseProfile::Smite
             && c.skills.holy_shield_base_lvl() > 0)
             && !need_hs_block
+            && !(is_survival && c.character.char_class == CharClass::Act2Merc)
         {
             self.def_skill = 0;
         }
