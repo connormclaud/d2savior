@@ -327,3 +327,118 @@ fn survival_sustain_score_caps_slow_by_target_type() {
         18
     );
 }
+
+#[test]
+fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
+    use crate::types::{Half, MeleeSkillModel, SkillModel, merc_aura};
+
+    let weapon = ItemSpec {
+        slot: Slot::Weapon2h,
+        name: "Insight Thresher".to_string(),
+        loc: "Equipped".to_string(),
+        is_empty: false,
+        wsm: -10,
+        wclass: Some(WeaponClass::TwoHandThrust),
+        wep_phys_2x: Half::from_whole(300),
+        wep_str_pct: 100,
+        stats: Stats {
+            all_skills: 1,
+            ias: 45,
+            fhr: 42,
+            cb: 35,
+            life_leech: 10,
+            pdr_pct: 15,
+            cbf: 1,
+            slow_target_pct: 75,
+            ctc_decrep_pct: 33,
+            aura_mask: merc_aura::MEDITATION | merc_aura::CLEANSING,
+            fr: 60,
+            lr: 60,
+            cr: 90,
+            pr: 60,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon2h)
+    };
+    let items = [weapon];
+    let gear: Vec<&ItemSpec> = items.iter().collect();
+    let hw = equipped_hand_weapon(&gear);
+    let base_c = BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Jab,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        max_charm_slots: 0,
+        character: CharacterStats {
+            char_class: CharClass::Act2Merc,
+            char_level: 89,
+            base_life: 1990,
+            base_str: 197,
+            base_dex: 160,
+            base_ar: 1700,
+            base_defense: 1419,
+            base_hell_res: 56,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_def: 2800,
+            target_lvl: 99,
+            target_hp: 493_701,
+            leech_eff_pct: 7,
+            target_phys_res: 50,
+            target_block_pct: 55,
+            boss_dmg_mult_pct: 25,
+            ..TargetProfile::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: vec![50, 53, 56],
+            action_hits: vec![2, 2, 2],
+            action_ar_pct: vec![200, 209, 218],
+            has_aura: true,
+            aura_slow_pct: vec![53, 53, 54],
+            aura_heal_hps: vec![8.0, 8.5, 9.5],
+            ..MeleeSkillModel::default()
+        }),
+        ..BuildConstraints::default()
+    };
+
+    let (gear_stats, all_sk_non_wep) = compute_effective_gear_stats(&gear);
+    let base_res = base_c.character.base_hell_res;
+    let ub_ch = Stats {
+        str_bonus: gear_stats.str_bonus + base_c.character.base_str,
+        dex_bonus: gear_stats.dex_bonus + base_c.character.base_dex,
+        fr: gear_stats.fr + base_res,
+        lr: gear_stats.lr + base_res,
+        cr: gear_stats.cr + base_res,
+        pr: gear_stats.pr + base_res,
+        ..gear_stats
+    };
+    let caps = res_caps(ub_ch, &base_c);
+
+    for mode in [
+        SearchMode::Power,
+        SearchMode::Survival,
+        SearchMode::Leveling,
+        SearchMode::LevelingRes,
+    ] {
+        let mut cm = base_c.clone();
+        cm.mode = mode;
+        let sum = eval_build_summary(gear_stats, all_sk_non_wep, hw, false, &[], &cm);
+        let score = mode.score(&sum, &cm);
+        let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
+        let max_hand = (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps);
+        for hand_opt in [Some(hw), None] {
+            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, &cm);
+            assert!(
+                score <= ub,
+                "unsound Act2Merc UB for mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"
+            );
+        }
+    }
+}

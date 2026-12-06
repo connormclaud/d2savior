@@ -187,7 +187,10 @@ impl Stats {
         if !(c.min_fcr > 0 || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps))) {
             self.fcr = 0;
         }
-        if mode == SearchMode::Power && c.min_fhr <= 0 {
+        if mode == SearchMode::Power
+            && c.min_fhr <= 0
+            && !(need_melee_dps && offense == OffenseProfile::Jab)
+        {
             self.fhr = 0;
         }
         if !(need_caster_dps && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())) {

@@ -1591,11 +1591,31 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
         ..BuildConstraints::default()
     };
 
-    let res = crate::optimize_builds_core(&[insight, woestave, cure, duriels, treachery], &[], &c)
-        .unwrap();
+    let mut pool = vec![insight, woestave, cure, duriels, treachery];
+    let res = crate::optimize_builds_core(&pool, &[], &c).unwrap();
     assert!(!res.is_empty());
     let top = &res[0];
     assert_eq!(top.regen_hps, 24.0);
     assert!(top.items.iter().any(|it| it.name == "Insight (Thresher)"));
     assert!(top.items.iter().any(|it| it.name == "Duriel's Shell"));
+
+    // Also verify with required_auras == 0 so both CLEANSING and MEDITATION rely on
+    // Stats::for_mode's Prayer synergy retention.
+    let mut c_unreq = c.clone();
+    c_unreq.required_auras = 0;
+    let mut plain_helm = ItemSpec::empty(Slot::Helm);
+    plain_helm.name = "Plain Crown".into();
+    plain_helm.is_empty = false;
+    plain_helm.stats.pr = 50;
+    pool.push(plain_helm);
+    let res_unreq = crate::optimize_builds_core(&pool, &[], &c_unreq).unwrap();
+    assert!(!res_unreq.is_empty());
+    assert_eq!(res_unreq[0].regen_hps, 24.0);
+    assert!(res_unreq[0].items.iter().any(|it| it.name == "Cure"));
+    assert!(
+        res_unreq[0]
+            .items
+            .iter()
+            .any(|it| it.name == "Insight (Thresher)")
+    );
 }

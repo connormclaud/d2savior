@@ -542,6 +542,7 @@ pub(crate) fn eval_build_summary_with_reqs(
             },
         str_bonus: eff_base_str + gear.str_bonus + charm_str,
         dex_bonus: total_dex,
+        fhr,
         ar: gear.ar + charm_ar,
         flat_phys_2x: if offense == OffenseProfile::Smite {
             gear.flat_phys_2x
