@@ -160,3 +160,73 @@ fn list_stash_and_parse_handle_missing_corrupt_and_empty_dirs() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn find_supports_rg_regex_syntax_and_rejects_invalid_regex() {
+    // Alternation matches multiple distinct items in the shared stash.
+    let alt = run_raw(&[
+        "--no-config",
+        "--summary",
+        "-f",
+        "titan|horazon",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ]);
+    assert!(alt.status.success());
+    let alt_out = String::from_utf8_lossy(&alt.stdout);
+    assert!(
+        alt_out.contains("Titan") && alt_out.contains("Horazon"),
+        "expected alternation to match both Titan and Horazon, got:\n{alt_out}"
+    );
+
+    // Inline case-sensitive override (?-i) works as in rg/regex.
+    let case_miss = run_raw(&[
+        "--no-config",
+        "--summary",
+        "-f",
+        "(?-i)large charm",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ]);
+    assert!(case_miss.status.success());
+    assert!(
+        String::from_utf8_lossy(&case_miss.stdout).contains("No matching items found"),
+        "expected (?-i) lowercase pattern not to match Title Case item"
+    );
+
+    let case_hit = run_raw(&[
+        "--no-config",
+        "--summary",
+        "-f",
+        "(?-i)^Large Charm",
+        "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+    ]);
+    assert!(case_hit.status.success());
+    let case_hit_out = String::from_utf8_lossy(&case_hit.stdout);
+    assert!(
+        case_hit_out.contains("Large Charm of Balance")
+            && !case_hit_out.contains("Iron Large Charm"),
+        "expected anchored (?-i)^Large Charm to match only items starting with 'Large Charm', got:\n{case_hit_out}"
+    );
+
+    // Invalid regex fails cleanly on both default parse and `stash` subcommand.
+    for args in [
+        &["--no-config", "-f", "[unclosed", "tests/fixtures/Sorc.d2s"][..],
+        &[
+            "stash",
+            "--no-config",
+            "-f",
+            "(jade",
+            "tests/fixtures/ModernSharedStashSoftCoreV2.d2i",
+        ][..],
+    ] {
+        let bad = run_raw(args);
+        assert!(
+            !bad.status.success(),
+            "expected failure for invalid regex {args:?}"
+        );
+        let stderr = String::from_utf8_lossy(&bad.stderr);
+        assert!(
+            stderr.contains("invalid --find regex pattern"),
+            "unexpected stderr for {args:?}:\n{stderr}"
+        );
+    }
+}

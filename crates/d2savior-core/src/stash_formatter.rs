@@ -8,7 +8,9 @@ use crate::constants::{
     gem_info_for_code, is_material_code, is_rune_code,
 };
 use crate::item::D2Item;
-use crate::item_formatter::{format_item_summary, item_matches_normalized, write_item_info_to};
+use crate::item_formatter::{
+    FindPattern, format_item_summary, item_matches_pattern, write_item_info_to,
+};
 use crate::models::ItemCode;
 use crate::resolver::GameDataResolver;
 use crate::stash::SharedStash;
@@ -229,12 +231,11 @@ pub fn format_stash_summary(stash: &SharedStash, resolver: &GameDataResolver<'_>
 #[must_use]
 pub fn format_stash_find(
     stash: &SharedStash,
-    pattern: &str,
+    pattern: &FindPattern,
     resolver: &GameDataResolver<'_>,
     summary: bool,
 ) -> Option<String> {
-    let norm_pattern = pattern.trim().to_lowercase();
-    if norm_pattern.is_empty() {
+    if pattern.is_empty() {
         return None;
     }
 
@@ -249,7 +250,7 @@ pub fn format_stash_find(
             .items()
             .iter()
             .filter(|it| !is_advanced || it.stash_stack_size() > 0)
-            .filter(|it| item_matches_normalized(it, &norm_pattern, &tab_resolver))
+            .filter(|it| item_matches_pattern(it, pattern, &tab_resolver))
             .collect();
         if matching.is_empty() {
             continue;
@@ -328,7 +329,8 @@ mod tests {
         assert!(info.contains("=== Diablo II Shared Stash ==="));
         assert!(info.contains("Total Tabs:"));
 
-        let found = format_stash_find(&stash, "tal", &resolver, true);
+        let pat = FindPattern::new("tal").unwrap();
+        let found = format_stash_find(&stash, &pat, &resolver, true);
         assert!(found.is_some());
     }
 }

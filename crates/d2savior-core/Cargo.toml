@@ -13,6 +13,7 @@ embed-data = ["dep:include_dir"]
 bitflags = "2"
 include_dir = { version = "0.7", optional = true }
 jiff = { version = "0.2", default-features = false, features = ["std"] }
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

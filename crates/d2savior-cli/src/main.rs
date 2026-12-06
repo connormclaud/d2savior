@@ -23,7 +23,9 @@ use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::ibitstream::IBitStream;
 use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
 use d2savior_core::item::D2Item;
-use d2savior_core::item_formatter::{format_item_find, format_item_info, format_item_summary};
+use d2savior_core::item_formatter::{
+    FindPattern, format_item_find, format_item_info, format_item_summary,
+};
 #[cfg(feature = "embed-data")]
 use d2savior_core::loader::EmbeddedDataSource;
 use d2savior_core::loader::{DataError, DataSource, FsDataSource};
@@ -87,7 +89,7 @@ struct StashArgs {
     #[command(flatten)]
     common: CommonArgs,
 
-    /// Find items matching pattern in name or type
+    /// Find items matching regex pattern in name or type (case-insensitive)
     #[arg(short = 'f', long, value_name = "PATTERN")]
     find: Option<String>,
 
@@ -105,7 +107,7 @@ struct ParseArgs {
     #[command(flatten)]
     common: CommonArgs,
 
-    /// Find items matching pattern in name or type
+    /// Find items matching regex pattern in name or type (case-insensitive)
     #[arg(short = 'f', long, value_name = "PATTERN")]
     find: Option<String>,
 
@@ -129,9 +131,15 @@ struct ParseArgs {
 struct InspectOptions<'a> {
     summary: bool,
     debug: bool,
-    find: Option<&'a str>,
+    find: Option<&'a FindPattern>,
     search: Option<&'a str>,
     search_bytes: Option<&'a str>,
+}
+
+fn compile_find_pattern(pattern: Option<&str>) -> Result<Option<FindPattern>> {
+    pattern
+        .map(|p| FindPattern::new(p).with_context(|| format!("invalid --find regex pattern '{p}'")))
+        .transpose()
 }
 
 enum ParsedFile {
@@ -353,7 +361,7 @@ fn format_parsed(
     parsed: &ParsedFile,
     summary: bool,
     resolver: &GameDataResolver<'_>,
-    find_pattern: Option<&str>,
+    find_pattern: Option<&FindPattern>,
 ) -> Option<String> {
     if let Some(pattern) = find_pattern {
         return match parsed {
@@ -561,6 +569,7 @@ fn cmd_list(args: &ListArgs) -> Result<ExitCode> {
 }
 
 fn cmd_stash(args: &StashArgs) -> Result<ExitCode> {
+    let find = compile_find_pattern(args.find.as_deref())?;
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
         return Ok(ExitCode::FAILURE);
@@ -580,7 +589,7 @@ fn cmd_stash(args: &StashArgs) -> Result<ExitCode> {
     let opts = InspectOptions {
         summary: args.summary,
         debug: args.debug,
-        find: args.find.as_deref(),
+        find: find.as_ref(),
         search: None,
         search_bytes: None,
     };
@@ -588,6 +597,7 @@ fn cmd_stash(args: &StashArgs) -> Result<ExitCode> {
 }
 
 fn cmd_parse(args: &ParseArgs) -> Result<ExitCode> {
+    let find = compile_find_pattern(args.find.as_deref())?;
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
         return Ok(ExitCode::FAILURE);
@@ -598,7 +608,7 @@ fn cmd_parse(args: &ParseArgs) -> Result<ExitCode> {
     let opts = InspectOptions {
         summary: args.summary,
         debug: args.debug,
-        find: args.find.as_deref(),
+        find: find.as_ref(),
         search: args.search.as_deref(),
         search_bytes: args.search_bytes.as_deref(),
     };

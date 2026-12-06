@@ -11,7 +11,9 @@ use crate::constants::{
 use crate::d2s_struct::{CharStatus, D2SStruct, HeaderVariant};
 use crate::enums::{EquipSlot, ItemLocation, SkillId};
 use crate::item::{CategorizedItems, D2Item};
-use crate::item_formatter::{format_item_summary, item_matches_normalized, write_item_info_to};
+use crate::item_formatter::{
+    FindPattern, format_item_summary, item_matches_pattern, write_item_info_to,
+};
 use crate::localized_data::LocTable;
 use crate::resolver::GameDataResolver;
 use crate::stats::{
@@ -1089,7 +1091,7 @@ impl CharFindMatches<'_> {
 
 fn collect_char_find_matches<'a>(
     char_data: &'a D2SStruct,
-    norm_pattern: &str,
+    pattern: &FindPattern,
     char_resolver: &GameDataResolver<'_>,
 ) -> CharFindMatches<'a> {
     let cats = char_data.item_list.categorize();
@@ -1097,7 +1099,7 @@ fn collect_char_find_matches<'a>(
     let mut equipped = Vec::new();
     for slot in EquipSlot::ALL {
         if let Some(&it) = cats.equipped.get(&slot)
-            && item_matches_normalized(it, norm_pattern, char_resolver)
+            && item_matches_pattern(it, pattern, char_resolver)
         {
             equipped.push((slot, it));
         }
@@ -1112,7 +1114,7 @@ fn collect_char_find_matches<'a>(
         ("[Cursor]", &cats.cursor),
     ] {
         for &it in bucket {
-            if item_matches_normalized(it, norm_pattern, char_resolver) {
+            if item_matches_pattern(it, pattern, char_resolver) {
                 stored.push((label, it));
             }
         }
@@ -1124,7 +1126,7 @@ fn collect_char_find_matches<'a>(
         && let Some(merc_items) = &char_data.mercenary.items
     {
         for m_item in &merc_items.items {
-            if item_matches_normalized(m_item, norm_pattern, char_resolver) {
+            if item_matches_pattern(m_item, pattern, char_resolver) {
                 merc.push((equipped_slot(m_item), m_item));
             }
         }
@@ -1135,7 +1137,7 @@ fn collect_char_find_matches<'a>(
         && let Some(cd) = &char_data.corpse.corpse_data
     {
         for c_item in &cd.items.items {
-            if item_matches_normalized(c_item, norm_pattern, char_resolver) {
+            if item_matches_pattern(c_item, pattern, char_resolver) {
                 corpse.push(c_item);
             }
         }
@@ -1153,18 +1155,17 @@ fn collect_char_find_matches<'a>(
 #[must_use]
 pub fn format_char_find(
     char_data: &D2SStruct,
-    pattern: &str,
+    pattern: &FindPattern,
     resolver: &GameDataResolver<'_>,
     summary: bool,
 ) -> Option<String> {
-    let norm_pattern = pattern.trim().to_lowercase();
-    if norm_pattern.is_empty() {
+    if pattern.is_empty() {
         return None;
     }
 
     let version = char_data.version.or_default_d2r();
     let char_resolver = resolver.for_version(version);
-    let matches = collect_char_find_matches(char_data, &norm_pattern, &char_resolver);
+    let matches = collect_char_find_matches(char_data, pattern, &char_resolver);
     if matches.is_empty() {
         return None;
     }
@@ -1347,7 +1348,8 @@ mod tests {
         assert!(info.contains("=== Diablo II Character Info ==="));
         assert!(info.contains("=== Demon ==="));
 
-        let found = format_char_find(&sorc, "stealth", &resolver, true);
+        let pat = FindPattern::new("stealth").unwrap();
+        let found = format_char_find(&sorc, &pat, &resolver, true);
         assert!(found.is_some());
 
         let table = format_char_list(&[CharListRow {

@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
+use regex::{Regex, RegexBuilder};
+
 use crate::enums::{EquipSlot, ItemLocation, ItemQuality, StatId};
 use crate::item::{D2Item, ExtItemInfo, ItemFlags, QualityData, TypeSpecificInfo};
 use crate::property::{TemplateArg, format_modifier_template, format_property};
@@ -181,37 +183,56 @@ pub fn get_item_canonical_name(item: &D2Item, resolver: &GameDataResolver<'_>) -
     get_item_display_name(item, resolver)
 }
 
-/// Return `true` if `item` or any of its socketed items match an already-normalized
-/// (trimmed, lowercased) non-empty `norm_pattern`.
+/// Compiled item-find pattern using `regex` (`rg`) syntax, case-insensitive by default.
+#[derive(Debug, Clone)]
+pub struct FindPattern {
+    regex: Option<Regex>,
+}
+
+impl FindPattern {
+    /// Compile a find pattern using Rust `regex` syntax (the same syntax as `rg`).
+    ///
+    /// Matching is case-insensitive by default and can be overridden inline (e.g. `(?-i)`).
+    /// Empty or whitespace-only patterns match nothing.
+    pub fn new(pattern: &str) -> Result<Self, regex::Error> {
+        if pattern.trim().is_empty() {
+            return Ok(Self { regex: None });
+        }
+        let regex = RegexBuilder::new(pattern).case_insensitive(true).build()?;
+        Ok(Self { regex: Some(regex) })
+    }
+
+    /// Return `true` if the pattern is empty and cannot match any item.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.regex.is_none()
+    }
+
+    /// Return `true` if `text` matches this pattern.
+    #[must_use]
+    pub fn is_match(&self, text: &str) -> bool {
+        self.regex.as_ref().is_some_and(|re| re.is_match(text))
+    }
+}
+
+/// Return `true` if `item` or any of its socketed items match `pattern`.
 #[must_use]
-pub(crate) fn item_matches_normalized(
+pub fn item_matches_pattern(
     item: &D2Item,
-    norm_pattern: &str,
+    pattern: &FindPattern,
     resolver: &GameDataResolver<'_>,
 ) -> bool {
-    if norm_pattern.is_empty() {
+    if pattern.is_empty() {
         return false;
     }
 
-    if get_item_display_name(item, resolver)
-        .to_lowercase()
-        .contains(norm_pattern)
-    {
+    if pattern.is_match(&get_item_display_name(item, resolver)) {
         return true;
     }
 
-    item.gem_items.iter().any(|gem| {
-        get_item_display_name(gem, resolver)
-            .to_lowercase()
-            .contains(norm_pattern)
-    })
-}
-
-/// Return `true` if `item` or any of its socketed items match `pattern` (case-insensitive substring).
-#[must_use]
-pub fn item_matches_pattern(item: &D2Item, pattern: &str, resolver: &GameDataResolver<'_>) -> bool {
-    let norm = pattern.trim().to_lowercase();
-    item_matches_normalized(item, &norm, resolver)
+    item.gem_items
+        .iter()
+        .any(|gem| pattern.is_match(&get_item_display_name(gem, resolver)))
 }
 
 struct GroupedReplacements {
@@ -918,7 +939,7 @@ pub fn format_item_info(
 #[must_use]
 pub fn format_item_find(
     item: &D2Item,
-    pattern: &str,
+    pattern: &FindPattern,
     resolver: &GameDataResolver<'_>,
     summary: bool,
 ) -> Option<String> {
@@ -959,11 +980,12 @@ mod tests {
         let resolver = ctx.resolver(sorc.version);
 
         assert!(!sorc.item_list.items.is_empty());
+        let stealth_pat = FindPattern::new("stealth").unwrap();
         let stealth = sorc
             .item_list
             .items
             .iter()
-            .find(|it| item_matches_pattern(it, "stealth", &resolver))
+            .find(|it| item_matches_pattern(it, &stealth_pat, &resolver))
             .expect("Sorc.d2s should have Stealth");
 
         let summary = format_item_summary(stealth, &resolver, sorc.version, true, None);
@@ -973,5 +995,27 @@ mod tests {
         let info = format_item_info(stealth, &resolver, "  ", Some(sorc.version), None);
         assert!(info.contains("Rune Word ID:"));
         assert!(info.contains("Socketed Item [0]:"));
+    }
+
+    #[test]
+    fn find_pattern_supports_rg_regex_syntax() {
+        let alt = FindPattern::new("jade|large").unwrap();
+        assert!(alt.is_match("Jade Small Charm"));
+        assert!(alt.is_match("Large Charm of Sustenance"));
+        assert!(!alt.is_match("Small Charm of Vita"));
+
+        let anchored = FindPattern::new("^small\\s+charm$").unwrap();
+        assert!(anchored.is_match("Small Charm"));
+        assert!(!anchored.is_match("Jade Small Charm"));
+
+        let case_sensitive = FindPattern::new("(?-i)Jade").unwrap();
+        assert!(case_sensitive.is_match("Jade Small Charm"));
+        assert!(!case_sensitive.is_match("jade small charm"));
+
+        let empty = FindPattern::new("   ").unwrap();
+        assert!(empty.is_empty());
+        assert!(!empty.is_match("Anything"));
+
+        assert!(FindPattern::new("[unclosed").is_err());
     }
 }
