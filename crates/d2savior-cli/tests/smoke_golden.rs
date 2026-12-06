@@ -146,6 +146,25 @@ fn cli_sork_optimize_and_socket_goldens() {
         "sork_optimize_socket_theoretical.golden.txt",
         "sork_optimize_socket_theoretical",
     );
+    let pal_stash = fixture("paladin_snapshot/ModernSharedStashSoftCoreV2.d2i");
+    let pal_charms = fixture("paladin_snapshot/mule_charms.d2s");
+    let pal_unique = fixture("paladin_snapshot/mule_unique.d2s");
+    let pal_sets = fixture("paladin_snapshot/mule_sets.d2s");
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "lk",
+            &sork,
+            &pal_stash,
+            &pal_charms,
+            &pal_unique,
+            &pal_sets,
+        ]),
+        "sork_optimize_lk.golden.txt",
+        "sork_optimize_lk",
+    );
 }
 
 #[test]

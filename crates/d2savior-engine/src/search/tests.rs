@@ -6256,3 +6256,56 @@ fn test_no_ctc_teleport_excludes_items_with_ctc_teleport() {
             .all(|r| r.items[0].canonical_key() != "The Oculus")
     );
 }
+
+#[test]
+fn test_speed_mode_uses_effective_frw_and_matches_brute_force() {
+    // 163% and 166% sheet FRW both map to exact D2R effective_frw = 78:
+    // the higher-life loadout (163% FRW, +50 life) must win over 166% FRW (+0 life),
+    // while 170% FRW (effective_frw = 79) must beat 163% FRW (effective_frw = 78).
+    let mut w_163 = mk_item("HighLife Weapon", "weapon", 35, 0, 0, 0, 0);
+    w_163.stats.frw = 163;
+    w_163.stats.life = 50;
+    let mut w_166 = mk_item("SheetFrw Weapon", "weapon", 35, 0, 0, 0, 0);
+    w_166.stats.frw = 166;
+    let mut w_170 = mk_item("HigherEfrw Weapon", "weapon", 35, 0, 0, 0, 0);
+    w_170.stats.frw = 170;
+
+    let c = BuildConstraints {
+        mode: SearchMode::Speed,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        max_charm_slots: 0,
+        limit: 2,
+        character: CharacterStats {
+            base_life: 1000,
+            base_hell_res: 0,
+            use_bo: false,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    // Same effective_frw (78): higher life wins.
+    let items_tie = vec![w_163.clone(), w_166.clone()];
+    let opt_tie = optimize_builds_core(&items_tie, &[], &c).expect("search ok");
+    let bf_tie = brute_force_top_scores(&items_tie, &[], &c, SearchMode::Speed);
+    assert_eq!(opt_tie[0].items[0].name, "HighLife Weapon");
+    assert_eq!(
+        score_of_result_core(&opt_tie[0], &c).expect("score ok"),
+        bf_tie[0].without_locality_tuple()
+    );
+
+    // Higher effective_frw (79 > 78): higher effective_frw wins.
+    let items_higher = vec![w_163, w_166, w_170];
+    let opt_higher = optimize_builds_core(&items_higher, &[], &c).expect("search ok");
+    let bf_higher = brute_force_top_scores(&items_higher, &[], &c, SearchMode::Speed);
+    assert_eq!(opt_higher[0].items[0].name, "HigherEfrw Weapon");
+    assert_eq!(
+        score_of_result_core(&opt_higher[0], &c).expect("score ok"),
+        bf_higher[0].without_locality_tuple()
+    );
+}

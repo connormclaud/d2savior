@@ -183,15 +183,20 @@ fn min_charm_main_needed_matches_each_mode() {
         SearchMode::Mf.min_charm_main_needed(leaf, ch, 155, 0, &with_mode(SearchMode::Mf)),
         35
     );
-    // Speed: Paladin fcr=75 -> fcr_bp=75, frw=40
+    // Speed: Paladin fcr=75 -> fcr_bp=75, frw=40 (effective_frw(40) = 31).
     let c_speed = with_mode(SearchMode::Speed);
+    let e55 = effective_frw(55);
     assert_eq!(
-        SearchMode::Speed.min_charm_main_needed(leaf, ch, 48, 99, &c_speed),
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 48, 150, &c_speed),
         0
     );
     assert_eq!(
-        SearchMode::Speed.min_charm_main_needed(leaf, ch, 75, 55, &c_speed),
-        15
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 75, e55, &c_speed),
+        (min_frw_for_effective_frw(e55) - 40).max(0)
+    );
+    assert_eq!(
+        SearchMode::Speed.min_charm_main_needed(leaf, ch, 75, 150, &c_speed),
+        i32::MAX
     );
     assert_eq!(
         SearchMode::Speed.min_charm_main_needed(leaf, ch, 125, 0, &c_speed),
@@ -224,4 +229,36 @@ fn min_charm_main_needed_matches_each_mode() {
         ),
         0
     );
+}
+
+#[test]
+fn effective_frw_and_min_frw_inverse_are_exact_and_monotone() {
+    assert_eq!(effective_frw(-10), 0);
+    assert_eq!(effective_frw(0), 0);
+    assert_eq!(effective_frw(163), 78);
+    assert_eq!(effective_frw(166), 78);
+    assert_eq!(effective_frw(178), 81);
+
+    let mut prev = 0;
+    for frw in 0..=500 {
+        let e = effective_frw(frw);
+        assert!(e >= prev, "effective_frw must be monotone at frw={frw}");
+        prev = e;
+    }
+
+    for target_efrw in 0..=149 {
+        let min_frw = min_frw_for_effective_frw(target_efrw);
+        assert!(min_frw < i32::MAX, "efrw {target_efrw} should be reachable");
+        assert!(
+            effective_frw(min_frw) >= target_efrw,
+            "min_frw={min_frw} did not reach efrw {target_efrw}"
+        );
+        if min_frw > 0 {
+            assert!(
+                effective_frw(min_frw - 1) < target_efrw,
+                "min_frw={min_frw} is not minimal for efrw {target_efrw}"
+            );
+        }
+    }
+    assert_eq!(min_frw_for_effective_frw(150), i32::MAX);
 }

@@ -448,9 +448,9 @@ pub fn format_build_report(
     out
 }
 
-/// Format Paladin leveling trade-off options into a human-readable report.
+/// Format labeled build trade-off options into a human-readable report.
 #[must_use]
-pub fn format_paladin_leveling_report(
+pub fn format_labeled_build_report(
     title: &str,
     options: &[(String, BuildResult)],
     charms: &[CharmSpec],
@@ -469,9 +469,23 @@ pub fn format_paladin_leveling_report(
             idx + 1,
             res.evaluated_candidates
         );
-        write_paladin_option(&mut out, &header, res, charms, ctx);
+        match ctx.char_class {
+            CharClass::Paladin => write_paladin_option(&mut out, &header, res, charms, ctx),
+            _ => write_sorc_option(&mut out, &header, res, charms, ctx),
+        }
     }
 
     out.truncate(out.trim_end_matches('\n').len());
     out
+}
+
+/// Format Paladin leveling trade-off options into a human-readable report.
+#[must_use]
+pub fn format_paladin_leveling_report(
+    title: &str,
+    options: &[(String, BuildResult)],
+    charms: &[CharmSpec],
+    ctx: &ReportContext<'_>,
+) -> String {
+    format_labeled_build_report(title, options, charms, ctx)
 }

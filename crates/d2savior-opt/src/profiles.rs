@@ -20,12 +20,17 @@ use crate::paladin::{
     optimize_paladin_leveling, paladin_offense_profile, paladin_primary_skill_info,
 };
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
-use crate::report::{ReportContext, format_build_report, format_paladin_leveling_report};
+use crate::report::{
+    ReportContext, format_build_report, format_labeled_build_report, format_paladin_leveling_report,
+};
 use crate::respec::RespecBudget;
 use crate::skill_tables::{
     SkillFormulas, SkillOverride, resolve_sorc_filler_skill, sorc_filler_name,
 };
-use crate::sorc::{SorcPresetError, SorcPresetOptions, select_sorc_presets};
+use crate::sorc::{
+    SORCERESS_FHR_BPS, SORCERESS_FHR_FRAMES, SorcPresetError, SorcPresetOptions,
+    select_sorc_presets,
+};
 
 /// Errors returned during per-class optimizer orchestration.
 #[derive(Debug, Error)]
@@ -174,6 +179,89 @@ pub fn resolve_socket_presets(
     }
 }
 
+fn lookup_fhr_frames(table: &[(i32, i32)], bp: i32) -> i32 {
+    let base = table.iter().find(|&&(k, _)| k == 0).map_or(15, |&(_, v)| v);
+    table
+        .iter()
+        .find(|&&(k, _)| k == bp)
+        .map_or(base, |&(_, v)| v)
+}
+
+fn speed_probe_dedup_key(res: &engine::BuildResult) -> (i32, i32, i32, i32, Vec<String>) {
+    (
+        res.fcr_bp,
+        res.fhr_bp,
+        res.frw,
+        res.life_bo,
+        res.items
+            .iter()
+            .map(|i| i.canonical_key().to_string())
+            .collect(),
+    )
+}
+
+/// Run a breakpoint-stratified FHR probe for `SearchMode::Speed` when `limit > 1`:
+/// Option #1 is the exact max-effective-FRW loadout, followed by the best loadout at each
+/// higher reachable FHR breakpoint (preserving Option #1's FCR breakpoint), then any
+/// remaining non-duplicate base alternatives up to `limit`.
+fn optimize_speed_fhr_probe(
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    constraints: &BuildConstraints,
+    fhr_bps: &[i32],
+    fhr_frames: &[(i32, i32)],
+) -> Result<Vec<(String, engine::BuildResult)>, engine::EngineError> {
+    let base_results = optimize_builds_core(items, charms, constraints)?;
+    let Some(opt1) = base_results.first() else {
+        return Ok(Vec::new());
+    };
+    let limit = constraints.limit;
+    let mut options: Vec<(String, engine::BuildResult)> = Vec::with_capacity(limit);
+    let mut seen = std::collections::HashSet::new();
+
+    let opt1_frames = lookup_fhr_frames(fhr_frames, opt1.fhr_bp);
+    seen.insert(speed_probe_dedup_key(opt1));
+    options.push((
+        format!("Max FRW ({}% FHR, {opt1_frames}f)", opt1.fhr_bp),
+        opt1.clone(),
+    ));
+
+    let mut max_seen_fhr_bp = opt1.fhr_bp;
+    for &bp in fhr_bps {
+        if options.len() >= limit {
+            break;
+        }
+        if bp <= max_seen_fhr_bp {
+            continue;
+        }
+        let mut probe_c = constraints.clone();
+        probe_c.min_fhr = bp;
+        probe_c.min_fcr = probe_c.min_fcr.max(opt1.fcr_bp);
+        probe_c.limit = 1;
+        let probe_res = optimize_builds_core(items, charms, &probe_c)?;
+        let Some(res) = probe_res.into_iter().next() else {
+            break;
+        };
+        max_seen_fhr_bp = max_seen_fhr_bp.max(res.fhr_bp);
+        if seen.insert(speed_probe_dedup_key(&res)) {
+            let frames = lookup_fhr_frames(fhr_frames, res.fhr_bp);
+            options.push((format!("Higher FHR BP ({}%, {frames}f)", res.fhr_bp), res));
+        }
+    }
+
+    for res in base_results.into_iter().skip(1) {
+        if options.len() >= limit {
+            break;
+        }
+        if seen.insert(speed_probe_dedup_key(&res)) {
+            let frames = lookup_fhr_frames(fhr_frames, res.fhr_bp);
+            options.push((format!("Alternative ({}% FHR, {frames}f)", res.fhr_bp), res));
+        }
+    }
+
+    Ok(options)
+}
+
 fn run_sorc_optimize(
     inputs: OptimizeInputs<'_>,
     items: &[ItemSpec],
@@ -217,7 +305,6 @@ fn run_sorc_optimize(
     let presets = select_sorc_presets(primary, extras, stashes, resolver, formulas, &sorc_opts)?;
     let mut reports = Vec::with_capacity(presets.len());
     for (title, constraints) in presets {
-        let results = optimize_builds_core(items, charms, &constraints)?;
         let report_ctx = ReportContext {
             char_class: CharClass::Sorceress,
             diff_name: &diff_name,
@@ -229,7 +316,24 @@ fn run_sorc_optimize(
             filler_skill_name: filler_name,
             has_aura: None,
         };
-        reports.push(format_build_report(&title, &results, charms, &report_ctx));
+        if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
+            let options = optimize_speed_fhr_probe(
+                items,
+                charms,
+                &constraints,
+                &SORCERESS_FHR_BPS,
+                &SORCERESS_FHR_FRAMES,
+            )?;
+            reports.push(format_labeled_build_report(
+                &title,
+                &options,
+                charms,
+                &report_ctx,
+            ));
+        } else {
+            let results = optimize_builds_core(items, charms, &constraints)?;
+            reports.push(format_build_report(&title, &results, charms, &report_ctx));
+        }
     }
     Ok(reports)
 }
@@ -645,5 +749,109 @@ mod tests {
         assert!(pal_reports[0].contains("Option #1"));
 
         assert!(engine_class(CharClass::Barbarian).is_err());
+    }
+
+    #[test]
+    fn speed_fhr_probe_surfaces_each_reachable_fhr_breakpoint() {
+        let mk = |name: &str, slot: engine::Slot| ItemSpec {
+            name: name.to_owned(),
+            slot,
+            ..ItemSpec::default()
+        };
+
+        let mut branch = mk("Branch", engine::Slot::Weapon);
+        branch.stats.fcr = 50;
+        branch.stats.life = 60;
+
+        let mut spirit_sword = mk("Spirit Sword", engine::Slot::Weapon);
+        spirit_sword.stats.fcr = 35;
+        spirit_sword.stats.fhr = 55;
+
+        let mut spirit_shield = mk("Spirit Shield", engine::Slot::Shield);
+        spirit_shield.stats.fcr = 35;
+        spirit_shield.stats.fhr = 55;
+
+        let mut armor = mk("Hysteria", engine::Slot::Armor);
+        armor.stats.fhr = 20;
+        armor.stats.frw = 65;
+
+        let mut amulet = mk("Nokozan", engine::Slot::Amulet);
+        amulet.stats.fhr = 20;
+
+        let mut gloves = mk("Trang Gloves", engine::Slot::Gloves);
+        gloves.stats.fcr = 20;
+
+        let mut boots = mk("Aldur Boots", engine::Slot::Boots);
+        boots.stats.frw = 40;
+
+        let mut r1 = mk("FCR Ring 1", engine::Slot::Ring);
+        r1.stats.fcr = 10;
+        let mut r2 = mk("FCR Ring 2", engine::Slot::Ring);
+        r2.stats.fcr = 10;
+
+        let items = vec![
+            branch,
+            spirit_sword,
+            spirit_shield,
+            armor,
+            amulet,
+            gloves,
+            boots,
+            r1,
+            r2,
+        ];
+        let mut charms = Vec::new();
+        for i in 0..4 {
+            charms.push(CharmSpec {
+                name: format!("Inertia SC {i}"),
+                size: 1,
+                frw: 3,
+                ..Default::default()
+            });
+        }
+        for i in 0..3 {
+            charms.push(CharmSpec {
+                name: format!("Balance SC {i}"),
+                size: 1,
+                fhr: 5,
+                ..Default::default()
+            });
+        }
+
+        let constraints = BuildConstraints {
+            mode: engine::SearchMode::Speed,
+            min_fcr: 105,
+            min_fhr: 60,
+            min_fr: 0,
+            min_lr: 0,
+            min_cr: 0,
+            min_pr: 0,
+            max_charm_slots: 4,
+            limit: 3,
+            character: engine::CharacterStats {
+                base_life: 1300,
+                base_hell_res: 0,
+                use_bo: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let opts = optimize_speed_fhr_probe(
+            &items,
+            &charms,
+            &constraints,
+            &SORCERESS_FHR_BPS,
+            &SORCERESS_FHR_FRAMES,
+        )
+        .expect("probe ok");
+
+        assert_eq!(opts.len(), 2);
+        // Option #1: Branch + Nokozan hits 95% (86% FHR BP) with max FRW and +60 life.
+        assert_eq!(opts[0].1.fhr_bp, 86);
+        assert!(opts[0].0.starts_with("Max FRW"));
+        // Option #2: Spirit Sword + Nokozan hits 150% (142% FHR BP) at same max FRW.
+        assert_eq!(opts[1].1.fhr_bp, 142);
+        assert_eq!(opts[1].0, "Higher FHR BP (142%, 6f)");
     }
 }

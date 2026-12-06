@@ -88,6 +88,30 @@ impl BuildScore {
     }
 }
 
+/// D2R item FRW diminishing-returns effective FRW: `floor(150 * frw / (150 + frw))`.
+#[inline]
+pub(crate) fn effective_frw(frw: i32) -> i32 {
+    if frw <= 0 {
+        0
+    } else {
+        (150 * i64::from(frw) / (150 + i64::from(frw))) as i32
+    }
+}
+
+/// Exact smallest non-negative sheet `frw` whose `effective_frw(frw) >= target_efrw`,
+/// or `i32::MAX` if `target_efrw >= 150`.
+#[inline]
+pub(crate) fn min_frw_for_effective_frw(target_efrw: i32) -> i32 {
+    if target_efrw <= 0 {
+        return 0;
+    }
+    if target_efrw >= 150 {
+        return i32::MAX;
+    }
+    let denom = 150 - target_efrw;
+    (150 * target_efrw + denom - 1) / denom
+}
+
 fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &BuildConstraints) -> i32 {
     let eff_base_life = if c.character.is_respec() {
         c.character.zero_vit_life + c.character.char_class.life_per_vit(max_inv_vit.max(0))
@@ -209,16 +233,16 @@ impl SearchMode {
             },
             Self::Speed => BuildScore {
                 primary: eff_fcr_bp,
-                secondary: sum.frw,
+                secondary: effective_frw(sum.frw),
                 tertiary: sum.life_bo,
                 tiebreakers: [
                     sum.fhr_bp,
+                    sum.frw,
                     sum.pdr_pct,
                     sum.pr,
                     sum.mana_bo,
                     sum.belt_slots,
                     sum.gear_defense,
-                    0,
                 ],
                 locality: 0,
             },
@@ -319,7 +343,7 @@ impl SearchMode {
                 } else {
                     0
                 };
-                BuildScore::ub_prefix2(fcr_bp_ub, ub_ch.frw)
+                BuildScore::ub_prefix2(fcr_bp_ub, effective_frw(ub_ch.frw))
             }
             Self::Leveling => {
                 let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
@@ -363,7 +387,12 @@ impl SearchMode {
                 if leaf_fcr_bp > cut_primary {
                     0
                 } else if leaf_fcr_bp == cut_primary {
-                    (cut_secondary - leaf.frw).max(0)
+                    let req_frw = min_frw_for_effective_frw(cut_secondary);
+                    if req_frw == i32::MAX {
+                        i32::MAX
+                    } else {
+                        (req_frw - leaf.frw).max(0)
+                    }
                 } else {
                     i32::MAX
                 }

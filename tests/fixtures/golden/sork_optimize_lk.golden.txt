@@ -1,0 +1,62 @@
+=== Lower Kurast Runner (200/105% FCR, Max FRW, 60% FHR, 75% F/L/C) ===
+Option #1: Max FRW (60% FHR, 8f) (evaluated 1899 pruned sets):
+  DPS: 4271 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
+  FCR: 105% (BP 105%, 8f) | FHR: 80% (BP 60%, 8f) | FRW: 105% | MF: 0%
+  Nightmare Res: F:75%(127) L:75%(122) C:75%(128) P:75%(129)
+  Def: 648 (85% hit) | Block: 3% (FBR 0%, 9f)
+  Life: 1117 | Mana: 354 | Charm slots: 23
+    - weapon  : Spirit (Broad Sword) (sork Equipped)
+    - shield  : Ancients' Pledge (Large Shield) (sork Stash)
+    - helm    : Peasant Crown (War Hat) (sork Stash)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Shadow Clasp (Crafted Amulet) (mule_charms Inv)
+    - belt    : M'avina's Tenet (Sharkskin Belt) (mule_sets Stash)
+    - gloves  : Magefist (Light Gauntlets) (Stash Tab 3)
+    - boots   : Natalya's Soul (Mesh Boots) (mule_sets Stash)
+    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
+    - ring    : Manald Heal (Ring) (sork Equipped)
+    - Charms  :
+      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Crimson Grand Charm
+      - keep  : Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
+Option #2: Higher FHR BP (86%, 7f) (evaluated 1060 pruned sets):
+  DPS: 4271 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
+  FCR: 105% (BP 105%, 8f) | FHR: 88% (BP 86%, 7f) | FRW: 105% | MF: 0%
+  Nightmare Res: F:75%(127) L:75%(122) C:75%(128) P:75%(123)
+  Def: 648 (85% hit) | Block: 3% (FBR 0%, 9f)
+  Life: 1085 | Mana: 354 | Charm slots: 22
+    - weapon  : Spirit (Broad Sword) (sork Equipped)
+    - shield  : Ancients' Pledge (Large Shield) (sork Stash)
+    - helm    : Peasant Crown (War Hat) (sork Stash)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Shadow Clasp (Crafted Amulet) (mule_charms Inv)
+    - belt    : M'avina's Tenet (Sharkskin Belt) (mule_sets Stash)
+    - gloves  : Magefist (Light Gauntlets) (Stash Tab 3)
+    - boots   : Natalya's Soul (Mesh Boots) (mule_sets Stash)
+    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
+    - ring    : Manald Heal (Ring) (sork Equipped)
+    - Charms  :
+      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Crimson Grand Charm
+      - keep  : Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
+Option #3: Higher FHR BP (142%, 6f) (evaluated 130 pruned sets):
+  DPS: 3975 (Blizz + Glacial Spike) | Skills: +2 | Blizz Avg: 1885 | CM: -125%
+  FCR: 109% (BP 105%, 8f) | FHR: 142% (BP 142%, 6f) | FRW: 90% | MF: 0%
+  Nightmare Res: F:85%(149) L:75%(116) C:75%(125) P:70%(110)
+  Def: 628 (85% hit) | Block: 7% (FBR 0%, 9f)
+  Life: 1045 | Mana: 320 | Charm slots: 23
+    - weapon  : Spirit (Broad Sword) (sork Equipped)
+    - shield  : Wall of the Eyeless (Bone Shield) (mule_unique Stash)
+    - helm    : Rockstopper (Sallet) (Stash Tab 4)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Nokozan Relic (Amulet) (mule_unique Stash)
+    - belt    : M'avina's Tenet (Sharkskin Belt) (mule_sets Stash)
+    - gloves  : Trang-Oul's Claws (Heavy Bracers) (mule_sets Stash)
+    - boots   : Sander's Riprap (Heavy Boots) (mule_sets Stash)
+    - ring    : Manald Heal (Ring) (sork Equipped)
+    - ring    : Entropy Finger (Rare Ring) (sork Equipped)
+    - Charms  :
+      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Crimson Grand Charm
+      - keep  : Ocher Small Charm of Sustenance, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5]
+
