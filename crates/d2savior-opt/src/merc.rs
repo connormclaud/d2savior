@@ -41,7 +41,10 @@ pub const ACT2_MERC_FHR_FRAMES: [(i32, i32); 11] = [
 
 /// Built-in mercenary preset names and short descriptions.
 pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 6] = [
-    ("all", "Run all applicable Act 2 mercenary presets"),
+    (
+        "all",
+        "Run default Act 2 mercenary presets (survival, dps, aura, leveling; use 'boss' for boss lockdown)",
+    ),
     (
         "survival",
         "Survival / Tank (max resists, effective leech, PDR%, CBF, FHR vs pack)",
@@ -568,7 +571,7 @@ pub fn build_act2_merc_baseline(
     })
 }
 
-/// Resolve a mercenary build expression (`all`, `survival`, `dps`, `aura`, `leveling`, comma-separated)
+/// Resolve a mercenary build expression (`all`, `survival`, `boss`, `dps`, `aura`, `leveling`, comma-separated)
 /// into concrete [`SocketPreset`] entries (used by both `optimize merc` and `optimize socket --merc`).
 pub fn resolve_merc_presets(
     char_data: &D2SStruct,
@@ -752,7 +755,15 @@ pub fn resolve_merc_presets(
             } else {
                 String::new()
             };
-            format!("{diff} {kind} Lv{}{count_tag}", bc.target.target_lvl)
+            let merc_tag = if bc.target.boss_dmg_mult_pct < 100 {
+                format!(", Merc {}%", bc.target.boss_dmg_mult_pct)
+            } else {
+                String::new()
+            };
+            format!(
+                "{diff} {kind} Lv{}{count_tag}{merc_tag}",
+                bc.target.target_lvl
+            )
         };
         title = format!("{title} [{target_label}]");
         if let Some(ov) = opts.overrides {

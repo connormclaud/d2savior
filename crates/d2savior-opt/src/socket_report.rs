@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use d2savior_core::constants::Difficulty;
-use engine::BuildResult;
+use engine::{BuildResult, TargetType};
 
 use crate::socket_candidates::{SocketQuestStatus, THEORETICAL_CHAR_LEVEL};
 use crate::socket_variants::{SocketCandidateVariant, SocketVariantKind};
@@ -25,6 +25,7 @@ pub struct PresetSocketReport {
     pub title: String,
     pub mode: String,
     pub offense: String,
+    pub target_type: TargetType,
     pub has_aura: bool,
     pub diff_name: String,
     pub baseline: Option<BuildResult>,
@@ -49,7 +50,12 @@ pub struct SocketQuestReport {
     pub no_quest: bool,
 }
 
-fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> String {
+fn format_build_brief(
+    res: &BuildResult,
+    diff_name: &str,
+    offense: &str,
+    target_type: TargetType,
+) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(8);
     if res.dps > 0.0 {
         parts.push(format!("DPS: {:.0}", res.dps));
@@ -74,8 +80,16 @@ fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> Stri
             parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
         }
     }
+    if offense == "jab" && res.regen_hps > 0.0 {
+        parts.push(format!("Regen: {:.0} HP/s", res.regen_hps));
+    }
     if offense == "jab" && res.slow_target_pct > 0 {
-        parts.push(format!("Slow: {}%", res.slow_target_pct));
+        let slow_cap = target_type.slow_target_cap();
+        if res.slow_target_pct > slow_cap {
+            parts.push(format!("Slow: {}%({}%)", slow_cap, res.slow_target_pct));
+        } else {
+            parts.push(format!("Slow: {}%", res.slow_target_pct));
+        }
     }
     parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
     if res.mf != 0 {
@@ -121,6 +135,9 @@ fn format_delta_summary(cand: &SocketUpgradeResult, diff_name: &str, offense: &s
             deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
         } else if (r.leech_hps - b.leech_hps).abs() >= 1.0 {
             deltas.push(format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps));
+        }
+        if (r.regen_hps - b.regen_hps).abs() >= 0.5 {
+            deltas.push(format!("Regen {:.0}->{:.0} HP/s", b.regen_hps, r.regen_hps));
         }
         if r.slow_target_pct != b.slow_target_pct {
             deltas.push(format!(
@@ -314,7 +331,7 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
             None => lines.push("Baseline: No loadout found matching all constraints.".to_owned()),
             Some(base) => lines.push(format!(
                 "Baseline: {}",
-                format_build_brief(base, &p.diff_name, &p.offense)
+                format_build_brief(base, &p.diff_name, &p.offense, p.target_type)
             )),
         }
         if p.candidates.is_empty() {
@@ -353,7 +370,7 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
             lines.push(format!("     Gain  : {delta_str}"));
             lines.push(format!(
                 "     Result: {}",
-                format_build_brief(&cand.result, &p.diff_name, &p.offense)
+                format_build_brief(&cand.result, &p.diff_name, &p.offense, p.target_type)
             ));
             if let Some(diff_note) = format_gear_diff_note(cand) {
                 lines.push(format!("     {diff_note}"));
