@@ -113,6 +113,7 @@ pub struct PropAcc {
     pub ias: i32,
     pub cb: i32,
     pub cbf: i32,
+    pub slow_target_pct: i32,
     pub pdr_pct: i32,
     pub life_leech: i32,
     pub fr: i32,
@@ -185,6 +186,7 @@ impl PropAcc {
             || self.ias != 0
             || self.cb != 0
             || self.cbf != 0
+            || self.slow_target_pct != 0
             || self.pdr_pct != 0
             || self.life_leech != 0
             || self.fr != 0
@@ -250,6 +252,7 @@ impl PropAcc {
             ias: self.ias,
             cb: self.cb,
             cbf: self.cbf,
+            slow_target_pct: self.slow_target_pct,
             pdr_pct: self.pdr_pct,
             life_leech: self.life_leech,
             fr: self.fr,
@@ -850,6 +853,7 @@ pub fn apply_props_to_acc(
             105 => acc.fcr += pval,
             127 => acc.all_skills += pval,
             142 => acc.fire_abs_pct += pval,
+            150 => acc.slow_target_pct += pval,
             187 => acc.cold_sunder += pval,
             153 if pval > 0 => acc.cbf = 1,
             201 if prop.params.len() >= 3

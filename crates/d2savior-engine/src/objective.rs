@@ -154,10 +154,17 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
 }
 
 #[inline]
-pub(crate) fn survival_sustain_score(pdr_pct: i32, leech_hps: f64) -> i32 {
+pub(crate) fn survival_sustain_score(
+    pdr_pct: i32,
+    leech_hps: f64,
+    cbf: bool,
+    slow_target_pct: i32,
+) -> i32 {
     let hps = leech_hps.max(0.0);
     let leech_pts = ((hps / 10.0).floor() as i32).min(20) + if hps >= 30.0 { 10 } else { 0 };
-    pdr_pct + leech_pts
+    let cbf_pts = if cbf { 12 } else { 0 };
+    let slow_pts = slow_target_pct.clamp(0, 75) / 5;
+    pdr_pct + leech_pts + cbf_pts + slow_pts
 }
 
 impl SearchMode {
@@ -296,7 +303,12 @@ impl SearchMode {
                 locality: 0,
             },
             Self::Survival => {
-                let sustain = survival_sustain_score(sum.pdr_pct, sum.leech_hps);
+                let sustain = survival_sustain_score(
+                    sum.pdr_pct,
+                    sum.leech_hps,
+                    sum.cbf,
+                    sum.slow_target_pct,
+                );
                 BuildScore {
                     primary: res_base,
                     secondary: sustain,
@@ -392,7 +404,12 @@ impl SearchMode {
                 let ub_leech_hps = ub_phys_dps
                     * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
                     * (f64::from(c.target.leech_eff_pct.max(1)) / 100.0);
-                let sustain_ub = survival_sustain_score(ub_pdr, ub_leech_hps);
+                let sustain_ub = survival_sustain_score(
+                    ub_pdr,
+                    ub_leech_hps,
+                    ub_ch.cbf > 0,
+                    ub_ch.slow_target_pct,
+                );
                 let cbf_ub = i32::from(ub_ch.cbf > 0);
                 let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
                 BuildScore::ub_prefix4(res_base, sustain_ub, cbf_ub, life_ub)

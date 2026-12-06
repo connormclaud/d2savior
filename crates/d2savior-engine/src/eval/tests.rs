@@ -1383,7 +1383,7 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
     low_dps_high_ll.stats.life_leech = 13;
 
     let res_leech =
-        optimize_builds_core(&[high_dps_low_ll, low_dps_high_ll, armor], &[], &c).unwrap();
+        optimize_builds_core(&[high_dps_low_ll, low_dps_high_ll, armor.clone()], &[], &c).unwrap();
     let best_wep = res_leech[0]
         .items
         .iter()
@@ -1391,4 +1391,29 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
         .unwrap();
     assert_eq!(best_wep.name, "High DPS 6% LL");
     assert!(res_leech[0].leech_hps > res_leech[1].leech_hps);
+
+    // Slows Target % and CBF are weighted in Survival sustain score.
+    let mut kelpie = ItemSpec::empty(Slot::Weapon2h);
+    kelpie.name = "Kelpie Snare".into();
+    kelpie.is_empty = false;
+    kelpie.wsm = 0;
+    kelpie.wclass = Some(WeaponClass::TwoHandThrust);
+    kelpie.wep_phys_2x = Half::from_whole(250);
+    kelpie.wep_str_pct = 100;
+    kelpie.stats.life_leech = 6;
+    kelpie.stats.slow_target_pct = 75;
+
+    let mut plain_wep = kelpie.clone();
+    plain_wep.name = "Plain Pike".into();
+    plain_wep.stats.slow_target_pct = 0;
+
+    let mut cbf_armor = armor.clone();
+    cbf_armor.name = "Duriel's Shell".into();
+    cbf_armor.stats.cbf = 1;
+
+    let mut res_def =
+        optimize_builds_core(&[kelpie, plain_wep, armor, cbf_armor], &[], &c).unwrap();
+    let top = res_def.remove(0);
+    assert_eq!(top.slow_target_pct, 75);
+    assert!(top.cbf);
 }

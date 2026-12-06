@@ -650,9 +650,14 @@ pub fn format_merc_build_report(
             res.pr,
             res.pr_raw,
         );
+        let slow_str = if res.slow_target_pct > 0 {
+            format!(" | Slow {}%", res.slow_target_pct)
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             out,
-            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s) | PDR {}% | CBF {} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
+            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s) | PDR {}% | CBF {}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
             res.ias,
             res.ias_bp,
             jab_fpa,

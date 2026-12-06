@@ -326,7 +326,7 @@ fn item_sort_key(
         ),
         SearchMode::Survival => (
             s.res_sum(),
-            s.pdr_pct + s.life_leech.clamp(0, 10),
+            s.pdr_pct + s.life_leech.clamp(0, 10) + s.slow_target_pct.clamp(0, 75) / 5,
             s.cbf,
             s.life,
             s.fhr,

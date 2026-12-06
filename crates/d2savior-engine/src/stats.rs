@@ -38,6 +38,7 @@ macro_rules! with_stat_fields {
             ias: i32 => add,
             cb: i32 => add,
             cbf: i32 => add,
+            slow_target_pct: i32 => add,
             pdr_pct: i32 => add,
             life_leech: i32 => add,
             fr: i32 => add,
@@ -301,6 +302,7 @@ impl Stats {
             self.ctc_lifetap_pct = 0;
         }
         if !is_survival {
+            self.slow_target_pct = 0;
             self.mdr = 0;
             self.dr_flat = 0;
             self.defense = 0;

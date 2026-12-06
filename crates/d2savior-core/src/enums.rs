@@ -505,6 +505,7 @@ impl StatId {
     pub const ELEM_SKILL: Self = Self(126);
     pub const ALL_SKILLS: Self = Self(127);
     pub const OPEN_WOUNDS: Self = Self(135);
+    pub const SLOW_TARGET: Self = Self(150);
     pub const ITEM_AURA: Self = Self(151);
     pub const INDESTRUCTIBLE: Self = Self(152);
     pub const CANNOT_BE_FROZEN: Self = Self(153);

@@ -1342,6 +1342,7 @@ pub struct BuildResult {
     pub ias_last_frames: i32,
     pub cb: i32,
     pub cbf: bool,
+    pub slow_target_pct: i32,
     pub pdr_pct: i32,
     pub life_leech: i32,
     pub mf: i32,
