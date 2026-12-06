@@ -177,7 +177,8 @@ impl Stats {
         let is_survival = mode == SearchMode::Survival;
         let caster_dps = offense.uses_caster_dps(c);
         let need_caster_dps =
-            (mode == SearchMode::Power || is_leveling || c.min_dps > 0) && caster_dps;
+            (mode == SearchMode::Power || is_leveling || is_survival || c.min_dps > 0)
+                && caster_dps;
         let need_melee_dps =
             (is_leveling || is_survival || c.min_dps > 0) && offense.uses_dps_tables(c);
         if !(c.min_fcr > 0 || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps))) {
@@ -278,7 +279,7 @@ impl Stats {
         {
             self.ias = 0;
         }
-        if !(((is_leveling || c.min_dps > 0)
+        if !(((is_leveling || is_survival || c.min_dps > 0)
             && (offense == OffenseProfile::Smite
                 || (offense.uses_dps_tables(c) && c.target.target_hp > 0)))
             || c.min_cb > 0)
@@ -310,11 +311,11 @@ impl Stats {
             self.block_pct = 0;
         }
         self.fbr = 0;
-        if !((is_leveling || c.min_dps > 0)
+        if !((is_leveling || is_survival || c.min_dps > 0)
             && offense == OffenseProfile::Smite
             && c.skills.holy_shield_base_lvl() > 0)
             && !need_hs_block
-            && !(is_survival && c.character.char_class == CharClass::Act2Merc)
+            && !is_survival
         {
             self.def_skill = 0;
         }

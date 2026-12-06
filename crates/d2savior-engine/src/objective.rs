@@ -153,6 +153,13 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
     s.fr.min(caps.0.min(bc.0)) + s.lr.min(caps.1.min(bc.1)) + s.cr.min(caps.2.min(bc.2)) + pr_term
 }
 
+#[inline]
+pub(crate) fn survival_sustain_score(pdr_pct: i32, leech_hps: f64) -> i32 {
+    let hps = leech_hps.max(0.0);
+    let leech_pts = ((hps / 10.0).floor() as i32).min(20) + if hps >= 30.0 { 10 } else { 0 };
+    pdr_pct + leech_pts
+}
+
 impl SearchMode {
     pub(crate) fn score(self, sum: &EvalSummary, c: &BuildConstraints) -> BuildScore {
         let offense = c.offense;
@@ -289,9 +296,7 @@ impl SearchMode {
                 locality: 0,
             },
             Self::Survival => {
-                let sustain = sum.pdr_pct
-                    + sum.life_leech.clamp(0, 10)
-                    + if sum.life_leech >= 5 { 15 } else { 0 };
+                let sustain = survival_sustain_score(sum.pdr_pct, sum.leech_hps);
                 BuildScore {
                     primary: res_base,
                     secondary: sustain,
@@ -317,11 +322,12 @@ impl SearchMode {
         self,
         ub_ch: Stats,
         hand: Option<HandWeapon>,
-        max_hand_ub_dps: i32,
+        max_hand_ub: (i32, f64),
         caps: (i32, i32, i32, i32),
         max_inv_vit: i32,
         c: &BuildConstraints,
     ) -> BuildScore {
+        let (max_hand_ub_dps, max_hand_ub_phys_dps) = max_hand_ub;
         let offense = c.offense;
         let has_aura = c.skills.has_aura();
         let level_ub = || {
@@ -376,8 +382,17 @@ impl SearchMode {
             Self::Survival => {
                 let res_base = res_base_ub(ub_ch, caps, c);
                 let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
-                let ub_ll = ub_ch.life_leech.max(0);
-                let sustain_ub = ub_pdr + ub_ll.min(10) + if ub_ll >= 5 { 15 } else { 0 };
+                let ub_phys_dps = if offense.uses_dps_tables(c) {
+                    hand.map_or(max_hand_ub_phys_dps, |hw| {
+                        offense.compute_dps_detailed(hw, ub_ch, c).phys_dps
+                    })
+                } else {
+                    0.0
+                };
+                let ub_leech_hps = ub_phys_dps
+                    * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
+                    * (f64::from(c.target.leech_eff_pct.max(1)) / 100.0);
+                let sustain_ub = survival_sustain_score(ub_pdr, ub_leech_hps);
                 let cbf_ub = i32::from(ub_ch.cbf > 0);
                 let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
                 BuildScore::ub_prefix4(res_base, sustain_ub, cbf_ub, life_ub)

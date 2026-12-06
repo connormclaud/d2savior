@@ -19,7 +19,8 @@ use crate::common::{
 };
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
 use crate::merc::{
-    MercOptimizeOptions, merc_extraction_context, resolve_merc_presets, validate_act2_merc,
+    MercOptimizeOptions, filter_items_for_merc_preset, merc_extraction_context,
+    resolve_merc_presets, validate_act2_merc,
 };
 use crate::presets::ConstraintOverrides;
 use crate::profiles::{
@@ -42,6 +43,7 @@ pub struct SocketQuestOptions<'a> {
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
     pub target_type: TargetType,
+    pub target_type_override: Option<TargetType>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
@@ -62,6 +64,7 @@ impl Default for SocketQuestOptions<'_> {
             keep_equipped: KeepGearSpec::None,
             targets: 1,
             target_type: TargetType::Champion,
+            target_type_override: None,
             left_skill: None,
             right_skill: None,
             overrides: None,
@@ -391,7 +394,7 @@ pub fn optimize_socket_quests(
                 limit: opts.limit,
                 keep_gear: opts.keep_equipped.clone(),
                 targets: opts.targets,
-                target_type: (opts.target_type != TargetType::Champion).then_some(opts.target_type),
+                target_type: opts.target_type_override,
                 required_auras: opts.required_auras,
                 overrides: opts.overrides,
                 level_override: opts.theoretical.then_some(98),
@@ -432,17 +435,42 @@ pub fn optimize_socket_quests(
         .map(|p| p.diff_name.clone())
         .unwrap_or_else(|| current_difficulty(primary_char).to_string());
 
+    let explicit_min_ll = opts.overrides.and_then(|ov| ov.min_ll).is_some();
     let mut preset_reports = Vec::with_capacity(preset_specs.len());
-    for preset in preset_specs {
-        preset_reports.push(evaluate_socket_candidates_for_preset(
-            preset.title,
+    for mut preset in preset_specs {
+        let filtered_opt = if opts.merc {
+            filter_items_for_merc_preset(&pool.items, primary_char, &preset, &opts.keep_equipped)
+        } else {
+            None
+        };
+        let preset_items = filtered_opt.as_deref().unwrap_or(&pool.items);
+        let mut rep = evaluate_socket_candidates_for_preset(
+            preset.title.clone(),
             &preset.constraints,
-            &pool.items,
+            preset_items,
             &pool.charms,
             &candidate_groups,
-            preset.diff_name,
+            preset.diff_name.clone(),
             opts.limit,
-        )?);
+        )?;
+        if opts.merc
+            && rep.baseline.is_none()
+            && rep.candidates.is_empty()
+            && !explicit_min_ll
+            && preset.constraints.min_ll > 0
+        {
+            preset.constraints.min_ll = 0;
+            rep = evaluate_socket_candidates_for_preset(
+                format!("{} [fallback: LL>=0%]", preset.title),
+                &preset.constraints,
+                preset_items,
+                &pool.charms,
+                &candidate_groups,
+                preset.diff_name,
+                opts.limit,
+            )?;
+        }
+        preset_reports.push(rep);
     }
 
     Ok(SocketQuestReport {

@@ -211,6 +211,12 @@ impl OffenseProfile {
                 class,
             });
         }
+        if class == CharClass::Paladin && self == Self::Jab {
+            return Err(EngineError::OffenseNotForClass {
+                offense: self,
+                class,
+            });
+        }
         Ok(())
     }
 
@@ -893,6 +899,7 @@ struct EvalCore {
     auto_hit_attack: f64,
     psn_base: f64,
     eff_dps: f64,
+    phys_dps: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -1018,6 +1025,7 @@ impl FastLeafDps {
                 auto_hit_attack: 0.0,
                 psn_base: 0.0,
                 eff_dps,
+                phys_dps: 0.0,
             };
         }
         let phys_avg = (self.phys_2x_0 + add_phys_2x).max_zero().to_f64();
@@ -1048,12 +1056,14 @@ impl FastLeafDps {
             + self.base_aura_pulse_dps
             + c.d_ow_dps
             + d_psn_dps;
+        let phys_dps = d_phys * c.cth * c.pierce_mult * self.eff_rate;
         EvalCore {
             cth: c.cth,
             direct_hit,
             auto_hit_attack,
             psn_base,
             eff_dps,
+            phys_dps,
         }
     }
 
@@ -1148,6 +1158,7 @@ impl FastLeafDps {
         DpsBreakdown {
             eff_dps: core.eff_dps,
             raw_dps,
+            phys_dps: core.phys_dps,
             total_ar,
             cth_pct,
             ias_bp: self.ias_bp,
@@ -1162,6 +1173,7 @@ impl FastLeafDps {
 pub(crate) struct DpsBreakdown {
     pub(crate) eff_dps: f64,
     pub(crate) raw_dps: f64,
+    pub(crate) phys_dps: f64,
     pub(crate) total_ar: i32,
     pub(crate) cth_pct: i32,
     pub(crate) ias_bp: i32,

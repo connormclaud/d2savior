@@ -598,6 +598,7 @@ pub fn build_paladin_baseline(
             target_ar: monster.target_ar,
             target_lvl: monster.target_lvl,
             target_hp: monster.target_hp,
+            leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
         },
         skills: skill_model,
         max_charm_slots: opts.max_charm_slots,

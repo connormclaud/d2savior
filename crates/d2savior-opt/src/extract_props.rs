@@ -734,7 +734,10 @@ fn apply_act2_merc_prop(
                 match SkillId(sid) {
                     SkillId::CONCENTRATION => acc.off_ed += 60 + 15 * (slvl - 1),
                     SkillId::MIGHT => acc.off_ed += 40 + 10 * (slvl - 1),
-                    SkillId::FANATICISM => acc.off_ed += 50 + 17 * (slvl - 1),
+                    SkillId::FANATICISM => {
+                        acc.off_ed += 50 + 17 * (slvl - 1);
+                        acc.ar_pct += 40 + 5 * (slvl - 1);
+                    }
                     _ => {}
                 }
             }

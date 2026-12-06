@@ -965,6 +965,7 @@ struct SearchState<'a, 'b, 's> {
     hands: &'a [ItemPair],
     hand_order: Vec<usize>,
     max_hand_ub_dps: i32,
+    max_hand_ub_phys_dps: f64,
     groups: &'a [Vec<ItemSpec>],
     ring_pairs: &'a [ItemPair],
     suf: &'a [Stats],
@@ -1020,7 +1021,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             self.c.mode.score_upper_bound(
                 ub_ch,
                 hand,
-                self.max_hand_ub_dps,
+                (self.max_hand_ub_dps, self.max_hand_ub_phys_dps),
                 caps,
                 max_inv_vit,
                 self.c,
@@ -1606,9 +1607,9 @@ fn run_search_pass<'b, 's>(
     };
 
     let mut hand_order: Vec<usize> = (0..pool.hands.len()).collect();
-    let max_hand_ub_dps = if c.offense.uses_dps_tables(c) {
+    let (max_hand_ub_dps, max_hand_ub_phys_dps) = if c.offense.uses_dps_tables(c) {
         let tail_ub = init_acc.add(pool.suf[1]).add(ch);
-        let hand_ubs: Vec<i32> = pool
+        let hand_ubs: Vec<(i32, f64)> = pool
             .hands
             .iter()
             .enumerate()
@@ -1652,15 +1653,20 @@ fn run_search_pass<'b, 's>(
                         .max(max_block_dex)
                         .min(ub_h.dex_bonus + budget);
                 }
-                OffenseProfile::dps_bucket(c.offense.compute_dps(h.first.hand_weapon(), ub_h, c).0)
+                let det = c
+                    .offense
+                    .compute_dps_detailed(h.first.hand_weapon(), ub_h, c);
+                (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps)
             })
             .collect();
         if matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) {
-            hand_order.sort_by_key(|&i| Reverse(hand_ubs[i]));
+            hand_order.sort_by_key(|&i| Reverse(hand_ubs[i].0));
         }
-        hand_ubs.into_iter().max().unwrap_or(0)
+        let max_b = hand_ubs.iter().map(|&(b, _)| b).max().unwrap_or(0);
+        let max_p = hand_ubs.iter().map(|&(_, p)| p).fold(0.0_f64, f64::max);
+        (max_b, max_p)
     } else {
-        0
+        (0, 0.0)
     };
 
     let has_overflow_set_ub = pool.global_sets.overflow_ub != Stats::default();
@@ -1668,6 +1674,7 @@ fn run_search_pass<'b, 's>(
         hands: pool.hands,
         hand_order,
         max_hand_ub_dps,
+        max_hand_ub_phys_dps,
         groups: pool.groups,
         ring_pairs: pool.ring_pairs,
         suf: pool.suf,

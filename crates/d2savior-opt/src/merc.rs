@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use d2savior_core::constants::Difficulty;
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::StatId;
 use d2savior_core::item_formatter::get_item_display_name;
@@ -251,21 +252,33 @@ fn holy_freeze_pulse_min(slvl: i32) -> i32 {
     if slvl <= 0 {
         return 0;
     }
-    let mut dmg = 4;
+    // Holy Freeze (skills.txt, HitShift=8): EMin=2, EMax=3, EMinLev1..5=[1, 2, 3, 4, 5].
+    let mut dmg = 2;
     for l in 2..=slvl {
         dmg += if l <= 8 {
-            2
+            1
         } else if l <= 16 {
-            3
+            2
         } else if l <= 22 {
-            4
+            3
         } else if l <= 28 {
-            5
+            4
         } else {
-            6
+            5
         };
     }
     dmg
+}
+
+/// Effective life leech multiplier % combining D2R difficulty penalty (Normal 100%, NM 50%, Hell 1/3)
+/// and typical ~50% monster drain effectiveness.
+#[must_use]
+pub const fn difficulty_leech_eff_pct(diff: Difficulty) -> i32 {
+    match diff {
+        Difficulty::Normal => 50,
+        Difficulty::Nightmare => 25,
+        Difficulty::Hell => 17,
+    }
 }
 
 /// Request parameters for Act 2 mercenary optimization.
@@ -373,6 +386,7 @@ pub fn build_act2_merc_baseline(
             target_ar: monster.target_ar,
             target_lvl: monster.target_lvl,
             target_hp: monster.target_hp,
+            leech_eff_pct: difficulty_leech_eff_pct(diff),
         },
         skills: build_act2_merc_skill_model(base),
     })
@@ -638,13 +652,14 @@ pub fn format_merc_build_report(
         );
         let _ = writeln!(
             out,
-            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% | PDR {}% | CBF {} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
+            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s) | PDR {}% | CBF {} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
             res.ias,
             res.ias_bp,
             jab_fpa,
             res.ias_frames,
             res.cb,
             res.life_leech,
+            res.leech_hps,
             res.pdr_pct,
             if res.cbf { "Yes" } else { "No" },
             res.fhr,
@@ -676,6 +691,30 @@ pub fn format_merc_build_report(
     out
 }
 
+/// Filter `items` for a preset whose `gear_policy` locks `Slot::Weapon2h` (e.g. `-b aura` fallback)
+/// when the caller did not already filter via `--keep-gear`.
+#[must_use]
+pub fn filter_items_for_merc_preset(
+    items: &[ItemSpec],
+    primary_char: &D2SStruct,
+    preset: &SocketPreset,
+    keep_gear: &KeepGearSpec,
+) -> Option<Vec<ItemSpec>> {
+    if matches!(keep_gear, KeepGearSpec::None)
+        && preset.constraints.gear_policy == GearPolicy::Fixed(vec![Slot::Weapon2h])
+    {
+        let merc_loc = format!("{} Merc Equipped", primary_char.char_name());
+        return Some(
+            items
+                .iter()
+                .filter(|it| it.slot != Slot::Weapon2h || it.loc == merc_loc)
+                .cloned()
+                .collect(),
+        );
+    }
+    None
+}
+
 /// Run Act 2 mercenary optimization across all resolved presets and return formatted reports.
 pub fn run_merc_optimize(
     inputs: OptimizeInputs<'_>,
@@ -695,10 +734,13 @@ pub fn run_merc_optimize(
 
     let explicit_min_ll = opts.overrides.and_then(|ov| ov.min_ll).is_some();
     for mut preset in presets {
-        let mut res = optimize_builds_core(items, &[], &preset.constraints)?;
+        let filtered_opt =
+            filter_items_for_merc_preset(items, inputs.primary, &preset, &opts.keep_gear);
+        let preset_items = filtered_opt.as_deref().unwrap_or(items);
+        let mut res = optimize_builds_core(preset_items, &[], &preset.constraints)?;
         if res.is_empty() && !explicit_min_ll && preset.constraints.min_ll > 0 {
             preset.constraints.min_ll = 0;
-            res = optimize_builds_core(items, &[], &preset.constraints)?;
+            res = optimize_builds_core(preset_items, &[], &preset.constraints)?;
             if !res.is_empty() {
                 preset.title = format!("{} [fallback: LL>=0%]", preset.title);
             }

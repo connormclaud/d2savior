@@ -299,4 +299,15 @@ fn optimize_merc_and_socket_merc_cli_workflows_and_validation() {
     let sock_out = String::from_utf8_lossy(&sock_merc.stdout);
     assert!(sock_out.contains("Act 2 Mercenary (Waheed)"));
     assert!(sock_out.contains("Merc Survival / Tank"));
+
+    // `--no-procs` without `--merc` on `optimize socket` exits with code 2.
+    let bad_sock = run_raw(&[
+        "optimize",
+        "socket",
+        "--no-procs",
+        "--no-config",
+        "tests/fixtures/sork.d2s",
+    ]);
+    assert_eq!(bad_sock.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad_sock.stderr).contains("require --merc"));
 }

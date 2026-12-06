@@ -92,6 +92,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
         SearchMode::Speed,
         SearchMode::Leveling,
         SearchMode::LevelingRes,
+        SearchMode::Survival,
     ];
     for prof in profiles {
         let mut c = base_c.clone();
@@ -115,16 +116,17 @@ fn score_upper_bound_dominates_score_for_all_modes() {
             cm.mode = mode;
             let sum = eval_build_summary(gear_stats, all_sk_non_wep, hw, false, &[], &cm);
             let score = mode.score(&sum, &cm);
-            let max_hand_dps = if cm.offense.uses_dps_tables(&cm) {
-                OffenseProfile::dps_bucket(cm.offense.compute_dps(hw, ub_ch, &cm).0)
+            let (max_hand_dps, max_hand_phys_dps) = if cm.offense.uses_dps_tables(&cm) {
+                let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
+                (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps)
             } else {
-                0
+                (0, 0.0)
             };
             for hand_opt in [Some(hw), None] {
                 let ub = mode.score_upper_bound(
                     ub_ch,
                     hand_opt,
-                    max_hand_dps,
+                    (max_hand_dps, max_hand_phys_dps),
                     caps,
                     cm.character.respec_stat_budget.max(0),
                     &cm,

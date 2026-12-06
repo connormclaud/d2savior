@@ -150,6 +150,8 @@ pub(crate) struct EvalSummary {
     pub ar: i32,
     pub cth: i32,
     pub raw_dps: f64,
+    pub phys_dps: f64,
+    pub leech_hps: f64,
 }
 
 impl EvalSummary {
@@ -202,6 +204,8 @@ impl EvalSummary {
             ar: self.ar,
             cth: self.cth,
             raw_dps: self.raw_dps,
+            phys_dps: self.phys_dps,
+            leech_hps: self.leech_hps,
             gear_defense: self.gear_defense,
             defense: self.defense,
             enemy_cth: self.enemy_cth,
@@ -548,6 +552,7 @@ pub(crate) fn eval_build_summary_with_reqs(
     let DpsBreakdown {
         eff_dps: dps,
         raw_dps,
+        phys_dps,
         total_ar: ar,
         cth_pct: cth,
         ias_bp,
@@ -693,6 +698,10 @@ pub(crate) fn eval_build_summary_with_reqs(
         ar,
         cth,
         raw_dps,
+        phys_dps,
+        leech_hps: phys_dps
+            * (f64::from(gear.life_leech.max(0)) / 100.0)
+            * (f64::from(c.target.leech_eff_pct.max(1)) / 100.0),
     }
 }
 

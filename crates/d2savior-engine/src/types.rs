@@ -1060,6 +1060,9 @@ pub struct TargetProfile {
     pub target_ar: i32,
     pub target_lvl: i32,
     pub target_hp: i32,
+    /// Effective leech multiplier % combining difficulty penalty (Normal 100%, NM 50%, Hell 33%)
+    /// and monster drain effectiveness (e.g. ~50% -> Hell 17%, NM 25%, Normal 50%).
+    pub leech_eff_pct: i32,
 }
 
 impl Default for TargetProfile {
@@ -1071,6 +1074,7 @@ impl Default for TargetProfile {
             target_ar: 0,
             target_lvl: 0,
             target_hp: 0,
+            leech_eff_pct: 17,
         }
     }
 }
@@ -1361,6 +1365,8 @@ pub struct BuildResult {
     pub ar: i32,
     pub cth: i32,
     pub raw_dps: f64,
+    pub phys_dps: f64,
+    pub leech_hps: f64,
     pub gear_defense: i32,
     pub defense: i32,
     pub enemy_cth: i32,

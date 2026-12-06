@@ -1236,7 +1236,7 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
     use crate::search::optimize_builds_core;
     use crate::types::{SearchMode, merc_aura};
 
-    // Verify exact D2R Act 2 Merc Jab breakpoints for Thresher (WSM -10) and Cryptic Axe (WSM 0).
+    // Verify exact D2R Act 2 Merc Jab breakpoints for Thresher (WSM -10) and Great Poleaxe (WSM 0).
     let thresher = HandWeapon {
         wclass: WeaponClass::TwoHandThrust,
         wsm: -10,
@@ -1262,7 +1262,7 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
         assert!((rate - 50.0 / f64::from(exp_frames)).abs() < 1e-9);
     }
 
-    let ca = HandWeapon { wsm: 0, ..thresher };
+    let gpa = HandWeapon { wsm: 0, ..thresher };
     for (ias, exp_bp, exp_frames) in [
         (0, 0, 14),
         (9, 9, 13),
@@ -1271,8 +1271,12 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
         (63, 63, 10),
         (105, 105, 9),
     ] {
-        let (_, bp, frames, _, _) = OffenseProfile::Jab.attack_rate_and_frames(ca, ias, 2, 0);
-        assert_eq!((bp, frames), (exp_bp, exp_frames), "Cryptic Axe IAS {ias}");
+        let (_, bp, frames, _, _) = OffenseProfile::Jab.attack_rate_and_frames(gpa, ias, 2, 0);
+        assert_eq!(
+            (bp, frames),
+            (exp_bp, exp_frames),
+            "Great Poleaxe IAS {ias}"
+        );
     }
 
     // Vitality does not grant life to Act 2 mercs; Defiance scales base + gear defense.
@@ -1357,4 +1361,34 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
         .find(|it| it.slot == Slot::Weapon2h)
         .unwrap();
     assert_eq!(med_wep.name, "Insight");
+
+    // Effective leech/sec: high-DPS 6% LL beats low-DPS 13% LL in Survival mode.
+    c.required_auras = 0;
+    let mut high_dps_low_ll = ItemSpec::empty(Slot::Weapon2h);
+    high_dps_low_ll.name = "High DPS 6% LL".into();
+    high_dps_low_ll.is_empty = false;
+    high_dps_low_ll.wsm = -10;
+    high_dps_low_ll.wclass = Some(WeaponClass::TwoHandThrust);
+    high_dps_low_ll.wep_phys_2x = Half::from_whole(500);
+    high_dps_low_ll.wep_str_pct = 100;
+    high_dps_low_ll.stats.life_leech = 6;
+
+    let mut low_dps_high_ll = ItemSpec::empty(Slot::Weapon2h);
+    low_dps_high_ll.name = "Low DPS 13% LL".into();
+    low_dps_high_ll.is_empty = false;
+    low_dps_high_ll.wsm = 0;
+    low_dps_high_ll.wclass = Some(WeaponClass::TwoHandThrust);
+    low_dps_high_ll.wep_phys_2x = Half::from_whole(120);
+    low_dps_high_ll.wep_str_pct = 100;
+    low_dps_high_ll.stats.life_leech = 13;
+
+    let res_leech =
+        optimize_builds_core(&[high_dps_low_ll, low_dps_high_ll, armor], &[], &c).unwrap();
+    let best_wep = res_leech[0]
+        .items
+        .iter()
+        .find(|it| it.slot == Slot::Weapon2h)
+        .unwrap();
+    assert_eq!(best_wep.name, "High DPS 6% LL");
+    assert!(res_leech[0].leech_hps > res_leech[1].leech_hps);
 }

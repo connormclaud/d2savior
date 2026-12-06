@@ -64,6 +64,16 @@ fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> Stri
             res.ias, res.ias_bp, res.cb
         ));
     }
+    if offense != "caster" && (res.life_leech != 0 || res.pdr_pct != 0) {
+        if res.leech_hps >= 1.0 {
+            parts.push(format!(
+                "LL: {}% (~{:.0} HP/s) | PDR: {}%",
+                res.life_leech, res.leech_hps, res.pdr_pct
+            ));
+        } else {
+            parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
+        }
+    }
     parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
     if res.mf != 0 {
         parts.push(format!("MF: {}%", res.mf));
@@ -99,6 +109,14 @@ fn format_delta_summary(cand: &SocketUpgradeResult, diff_name: &str, offense: &s
     }
     if offense != "caster" && r.ias_bp != b.ias_bp {
         deltas.push(format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp));
+    }
+    if r.pdr_pct != b.pdr_pct {
+        deltas.push(format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct));
+    }
+    if r.life_leech != b.life_leech {
+        deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
+    } else if offense != "caster" && (r.leech_hps - b.leech_hps).abs() >= 1.0 {
+        deltas.push(format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps));
     }
     if r.cbf != b.cbf {
         deltas.push(if r.cbf { "CBF gained" } else { "CBF lost" }.to_owned());
@@ -261,7 +279,12 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
     }
 
     let mode_tag = if report.theoretical {
-        format!("owned + theoretical, lvl {THEORETICAL_CHAR_LEVEL} unbound Str/Dex")
+        let th_lvl = if report.char_class_name.starts_with("Act 2 Mercenary") {
+            98
+        } else {
+            THEORETICAL_CHAR_LEVEL
+        };
+        format!("owned + theoretical, lvl {th_lvl} unbound Str/Dex")
     } else {
         "owned only".to_owned()
     };

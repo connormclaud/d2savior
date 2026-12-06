@@ -814,6 +814,10 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
 }
 
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
+    if !args.merc && (!args.require_aura.is_empty() || args.no_procs) {
+        eprintln!("Error: --require-aura and --no-procs require --merc on `optimize socket`");
+        return Ok(ExitCode::from(2));
+    }
     let required_auras = match parse_required_auras(&args.require_aura) {
         Ok(mask) => mask,
         Err(err) => {
@@ -840,6 +844,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             keep_equipped: prep.keep_gear,
             targets: args.shared.targets,
             target_type: prep.target_type.unwrap_or(TargetType::Champion),
+            target_type_override: prep.target_type,
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,
             overrides: prep.overrides.as_ref(),
