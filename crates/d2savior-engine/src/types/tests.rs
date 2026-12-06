@@ -65,6 +65,21 @@ fn test_target_type_parsing_and_mechanics() {
     assert_eq!(TargetType::Boss.gear_target_def_reduction(50), 25);
     assert_eq!(TargetType::Champion.gear_target_def_reduction(25), 12);
     assert_eq!(TargetType::Boss.gear_target_def_reduction(120), 50);
+
+    assert_eq!(TargetType::Trash.slow_target_cap(), 90);
+    assert_eq!(TargetType::Champion.slow_target_cap(), 50);
+    assert_eq!(TargetType::Boss.slow_target_cap(), 50);
+
+    // Stacking Holy Freeze (53%) + Slows Target hits the 85% attack-rate floor (15% min rate).
+    assert_eq!(TargetType::Boss.effective_attack_slow_pct(0, 53, 1), 53.0);
+    assert_eq!(TargetType::Boss.effective_attack_slow_pct(20, 53, 1), 73.0);
+    assert_eq!(TargetType::Boss.effective_attack_slow_pct(32, 53, 1), 85.0);
+    assert_eq!(TargetType::Boss.effective_attack_slow_pct(75, 53, 1), 85.0);
+    // Pack of 5: Holy Freeze applies to all 5 targets, Slows Target to 1.
+    assert!(
+        (TargetType::Trash.effective_attack_slow_pct(75, 53, 5) - (85.0 + 4.0 * 53.0) / 5.0).abs()
+            < 1e-9
+    );
 }
 
 #[test]

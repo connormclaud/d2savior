@@ -642,6 +642,34 @@ impl TargetType {
             clamped / 2
         }
     }
+
+    /// Maximum effective Slows Target % against this target class:
+    /// 90% on regular monsters (`Trash`), 50% on Champions, Uniques, and Bosses.
+    #[must_use]
+    pub const fn slow_target_cap(self) -> i32 {
+        match self {
+            Self::Trash => 90,
+            Self::Champion | Self::Boss => 50,
+        }
+    }
+
+    /// Average effective attack-rate slow % across `targets` combining AoE aura slow
+    /// (e.g. Holy Freeze) with on-hit `Slows Target %` (capped by target class),
+    /// subject to D2R's 15% attack-rate floor (85% max total slow).
+    #[must_use]
+    pub fn effective_attack_slow_pct(
+        self,
+        slow_target_pct: i32,
+        aura_slow_pct: i32,
+        targets: i32,
+    ) -> f64 {
+        const MAX_TOTAL_ATTACK_SLOW: i32 = 85;
+        let gear_slow = slow_target_pct.clamp(0, self.slow_target_cap());
+        let aura_slow = aura_slow_pct.clamp(0, MAX_TOTAL_ATTACK_SLOW);
+        let primary_slow = (aura_slow + gear_slow).min(MAX_TOTAL_ATTACK_SLOW);
+        let n = targets.max(1);
+        (f64::from(primary_slow) + f64::from(n - 1) * f64::from(aura_slow)) / f64::from(n)
+    }
 }
 
 impl FromStr for TargetType {
@@ -1063,6 +1091,15 @@ pub struct TargetProfile {
     /// Effective leech multiplier % combining difficulty penalty (Normal 100%, NM 50%, Hell 33%)
     /// and monster drain effectiveness (e.g. ~50% -> Hell 17%, NM 25%, Normal 50%).
     pub leech_eff_pct: i32,
+    /// Target physical resistance % (e.g. Hell Baal 50%, Diablo 45%, Mephisto 20%, Andariel 66%).
+    /// Reduces physical damage and positive values reduce Crushing Blow. Default 0.
+    pub target_phys_res: i32,
+    /// Target chance to block melee/missile attacks % (e.g. Hell Baal 55%, Diablo/Mephisto 50%,
+    /// Andariel 40%). Smite bypasses block. Default 0.
+    pub target_block_pct: i32,
+    /// Damage multiplier % applied to non-CB direct/pulse/DoT damage (e.g. 25% for Hell
+    /// hirelings vs Act Bosses, 35% Nightmare, 50% Normal). Crushing Blow is exempt. Default 100.
+    pub boss_dmg_mult_pct: i32,
 }
 
 impl Default for TargetProfile {
@@ -1075,6 +1112,9 @@ impl Default for TargetProfile {
             target_lvl: 0,
             target_hp: 0,
             leech_eff_pct: 17,
+            target_phys_res: 0,
+            target_block_pct: 0,
+            boss_dmg_mult_pct: 100,
         }
     }
 }
@@ -1135,6 +1175,7 @@ pub struct MeleeSkillModel {
     pub defiance_base_lvl: i32,
     pub aura_ed: Vec<i32>,
     pub aura_ias: Vec<i32>,
+    pub aura_slow_pct: Vec<i32>,
 }
 
 /// Class-specific skill model attached to `BuildConstraints`.
@@ -1167,6 +1208,15 @@ impl SkillModel {
 
     pub fn has_aura(&self) -> bool {
         self.melee().is_some_and(|m| m.has_aura)
+    }
+
+    pub(crate) fn aura_slow_pct(&self, eff_aura_bonus: i32) -> i32 {
+        self.melee()
+            .filter(|m| !m.aura_slow_pct.is_empty())
+            .map_or(0, |m| {
+                let idx = eff_aura_bonus.max(0) as usize;
+                m.aura_slow_pct[idx.min(m.aura_slow_pct.len() - 1)].max(0)
+            })
     }
 
     pub fn holy_shield_base_lvl(&self) -> i32 {

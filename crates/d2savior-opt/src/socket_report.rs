@@ -64,7 +64,7 @@ fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> Stri
             res.ias, res.ias_bp, res.cb
         ));
     }
-    if offense != "caster" && (res.life_leech != 0 || res.pdr_pct != 0) {
+    if offense == "jab" && (res.life_leech != 0 || res.pdr_pct != 0) {
         if res.leech_hps >= 1.0 {
             parts.push(format!(
                 "LL: {}% (~{:.0} HP/s) | PDR: {}%",
@@ -74,7 +74,7 @@ fn format_build_brief(res: &BuildResult, diff_name: &str, offense: &str) -> Stri
             parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
         }
     }
-    if offense != "caster" && res.slow_target_pct > 0 {
+    if offense == "jab" && res.slow_target_pct > 0 {
         parts.push(format!("Slow: {}%", res.slow_target_pct));
     }
     parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
@@ -113,19 +113,21 @@ fn format_delta_summary(cand: &SocketUpgradeResult, diff_name: &str, offense: &s
     if offense != "caster" && r.ias_bp != b.ias_bp {
         deltas.push(format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp));
     }
-    if r.pdr_pct != b.pdr_pct {
-        deltas.push(format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct));
-    }
-    if r.life_leech != b.life_leech {
-        deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
-    } else if offense != "caster" && (r.leech_hps - b.leech_hps).abs() >= 1.0 {
-        deltas.push(format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps));
-    }
-    if r.slow_target_pct != b.slow_target_pct {
-        deltas.push(format!(
-            "Slow {}%->{}%",
-            b.slow_target_pct, r.slow_target_pct
-        ));
+    if offense == "jab" {
+        if r.pdr_pct != b.pdr_pct {
+            deltas.push(format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct));
+        }
+        if r.life_leech != b.life_leech {
+            deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
+        } else if (r.leech_hps - b.leech_hps).abs() >= 1.0 {
+            deltas.push(format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps));
+        }
+        if r.slow_target_pct != b.slow_target_pct {
+            deltas.push(format!(
+                "Slow {}%->{}%",
+                b.slow_target_pct, r.slow_target_pct
+            ));
+        }
     }
     if r.cbf != b.cbf {
         deltas.push(if r.cbf { "CBF gained" } else { "CBF lost" }.to_owned());

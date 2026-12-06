@@ -534,6 +534,7 @@ pub fn build_paladin_baseline(
             defiance_base_lvl,
             aura_ed: t.aura_ed,
             aura_ias: t.aura_ias,
+            aura_slow_pct: Vec::new(),
         })
     } else {
         let t = formulas.build_paladin_caster_dps_tables(
@@ -599,6 +600,7 @@ pub fn build_paladin_baseline(
             target_lvl: monster.target_lvl,
             target_hp: monster.target_hp,
             leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
+            ..TargetProfile::default()
         },
         skills: skill_model,
         max_charm_slots: opts.max_charm_slots,

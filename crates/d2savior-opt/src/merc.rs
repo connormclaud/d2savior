@@ -200,6 +200,7 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
     let mut aura_ar_pct = Vec::new();
     let mut aura_hit_dmg = Vec::new();
     let mut aura_pulse_dps = Vec::new();
+    let mut aura_slow_pct = Vec::new();
     let mut defiance_base_lvl = 0i32;
     let mut has_aura = false;
 
@@ -229,6 +230,7 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
                 let pulse_avg = f64::from(pulse_min + pulse_max) * 0.5;
                 aura_hit_dmg.push(pulse_avg * 5.0);
                 aura_pulse_dps.push(pulse_avg / 2.0);
+                aura_slow_pct.push(holy_freeze_slow_pct(slvl));
             }
         } else if aura_lc == "defiance" {
             has_aura = true;
@@ -250,7 +252,17 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
         defiance_base_lvl,
         aura_ed,
         aura_ias: Vec::new(),
+        aura_slow_pct,
     })
+}
+
+fn holy_freeze_slow_pct(slvl: i32) -> i32 {
+    if slvl <= 0 {
+        return 0;
+    }
+    // Holy Freeze (skills.txt, SkillId 114): dm34(25, 60)
+    // 25 + floor(((110 * slvl) / (slvl + 6)) * (60 - 25) / 100)
+    25 + ((110 * slvl) / (slvl + 6)) * 35 / 100
 }
 
 fn holy_freeze_pulse_min(slvl: i32) -> i32 {
@@ -273,6 +285,17 @@ fn holy_freeze_pulse_min(slvl: i32) -> i32 {
         };
     }
     dmg
+}
+
+/// Hireling damage multiplier % against Act Bosses by difficulty (D2R: 50% Norm / 35% NM / 25% Hell).
+/// Crushing Blow is exempt from this penalty.
+#[must_use]
+pub const fn hireling_boss_dmg_mult_pct(diff: Difficulty) -> i32 {
+    match diff {
+        Difficulty::Normal => 50,
+        Difficulty::Nightmare => 35,
+        Difficulty::Hell => 25,
+    }
 }
 
 /// Effective life leech multiplier % combining D2R difficulty penalty (Normal 100%, NM 50%, Hell 1/3)
@@ -340,6 +363,35 @@ impl MercTarget {
             Self::Diablo => Some(94),
             Self::Baal => Some(99),
             Self::Unleechable => None,
+        }
+    }
+
+    /// Physical resistance % from `monstats.txt` (`ResDm` / `ResDm(N)` / `ResDm(H)`).
+    #[must_use]
+    pub const fn phys_res_pct(self, diff: Difficulty) -> i32 {
+        match (self, diff) {
+            (Self::Andariel, Difficulty::Hell) => 66,
+            (Self::Mephisto, Difficulty::Hell) => 20,
+            (Self::Diablo, Difficulty::Hell) => 45,
+            (Self::Baal, Difficulty::Hell) => 50,
+            _ => 0,
+        }
+    }
+
+    /// Chance to block % from `monstats.txt` (`ToBlock` / `ToBlock(N)` / `ToBlock(H)`).
+    #[must_use]
+    pub const fn block_pct(self, diff: Difficulty) -> i32 {
+        let [norm, nm, hell] = match self {
+            Self::Andariel => [0, 20, 40],
+            Self::Mephisto => [20, 40, 50],
+            Self::Diablo => [25, 40, 50],
+            Self::Baal => [40, 45, 55],
+            Self::Unleechable => [0, 0, 0],
+        };
+        match diff {
+            Difficulty::Normal => norm,
+            Difficulty::Nightmare => nm,
+            Difficulty::Hell => hell,
         }
     }
 }
@@ -478,6 +530,13 @@ pub fn build_act2_merc_baseline(
             target_lvl: monster.target_lvl,
             target_hp: monster.target_hp,
             leech_eff_pct: difficulty_leech_eff_pct(diff),
+            target_phys_res: 0,
+            target_block_pct: 0,
+            boss_dmg_mult_pct: if target_type == TargetType::Boss {
+                hireling_boss_dmg_mult_pct(diff)
+            } else {
+                100
+            },
         },
         skills: build_act2_merc_skill_model(base),
     })
@@ -614,6 +673,8 @@ pub fn resolve_merc_presets(
         )?;
         if let Some(mt) = opts.target {
             bc.target.leech_eff_pct = mt.leech_eff_pct(diff);
+            bc.target.target_phys_res = mt.phys_res_pct(diff);
+            bc.target.target_block_pct = mt.block_pct(diff);
             if diff == Difficulty::Hell
                 && let Some(hlvl) = mt.hell_level()
             {
@@ -638,9 +699,21 @@ pub fn resolve_merc_presets(
             } else {
                 String::new()
             };
+            let mut extras = Vec::new();
+            if bc.target.target_phys_res != 0 {
+                extras.push(format!("PR {}%", bc.target.target_phys_res));
+            }
+            if bc.target.target_block_pct > 0 {
+                extras.push(format!("Block {}%", bc.target.target_block_pct));
+            }
+            if bc.target.boss_dmg_mult_pct < 100 {
+                extras.push(format!("Merc {}%", bc.target.boss_dmg_mult_pct));
+            }
+            extras.push(format!("Drain {}%", bc.target.leech_eff_pct));
             format!(
-                "{diff} {mt} Lv{}{count_tag}, Drain {}%",
-                bc.target.target_lvl, bc.target.leech_eff_pct
+                "{diff} {mt} Lv{}{count_tag}, {}",
+                bc.target.target_lvl,
+                extras.join(", ")
             )
         } else {
             let kind = match target_type {

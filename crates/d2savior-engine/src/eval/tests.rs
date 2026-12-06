@@ -1417,3 +1417,84 @@ fn test_act2_merc_jab_breakpoints_vit_defiance_survival_and_auras() {
     assert_eq!(top.slow_target_pct, 75);
     assert!(top.cbf);
 }
+
+#[test]
+fn test_boss_phys_res_block_and_hireling_dmg_mult() {
+    let mut wep = ItemSpec::empty(Slot::Weapon2h);
+    wep.name = "Boss Pike".into();
+    wep.is_empty = false;
+    wep.wsm = 0;
+    wep.wclass = Some(WeaponClass::TwoHandThrust);
+    wep.wep_phys_2x = Half::from_whole(200);
+    wep.wep_str_pct = 100;
+    wep.stats.life_leech = 10;
+
+    let base_c = BuildConstraints {
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Jab,
+        character: CharacterStats {
+            char_class: CharClass::Act2Merc,
+            char_level: 89,
+            base_str: 200,
+            base_dex: 160,
+            base_ar: 1700,
+            base_hell_res: 56,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_def: 0,
+            target_lvl: 99,
+            target_hp: 100_000,
+            leech_eff_pct: 7,
+            target_phys_res: 0,
+            target_block_pct: 0,
+            boss_dmg_mult_pct: 100,
+            ..TargetProfile::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: vec![0; 5],
+            action_hits: vec![2; 5],
+            action_ar_pct: vec![100; 5],
+            ..MeleeSkillModel::default()
+        }),
+        ..BuildConstraints::default()
+    };
+
+    let hw = equipped_hand_weapon(&[&wep]);
+    let base_sum = eval_build_summary(wep.stats, 0, hw, false, &[], &base_c);
+
+    // 1. Hell hireling-vs-boss 25% penalty scales physical DPS and leech to 25%.
+    let mut c_boss25 = base_c.clone();
+    c_boss25.target.boss_dmg_mult_pct = 25;
+    let sum_25 = eval_build_summary(wep.stats, 0, hw, false, &[], &c_boss25);
+    assert!((sum_25.phys_dps / base_sum.phys_dps - 0.25).abs() < 1e-6);
+    assert!((sum_25.leech_hps / base_sum.leech_hps - 0.25).abs() < 1e-6);
+
+    // 2. Baal-like 50% PR + 55% Block + 25% hireling penalty -> 0.25 * 0.50 * 0.45 = 0.05625x.
+    let mut c_baal = c_boss25.clone();
+    c_baal.target.target_phys_res = 50;
+    c_baal.target.target_block_pct = 55;
+    let sum_baal = eval_build_summary(wep.stats, 0, hw, false, &[], &c_baal);
+    assert!((sum_baal.phys_dps / base_sum.phys_dps - 0.25 * 0.50 * 0.45).abs() < 1e-6);
+    assert_eq!(sum_baal.cth, base_sum.cth); // CTH reports AR-vs-Def before block
+
+    // 3. Crushing Blow is exempt from boss_dmg_mult_pct (25%), but reduced by 50% PR and 55% Block.
+    let mut cb_stats = wep.stats;
+    cb_stats.cb = 100;
+    let sum_cb_base = eval_build_summary(cb_stats, 0, hw, false, &[], &base_c);
+    let sum_cb_25 = eval_build_summary(cb_stats, 0, hw, false, &[], &c_boss25);
+    let cb_contrib_base = sum_cb_base.dps - base_sum.dps;
+    let cb_contrib_25 = sum_cb_25.dps - sum_25.dps;
+    assert!(cb_contrib_base > 0.0);
+    assert!((cb_contrib_25 - cb_contrib_base).abs() < 1e-6);
+
+    // 4. Decrepify (-50% PR) raises both physical DPS and CB against 50% PR Baal.
+    let mut dec_stats = cb_stats;
+    dec_stats.ctc_decrep_pct = 33;
+    let sum_baal_cb = eval_build_summary(cb_stats, 0, hw, false, &[], &c_baal);
+    let sum_baal_dec = eval_build_summary(dec_stats, 0, hw, false, &[], &c_baal);
+    assert!(sum_baal_dec.phys_dps > sum_baal_cb.phys_dps * 1.9);
+    assert!(sum_baal_dec.dps > sum_baal_cb.dps * 1.9);
+}

@@ -1,7 +1,7 @@
 use crate::dps::{HandWeapon, OffenseProfile};
 use crate::eval::{EvalSummary, base_res_caps, bp_tier, res_caps};
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, HARD_MAX_PDR_PCT, SearchMode};
+use crate::types::{BuildConstraints, HARD_MAX_PDR_PCT, SearchMode, TargetType};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct BuildScore {
@@ -159,12 +159,15 @@ pub(crate) fn survival_sustain_score(
     leech_hps: f64,
     cbf: bool,
     slow_target_pct: i32,
+    aura_slow_pct: i32,
+    target_type: TargetType,
     targets: i32,
 ) -> i32 {
     let hps = leech_hps.max(0.0);
     let leech_pts = ((hps / 10.0).floor() as i32).min(20) + if hps >= 30.0 { 10 } else { 0 };
     let cbf_pts = if cbf { 12 } else { 0 };
-    let slow_pts = (slow_target_pct.clamp(0, 75) / 5) / targets.max(1);
+    let eff_slow = target_type.effective_attack_slow_pct(slow_target_pct, aura_slow_pct, targets);
+    let slow_pts = (eff_slow / 5.0).floor() as i32;
     pdr_pct + leech_pts + cbf_pts + slow_pts
 }
 
@@ -304,11 +307,14 @@ impl SearchMode {
                 locality: 0,
             },
             Self::Survival => {
+                let aura_slow = c.skills.aura_slow_pct(sum.skills + sum.aura_skill_bonus);
                 let sustain = survival_sustain_score(
                     sum.pdr_pct,
                     sum.leech_hps,
                     sum.cbf,
                     sum.slow_target_pct,
+                    aura_slow,
+                    c.target.target_type,
                     c.target.targets,
                 );
                 BuildScore {
@@ -406,11 +412,16 @@ impl SearchMode {
                 let ub_leech_hps = ub_phys_dps
                     * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
                     * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0);
+                let aura_slow_ub = c
+                    .skills
+                    .aura_slow_pct(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus);
                 let sustain_ub = survival_sustain_score(
                     ub_pdr,
                     ub_leech_hps,
                     ub_ch.cbf > 0,
                     ub_ch.slow_target_pct,
+                    aura_slow_ub,
+                    c.target.target_type,
                     c.target.targets,
                 );
                 let cbf_ub = i32::from(ub_ch.cbf > 0);

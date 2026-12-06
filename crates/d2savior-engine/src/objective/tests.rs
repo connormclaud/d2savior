@@ -264,3 +264,52 @@ fn effective_frw_and_min_frw_inverse_are_exact_and_monotone() {
     }
     assert_eq!(min_frw_for_effective_frw(150), i32::MAX);
 }
+
+#[test]
+fn survival_sustain_score_caps_slow_by_target_type() {
+    // Boss & Champion cap Slows Target at 50% (10 pts at 1 target).
+    for tt in [TargetType::Boss, TargetType::Champion] {
+        let s50 = survival_sustain_score(0, 0.0, false, 50, 0, tt, 1);
+        let s75 = survival_sustain_score(0, 0.0, false, 75, 0, tt, 1);
+        let s100 = survival_sustain_score(0, 0.0, false, 100, 0, tt, 1);
+        assert_eq!(s50, 10);
+        assert_eq!(s75, 10);
+        assert_eq!(s100, 10);
+    }
+
+    // Trash caps Slows Target at 90%, subject to the 85% total attack-rate slow floor (17 pts).
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 50, 0, TargetType::Trash, 1),
+        10
+    );
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 75, 0, TargetType::Trash, 1),
+        15
+    );
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 90, 0, TargetType::Trash, 1),
+        17
+    );
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 90, 0, TargetType::Trash, 5),
+        3
+    );
+
+    // Stacking Holy Freeze (53%) + Slows Target on a Boss hits the 85% floor at 32% gear slow.
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 0, 53, TargetType::Boss, 1),
+        10
+    );
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 20, 53, TargetType::Boss, 1),
+        14
+    );
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 32, 53, TargetType::Boss, 1),
+        17
+    );
+    assert_eq!(
+        survival_sustain_score(0, 0.0, false, 75, 53, TargetType::Boss, 1),
+        17
+    );
+}

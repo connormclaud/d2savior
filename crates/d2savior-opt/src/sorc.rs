@@ -214,6 +214,7 @@ pub fn select_sorc_presets(
             target_lvl: monster.target_lvl,
             target_hp: monster.target_hp,
             leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
+            ..TargetProfile::default()
         },
         skills: SkillModel::Caster(CasterSkillModel {
             blizz_base_lvl,
