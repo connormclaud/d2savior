@@ -219,6 +219,10 @@ struct OptimizeMercArgs {
     /// Named target / boss profile with D2R drain effectiveness (andariel, mephisto, diablo, baal, unleechable)
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
+
+    /// Exclude equipped gear from specified character(s) (name, comma-separated, 'self', or 'all')
+    #[arg(long = "exclude-equipped", value_name = "CHAR")]
+    exclude_equipped: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -263,6 +267,10 @@ struct OptimizeSocketArgs {
     /// Named target / boss profile when --merc is set (andariel, mephisto, diablo, baal, unleechable)
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
+
+    /// Exclude equipped gear from specified character(s) when --merc is set (name, 'self', or 'all')
+    #[arg(long = "exclude-equipped", value_name = "CHAR")]
+    exclude_equipped: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -775,6 +783,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             ctx: Some(&mctx),
             keep_equipped: prep.keep_gear.clone(),
             targets: args.shared.targets.unwrap_or(1),
+            exclude_equipped: &args.exclude_equipped,
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -823,9 +832,14 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
 }
 
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
-    if !args.merc && (!args.require_aura.is_empty() || args.no_procs || args.target.is_some()) {
+    if !args.merc
+        && (!args.require_aura.is_empty()
+            || args.no_procs
+            || args.target.is_some()
+            || !args.exclude_equipped.is_empty())
+    {
         eprintln!(
-            "Error: --require-aura, --no-procs, and --target require --merc on `optimize socket`"
+            "Error: --require-aura, --no-procs, --target, and --exclude-equipped require --merc on `optimize socket`"
         );
         return Ok(ExitCode::from(2));
     }
@@ -864,6 +878,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             merc: args.merc,
             required_auras,
             include_merc_procs: !args.no_procs,
+            exclude_equipped: &args.exclude_equipped,
             user_presets_dir: prep.user_presets_dir.as_deref(),
         },
     ) {

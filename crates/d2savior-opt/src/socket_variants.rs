@@ -894,6 +894,7 @@ mod tests {
                 global_set_cache: &mut gsc,
                 ignore_reqs: false,
                 no_quest: false,
+                exclude_equipped: &[],
             },
         );
 

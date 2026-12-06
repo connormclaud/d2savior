@@ -130,6 +130,7 @@ pub struct ExtractPoolOptions<'a> {
     pub targets: i32,
     pub char_level_override: Option<i32>,
     pub ignore_reqs: bool,
+    pub exclude_equipped: &'a [String],
 }
 
 impl Default for ExtractPoolOptions<'_> {
@@ -144,6 +145,7 @@ impl Default for ExtractPoolOptions<'_> {
             targets: 1,
             char_level_override: None,
             ignore_reqs: false,
+            exclude_equipped: &[],
         }
     }
 }
@@ -887,7 +889,13 @@ pub fn extract_pool_with_context(
     let mut charms_ranked: Vec<((usize, i32, u16, u16), CharmSpec)> = Vec::new();
 
     let pool_entries = if eff_ctx.is_act2_merc {
-        collect_merc_pool_items(primary_char, extra_chars, stashes, resolver)
+        collect_merc_pool_items(
+            primary_char,
+            extra_chars,
+            stashes,
+            resolver,
+            opts.exclude_equipped,
+        )
     } else {
         collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true)
     };

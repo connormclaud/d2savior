@@ -544,23 +544,50 @@ fn collect_merc_equipped_items<'a>(
     }
 }
 
+/// Return `true` if `char_name`'s equipped items should be excluded based on `exclude_equipped`.
+#[must_use]
+pub fn should_exclude_char_equipped(
+    char_name: &str,
+    is_primary: bool,
+    exclude_equipped: &[String],
+) -> bool {
+    exclude_equipped.iter().any(|entry| {
+        entry.split(',').any(|raw| {
+            let tok = raw.trim();
+            !tok.is_empty()
+                && (tok.eq_ignore_ascii_case("all")
+                    || (is_primary && tok.eq_ignore_ascii_case("self"))
+                    || tok.eq_ignore_ascii_case(char_name))
+        })
+    })
+}
+
 /// Collect items across `primary_char` (including its mercenary's gear as active), `stashes`,
 /// and `extra_chars` (including their mercenaries' gear) for mercenary optimization.
+///
+/// Any character matching `exclude_equipped` (case-insensitive name, `"self"`, or `"all"`)
+/// has its own equipped gear omitted (its stash, inventory, and mercenary gear remain eligible).
 #[must_use]
 pub fn collect_merc_pool_items<'a>(
     primary_char: &'a D2SStruct,
     extra_chars: &'a [D2SStruct],
     stashes: &'a [SharedStash],
     resolver: GameDataResolver<'a>,
+    exclude_equipped: &[String],
 ) -> Vec<PoolItem<'a>> {
     let mut out = Vec::new();
     collect_merc_equipped_items(&mut out, primary_char, true, 0, resolver);
 
     // Character's own items (stash, inv, equipped) are eligible in the full pool,
     // but NOT marked `is_active_primary` because `--keep-gear` targets the mercenary's gear.
+    let skip_primary_eq =
+        should_exclude_char_equipped(&primary_char.char_name(), true, exclude_equipped);
     let mut char_items = Vec::new();
     collect_char_pool_items(&mut char_items, primary_char, true, 0, resolver, false);
     for mut pi in char_items {
+        if skip_primary_eq && pi.item.location == ItemLocation::Equipped {
+            continue;
+        }
         pi.is_active_primary = false;
         pi.locality_rank += 1;
         out.push(pi);
@@ -602,6 +629,7 @@ pub fn collect_merc_pool_items<'a>(
     let extra_base_idx = 1 + stashes.len();
     for (i, ch) in extra_chars.iter().enumerate() {
         collect_merc_equipped_items(&mut out, ch, false, extra_base_idx + i, resolver);
+        let skip_ch_eq = should_exclude_char_equipped(&ch.char_name(), false, exclude_equipped);
         let mut extra_items = Vec::new();
         collect_char_pool_items(
             &mut extra_items,
@@ -612,6 +640,9 @@ pub fn collect_merc_pool_items<'a>(
             false,
         );
         for mut pi in extra_items {
+            if skip_ch_eq && pi.item.location == ItemLocation::Equipped {
+                continue;
+            }
             pi.locality_rank += 1;
             out.push(pi);
         }

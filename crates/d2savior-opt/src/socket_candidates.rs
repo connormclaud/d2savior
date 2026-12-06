@@ -463,6 +463,7 @@ pub struct CollectEligibleOptions<'a> {
     pub global_set_cache: &'a mut GlobalSetCache,
     pub ignore_reqs: bool,
     pub no_quest: bool,
+    pub exclude_equipped: &'a [String],
 }
 
 /// Find deduplicated, class-equippable items eligible for Larzuk or open-socket filling.
@@ -478,7 +479,13 @@ pub fn collect_eligible_items<'a>(
     let mut dedup: HashMap<CandidateDedupKey, CandidateItem<'a>> = HashMap::new();
 
     let pool_entries = if opts.ctx.is_act2_merc {
-        collect_merc_pool_items(primary_char, extra_chars, stashes, resolver)
+        collect_merc_pool_items(
+            primary_char,
+            extra_chars,
+            stashes,
+            resolver,
+            opts.exclude_equipped,
+        )
     } else {
         collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true)
     };
@@ -645,6 +652,7 @@ mod tests {
                 global_set_cache: &mut gsc,
                 ignore_reqs: false,
                 no_quest: false,
+                exclude_equipped: &[],
             },
         );
         assert!(!cands.is_empty(), "expected Larzuk-eligible candidates");

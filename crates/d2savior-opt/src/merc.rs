@@ -562,10 +562,14 @@ pub fn resolve_merc_presets(
                     }
                 }
                 "leveling" | "level" => (
-                    "Merc Leveling (Balanced Resists & Jab DPS)".to_owned(),
+                    if opts.target.is_some_and(|t| t.leech_eff_pct(diff) == 0) {
+                        "Merc Leveling (Balanced Resists & Jab DPS)".to_owned()
+                    } else {
+                        "Merc Leveling (Balanced Resists, Jab DPS, LL>=5%)".to_owned()
+                    },
                     SearchMode::LevelingRes,
                     TargetType::Champion,
-                    0,
+                    5,
                     opts.required_auras,
                     false,
                 ),
@@ -616,9 +620,30 @@ pub fn resolve_merc_presets(
         }
 
         let mut title = title_base;
-        if let Some(mt) = opts.target {
-            title = format!("{title} [Target: {mt}, Drain {}%]", bc.target.leech_eff_pct);
-        }
+        let target_label = if let Some(mt) = opts.target {
+            let count_tag = if eff_targets > 1 {
+                format!(" x{eff_targets}")
+            } else {
+                String::new()
+            };
+            format!(
+                "{diff} {mt} Lv{}{count_tag}, Drain {}%",
+                bc.target.target_lvl, bc.target.leech_eff_pct
+            )
+        } else {
+            let kind = match target_type {
+                TargetType::Boss => "Boss",
+                TargetType::Champion => "Champion",
+                TargetType::Trash => "Trash",
+            };
+            let count_tag = if eff_targets > 1 {
+                format!(" x{eff_targets}")
+            } else {
+                String::new()
+            };
+            format!("{diff} {kind} Lv{}{count_tag}", bc.target.target_lvl)
+        };
+        title = format!("{title} [{target_label}]");
         if let Some(ov) = opts.overrides {
             ov.apply_to(&mut bc);
             let tags = ov.summary_tags();

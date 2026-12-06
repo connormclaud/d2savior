@@ -95,6 +95,30 @@ impl HandWeapon {
     }
 }
 
+/// Act 2 Mercenary FHR frame count for a given FHR% (15f base, 5f at 280% FHR).
+fn act2_merc_fhr_frames(fhr: i32) -> i32 {
+    const TABLE: [(i32, i32); 11] = [
+        (0, 15),
+        (5, 14),
+        (9, 13),
+        (14, 12),
+        (20, 11),
+        (30, 10),
+        (42, 9),
+        (60, 8),
+        (86, 7),
+        (142, 6),
+        (280, 5),
+    ];
+    let mut frames = 15;
+    for &(bp, f) in &TABLE {
+        if fhr >= bp {
+            frames = f;
+        }
+    }
+    frames
+}
+
 pub(crate) fn holy_shield_smite_dmg_2x(slvl: i32) -> Half {
     if slvl <= 0 {
         return Half::ZERO;
@@ -759,11 +783,20 @@ impl OffenseProfile {
         };
 
         let psn_exp = (2.0 * rate).max(1.0);
-        let eff_rate = if leaf.cbf > 0 {
-            rate
+        let chill_mult = if leaf.cbf > 0 {
+            1.0
         } else {
-            rate * NO_CBF_CHILL_RATE_MULT
+            NO_CBF_CHILL_RATE_MULT
         };
+        let fhr_uptime = if is_jab {
+            let fhr_f = f64::from(act2_merc_fhr_frames(leaf.fhr));
+            let extra_targets = f64::from((c.target.targets - 1).clamp(0, 4));
+            let recovery_interval = 75.0 / (1.0 + 0.15 * extra_targets);
+            recovery_interval / (recovery_interval + fhr_f)
+        } else {
+            1.0
+        };
+        let eff_rate = rate * chill_mult * fhr_uptime;
         let mut fast = FastLeafDps {
             is_smite,
             rate,
