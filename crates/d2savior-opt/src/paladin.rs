@@ -535,6 +535,7 @@ pub fn build_paladin_baseline(
             aura_ed: t.aura_ed,
             aura_ias: t.aura_ias,
             aura_slow_pct: Vec::new(),
+            aura_heal_hps: Vec::new(),
         })
     } else {
         let t = formulas.build_paladin_caster_dps_tables(

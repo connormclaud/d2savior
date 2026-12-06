@@ -153,6 +153,7 @@ pub(crate) struct EvalSummary {
     pub raw_dps: f64,
     pub phys_dps: f64,
     pub leech_hps: f64,
+    pub regen_hps: f64,
 }
 
 impl EvalSummary {
@@ -208,6 +209,7 @@ impl EvalSummary {
             raw_dps: self.raw_dps,
             phys_dps: self.phys_dps,
             leech_hps: self.leech_hps,
+            regen_hps: self.regen_hps,
             gear_defense: self.gear_defense,
             defense: self.defense,
             enemy_cth: self.enemy_cth,
@@ -705,6 +707,9 @@ pub(crate) fn eval_build_summary_with_reqs(
         leech_hps: phys_dps
             * (f64::from(gear.life_leech.max(0)) / 100.0)
             * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0),
+        regen_hps: c
+            .skills
+            .prayer_heal_hps(skills + aura_skill_bonus, gear.aura_mask),
     }
 }
 

@@ -201,6 +201,7 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
     let mut aura_hit_dmg = Vec::new();
     let mut aura_pulse_dps = Vec::new();
     let mut aura_slow_pct = Vec::new();
+    let mut aura_heal_hps = Vec::new();
     let mut defiance_base_lvl = 0i32;
     let mut has_aura = false;
 
@@ -235,6 +236,12 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
         } else if aura_lc == "defiance" {
             has_aura = true;
             defiance_base_lvl = aura_base;
+        } else if aura_lc == "prayer" {
+            has_aura = true;
+            for bonus in 0..len {
+                let slvl = aura_base + bonus as i32;
+                aura_heal_hps.push(prayer_heal_hps(slvl));
+            }
         }
     }
 
@@ -253,7 +260,26 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
         aura_ed,
         aura_ias: Vec::new(),
         aura_slow_pct,
+        aura_heal_hps,
     })
+}
+
+fn prayer_heal_hps(slvl: i32) -> f64 {
+    if slvl <= 0 {
+        return 0.0;
+    }
+    // Prayer (skills.txt, HitShift=8): EMin=2, EMinLev1..5=[1, 1, 2, 2, 3] per 2-second pulse.
+    let mut per_pulse = 2;
+    for l in 2..=slvl {
+        per_pulse += if l <= 16 {
+            1
+        } else if l <= 28 {
+            2
+        } else {
+            3
+        };
+    }
+    f64::from(per_pulse) / 2.0
 }
 
 fn holy_freeze_slow_pct(slvl: i32) -> i32 {
@@ -829,6 +855,7 @@ pub fn format_merc_build_report(
     diff_name: &str,
     native_aura_name: &str,
     native_aura_base: i32,
+    target_type: TargetType,
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "=== {title} ===");
@@ -877,14 +904,22 @@ pub fn format_merc_build_report(
             res.pr,
             res.pr_raw,
         );
-        let slow_str = if res.slow_target_pct > 0 {
+        let slow_cap = target_type.slow_target_cap();
+        let slow_str = if res.slow_target_pct > slow_cap {
+            format!(" | Slow {}%({}%)", slow_cap, res.slow_target_pct)
+        } else if res.slow_target_pct > 0 {
             format!(" | Slow {}%", res.slow_target_pct)
+        } else {
+            String::new()
+        };
+        let regen_str = if res.regen_hps > 0.0 {
+            format!(" | Regen {:.0} HP/s", res.regen_hps)
         } else {
             String::new()
         };
         let _ = writeln!(
             out,
-            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s) | PDR {}% | CBF {}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
+            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s){regen_str} | PDR {}% | CBF {}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
             res.ias,
             res.ias_bp,
             jab_fpa,
@@ -983,6 +1018,7 @@ pub fn run_merc_optimize(
             &preset.diff_name,
             &base.skill_2,
             base.skill_2_lvl,
+            preset.constraints.target.target_type,
         ));
     }
 

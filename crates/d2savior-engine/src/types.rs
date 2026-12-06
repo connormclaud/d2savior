@@ -1176,6 +1176,10 @@ pub struct MeleeSkillModel {
     pub aura_ed: Vec<i32>,
     pub aura_ias: Vec<i32>,
     pub aura_slow_pct: Vec<i32>,
+    /// Base passive healing HP/s from a single Prayer aura application (indexed by `eff_aura_bonus`).
+    /// When Cleansing (`merc_aura::CLEANSING`) and/or Meditation (`merc_aura::MEDITATION`) item auras
+    /// are equipped, each independently triggers Prayer's synergy heal (2x or 3x total).
+    pub aura_heal_hps: Vec<f64>,
 }
 
 /// Class-specific skill model attached to `BuildConstraints`.
@@ -1217,6 +1221,33 @@ impl SkillModel {
                 let idx = eff_aura_bonus.max(0) as usize;
                 m.aura_slow_pct[idx.min(m.aura_slow_pct.len() - 1)].max(0)
             })
+    }
+
+    pub(crate) fn has_prayer_heal(&self) -> bool {
+        self.melee().is_some_and(|m| !m.aura_heal_hps.is_empty())
+    }
+
+    /// Total passive Prayer healing HP/s, including D2R's Cleansing + Meditation triple-synergy.
+    #[must_use]
+    pub fn prayer_heal_hps(&self, eff_aura_bonus: i32, aura_mask: u32) -> f64 {
+        let base = self
+            .melee()
+            .filter(|m| !m.aura_heal_hps.is_empty())
+            .map_or(0.0, |m| {
+                let idx = eff_aura_bonus.max(0) as usize;
+                m.aura_heal_hps[idx.min(m.aura_heal_hps.len() - 1)].max(0.0)
+            });
+        if base <= 0.0 {
+            return 0.0;
+        }
+        let mut mult = 1;
+        if aura_mask & merc_aura::CLEANSING != 0 {
+            mult += 1;
+        }
+        if aura_mask & merc_aura::MEDITATION != 0 {
+            mult += 1;
+        }
+        base * f64::from(mult)
     }
 
     pub fn holy_shield_base_lvl(&self) -> i32 {
@@ -1418,6 +1449,7 @@ pub struct BuildResult {
     pub raw_dps: f64,
     pub phys_dps: f64,
     pub leech_hps: f64,
+    pub regen_hps: f64,
     pub gear_defense: i32,
     pub defense: i32,
     pub enemy_cth: i32,

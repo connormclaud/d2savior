@@ -1498,3 +1498,104 @@ fn test_boss_phys_res_block_and_hireling_dmg_mult() {
     assert!(sum_baal_dec.phys_dps > sum_baal_cb.phys_dps * 1.9);
     assert!(sum_baal_dec.dps > sum_baal_cb.dps * 1.9);
 }
+
+#[test]
+fn test_prayer_cure_insight_triple_synergy_sustain() {
+    use crate::types::merc_aura;
+
+    let mut insight = ItemSpec::empty(Slot::Weapon2h);
+    insight.name = "Insight (Thresher)".into();
+    insight.is_empty = false;
+    insight.req_str = 152;
+    insight.wsm = -10;
+    insight.wclass = Some(WeaponClass::TwoHandThrust);
+    insight.wep_phys_2x = Half::from_whole(220);
+    insight.wep_str_pct = 100;
+    insight.stats.aura_mask = merc_aura::MEDITATION;
+
+    let mut woestave = ItemSpec::empty(Slot::Weapon2h);
+    woestave.name = "Woestave".into();
+    woestave.is_empty = false;
+    woestave.wsm = 0;
+    woestave.wclass = Some(WeaponClass::TwoHandThrust);
+    woestave.wep_phys_2x = Half::from_whole(100);
+    woestave.wep_str_pct = 100;
+    woestave.stats.slow_target_pct = 50;
+
+    let mut cure = ItemSpec::empty(Slot::Helm);
+    cure.name = "Cure".into();
+    cure.is_empty = false;
+    cure.stats.aura_mask = merc_aura::CLEANSING;
+    cure.stats.pr = 50;
+
+    let mut duriels = ItemSpec::empty(Slot::Armor);
+    duriels.name = "Duriel's Shell".into();
+    duriels.is_empty = false;
+    duriels.stats.str_bonus = 15;
+    duriels.stats.cbf = 1;
+    duriels.stats.fr = 20;
+    duriels.stats.lr = 20;
+    duriels.stats.cr = 50;
+    duriels.stats.pr = 20;
+
+    let mut treachery = ItemSpec::empty(Slot::Armor);
+    treachery.name = "Treachery".into();
+    treachery.is_empty = false;
+    treachery.stats.ias = 45;
+    treachery.stats.pdr_pct = 15;
+    treachery.stats.fr = 60;
+    treachery.stats.lr = 60;
+    treachery.stats.cr = 90;
+    treachery.stats.pr = 60;
+
+    let c = BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Jab,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        max_charm_slots: 0,
+        required_auras: merc_aura::CLEANSING,
+        character: CharacterStats {
+            char_class: CharClass::Act2Merc,
+            char_level: 62,
+            base_life: 1105,
+            base_str: 150,
+            base_dex: 119,
+            base_ar: 884,
+            base_defense: 780,
+            base_hell_res: 79,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            targets: 5,
+            target_type: TargetType::Champion,
+            target_def: 600,
+            target_lvl: 64,
+            target_hp: 5000,
+            leech_eff_pct: 25,
+            ..TargetProfile::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: vec![39; 5],
+            action_hits: vec![2; 5],
+            action_ar_pct: vec![172; 5],
+            has_aura: true,
+            // Lv15 Prayer = 8.0 HP/s base (16 with Cure, 24 with Cure + Insight)
+            aura_heal_hps: vec![8.0; 5],
+            ..MeleeSkillModel::default()
+        }),
+        ..BuildConstraints::default()
+    };
+
+    let res = crate::optimize_builds_core(&[insight, woestave, cure, duriels, treachery], &[], &c)
+        .unwrap();
+    assert!(!res.is_empty());
+    let top = &res[0];
+    assert_eq!(top.regen_hps, 24.0);
+    assert!(top.items.iter().any(|it| it.name == "Insight (Thresher)"));
+    assert!(top.items.iter().any(|it| it.name == "Duriel's Shell"));
+}

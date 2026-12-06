@@ -1,5 +1,7 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::types::{BuildConstraints, CharClass, Half, ItemSpec, SearchMode, SetId, TargetType};
+use crate::types::{
+    BuildConstraints, CharClass, Half, ItemSpec, SearchMode, SetId, TargetType, merc_aura,
+};
 
 macro_rules! with_stat_fields {
     ($mac:ident) => {
@@ -310,7 +312,11 @@ impl Stats {
             self.defense = 0;
         }
         self.fire_abs_pct = 0;
-        self.aura_mask &= c.required_auras;
+        let mut keep_auras = c.required_auras;
+        if is_survival && c.skills.has_prayer_heal() {
+            keep_auras |= merc_aura::CLEANSING | merc_aura::MEDITATION;
+        }
+        self.aura_mask &= keep_auras;
         if c.min_block <= 0 {
             self.block_pct = 0;
         }

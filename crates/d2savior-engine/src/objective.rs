@@ -154,9 +154,11 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
 }
 
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn survival_sustain_score(
     pdr_pct: i32,
     leech_hps: f64,
+    regen_hps: f64,
     cbf: bool,
     slow_target_pct: i32,
     aura_slow_pct: i32,
@@ -165,10 +167,13 @@ pub(crate) fn survival_sustain_score(
 ) -> i32 {
     let hps = leech_hps.max(0.0);
     let leech_pts = ((hps / 10.0).floor() as i32).min(20) + if hps >= 30.0 { 10 } else { 0 };
+    // Unconditional party-wide Prayer (+ Cleansing / Meditation synergy) regen works even while
+    // stunned, moving, or against unleechable targets.
+    let regen_pts = ((regen_hps.max(0.0) * 0.75).floor() as i32).min(24);
     let cbf_pts = if cbf { 12 } else { 0 };
     let eff_slow = target_type.effective_attack_slow_pct(slow_target_pct, aura_slow_pct, targets);
     let slow_pts = (eff_slow / 5.0).floor() as i32;
-    pdr_pct + leech_pts + cbf_pts + slow_pts
+    pdr_pct + leech_pts + regen_pts + cbf_pts + slow_pts
 }
 
 impl SearchMode {
@@ -311,6 +316,7 @@ impl SearchMode {
                 let sustain = survival_sustain_score(
                     sum.pdr_pct,
                     sum.leech_hps,
+                    sum.regen_hps,
                     sum.cbf,
                     sum.slow_target_pct,
                     aura_slow,
@@ -412,12 +418,13 @@ impl SearchMode {
                 let ub_leech_hps = ub_phys_dps
                     * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
                     * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0);
-                let aura_slow_ub = c
-                    .skills
-                    .aura_slow_pct(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus);
+                let eff_aura_ub = ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus;
+                let aura_slow_ub = c.skills.aura_slow_pct(eff_aura_ub);
+                let regen_hps_ub = c.skills.prayer_heal_hps(eff_aura_ub, ub_ch.aura_mask);
                 let sustain_ub = survival_sustain_score(
                     ub_pdr,
                     ub_leech_hps,
+                    regen_hps_ub,
                     ub_ch.cbf > 0,
                     ub_ch.slow_target_pct,
                     aura_slow_ub,
