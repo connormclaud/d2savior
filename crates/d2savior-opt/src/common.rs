@@ -815,4 +815,32 @@ mod tests {
         assert_eq!(hell_boss.target_ar, 94 * 85);
         assert_eq!(hell_boss.target_hp, 100 * 85 * 10);
     }
+
+    #[test]
+    fn should_exclude_char_equipped_handles_names_self_all_and_csv() {
+        let empty: Vec<String> = Vec::new();
+        assert!(!should_exclude_char_equipped("sork", true, &empty));
+
+        // Case-insensitive name match + comma-separated tokens + whitespace/empty tokens
+        let csv = vec![" Sork , , smite ".to_owned()];
+        assert!(should_exclude_char_equipped("sork", true, &csv));
+        assert!(should_exclude_char_equipped("SMITE", false, &csv));
+        assert!(!should_exclude_char_equipped("mule", false, &csv));
+
+        // "self" matches primary only
+        let self_only = vec!["SELF".to_owned()];
+        assert!(should_exclude_char_equipped("sork", true, &self_only));
+        assert!(!should_exclude_char_equipped("smite", false, &self_only));
+
+        // "all" matches both primary and extra characters
+        let all = vec!["all".to_owned()];
+        assert!(should_exclude_char_equipped("sork", true, &all));
+        assert!(should_exclude_char_equipped("mule", false, &all));
+
+        // Repeated flags
+        let multi = vec!["sork".to_owned(), "javazon".to_owned()];
+        assert!(should_exclude_char_equipped("sork", true, &multi));
+        assert!(should_exclude_char_equipped("Javazon", false, &multi));
+        assert!(!should_exclude_char_equipped("smite", false, &multi));
+    }
 }

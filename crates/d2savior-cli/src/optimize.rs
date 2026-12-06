@@ -268,7 +268,7 @@ struct OptimizeSocketArgs {
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
 
-    /// Exclude equipped gear from specified character(s) when --merc is set (name, 'self', or 'all')
+    /// Exclude equipped gear from specified character(s) when --merc is set (name, comma-separated, 'self', or 'all')
     #[arg(long = "exclude-equipped", value_name = "CHAR")]
     exclude_equipped: Vec<String>,
 }
@@ -772,6 +772,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
         }
     };
     let include_procs = !args.no_procs;
+    warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
     let mctx = merc_extraction_context(&prep.primary, merc_base.level, include_procs);
     let pool = match extract_pool_with_context(
         &prep.primary,
@@ -831,6 +832,30 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn warn_unmatched_exclude_equipped(
+    exclude_equipped: &[String],
+    primary: &D2SStruct,
+    extras: &[D2SStruct],
+) {
+    let primary_name = primary.char_name();
+    for entry in exclude_equipped {
+        for raw in entry.split(',') {
+            let tok = raw.trim();
+            if tok.is_empty() || tok.eq_ignore_ascii_case("self") || tok.eq_ignore_ascii_case("all")
+            {
+                continue;
+            }
+            let matched = tok.eq_ignore_ascii_case(&primary_name)
+                || extras
+                    .iter()
+                    .any(|c| tok.eq_ignore_ascii_case(&c.char_name()));
+            if !matched {
+                eprintln!("Warning: --exclude-equipped '{tok}' did not match any loaded character");
+            }
+        }
+    }
+}
+
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     if !args.merc
         && (!args.require_aura.is_empty()
@@ -855,6 +880,9 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         PrepareOutcome::Exit(code) => return Ok(code),
     };
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
+    if args.merc {
+        warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
+    }
 
     let report = match optimize_socket_quests(
         &prep.primary,

@@ -25,19 +25,7 @@ use crate::presets::ConstraintOverrides;
 use crate::profiles::{OptimizeInputs, ProfileError, SocketPreset};
 
 /// Act 2 Mercenary FHR breakpoints and frame counts (identical to Sorceress 15f base).
-pub const ACT2_MERC_FHR_FRAMES: [(i32, i32); 11] = [
-    (0, 15),
-    (5, 14),
-    (9, 13),
-    (14, 12),
-    (20, 11),
-    (30, 10),
-    (42, 9),
-    (60, 8),
-    (86, 7),
-    (142, 6),
-    (280, 5),
-];
+pub use engine::ACT2_MERC_FHR_FRAMES;
 
 /// Built-in mercenary preset names and short descriptions.
 pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 6] = [
@@ -788,13 +776,6 @@ pub fn resolve_merc_presets(
     Ok(presets)
 }
 
-fn lookup_fhr_frames(bp: i32) -> i32 {
-    ACT2_MERC_FHR_FRAMES
-        .iter()
-        .find(|&&(k, _)| k == bp)
-        .map_or(15, |&(_, v)| v)
-}
-
 fn format_merc_header(
     char_data: &D2SStruct,
     resolver: &GameDataResolver<'_>,
@@ -879,7 +860,7 @@ pub fn format_merc_build_report(
     }
 
     for (idx, res) in results.iter().enumerate() {
-        let fhr_frames = lookup_fhr_frames(res.fhr_bp);
+        let fhr_frames = engine::act2_merc_fhr_frames(res.fhr_bp);
         let jab_fpa = f64::from(res.ias_frames) / 2.0;
         let aura_str = if !native_aura_name.is_empty() && native_aura_base > 0 {
             format!(

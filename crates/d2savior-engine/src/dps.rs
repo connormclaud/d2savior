@@ -95,23 +95,26 @@ impl HandWeapon {
     }
 }
 
+/// Act 2 Mercenary FHR breakpoints and frame counts (15f base, 5f at 280% FHR).
+pub const ACT2_MERC_FHR_FRAMES: [(i32, i32); 11] = [
+    (0, 15),
+    (5, 14),
+    (9, 13),
+    (14, 12),
+    (20, 11),
+    (30, 10),
+    (42, 9),
+    (60, 8),
+    (86, 7),
+    (142, 6),
+    (280, 5),
+];
+
 /// Act 2 Mercenary FHR frame count for a given FHR% (15f base, 5f at 280% FHR).
-fn act2_merc_fhr_frames(fhr: i32) -> i32 {
-    const TABLE: [(i32, i32); 11] = [
-        (0, 15),
-        (5, 14),
-        (9, 13),
-        (14, 12),
-        (20, 11),
-        (30, 10),
-        (42, 9),
-        (60, 8),
-        (86, 7),
-        (142, 6),
-        (280, 5),
-    ];
+#[must_use]
+pub fn act2_merc_fhr_frames(fhr: i32) -> i32 {
     let mut frames = 15;
-    for &(bp, f) in &TABLE {
+    for &(bp, f) in &ACT2_MERC_FHR_FRAMES {
         if fhr >= bp {
             frames = f;
         }
