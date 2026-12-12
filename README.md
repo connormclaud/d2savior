@@ -99,6 +99,9 @@ d2savior stash
 # Show compact stash summary
 d2savior stash --summary
 
+# Show a single 1-based stash tab (with item properties in --summary mode)
+d2savior stash --tab 5 --summary
+
 # Or specify a directory or stash file
 d2savior stash "/path/to/Saved Games/Diablo II Resurrected"
 d2savior stash --summary /path/to/SharedStashSoftCoreV2.d2i

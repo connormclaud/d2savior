@@ -311,3 +311,78 @@ fn optimize_merc_and_socket_merc_cli_workflows_and_validation() {
     assert_eq!(bad_sock.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad_sock.stderr).contains("require --merc"));
 }
+
+#[test]
+fn stash_tab_filters_single_tab_with_properties_and_validates_range() {
+    let stash = "tests/fixtures/ModernSharedStashSoftCoreV2.d2i";
+
+    // --tab 5 --summary shows only Tab 5 with item properties (like char inventory summary).
+    let tab5_sum = run_raw(&["stash", "--no-config", "--tab", "5", "--summary", stash]);
+    assert!(
+        tab5_sum.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&tab5_sum.stderr)
+    );
+    let sum_out = String::from_utf8_lossy(&tab5_sum.stdout);
+    assert!(sum_out.contains("=== Tab 5 (Normal) ==="));
+    assert!(!sum_out.contains("=== Tab 1"));
+    assert!(!sum_out.contains("=== Tab 6"));
+    assert!(
+        sum_out.contains(
+            "Iron Grand Charm of Greed (+77 to Attack Rating, 40% Extra Gold from Monsters)"
+        ),
+        "expected item properties in single-tab summary, got:\n{sum_out}"
+    );
+
+    // -t 5 (full mode) shows full details for Tab 5 only.
+    let tab5_full = run_raw(&["stash", "--no-config", "-t", "5", stash]);
+    assert!(tab5_full.status.success());
+    let full_out = String::from_utf8_lossy(&tab5_full.stdout);
+    assert!(full_out.contains("=== Tab 5 (Normal) ==="));
+    assert!(full_out.contains("--- Item 0 ---"));
+    assert!(!full_out.contains("=== Tab 1"));
+
+    // -t 6 --summary shows the Advanced (Currency) tab summary.
+    let tab6_sum = run_raw(&["stash", "--no-config", "-t", "6", "--summary", stash]);
+    assert!(tab6_sum.status.success());
+    let tab6_out = String::from_utf8_lossy(&tab6_sum.stdout);
+    assert!(tab6_out.contains("=== Tab 6 (Advanced (Currency)) ==="));
+    assert!(tab6_out.contains("Runes:"));
+    assert!(!tab6_out.contains("=== Tab 5"));
+
+    // -t combined with --find scopes search to the selected tab.
+    let tab5_find = run_raw(&[
+        "stash",
+        "--no-config",
+        "-t",
+        "5",
+        "--summary",
+        "-f",
+        "Large Charm",
+        stash,
+    ]);
+    assert!(tab5_find.status.success());
+    assert!(String::from_utf8_lossy(&tab5_find.stdout).contains("Large Charm of Balance"));
+
+    let tab1_find = run_raw(&[
+        "stash",
+        "--no-config",
+        "-t",
+        "1",
+        "--summary",
+        "-f",
+        "Large Charm",
+        stash,
+    ]);
+    assert!(tab1_find.status.success());
+    assert!(String::from_utf8_lossy(&tab1_find.stdout).contains("No matching items found"));
+
+    // Out-of-range tab numbers fail cleanly.
+    let zero = run_raw(&["stash", "--no-config", "--tab", "0", stash]);
+    assert!(!zero.status.success());
+    assert!(String::from_utf8_lossy(&zero.stderr).contains("--tab must be >= 1"));
+
+    let oob = run_raw(&["stash", "--no-config", "--tab", "99", stash]);
+    assert!(!oob.status.success());
+    assert!(String::from_utf8_lossy(&oob.stderr).contains("Tab 99 out of range"));
+}

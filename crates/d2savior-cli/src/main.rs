@@ -31,7 +31,10 @@ use d2savior_core::loader::EmbeddedDataSource;
 use d2savior_core::loader::{DataError, DataSource, FsDataSource};
 use d2savior_core::resolver::{GameDataContext, GameDataResolver};
 use d2savior_core::stash::SharedStash;
-use d2savior_core::stash_formatter::{format_stash_find, format_stash_info, format_stash_summary};
+use d2savior_core::stash_formatter::{
+    format_stash_find, format_stash_info, format_stash_summary, format_stash_tab_find,
+    format_stash_tab_info, format_stash_tab_summary,
+};
 use d2savior_core::versions::SaveVersion;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
@@ -97,6 +100,10 @@ struct StashArgs {
     #[arg(long)]
     summary: bool,
 
+    /// Show only a specific 1-based stash tab (in --summary mode, includes item properties)
+    #[arg(short = 't', long, value_name = "N")]
+    tab: Option<usize>,
+
     /// Show debug info
     #[arg(short = 'd', long)]
     debug: bool,
@@ -115,6 +122,10 @@ struct ParseArgs {
     #[arg(long)]
     summary: bool,
 
+    /// Show only a specific 1-based stash tab (in --summary mode, includes item properties)
+    #[arg(short = 't', long, value_name = "N")]
+    tab: Option<usize>,
+
     /// Show debug info
     #[arg(short = 'd', long)]
     debug: bool,
@@ -132,6 +143,7 @@ struct InspectOptions<'a> {
     summary: bool,
     debug: bool,
     find: Option<&'a FindPattern>,
+    tab: Option<usize>,
     search: Option<&'a str>,
     search_bytes: Option<&'a str>,
 }
@@ -362,34 +374,42 @@ fn format_parsed(
     summary: bool,
     resolver: &GameDataResolver<'_>,
     find_pattern: Option<&FindPattern>,
+    tab: Option<usize>,
 ) -> Option<String> {
     if let Some(pattern) = find_pattern {
         return match parsed {
             ParsedFile::Char(char_data) => format_char_find(char_data, pattern, resolver, summary),
-            ParsedFile::Stash(stash) => format_stash_find(stash, pattern, resolver, summary),
+            ParsedFile::Stash(stash) => tab.map_or_else(
+                || format_stash_find(stash, pattern, resolver, summary),
+                |tab_num| format_stash_tab_find(stash, tab_num, pattern, resolver, summary),
+            ),
             ParsedFile::Item(item) => format_item_find(item, pattern, resolver, summary),
         };
     }
 
-    Some(match (parsed, summary) {
-        (ParsedFile::Char(char_data), false) => format_char_info(char_data, resolver),
-        (ParsedFile::Char(char_data), true) => format_char_summary(char_data, resolver),
-        (ParsedFile::Stash(stash), false) => format_stash_info(stash, resolver),
-        (ParsedFile::Stash(stash), true) => format_stash_summary(stash, resolver),
-        (ParsedFile::Item(item), false) => {
-            format!(
-                "=== Item Info ===\n{}",
-                format_item_info(item, resolver, "  ", None, None)
-            )
-        }
+    match (parsed, summary) {
+        (ParsedFile::Char(char_data), false) => Some(format_char_info(char_data, resolver)),
+        (ParsedFile::Char(char_data), true) => Some(format_char_summary(char_data, resolver)),
+        (ParsedFile::Stash(stash), false) => tab.map_or_else(
+            || Some(format_stash_info(stash, resolver)),
+            |tab_num| format_stash_tab_info(stash, tab_num, resolver),
+        ),
+        (ParsedFile::Stash(stash), true) => tab.map_or_else(
+            || Some(format_stash_summary(stash, resolver)),
+            |tab_num| format_stash_tab_summary(stash, tab_num, resolver),
+        ),
+        (ParsedFile::Item(item), false) => Some(format!(
+            "=== Item Info ===\n{}",
+            format_item_info(item, resolver, "  ", None, None)
+        )),
         (ParsedFile::Item(item), true) => {
             let ver = item.version.or_default_d2r();
-            format!(
+            Some(format!(
                 "=== Item Summary ===\n- {}",
                 format_item_summary(item, resolver, ver, true, None)
-            )
+            ))
         }
-    })
+    }
 }
 
 fn evaluate_file(
@@ -414,10 +434,38 @@ fn evaluate_file(
         return Ok((false, None));
     };
 
+    if let Some(tab_num) = opts.tab {
+        match &parsed {
+            ParsedFile::Stash(stash) => {
+                if tab_num == 0 || tab_num > stash.tab_count() {
+                    let plural = if stash.tab_count() == 1 {
+                        "tab"
+                    } else {
+                        "tabs"
+                    };
+                    eprintln!(
+                        "Error: Tab {tab_num} out of range (stash '{}' has {} {plural})",
+                        file_path.display(),
+                        stash.tab_count()
+                    );
+                    return Ok((false, None));
+                }
+            }
+            ParsedFile::Item(_) => {
+                eprintln!(
+                    "Error: --tab cannot be used with standalone item file '{}'",
+                    file_path.display()
+                );
+                return Ok((false, None));
+            }
+            ParsedFile::Char(_) => {}
+        }
+    }
+
     if !run_bitstream_searches(&bytes, opts)? {
         return Ok((true, None));
     }
-    let output = format_parsed(&parsed, opts.summary, resolver, opts.find);
+    let output = format_parsed(&parsed, opts.summary, resolver, opts.find, opts.tab);
     Ok((true, output))
 }
 
@@ -569,6 +617,9 @@ fn cmd_list(args: &ListArgs) -> Result<ExitCode> {
 }
 
 fn cmd_stash(args: &StashArgs) -> Result<ExitCode> {
+    if args.tab == Some(0) {
+        anyhow::bail!("--tab must be >= 1");
+    }
     let find = compile_find_pattern(args.find.as_deref())?;
     let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
     if files.is_empty() {
@@ -590,6 +641,7 @@ fn cmd_stash(args: &StashArgs) -> Result<ExitCode> {
         summary: args.summary,
         debug: args.debug,
         find: find.as_ref(),
+        tab: args.tab,
         search: None,
         search_bytes: None,
     };
@@ -609,6 +661,7 @@ fn cmd_parse(args: &ParseArgs) -> Result<ExitCode> {
         summary: args.summary,
         debug: args.debug,
         find: find.as_ref(),
+        tab: None,
         search: args.search.as_deref(),
         search_bytes: args.search_bytes.as_deref(),
     };
