@@ -442,3 +442,86 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
         }
     }
 }
+
+#[test]
+fn power_mode_respects_lowered_min_pr_and_ignore_pr() {
+    let base_c = BuildConstraints {
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
+        min_pr: 0,
+        ignore_pr: false,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            base_hell_res: -100,
+            ..CharacterStats::default()
+        },
+        ..BuildConstraints::default()
+    };
+    let hw = HandWeapon::default();
+    let high_life_low_pr = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            life: 400,
+            pr: 120,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &base_c,
+    );
+    let low_life_capped_pr = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            life: 200,
+            pr: 175,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &base_c,
+    );
+
+    // With min_pr = 0 (< 75), Power mode must not force 75% PR or rank PR above life_bo.
+    let s_life = SearchMode::Power.score(&high_life_low_pr, &base_c);
+    let s_pr = SearchMode::Power.score(&low_life_capped_pr, &base_c);
+    assert_eq!(s_life.tertiary, 0);
+    assert_eq!(s_pr.tertiary, 0);
+    assert!(
+        s_life > s_pr,
+        "expected higher life to beat capped PR when min_pr=0: {s_life:?} vs {s_pr:?}"
+    );
+
+    // With ignore_pr = true, PR is excluded from tiebreakers as well.
+    let mut c_ignore = base_c.clone();
+    c_ignore.min_pr = 75;
+    c_ignore.ignore_pr = true;
+    let same_life_low_pr = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            life: 200,
+            pr: 110,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &c_ignore,
+    );
+    assert_eq!(
+        SearchMode::Power.score(&same_life_low_pr, &c_ignore),
+        SearchMode::Power.score(&low_life_capped_pr, &c_ignore),
+    );
+
+    // With min_pr = 75 and ignore_pr = false, capped PR still wins as before.
+    let mut c_full_pr = base_c;
+    c_full_pr.min_pr = 75;
+    assert!(
+        SearchMode::Power.score(&low_life_capped_pr, &c_full_pr)
+            > SearchMode::Power.score(&high_life_low_pr, &c_full_pr)
+    );
+}

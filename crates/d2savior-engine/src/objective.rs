@@ -216,29 +216,45 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
-            Self::Power => BuildScore {
-                primary: if offense.uses_caster_dps(c) {
-                    sum.dps.floor() as i32
-                } else {
-                    eff_primary
-                },
-                secondary: sum.skills,
-                tertiary: if c.ignore_pr {
-                    0
-                } else {
-                    i32::from(sum.pr >= base_res_caps(c).3)
-                },
-                tiebreakers: [
-                    sum.pr,
-                    sum.life_bo,
-                    sum.mana_bo,
-                    sum.belt_slots,
-                    sum.gear_defense,
-                    0,
-                    0,
-                ],
-                locality: 0,
-            },
+            Self::Power => {
+                let pr_target = base_res_caps(c).3;
+                let enforce_pr_cap = !c.ignore_pr && c.min_pr >= pr_target;
+                BuildScore {
+                    primary: if offense.uses_caster_dps(c) {
+                        sum.dps.floor() as i32
+                    } else {
+                        eff_primary
+                    },
+                    secondary: sum.skills,
+                    tertiary: if enforce_pr_cap {
+                        i32::from(sum.pr >= pr_target)
+                    } else {
+                        0
+                    },
+                    tiebreakers: if enforce_pr_cap {
+                        [
+                            sum.pr,
+                            sum.life_bo,
+                            sum.mana_bo,
+                            sum.belt_slots,
+                            sum.gear_defense,
+                            0,
+                            0,
+                        ]
+                    } else {
+                        [
+                            sum.life_bo,
+                            sum.mana_bo,
+                            sum.belt_slots,
+                            sum.gear_defense,
+                            if c.ignore_pr { 0 } else { sum.pr },
+                            0,
+                            0,
+                        ]
+                    },
+                    locality: 0,
+                }
+            }
             Self::MaxRes => BuildScore {
                 primary: res_sum,
                 secondary: eff_primary,

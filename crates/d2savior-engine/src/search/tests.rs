@@ -4689,7 +4689,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
     assert!(r_zeal.dps > 0.0);
     assert_eq!(sc_zeal.0, OffenseProfile::dps_bucket(r_zeal.dps));
 
-    // 5. Power mode: caster DPS vs non-DPS eff_primary and pr >= base_max_pr tertiary.
+    // 5. Power mode: caster DPS vs non-DPS eff_primary and pr >= base_max_pr tertiary (only when min_pr >= base_max_pr).
     let mut blizz_orb = mk_item("Orb", "weapon", 37, 0, 1, 75, 0);
     blizz_orb.stats.blizz_skills = 2;
     let mut c_power_nodps = BuildConstraints {
@@ -4710,7 +4710,11 @@ fn test_score_of_result_core_parity_and_no_locality() {
     let sc_power_nodps = score_of_result_core(&r_power_nodps, &c_power_nodps).unwrap();
     assert_eq!(sc_power_nodps.0, 3);
     assert_eq!(sc_power_nodps.1, 1);
-    assert_eq!(sc_power_nodps.2, 1);
+    assert_eq!(sc_power_nodps.2, 0);
+    c_power_nodps.min_pr = 75;
+    let sc_power_pr75 = score_of_result_core(&r_power_nodps, &c_power_nodps).unwrap();
+    assert_eq!(sc_power_pr75.2, 1);
+    c_power_nodps.min_pr = 0;
 
     c_power_nodps.skills = SkillModel::Caster(CasterSkillModel {
         blizz_dmg: vec![100.0, 150.0, 200.0, 250.0],
