@@ -362,8 +362,13 @@ pub(super) fn greedy_fill_remaining(
     }
 
     let preserve_res_caps = is_res_mode(mode) || mode == SearchMode::Leveling;
-    let ignore_pr_filler =
-        mode == SearchMode::Power && (c.ignore_pr || c.min_pr < base_res_caps(c).3);
+    let pr_filler_weight = if mode == SearchMode::Power && c.ignore_pr {
+        0.0
+    } else if mode == SearchMode::Power && c.min_pr < base_res_caps(c).3 {
+        1e-4
+    } else {
+        1.2
+    };
     loop {
         let mut best_idx = None;
         let mut best_score = 0.0_f64;
@@ -376,11 +381,7 @@ pub(super) fn greedy_fill_remaining(
             }
             let mut s = f64::from(charm_eff_life(c, class))
                 + f64::from(charm_eff_mana(c, class)) * 0.4
-                + if ignore_pr_filler {
-                    0.0
-                } else {
-                    f64::from((caps[3] - state.cur_res[3]).max(0).min(c.pr)) * 1.2
-                };
+                + f64::from((caps[3] - state.cur_res[3]).max(0).min(c.pr)) * pr_filler_weight;
             if matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) {
                 s += f64::from(c.frw) * 1.5;
                 if uses_ar {

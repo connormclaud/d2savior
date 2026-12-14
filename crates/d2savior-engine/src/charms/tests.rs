@@ -2093,3 +2093,121 @@ fn test_joint_feasible_pruning_matches_exact_multi_axis_res_mf_fhr() {
     };
     assert!(solver.solve(&[], jointly_infeasible, (0, 0)).is_none());
 }
+
+#[test]
+fn test_joint_feasible_handles_negative_res_mixed_unique_and_no_pure_axes() {
+    // No pure charms on any unmet axis (exercises axis_orders fallback),
+    // mixed-size Unique group, and a charm with negative FR compensated by another charm.
+    let neg_fr_multi = CharmSpec {
+        name: "NegFR Multi".to_string(),
+        size: 1,
+        fr: -10,
+        lr: 20,
+        mf: 15,
+        ..Default::default()
+    };
+    let unique_small = CharmSpec {
+        name: "Unique Small".to_string(),
+        size: 1,
+        fr: 20,
+        fhr: 5,
+        unique_id: Some(777),
+        ..Default::default()
+    };
+    let unique_large = CharmSpec {
+        name: "Unique Large".to_string(),
+        size: 3,
+        fr: 30,
+        lr: 30,
+        mf: 25,
+        unique_id: Some(777),
+        ..Default::default()
+    };
+    let pool = vec![&neg_fr_multi, &unique_small, &unique_large];
+    let c = BuildConstraints {
+        mode: SearchMode::Power,
+        min_fhr: 5,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 0,
+        min_pr: 0,
+        min_mf: 15,
+        max_charm_slots: 2,
+        ..Default::default()
+    };
+    let mut solver = new_solver(&pool, &c, SearchMode::Power);
+
+    // Feasible in 2 slots via NegFR Multi (-10 FR, +20 LR, +15 MF) + Unique Small (+20 FR, +5 FHR).
+    let leaf = Stats {
+        fr: 65,
+        lr: 55,
+        cr: 0,
+        pr: 0,
+        fhr: 0,
+        mf: 0,
+        ..Default::default()
+    };
+    let picked = solver
+        .solve(&[], leaf, (0, 0))
+        .expect("feasible negative-res + mixed-size unique combination must not be pruned");
+    assert_eq!(picked.len(), 2);
+    assert!(picked.iter().map(|ch| ch.fr).sum::<i32>() >= 10);
+    assert!(picked.iter().map(|ch| ch.lr).sum::<i32>() >= 20);
+    assert!(picked.iter().map(|ch| ch.fhr).sum::<i32>() >= 5);
+    assert!(picked.iter().map(|ch| ch.mf).sum::<i32>() >= 15);
+}
+
+#[test]
+fn test_power_mode_filler_prefers_life_over_pr_when_min_pr_lowered() {
+    let life_sc = CharmSpec {
+        name: "SC of Vita".to_string(),
+        size: 1,
+        life: 10,
+        ..Default::default()
+    };
+    let pr_sc = CharmSpec {
+        name: "Emerald SC".to_string(),
+        size: 1,
+        pr: 11,
+        ..Default::default()
+    };
+    let pool = vec![&life_sc, &pr_sc];
+    let leaf = Stats {
+        fr: 75,
+        lr: 75,
+        cr: 75,
+        pr: 0,
+        ..Default::default()
+    };
+
+    // min_pr = 0, ignore_pr = false: 1 slot picks Life SC over PR SC; 2 slots still fills PR SC into empty slot.
+    let c_low_pr = BuildConstraints {
+        mode: SearchMode::Power,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 0,
+        ignore_pr: false,
+        max_charm_slots: 1,
+        ..Default::default()
+    };
+    let mut s1 = new_solver(&pool, &c_low_pr, SearchMode::Power);
+    let p1 = s1.solve(&[], leaf, (0, 0)).unwrap();
+    assert_eq!(p1.len(), 1);
+    assert_eq!(p1[0].name, "SC of Vita");
+
+    let mut c_two_slots = c_low_pr.clone();
+    c_two_slots.max_charm_slots = 2;
+    let mut s2 = new_solver(&pool, &c_two_slots, SearchMode::Power);
+    let p2 = s2.solve(&[], leaf, (0, 0)).unwrap();
+    assert_eq!(p2.len(), 2);
+
+    // ignore_pr = true: plain PR SC is not picked even into an empty leftover slot.
+    let mut c_ignore = c_two_slots;
+    c_ignore.ignore_pr = true;
+    let mut s3 = new_solver(&pool, &c_ignore, SearchMode::Power);
+    let p3 = s3.solve(&[], leaf, (0, 0)).unwrap();
+    assert_eq!(p3.len(), 1);
+    assert_eq!(p3[0].name, "SC of Vita");
+}

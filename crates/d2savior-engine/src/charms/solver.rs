@@ -548,7 +548,7 @@ fn build_non_dps_index(
             best_s = i64::from(e.size.max(1));
         }
         if best_v > 0 {
-            ((JOINT_W * best_s) / best_v).max(1)
+            (JOINT_W * best_s) / best_v
         } else {
             JOINT_W
         }
