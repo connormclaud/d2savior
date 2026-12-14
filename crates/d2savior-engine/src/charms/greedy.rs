@@ -474,7 +474,7 @@ fn greedy_charms_pass_indices(
     let (mf_w, sk_w) = match mode {
         SearchMode::Mf => (0.05, 0.02),
         SearchMode::Speed => (0.0, 0.0),
-        _ => (0.0, 0.2),
+        _ => (if c.min_mf > 0 { 0.05 } else { 0.0 }, 0.2),
     };
     let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.min_pr];
     if fhr_first {

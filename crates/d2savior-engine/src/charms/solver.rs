@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use super::dp::{
-    CharmCacheKey, CharmGroup, FastHashMap, PureAxisDp, PureDpsSolver, StatTotals, UbGroupEntry,
-    eval_sorted_ub, sorted_ub_entries,
+    CharmCacheKey, CharmGroup, FastHashMap, GroupJointUb, JOINT_W, PureAxisDp, PureDpsSolver,
+    StatTotals, UbGroupEntry, eval_sorted_ub, sorted_ub_entries,
 };
 use super::greedy::{
     charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
@@ -193,6 +193,8 @@ fn partition_sunder_pool<'a>(
 pub(super) struct NonDpsIndex {
     pub(super) groups: Vec<CharmGroup>,
     pub(super) pure_axes: [PureAxisDp; 9],
+    pub(super) axis_w: [i64; 9],
+    pub(super) group_joint_ub: Vec<GroupJointUb>,
     pub(super) suf_pos: Vec<StatTotals>,
     pub(super) suf_neg_res: Vec<[i32; 4]>,
     pub(super) order_str: Vec<UbGroupEntry>,
@@ -203,6 +205,57 @@ pub(super) struct NonDpsIndex {
     pub(super) order_res_total: Vec<UbGroupEntry>,
     pub(super) order_skills: Vec<UbGroupEntry>,
     pub(super) order_mf: Vec<UbGroupEntry>,
+}
+
+impl NonDpsIndex {
+    /// Sound joint multi-axis feasibility check: any pure charm contributes at most
+    /// `JOINT_W` weighted units per slot, so total weighted deficit across unmet axes
+    /// can exceed `JOINT_W * rem_slots` only via positive surplus from remaining groups.
+    #[inline]
+    pub(super) fn joint_feasible(&self, g_idx: usize, rem_slots: i32, delta: [i32; 9]) -> bool {
+        let mut req_w: i64 = 0;
+        let mut unmet_mask: u16 = 0;
+        let mut deficits = [0i32; 9];
+        for d in 0..9 {
+            if delta[d] < 0 {
+                let def = -delta[d];
+                deficits[d] = def;
+                unmet_mask |= 1 << d;
+                req_w += self.axis_w[d] * i64::from(def);
+            }
+        }
+        if unmet_mask.count_ones() < 2 {
+            return true;
+        }
+        let base_cap = JOINT_W * i64::from(rem_slots.max(0));
+        if req_w <= base_cap {
+            return true;
+        }
+        let needed_surplus = req_w - base_cap;
+        let mut surplus_sum: i64 = 0;
+        for gu in &self.group_joint_ub[g_idx..] {
+            let overlap = gu.axis_mask & unmet_mask;
+            if overlap == 0 || gu.size > rem_slots {
+                continue;
+            }
+            let mut v: i64 = 0;
+            let mut m = overlap;
+            while m != 0 {
+                let d = m.trailing_zeros() as usize;
+                m &= m - 1;
+                v += self.axis_w[d] * i64::from(gu.gains[d].min(deficits[d]));
+            }
+            let base = JOINT_W * i64::from(gu.size);
+            if v > base {
+                let max_take = (rem_slots / gu.size).min(gu.count);
+                surplus_sum += (v - base) * i64::from(max_take);
+                if surplus_sum >= needed_surplus {
+                    return true;
+                }
+            }
+        }
+        false
+    }
 }
 
 fn build_non_dps_index(
@@ -305,7 +358,7 @@ fn build_non_dps_index(
                 ch.lr,
                 ch.cr,
                 ch.pr,
-                ch.mf,
+                if active_mf { ch.mf } else { 0 },
                 ch.str_bonus,
                 ch.dex_bonus,
                 ch.all_skills,
@@ -462,9 +515,89 @@ fn build_non_dps_index(
     let order_skills = sorted_ub_entries(&groups, pool, &[], |ch| ch.skills_total());
     let order_mf = sorted_ub_entries(&groups, pool, &pure_items[8], |ch| ch.mf);
 
+    let axis_orders: [&[UbGroupEntry]; 9] = [
+        &order_str,
+        &order_dex,
+        &order_fhr,
+        &order_res[0],
+        &order_res[1],
+        &order_res[2],
+        &order_res[3],
+        &order_frw,
+        &order_mf,
+    ];
+    let axis_w: [i64; 9] = std::array::from_fn(|d| {
+        // Choose the largest integer weight w such that every pure charm (v, s) on axis d
+        // satisfies w * v <= JOINT_W * s. When no pure charms exist on axis d, scale from
+        // the best non-pure entry (invariant holds vacuously).
+        let mut best_v = 0i64;
+        let mut best_s = 1i64;
+        for &(_, ch, val) in &pure_items[d] {
+            let v = i64::from(val);
+            let s = i64::from(ch.size.max(1));
+            if v > 0 && v * best_s > best_v * s {
+                best_v = v;
+                best_s = s;
+            }
+        }
+        if best_v == 0
+            && let Some(e) = axis_orders[d].first()
+            && e.val > 0
+        {
+            best_v = i64::from(e.val);
+            best_s = i64::from(e.size.max(1));
+        }
+        if best_v > 0 {
+            ((JOINT_W * best_s) / best_v).max(1)
+        } else {
+            JOINT_W
+        }
+    });
+
+    let group_joint_ub: Vec<GroupJointUb> = groups
+        .iter()
+        .map(|g| {
+            let (raw, size, count) = match g {
+                CharmGroup::Unique {
+                    max_pos, min_size, ..
+                } => (*max_pos, (*min_size).max(1), 1),
+                CharmGroup::Multi {
+                    members,
+                    size,
+                    stats,
+                } => (stats.clamp_non_neg(), (*size).max(1), members.len() as i32),
+            };
+            let gains = [
+                raw.str_bonus,
+                raw.dex_bonus,
+                raw.fhr,
+                raw.res[0],
+                raw.res[1],
+                raw.res[2],
+                raw.res[3],
+                raw.frw,
+                raw.mf,
+            ];
+            let mut axis_mask = 0u16;
+            for (d, &val) in gains.iter().enumerate() {
+                if val > 0 {
+                    axis_mask |= 1 << d;
+                }
+            }
+            GroupJointUb {
+                gains,
+                axis_mask,
+                size,
+                count,
+            }
+        })
+        .collect();
+
     NonDpsIndex {
         groups,
         pure_axes,
+        axis_w,
+        group_joint_ub,
         suf_pos,
         suf_neg_res,
         order_str,

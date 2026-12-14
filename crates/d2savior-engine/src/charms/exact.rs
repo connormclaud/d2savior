@@ -310,6 +310,13 @@ impl<'a> CharmSolver<'a> {
                 }
             }
 
+            // Joint multi-axis slot lower bound: any pure charm contributes at most JOINT_W/slot,
+            // so total weighted deficit can exceed JOINT_W * rem_slots only via positive surplus
+            // from remaining multi-axis groups.
+            if !nd.joint_feasible(g_idx, rem_slots, delta) {
+                return;
+            }
+
             // Slot-constrained feasibility upper bounds for any currently unmet shortfalls.
             if delta[0] < 0 && delta[0] + eval_sorted_ub(&nd.order_str, g_idx, rem_slots) < 0 {
                 return;
@@ -732,6 +739,22 @@ impl<'a> CharmSolver<'a> {
             return None;
         }
 
+        let init_delta = [
+            -need_str,
+            -need_dex,
+            -need_fhr,
+            delta_res[0],
+            delta_res[1],
+            delta_res[2],
+            delta_res[3],
+            -need_frw,
+            -need_mf,
+        ];
+        if !self.non_dps.joint_feasible(0, slot_budget, init_delta) {
+            self.cache.insert(key, None);
+            return None;
+        }
+
         let record_failed_floor = |failed_floor: &mut FastHashMap<CharmCacheKey, i32>| {
             failed_floor
                 .entry(key)
@@ -804,17 +827,6 @@ impl<'a> CharmSolver<'a> {
             None
         };
 
-        let init_delta = [
-            -need_str,
-            -need_dex,
-            -need_fhr,
-            delta_res[0],
-            delta_res[1],
-            delta_res[2],
-            delta_res[3],
-            -need_frw,
-            -need_mf,
-        ];
         let best_exact = self
             .solve_exact(
                 init_delta,

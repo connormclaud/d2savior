@@ -1979,3 +1979,117 @@ fn test_speed_mode_maximizes_frw_and_skips_cold_sunder_and_skillers() {
     let total_frw: i32 = picked.iter().map(|ch| ch.frw).sum();
     assert_eq!(total_frw, 10);
 }
+
+#[test]
+fn test_joint_feasible_pruning_matches_exact_multi_axis_res_mf_fhr() {
+    // Mix of pure charms, multi-axis Res+MF / Res+FHR charms, shimmering charm, unique Gheed's, and a skiller.
+    let skiller = CharmSpec {
+        name: "Chilling GC".to_string(),
+        size: 3,
+        skills: 1,
+        ..Default::default()
+    };
+    let gheeds = CharmSpec {
+        name: "Gheed's Fortune".to_string(),
+        size: 3,
+        mf: 35,
+        unique_id: Some(900),
+        ..Default::default()
+    };
+    let amber_mf = CharmSpec {
+        name: "Amber SC of Good Luck".to_string(),
+        size: 1,
+        lr: 11,
+        mf: 7,
+        ..Default::default()
+    };
+    let cobalt_fhr = CharmSpec {
+        name: "Cobalt SC of Balance".to_string(),
+        size: 1,
+        cr: 10,
+        fhr: 5,
+        ..Default::default()
+    };
+    let shim_sc = CharmSpec {
+        name: "Shimmering SC".to_string(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        cr: 5,
+        pr: 5,
+        ..Default::default()
+    };
+    let ruby_sc = CharmSpec {
+        name: "Ruby SC".to_string(),
+        size: 1,
+        fr: 11,
+        ..Default::default()
+    };
+    let mf_sc = CharmSpec {
+        name: "SC of Good Luck".to_string(),
+        size: 1,
+        mf: 7,
+        ..Default::default()
+    };
+    let fhr_sc = CharmSpec {
+        name: "SC of Balance".to_string(),
+        size: 1,
+        fhr: 5,
+        ..Default::default()
+    };
+    let pool = vec![
+        &skiller,
+        &gheeds,
+        &amber_mf,
+        &cobalt_fhr,
+        &shim_sc,
+        &ruby_sc,
+        &mf_sc,
+        &fhr_sc,
+    ];
+    let c = BuildConstraints {
+        mode: SearchMode::Power,
+        min_fhr: 10,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 0,
+        min_mf: 40,
+        max_charm_slots: 6,
+        ..Default::default()
+    };
+    let mut solver = new_solver(&pool, &c, SearchMode::Power);
+
+    // Feasible via multi-axis synergy: Gheed's (3 slots, 35 MF) + Amber/MF (1 slot, 11 LR + 7 MF)
+    // + Cobalt/FHR (1 slot, 10 CR + 5 FHR) + FHR SC (1 slot, 5 FHR) = 6 slots, 42 MF, 10 FHR, 11 LR, 10 CR.
+    let tight_feasible = Stats {
+        fr: 75,
+        lr: 64,
+        cr: 65,
+        pr: 0,
+        fhr: 0,
+        mf: 0,
+        ..Default::default()
+    };
+    let picked = solver
+        .solve(&[], tight_feasible, (0, 0))
+        .expect("tight multi-axis synergy set must not be pruned");
+    assert!(picked.iter().map(|ch| ch.size).sum::<i32>() <= 6);
+    assert!(picked.iter().map(|ch| ch.mf).sum::<i32>() >= 40);
+    assert!(picked.iter().map(|ch| ch.fhr).sum::<i32>() >= 10);
+    assert!(picked.iter().map(|ch| ch.lr).sum::<i32>() >= 11);
+    assert!(picked.iter().map(|ch| ch.cr).sum::<i32>() >= 10);
+
+    // Jointly infeasible: needs 11 FR + 11 LR + 10 CR + 10 FHR + 40 MF in 6 slots
+    // (individual axes each fit in 6 slots, but combined they cannot).
+    let jointly_infeasible = Stats {
+        fr: 64,
+        lr: 64,
+        cr: 65,
+        pr: 0,
+        fhr: 0,
+        mf: 0,
+        ..Default::default()
+    };
+    assert!(solver.solve(&[], jointly_infeasible, (0, 0)).is_none());
+}

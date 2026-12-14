@@ -373,6 +373,19 @@ pub(super) struct UbGroupEntry {
     pub(super) count: i32,
 }
 
+/// Scale factor for joint multi-axis feasibility pruning (`axis_w[d] * pure_val <= JOINT_W * pure_size`).
+pub(super) const JOINT_W: i64 = 65_536;
+
+/// Precomputed per-group upper-bound gains across the 9 feasibility axes
+/// (`[str, dex, fhr, fr, lr, cr, pr, frw, mf]`) for fast joint slot pruning in `dfs_charms`.
+#[derive(Clone, Copy)]
+pub(super) struct GroupJointUb {
+    pub(super) gains: [i32; 9],
+    pub(super) axis_mask: u16,
+    pub(super) size: i32,
+    pub(super) count: i32,
+}
+
 pub(super) fn sorted_ub_entries(
     groups: &[CharmGroup],
     pool: &[&CharmSpec],
