@@ -138,6 +138,14 @@ struct SharedOptimizeArgs {
     #[arg(long)]
     ignore_pr: bool,
 
+    /// Disallow items with Chance to Cast Teleport when struck (e.g. The Oculus)
+    #[arg(long, overrides_with = "ctc_teleport")]
+    no_ctc_teleport: bool,
+
+    /// Allow items with Chance to Cast Teleport when struck (overrides preset such as lk)
+    #[arg(long, overrides_with = "no_ctc_teleport")]
+    ctc_teleport: bool,
+
     /// Minimum Faster Run/Walk floor
     #[arg(long, value_name = "N")]
     min_frw: Option<i32>,
@@ -428,6 +436,13 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
     } else {
         shared.min_pr
     };
+    let no_ctc_teleport = if shared.no_ctc_teleport {
+        Some(true)
+    } else if shared.ctc_teleport {
+        Some(false)
+    } else {
+        None
+    };
     let overrides = ConstraintOverrides {
         mode: shared.mode,
         allow_mf,
@@ -439,7 +454,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_cr: shared.min_cr,
         min_pr,
         ignore_pr: shared.ignore_pr.then_some(true),
-        no_ctc_teleport: None,
+        no_ctc_teleport,
         min_frw: shared.min_frw,
         min_ias: shared.min_ias,
         min_cb: shared.min_cb,
@@ -1072,5 +1087,21 @@ mod tests {
 
         let empty = TestOptimize::parse_from(["d2savior optimize"]);
         assert!(build_overrides(&empty.args.shared).is_none());
+    }
+
+    #[test]
+    fn build_overrides_handles_ctc_teleport_flags() {
+        let disallowed = TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport"]);
+        let ov = build_overrides(&disallowed.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.no_ctc_teleport, Some(true));
+
+        let allowed = TestOptimize::parse_from(["d2savior optimize", "--ctc-teleport"]);
+        let ov = build_overrides(&allowed.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.no_ctc_teleport, Some(false));
+
+        let last_wins =
+            TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport", "--ctc-teleport"]);
+        let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.no_ctc_teleport, Some(false));
     }
 }

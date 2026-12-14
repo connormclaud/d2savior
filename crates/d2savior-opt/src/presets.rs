@@ -89,8 +89,10 @@ impl ConstraintOverrides {
         if self.ignore_pr == Some(true) {
             tags.push("ignore-PR".to_owned());
         }
-        if self.no_ctc_teleport == Some(true) {
-            tags.push("no-ctc-tele".to_owned());
+        match self.no_ctc_teleport {
+            Some(true) => tags.push("no-ctc-tele".to_owned()),
+            Some(false) => tags.push("ctc-tele".to_owned()),
+            None => {}
         }
         let int_fields: [(&str, Option<i32>); 14] = [
             ("FCR", self.min_fcr),
