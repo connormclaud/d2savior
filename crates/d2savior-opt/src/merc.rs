@@ -509,6 +509,7 @@ pub fn build_act2_merc_baseline(
         min_cb: 0,
         min_ll: 0,
         min_pdr: 0,
+        min_fire_abs: 0,
         min_mf: 0,
         min_dps: 0,
         min_block: 0,

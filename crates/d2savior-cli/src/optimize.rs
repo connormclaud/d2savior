@@ -169,6 +169,10 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "N")]
     min_pdr: Option<i32>,
 
+    /// Minimum Fire Absorb % floor (0-40, e.g. 15 for Dwarf Star)
+    #[arg(long, value_name = "N")]
+    min_fire_abs: Option<i32>,
+
     /// Minimum Magic Find floor
     #[arg(long, value_name = "N")]
     min_mf: Option<i32>,
@@ -527,6 +531,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_cb: shared.min_cb,
         min_ll: shared.min_ll,
         min_pdr: shared.min_pdr,
+        min_fire_abs: shared.min_fire_abs,
         min_mf: shared.min_mf,
         min_dps: shared.min_dps,
         min_block: eff_min_block,
@@ -671,6 +676,12 @@ fn prepare_optimize(
         && !(0..=75).contains(&mb)
     {
         eprintln!("Error: --min-block must be between 0 and 75");
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
+    }
+    if let Some(fa) = shared.min_fire_abs
+        && !(0..=40).contains(&fa)
+    {
+        eprintln!("Error: --min-fire-abs must be between 0 and 40");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
     let max_level = if merc_mode { 98 } else { 99 };
@@ -1290,6 +1301,8 @@ mod tests {
             "75",
             "--min-fr",
             "-10",
+            "--min-fire-abs",
+            "15",
         ]);
         let ov = build_overrides(&parsed.args.shared).expect("non-empty overrides");
         assert_eq!(ov.require_cbf, Some(false));
@@ -1298,6 +1311,7 @@ mod tests {
         assert_eq!(ov.ignore_pr, Some(true));
         assert_eq!(ov.min_pr, None); // --ignore-pr clears --min-pr and disables PR floor in engine
         assert_eq!(ov.min_fr, Some(-10));
+        assert_eq!(ov.min_fire_abs, Some(15));
 
         let empty = TestOptimize::parse_from(["d2savior optimize"]);
         assert!(build_overrides(&empty.args.shared).is_none());

@@ -319,7 +319,9 @@ impl Stats {
             self.dr_flat = 0;
             self.defense = 0;
         }
-        self.fire_abs_pct = 0;
+        if c.min_fire_abs <= 0 {
+            self.fire_abs_pct = 0;
+        }
         let mut keep_auras = c.required_auras;
         if is_survival && c.skills.has_prayer_heal() {
             keep_auras |= merc_aura::CLEANSING | merc_aura::MEDITATION;

@@ -2,7 +2,7 @@ use crate::dps::{DpsBreakdown, HandWeapon, OffenseProfile};
 use crate::stats::{Stats, compute_effective_gear_stats_and_reqs, equipped_hand_weapon};
 use crate::types::{
     BASE_MAX_RES, BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError,
-    HARD_MAX_PDR_PCT, HARD_MAX_RES, Half, ItemSpec, Slot,
+    HARD_MAX_FIRE_ABS_PCT, HARD_MAX_PDR_PCT, HARD_MAX_RES, Half, ItemSpec, Slot,
 };
 
 pub(crate) fn bp_tier(val: i32, bps: &[i32]) -> i32 {
@@ -104,6 +104,7 @@ pub(crate) struct EvalSummary {
     pub cbf: bool,
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
+    pub fire_abs_pct: i32,
     pub dr_flat: i32,
     pub mdr: i32,
     pub aura_mask: u32,
@@ -185,6 +186,7 @@ impl EvalSummary {
             cbf: self.cbf,
             slow_target_pct: self.slow_target_pct,
             pdr_pct: self.pdr_pct,
+            fire_abs_pct: self.fire_abs_pct,
             life_leech: self.life_leech,
             mf: self.mf,
             fr: self.fr,
@@ -657,6 +659,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         cbf: gear.cbf > 0,
         slow_target_pct: gear.slow_target_pct.clamp(0, 100),
         pdr_pct: gear.pdr_pct.min(HARD_MAX_PDR_PCT),
+        fire_abs_pct: gear.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT),
         dr_flat: gear.dr_flat,
         mdr: gear.mdr,
         aura_mask: gear.aura_mask,

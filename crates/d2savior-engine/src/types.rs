@@ -10,6 +10,7 @@ use crate::stats::{SetBonusSig, Stats};
 pub(crate) const BASE_MAX_RES: i32 = 75;
 pub(crate) const HARD_MAX_RES: i32 = 95;
 pub(crate) const HARD_MAX_PDR_PCT: i32 = 50;
+pub(crate) const HARD_MAX_FIRE_ABS_PCT: i32 = 40;
 
 pub(crate) const SORCERESS_FCR_BPS: &[i32] = &[0, 9, 20, 37, 63, 105, 200];
 pub(crate) const SORCERESS_FHR_BPS: &[i32] = &[0, 5, 9, 14, 20, 30, 42, 60, 86, 142, 280];
@@ -1335,6 +1336,7 @@ pub struct BuildConstraints {
     pub min_cb: i32,
     pub min_ll: i32,
     pub min_pdr: i32,
+    pub min_fire_abs: i32,
     pub min_mf: i32,
     pub min_dps: i32,
     pub min_block: i32,
@@ -1377,6 +1379,7 @@ impl Default for BuildConstraints {
             min_cb: 0,
             min_ll: 0,
             min_pdr: 0,
+            min_fire_abs: 0,
             min_mf: 0,
             min_dps: 0,
             min_block: 0,
@@ -1434,6 +1437,7 @@ pub struct BuildResult {
     pub cbf: bool,
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
+    pub fire_abs_pct: i32,
     pub life_leech: i32,
     pub mf: i32,
     pub fr: i32,

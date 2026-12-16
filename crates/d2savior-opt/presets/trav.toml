@@ -1,0 +1,12 @@
+title = "Travincal Council Farm (105% FCR, 60% FHR, 75% F/L/C, Fire Absorb)"
+class = "sorceress"
+mode = "power"
+allow_mf = true
+min_fcr = 105
+min_fhr = 60
+min_fr = 75
+min_lr = 75
+min_cr = 75
+min_pr = 0
+ignore_pr = true
+min_fire_abs = 15

@@ -338,7 +338,10 @@ pub fn item_levelreq(item: &D2Item, resolver: &GameDataResolver<'_>) -> i32 {
     req
 }
 
-/// Return `bo_oskill + all_skills` if `item` grants Battle Orders, else `None`.
+/// Return `bo_oskill + all_skills + bc_bonus` if `item` grants Battle Orders, else `None`.
+///
+/// Includes `+1` when the item also grants Battle Command (e.g. Call to Arms), which is cast
+/// before Battle Orders in-game.
 #[must_use]
 pub fn item_cta_bo(
     item: &D2Item,
@@ -346,19 +349,31 @@ pub fn item_cta_bo(
     version: SaveVersion,
 ) -> Option<i32> {
     let mut bo_oskill: Option<i32> = None;
+    let mut has_bc = false;
     let mut all_skills = 0i32;
     for prop in collect_item_properties(item, resolver, version, None, false) {
-        if prop.stat_id == StatId::OSKILL
-            && prop.params.len() >= 2
-            && prop.params[0] == i64::from(SkillId::BATTLE_ORDERS.raw())
-        {
-            bo_oskill = Some(bo_oskill.unwrap_or(0) + prop.params[1] as i32);
+        if prop.stat_id == StatId::OSKILL && prop.params.len() >= 2 {
+            if prop.params[0] == i64::from(SkillId::BATTLE_ORDERS.raw()) {
+                bo_oskill = Some(bo_oskill.unwrap_or(0) + prop.params[1] as i32);
+            } else if prop.params[0] == i64::from(SkillId::BATTLE_COMMAND.raw())
+                && prop.params[1] > 0
+            {
+                has_bc = true;
+            }
         } else if prop.stat_id == StatId::ALL_SKILLS {
             let val = prop.params.first().copied().unwrap_or(prop.value) as i32;
             all_skills += val;
         }
     }
-    bo_oskill.map(|bo| bo + all_skills)
+    bo_oskill.map(|bo| bo + all_skills + i32::from(has_bc))
+}
+
+fn item_all_skills(item: &D2Item, resolver: &GameDataResolver<'_>, version: SaveVersion) -> i32 {
+    collect_item_properties(item, resolver, version, None, false)
+        .into_iter()
+        .filter(|p| p.stat_id == StatId::ALL_SKILLS)
+        .map(|p| p.params.first().copied().unwrap_or(p.value) as i32)
+        .sum()
 }
 
 /// Format a character item's human-readable location label.
@@ -650,7 +665,8 @@ pub fn collect_merc_pool_items<'a>(
     out
 }
 
-/// Return max Battle Orders bonus (`oskill + all_skills`) from any CTA in pool, else `default`.
+/// Return max Battle Orders bonus (`oskill + all_skills + BC + swap shield all_skills`) from any
+/// CTA in pool, else `default`.
 #[must_use]
 pub fn detect_cta_bo_bonus(
     primary_char: Option<&D2SStruct>,
@@ -660,6 +676,22 @@ pub fn detect_cta_bo_bonus(
     max_level: Option<i32>,
     default: i32,
 ) -> i32 {
+    let swap_offhand_all_skills = primary_char.map_or(0, |ch| {
+        let ver = ch.version.or_default_d2r();
+        let ver_res = resolver.for_version(ver);
+        let swap_slots = inactive_weapon_slots(ch);
+        ch.item_list
+            .items
+            .iter()
+            .filter(|it| {
+                it.location == ItemLocation::Equipped
+                    && swap_slots.contains(&EquipSlot::from(it.position))
+                    && max_level.is_none_or(|ml| item_levelreq(it, &ver_res) <= ml)
+                    && item_cta_bo(it, &ver_res, ver).is_none()
+            })
+            .map(|it| item_all_skills(it, &ver_res, ver))
+            .sum()
+    });
     let mut best: Option<i32> = None;
     for entry in collect_pool_items(primary_char, extra_chars, stashes, resolver, false) {
         if let Some(max_lvl) = max_level
@@ -667,7 +699,15 @@ pub fn detect_cta_bo_bonus(
         {
             continue;
         }
-        if let Some(bonus) = item_cta_bo(entry.item, &entry.resolver, entry.version) {
+        if let Some(mut bonus) = item_cta_bo(entry.item, &entry.resolver, entry.version) {
+            let is_two_handed = entry
+                .resolver
+                .data()
+                .get_item(entry.item.code_str().trim())
+                .is_some_and(|info| info.two_handed);
+            if !is_two_handed {
+                bonus += swap_offhand_all_skills;
+            }
             best = Some(best.map_or(bonus, |b| b.max(bonus)));
         }
     }
@@ -763,6 +803,7 @@ impl CharacterBaseline {
             min_cb: 0,
             min_ll: 0,
             min_pdr: 0,
+            min_fire_abs: 0,
             min_mf: 0,
             min_dps: 0,
             min_block: 0,

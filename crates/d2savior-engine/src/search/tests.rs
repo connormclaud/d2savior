@@ -890,8 +890,14 @@ fn validate_and_score_result(
     assert!(sum.cb >= c.min_cb);
     assert!(sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2 >= c.min_ll);
     assert!(sum.pdr_pct >= c.min_pdr);
+    assert!(sum.fire_abs_pct >= c.min_fire_abs);
     assert!(sum.mf >= c.min_mf);
-    assert!(sum.fr >= c.min_fr && sum.lr >= c.min_lr && sum.cr >= c.min_cr && sum.pr >= c.min_pr);
+    assert!(
+        sum.fr >= c.min_fr
+            && sum.lr >= c.min_lr
+            && sum.cr >= c.min_cr
+            && sum.pr >= c.effective_min_pr()
+    );
     score_eval_summary(&sum, &rc)
 }
 
@@ -1114,11 +1120,12 @@ fn brute_force_top_scores(
                             || sum.cb < c.min_cb
                             || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < c.min_ll
                             || sum.pdr_pct < c.min_pdr
+                            || sum.fire_abs_pct < c.min_fire_abs
                             || sum.mf < c.min_mf
                             || sum.fr < c.min_fr
                             || sum.lr < c.min_lr
                             || sum.cr < c.min_cr
-                            || sum.pr < c.min_pr
+                            || sum.pr < c.effective_min_pr()
                         {
                             continue;
                         }
@@ -5054,6 +5061,60 @@ fn test_ignore_pr_allows_negative_hell_pr_even_with_preset_min_pr() {
     assert_eq!(res_speed.len(), 1);
     assert_eq!(res_speed[0].pr, -100);
     assert!(res_speed[0].charms.is_empty());
+}
+
+#[test]
+fn test_min_fire_abs_enforces_floor_preserves_dominance_and_caps_at_40() {
+    let dwarf = ItemSpec {
+        name: "Dwarf Star".into(),
+        slot: Slot::Ring,
+        stats: Stats {
+            life: 40,
+            fire_abs_pct: 15,
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+    let bk = ItemSpec {
+        name: "BK Ring".into(),
+        slot: Slot::Ring,
+        stats: Stats {
+            all_skills: 1,
+            life: 40,
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+    let mut c = BuildConstraints {
+        mode: SearchMode::Power,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        min_fire_abs: 15,
+        max_charm_slots: 0,
+        limit: 1,
+        ..BuildConstraints::default()
+    };
+
+    // With min_fire_abs=15, Dwarf Star is preserved during pruning and paired with BK Ring.
+    let res = optimize_builds_core(&[bk.clone(), bk.clone(), dwarf.clone()], &[], &c).unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0].fire_abs_pct, 15);
+    assert!(res[0].items.iter().any(|it| it.name == "Dwarf Star"));
+
+    // Cap at 40%: even with two 25% items (sum 50%), min_fire_abs=45 is infeasible and result caps at 40.
+    let mut big_abs = dwarf;
+    big_abs.stats.fire_abs_pct = 25;
+    c.min_fire_abs = 40;
+    let res_cap = optimize_builds_core(&[big_abs.clone(), big_abs.clone()], &[], &c).unwrap();
+    assert_eq!(res_cap[0].fire_abs_pct, 40);
+
+    c.min_fire_abs = 45;
+    let res_over = optimize_builds_core(&[big_abs.clone(), big_abs], &[], &c).unwrap();
+    assert!(res_over.is_empty());
 }
 
 #[test]

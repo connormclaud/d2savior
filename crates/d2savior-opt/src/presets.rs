@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use crate::common::SUPPORTED_OPTIMIZER_CLASSES;
 
-const BUILTIN_PRESETS: [(&str, &str); 13] = [
+const BUILTIN_PRESETS: [(&str, &str); 14] = [
     ("all", include_str!("../presets/all.toml")),
     ("base", include_str!("../presets/base.toml")),
     ("glass", include_str!("../presets/glass.toml")),
@@ -24,6 +24,7 @@ const BUILTIN_PRESETS: [(&str, &str); 13] = [
     ("mf-speed", include_str!("../presets/mf-speed.toml")),
     ("mf", include_str!("../presets/mf.toml")),
     ("power", include_str!("../presets/power.toml")),
+    ("trav", include_str!("../presets/trav.toml")),
     ("tz", include_str!("../presets/tz.toml")),
     (
         "uber-mephisto",
@@ -65,6 +66,7 @@ pub struct ConstraintOverrides {
     pub min_cb: Option<i32>,
     pub min_ll: Option<i32>,
     pub min_pdr: Option<i32>,
+    pub min_fire_abs: Option<i32>,
     pub min_mf: Option<i32>,
     pub min_dps: Option<i32>,
     pub min_block: Option<i32>,
@@ -94,7 +96,7 @@ impl ConstraintOverrides {
             Some(false) => tags.push("ctc-tele".to_owned()),
             None => {}
         }
-        let int_fields: [(&str, Option<i32>); 14] = [
+        let int_fields: [(&str, Option<i32>); 15] = [
             ("FCR", self.min_fcr),
             ("FHR", self.min_fhr),
             ("FR", self.min_fr),
@@ -106,6 +108,7 @@ impl ConstraintOverrides {
             ("CB", self.min_cb),
             ("LL", self.min_ll),
             ("PDR", self.min_pdr),
+            ("FireAbs", self.min_fire_abs),
             ("MF", self.min_mf),
             ("DPS", self.min_dps),
             ("Block", self.min_block),
@@ -168,6 +171,9 @@ impl ConstraintOverrides {
         if let Some(v) = self.min_pdr {
             bc.min_pdr = v;
         }
+        if let Some(v) = self.min_fire_abs {
+            bc.min_fire_abs = v;
+        }
         if let Some(v) = self.min_mf {
             bc.min_mf = v;
         }
@@ -203,6 +209,7 @@ pub struct ResolvedPreset {
     pub min_cb: i32,
     pub min_ll: i32,
     pub min_pdr: i32,
+    pub min_fire_abs: i32,
     pub min_mf: i32,
     pub min_dps: i32,
     pub min_block: i32,
@@ -266,6 +273,9 @@ impl ResolvedPreset {
         if let Some(v) = ov.min_pdr {
             self.min_pdr = v;
         }
+        if let Some(v) = ov.min_fire_abs {
+            self.min_fire_abs = v;
+        }
         if let Some(v) = ov.min_mf {
             self.min_mf = v;
         }
@@ -298,6 +308,7 @@ impl ResolvedPreset {
             min_cb: Some(self.min_cb),
             min_ll: Some(self.min_ll),
             min_pdr: Some(self.min_pdr),
+            min_fire_abs: Some(self.min_fire_abs),
             min_mf: Some(self.min_mf),
             min_dps: Some(self.min_dps),
             min_block: Some(self.min_block),
@@ -410,6 +421,7 @@ struct RawPreset {
     min_cb: Option<i32>,
     min_ll: Option<i32>,
     min_pdr: Option<i32>,
+    min_fire_abs: Option<i32>,
     min_mf: Option<i32>,
     min_dps: Option<i32>,
     min_block: Option<i32>,
@@ -443,6 +455,7 @@ struct PartialPreset {
     min_cb: Option<i32>,
     min_ll: Option<i32>,
     min_pdr: Option<i32>,
+    min_fire_abs: Option<i32>,
     min_mf: Option<i32>,
     min_dps: Option<i32>,
     min_block: Option<i32>,
@@ -503,6 +516,7 @@ impl RawPreset {
             min_cb: self.min_cb,
             min_ll: self.min_ll,
             min_pdr: self.min_pdr,
+            min_fire_abs: self.min_fire_abs,
             min_mf: self.min_mf,
             min_dps: self.min_dps,
             min_block: self.min_block,
@@ -583,6 +597,9 @@ impl PartialPreset {
         }
         if other.min_pdr.is_some() {
             self.min_pdr = other.min_pdr;
+        }
+        if other.min_fire_abs.is_some() {
+            self.min_fire_abs = other.min_fire_abs;
         }
         if other.min_mf.is_some() {
             self.min_mf = other.min_mf;
@@ -773,6 +790,7 @@ fn partial_to_resolved(
         min_cb: doc.min_cb.unwrap_or(0),
         min_ll: doc.min_ll.unwrap_or(0),
         min_pdr: doc.min_pdr.unwrap_or(0),
+        min_fire_abs: doc.min_fire_abs.unwrap_or(0),
         min_mf: doc.min_mf.unwrap_or(0),
         min_dps: doc.min_dps.unwrap_or(0),
         min_block: doc.min_block.unwrap_or(0),
@@ -918,9 +936,10 @@ mod tests {
     #[test]
     fn builtin_presets_list_and_resolve_for_sorc_and_paladin() {
         let entries = list_presets(None);
-        assert!(entries.len() >= 13);
+        assert!(entries.len() >= 14);
         assert!(entries.iter().any(|e| e.name == "power"));
         assert!(entries.iter().any(|e| e.name == "lk"));
+        assert!(entries.iter().any(|e| e.name == "trav"));
         assert!(entries.iter().any(|e| e.name == "uber-mephisto"));
 
         let lk = resolve_build_expr("lk", CharClass::Sorceress, None, None, None).unwrap();
@@ -931,6 +950,19 @@ mod tests {
         assert_eq!(lk[0].min_fhr, 60);
         assert!(lk[0].ignore_pr);
         assert!(resolve_build_expr("lk", CharClass::Paladin, None, None, None).is_err());
+
+        let trav = resolve_build_expr("trav", CharClass::Sorceress, None, None, None).unwrap();
+        assert_eq!(trav.len(), 1);
+        assert_eq!(trav[0].mode, SearchMode::Power);
+        assert_eq!(trav[0].min_fcr, 105);
+        assert_eq!(trav[0].min_fhr, 60);
+        assert_eq!(trav[0].min_frw, 0);
+        assert_eq!(trav[0].min_fr, 75);
+        assert_eq!(trav[0].min_lr, 75);
+        assert_eq!(trav[0].min_cr, 75);
+        assert_eq!(trav[0].min_fire_abs, 15);
+        assert!(trav[0].ignore_pr);
+        assert!(resolve_build_expr("trav", CharClass::Paladin, None, None, None).is_err());
 
         let sorc_all = resolve_build_expr("all", CharClass::Sorceress, None, None, None).unwrap();
         assert!(sorc_all.len() >= 3);

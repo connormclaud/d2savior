@@ -14,8 +14,8 @@ use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
 use crate::types::{
-    BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError, HARD_MAX_PDR_PCT, ItemSpec,
-    SearchMode, SetId, Slot,
+    BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError, HARD_MAX_FIRE_ABS_PCT,
+    HARD_MAX_PDR_PCT, ItemSpec, SearchMode, SetId, Slot,
 };
 
 const SINGLE_SLOTS: [Slot; 6] = [
@@ -1046,6 +1046,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             || ub.cb < self.c.min_cb
             || (ub.life_leech + ub.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
             || ub.pdr_pct.min(HARD_MAX_PDR_PCT) < self.c.min_pdr
+            || ub.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT) < self.c.min_fire_abs
             || (ub.aura_mask & self.c.required_auras) != self.c.required_auras
         {
             return true;
@@ -1412,6 +1413,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 || sum.cb < self.c.min_cb
                 || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
                 || sum.pdr_pct < self.c.min_pdr
+                || sum.fire_abs_pct < self.c.min_fire_abs
                 || (sum.aura_mask & self.c.required_auras) != self.c.required_auras
                 || sum.frw < self.c.min_frw
                 || sum.mf < self.c.min_mf
