@@ -133,8 +133,16 @@ fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &BuildConstraints) -> 
     }
 }
 
-fn capped_res_sum(fr: i32, lr: i32, cr: i32, pr: i32, caps: (i32, i32, i32, i32)) -> i32 {
-    fr.min(caps.0) + lr.min(caps.1) + cr.min(caps.2) + pr.min(caps.3)
+fn capped_res_sum(
+    fr: i32,
+    lr: i32,
+    cr: i32,
+    pr: i32,
+    caps: (i32, i32, i32, i32),
+    c: &BuildConstraints,
+) -> i32 {
+    let pr_term = if c.ignore_pr { 0 } else { pr.min(caps.3) };
+    fr.min(caps.0) + lr.min(caps.1) + cr.min(caps.2) + pr_term
 }
 
 fn res_base_sum(fr: i32, lr: i32, cr: i32, pr: i32, c: &BuildConstraints) -> i32 {
@@ -192,7 +200,8 @@ impl SearchMode {
         } else {
             sum.skills + sum.blizz_skills + sum.primary_skill_bonus
         };
-        let res_sum = sum.fr + sum.lr + sum.cr + sum.pr;
+        let pr_score = if c.ignore_pr { 0 } else { sum.pr };
+        let res_sum = sum.fr + sum.lr + sum.cr + pr_score;
         let res_base = res_base_sum(sum.fr, sum.lr, sum.cr, sum.pr, c);
         let off = if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
             OffenseProfile::dps_bucket(sum.dps)
@@ -207,7 +216,7 @@ impl SearchMode {
                 tertiary: eff_fcr_bp,
                 tiebreakers: [
                     sum.fhr_bp,
-                    sum.pr,
+                    pr_score,
                     sum.life_bo,
                     sum.belt_slots,
                     sum.gear_defense,
@@ -262,7 +271,7 @@ impl SearchMode {
                 tiebreakers: [
                     sum.fhr_bp,
                     sum.life_bo,
-                    sum.fr_raw + sum.lr_raw + sum.cr_raw + sum.pr_raw,
+                    sum.fr_raw + sum.lr_raw + sum.cr_raw + if c.ignore_pr { 0 } else { sum.pr_raw },
                     sum.belt_slots,
                     sum.gear_defense,
                     0,
@@ -278,7 +287,7 @@ impl SearchMode {
                     sum.fhr_bp,
                     sum.frw,
                     sum.pdr_pct,
-                    sum.pr,
+                    pr_score,
                     sum.mana_bo,
                     sum.belt_slots,
                     sum.gear_defense,
@@ -402,7 +411,7 @@ impl SearchMode {
             }
             Self::Mf => BuildScore::ub_prefix1(ub_ch.mf),
             Self::MaxRes => BuildScore::ub_prefix2(
-                capped_res_sum(ub_ch.fr, ub_ch.lr, ub_ch.cr, ub_ch.pr, caps),
+                capped_res_sum(ub_ch.fr, ub_ch.lr, ub_ch.cr, ub_ch.pr, caps, c),
                 ub_ch.primary_power_skills_for(offense, has_aura),
             ),
             Self::Speed => {
@@ -472,7 +481,7 @@ impl SearchMode {
             }
             Self::MaxRes => {
                 let caps_l = res_caps(leaf, c);
-                let cur_sum = capped_res_sum(leaf.fr, leaf.lr, leaf.cr, leaf.pr, caps_l);
+                let cur_sum = capped_res_sum(leaf.fr, leaf.lr, leaf.cr, leaf.pr, caps_l, c);
                 (cut_primary - cur_sum).max(0)
             }
             Self::Mf => (cut_primary - leaf.mf).max(0),

@@ -332,7 +332,12 @@ impl<'a> CharmSolver<'a> {
                 return;
             }
             let leaf_res = [leaf.fr, leaf.lr, leaf.cr, leaf.pr];
-            let min_res = [st.c.min_fr, st.c.min_lr, st.c.min_cr, st.c.min_pr];
+            let min_res = [
+                st.c.min_fr,
+                st.c.min_lr,
+                st.c.min_cr,
+                st.c.effective_min_pr(),
+            ];
             let mut rem_r_opt = [None; 4];
             let mut ub_res_base = 0i32;
             for r in 0..4 {
@@ -429,7 +434,7 @@ impl<'a> CharmSolver<'a> {
                     || leaf_d.fr + dps.nd_res_at[rs_idx][0] < st.c.min_fr
                     || leaf_d.lr + dps.nd_res_at[rs_idx][1] < st.c.min_lr
                     || leaf_d.cr + dps.nd_res_at[rs_idx][2] < st.c.min_cr
-                    || leaf_d.pr + dps.nd_res_at[rs_idx][3] < st.c.min_pr
+                    || leaf_d.pr + dps.nd_res_at[rs_idx][3] < st.c.effective_min_pr()
                 {
                     return;
                 }
@@ -472,7 +477,7 @@ impl<'a> CharmSolver<'a> {
                         || cand_sum.fr < st.c.min_fr
                         || cand_sum.lr < st.c.min_lr
                         || cand_sum.cr < st.c.min_cr
-                        || cand_sum.pr < st.c.min_pr
+                        || cand_sum.pr < st.c.effective_min_pr()
                         || cand_sum.block_pct < st.c.min_block
                         || (st.c.min_dps > 0 && cand_sum.dps < st.min_dps_f)
                     {
@@ -580,7 +585,7 @@ impl<'a> CharmSolver<'a> {
                         || leaf_d.fr + dps.nd_res_at[nd_idx][0] < st.c.min_fr
                         || leaf_d.lr + dps.nd_res_at[nd_idx][1] < st.c.min_lr
                         || leaf_d.cr + dps.nd_res_at[nd_idx][2] < st.c.min_cr
-                        || leaf_d.pr + dps.nd_res_at[nd_idx][3] < st.c.min_pr
+                        || leaf_d.pr + dps.nd_res_at[nd_idx][3] < st.c.effective_min_pr()
                     {
                         continue;
                     }
@@ -661,7 +666,7 @@ impl<'a> CharmSolver<'a> {
                         || cand_sum.fr < st.c.min_fr
                         || cand_sum.lr < st.c.min_lr
                         || cand_sum.cr < st.c.min_cr
-                        || cand_sum.pr < st.c.min_pr
+                        || cand_sum.pr < st.c.effective_min_pr()
                         || cand_sum.block_pct < st.c.min_block
                         || (st.c.min_dps > 0 && cand_sum.dps < st.min_dps_f)
                     {

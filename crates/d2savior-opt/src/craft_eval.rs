@@ -398,7 +398,7 @@ fn result_meets_hard_constraints(res: &BuildResult, c: &BuildConstraints) -> boo
         && res.fr >= c.min_fr
         && res.lr >= c.min_lr
         && res.cr >= c.min_cr
-        && res.pr >= c.min_pr
+        && res.pr >= c.effective_min_pr()
         && (!c.require_cbf || res.cbf)
         && res.block_pct >= c.min_block
         && (c.min_dps <= 0 || res.dps >= f64::from(c.min_dps))

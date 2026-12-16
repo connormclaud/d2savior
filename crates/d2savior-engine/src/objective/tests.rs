@@ -524,4 +524,15 @@ fn power_mode_respects_lowered_min_pr_and_ignore_pr() {
         SearchMode::Power.score(&low_life_capped_pr, &c_full_pr)
             > SearchMode::Power.score(&high_life_low_pr, &c_full_pr)
     );
+
+    // With ignore_pr = true, Mf, Speed, and MaxRes also ignore PR completely.
+    for mode in [SearchMode::Mf, SearchMode::Speed, SearchMode::MaxRes] {
+        let mut cm = c_ignore.clone();
+        cm.mode = mode;
+        assert_eq!(
+            mode.score(&same_life_low_pr, &cm),
+            mode.score(&low_life_capped_pr, &cm),
+            "mode {mode:?} should ignore PR when ignore_pr=true"
+        );
+    }
 }

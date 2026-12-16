@@ -337,6 +337,10 @@ impl Stats {
         {
             self.def_skill = 0;
         }
+        if c.ignore_pr {
+            self.pr = 0;
+            self.max_pr = 0;
+        }
         self
     }
 }

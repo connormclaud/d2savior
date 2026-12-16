@@ -4995,6 +4995,68 @@ fn test_ignore_pr_excludes_poison_resist_from_leveling_res_base() {
 }
 
 #[test]
+fn test_ignore_pr_allows_negative_hell_pr_even_with_preset_min_pr() {
+    let armor = ItemSpec {
+        name: "No-PR Armor".into(),
+        slot: Slot::Armor,
+        stats: Stats {
+            all_skills: 2,
+            fr: 175,
+            lr: 175,
+            cr: 175,
+            pr: 0, // In Hell (-100 base), PR is -100%
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+
+    let mut c = BuildConstraints {
+        mode: SearchMode::Power,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 75, // Preset floor (e.g. tz/power) must be bypassed when ignore_pr=true
+        ignore_pr: true,
+        max_charm_slots: 1,
+        limit: 1,
+        character: CharacterStats {
+            base_hell_res: -100,
+            ..CharacterStats::default()
+        },
+        ..BuildConstraints::default()
+    };
+
+    let pr_sc = CharmSpec {
+        name: "Emerald SC".into(),
+        size: 1,
+        pr: 11,
+        ..CharmSpec::default()
+    };
+    let res = optimize_builds_core(
+        std::slice::from_ref(&armor),
+        std::slice::from_ref(&pr_sc),
+        &c,
+    )
+    .unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0].pr, -100);
+    assert!(
+        res[0].charms.is_empty(),
+        "ignore_pr must not pick a pure PR charm even into an empty slot"
+    );
+
+    // Same in Speed mode (e.g. lk preset with min_pr=0, ignore_pr=true).
+    c.mode = SearchMode::Speed;
+    c.min_pr = 0;
+    let res_speed = optimize_builds_core(&[armor], &[pr_sc], &c).unwrap();
+    assert_eq!(res_speed.len(), 1);
+    assert_eq!(res_speed[0].pr, -100);
+    assert!(res_speed[0].charms.is_empty());
+}
+
+#[test]
 fn test_min_dps_filters_gear_and_uses_dps_charms_across_modes() {
     // 1) Melee in leveling-res & mf modes: verifies min_dps enforces DPS floor,
     // preserves DPS stats/weapon damage in non-leveling dominance pruning, and uses

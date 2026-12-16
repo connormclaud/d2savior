@@ -1345,6 +1345,15 @@ pub struct BuildConstraints {
     pub skills: SkillModel,
 }
 
+impl BuildConstraints {
+    /// Effective poison resist floor: disables the floor completely when `ignore_pr` is set.
+    #[inline]
+    #[must_use]
+    pub const fn effective_min_pr(&self) -> i32 {
+        if self.ignore_pr { -10_000 } else { self.min_pr }
+    }
+}
+
 impl Default for BuildConstraints {
     fn default() -> Self {
         Self {

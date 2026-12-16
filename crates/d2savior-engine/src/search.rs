@@ -1051,11 +1051,12 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             return true;
         }
         let ub_ch = ub.add(self.ch);
+        let min_pr = self.c.effective_min_pr();
         if ub_ch.fhr < self.c.min_fhr
             || ub_ch.fr < self.c.min_fr
             || ub_ch.lr < self.c.min_lr
             || ub_ch.cr < self.c.min_cr
-            || ub_ch.pr < self.c.min_pr
+            || ub_ch.pr < min_pr
             || ub_ch.frw < self.c.min_frw
             || ub_ch.mf < self.c.min_mf
         {
@@ -1065,7 +1066,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         if caps_ub.0 < self.c.min_fr
             || caps_ub.1 < self.c.min_lr
             || caps_ub.2 < self.c.min_cr
-            || caps_ub.3 < self.c.min_pr
+            || caps_ub.3 < min_pr
         {
             return true;
         }
@@ -1420,7 +1421,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             if sum.fr < self.c.min_fr
                 || sum.lr < self.c.min_lr
                 || sum.cr < self.c.min_cr
-                || sum.pr < self.c.min_pr
+                || sum.pr < self.c.effective_min_pr()
             {
                 continue;
             }

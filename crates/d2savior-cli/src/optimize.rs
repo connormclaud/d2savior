@@ -137,7 +137,7 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "N", allow_hyphen_values = true)]
     min_pr: Option<i32>,
 
-    /// Ignore poison resist floor and exclude poison resist from leveling resist optimization
+    /// Ignore poison resist floor and exclude poison resist from resist scoring and charm selection
     #[arg(long)]
     ignore_pr: bool,
 
@@ -499,7 +499,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         shared.min_block
     };
     let min_pr = if shared.ignore_pr {
-        Some(0)
+        None
     } else {
         shared.min_pr
     };
@@ -1296,7 +1296,7 @@ mod tests {
         assert_eq!(ov.allow_mf, Some(true));
         assert_eq!(ov.min_block, Some(75)); // --max-block overrides --min-block
         assert_eq!(ov.ignore_pr, Some(true));
-        assert_eq!(ov.min_pr, Some(0)); // --ignore-pr forces min_pr=0
+        assert_eq!(ov.min_pr, None); // --ignore-pr clears --min-pr and disables PR floor in engine
         assert_eq!(ov.min_fr, Some(-10));
 
         let empty = TestOptimize::parse_from(["d2savior optimize"]);

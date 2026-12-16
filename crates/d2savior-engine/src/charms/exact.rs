@@ -24,7 +24,7 @@ struct SunderSolveReq<'a> {
 impl<'a> CharmSolver<'a> {
     #[inline]
     fn res_main_axes(&self) -> usize {
-        if self.c.ignore_pr && matches!(self.mode, SearchMode::LevelingRes | SearchMode::Survival) {
+        if self.c.ignore_pr && is_res_mode(self.mode) {
             3
         } else {
             4
@@ -528,7 +528,7 @@ impl<'a> CharmSolver<'a> {
         if self.c.min_fr > caps[0]
             || self.c.min_lr > caps[1]
             || self.c.min_cr > caps[2]
-            || self.c.min_pr > caps[3]
+            || self.c.effective_min_pr() > caps[3]
         {
             return None;
         }
@@ -659,7 +659,12 @@ impl<'a> CharmSolver<'a> {
         let need_frw = (self.c.min_frw - leaf.frw).max(0);
         let need_mf = (self.c.min_mf - leaf.mf).max(0);
         let leaf_res = [leaf.fr, leaf.lr, leaf.cr, leaf.pr];
-        let mins = [self.c.min_fr, self.c.min_lr, self.c.min_cr, self.c.min_pr];
+        let mins = [
+            self.c.min_fr,
+            self.c.min_lr,
+            self.c.min_cr,
+            self.c.effective_min_pr(),
+        ];
         let delta_res = [
             leaf_res[0].saturating_sub(mins[0]).min(-self.sum_neg[0]),
             leaf_res[1].saturating_sub(mins[1]).min(-self.sum_neg[1]),
@@ -684,7 +689,11 @@ impl<'a> CharmSolver<'a> {
                 (caps[0] - leaf.fr).max(0),
                 (caps[1] - leaf.lr).max(0),
                 (caps[2] - leaf.cr).max(0),
-                (caps[3] - leaf.pr).max(0),
+                if self.c.ignore_pr {
+                    0
+                } else {
+                    (caps[3] - leaf.pr).max(0)
+                },
             ]
         } else {
             [0; 4]
@@ -892,7 +901,12 @@ impl<'a> CharmSolver<'a> {
         for &idx in core {
             state.pick(idx);
         }
-        let res_targets = [self.c.min_fr, self.c.min_lr, self.c.min_cr, self.c.min_pr];
+        let res_targets = [
+            self.c.min_fr,
+            self.c.min_lr,
+            self.c.min_cr,
+            self.c.effective_min_pr(),
+        ];
         greedy_fill_remaining(&mut state, self.c, self.mode, caps, res_targets, true);
         state.chosen_indices
     }

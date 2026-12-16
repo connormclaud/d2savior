@@ -17,7 +17,12 @@ pub(super) fn is_res_mode(mode: SearchMode) -> bool {
 
 pub(super) fn res_opt_caps(caps: [i32; 4], mode: SearchMode, c: &BuildConstraints) -> [i32; 4] {
     match mode {
-        SearchMode::MaxRes => caps,
+        SearchMode::MaxRes => [
+            caps[0],
+            caps[1],
+            caps[2],
+            if c.ignore_pr { -10_000 } else { caps[3] },
+        ],
         SearchMode::LevelingRes | SearchMode::Leveling | SearchMode::Survival => {
             let bc = base_res_caps(c);
             [
@@ -362,7 +367,7 @@ pub(super) fn greedy_fill_remaining(
     }
 
     let preserve_res_caps = is_res_mode(mode) || mode == SearchMode::Leveling;
-    let pr_filler_weight = if mode == SearchMode::Power && c.ignore_pr {
+    let pr_filler_weight = if c.ignore_pr {
         0.0
     } else if mode == SearchMode::Power && c.min_pr < base_res_caps(c).3 {
         1e-4
@@ -431,7 +436,8 @@ fn greedy_charms_pass_indices(
 ) -> Option<Vec<usize>> {
     let class = c.character.char_class;
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(leaf, c);
-    if c.min_fr > cap_fr || c.min_lr > cap_lr || c.min_cr > cap_cr || c.min_pr > cap_pr {
+    let min_pr = c.effective_min_pr();
+    if c.min_fr > cap_fr || c.min_lr > cap_lr || c.min_cr > cap_cr || min_pr > cap_pr {
         return None;
     }
     let caps = [cap_fr, cap_lr, cap_cr, cap_pr];
@@ -477,7 +483,7 @@ fn greedy_charms_pass_indices(
         SearchMode::Speed => (0.0, 0.0),
         _ => (if c.min_mf > 0 { 0.05 } else { 0.0 }, 0.2),
     };
-    let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.min_pr];
+    let res_targets = [c.min_fr, c.min_lr, c.min_cr, min_pr];
     if fhr_first {
         greedy_stat_loop(&mut state, c.min_fhr, |s| s.cur_fhr, |ch| ch.fhr);
         greedy_res_loop(
@@ -532,7 +538,7 @@ fn greedy_charms_pass_indices(
         || state.cur_res[0] < c.min_fr
         || state.cur_res[1] < c.min_lr
         || state.cur_res[2] < c.min_cr
-        || state.cur_res[3] < c.min_pr
+        || state.cur_res[3] < min_pr
     {
         return None;
     }
