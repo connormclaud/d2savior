@@ -981,6 +981,9 @@ struct SearchState<'a, 'b, 's> {
     evals: usize,
     visits: u64,
     interrupted: bool,
+    stop_on_first_hit: bool,
+    score_floor: Option<BuildScore>,
+    found_first: bool,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
     top_results: TopResults,
 }
@@ -1481,11 +1484,19 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
             let res = sum.into_result(&items_ref, &charms_sel, 0);
             self.top_results.push(score, res, offense);
+            if self.stop_on_first_hit
+                && self
+                    .score_floor
+                    .is_none_or(|fl| score.without_locality_tuple() > fl.without_locality_tuple())
+            {
+                self.found_first = true;
+                return;
+            }
         }
     }
 
     fn dfs(&mut self, idx: usize, cur: DfsNode) {
-        if self.check_interrupted() {
+        if self.found_first || self.check_interrupted() {
             return;
         }
         let possible_g =
@@ -1590,6 +1601,7 @@ fn run_search_pass<'b, 's>(
     pool: &SearchPool<'_>,
     c: &BuildConstraints,
     score_floor: Option<BuildScore>,
+    stop_on_first_hit: bool,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
 ) -> Result<(Vec<BuildResult>, bool), EngineError> {
     let charm_solver = CharmSolver::new(pool.raw_pool, c);
@@ -1690,6 +1702,9 @@ fn run_search_pass<'b, 's>(
         evals: 0,
         visits: 0,
         interrupted: false,
+        stop_on_first_hit,
+        score_floor,
+        found_first: false,
         should_stop,
         top_results: TopResults::with_floor(c.limit, score_floor),
     };
@@ -1728,14 +1743,49 @@ pub fn optimize_builds_with_baseline(
     c: &BuildConstraints,
     baseline: Option<&BuildResult>,
 ) -> Result<Vec<BuildResult>, EngineError> {
-    optimize_builds_with_baseline_interruptible(items, charms, c, baseline, None)
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, None)
 }
 
+/// Like [`optimize_builds_with_baseline`], but exits the DFS immediately upon finding any single
+/// feasible build that strictly beats `baseline` (ideal for fast upper-bound checks and binary search).
+pub fn optimize_builds_first_improvement(
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    c: &BuildConstraints,
+    baseline: Option<&BuildResult>,
+) -> Result<Vec<BuildResult>, EngineError> {
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, true, None)
+}
+
+/// Like [`optimize_builds_first_improvement`], but periodically checks `should_stop` and returns
+/// `Err(EngineError::Interrupted)` if it becomes `true`.
+pub fn optimize_builds_first_improvement_until<'s>(
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    c: &BuildConstraints,
+    baseline: Option<&BuildResult>,
+    should_stop: &mut (dyn FnMut() -> bool + 's),
+) -> Result<Vec<BuildResult>, EngineError> {
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, true, Some(should_stop))
+}
+
+#[cfg(test)]
 pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     items: &[ItemSpec],
     charms: &[CharmSpec],
     c: &BuildConstraints,
     baseline: Option<&BuildResult>,
+    should_stop: Option<&mut (dyn FnMut() -> bool + 's)>,
+) -> Result<Vec<BuildResult>, EngineError> {
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, should_stop)
+}
+
+fn optimize_builds_with_baseline_impl<'s>(
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    c: &BuildConstraints,
+    baseline: Option<&BuildResult>,
+    stop_on_first_hit: bool,
     mut should_stop: Option<&mut (dyn FnMut() -> bool + 's)>,
 ) -> Result<Vec<BuildResult>, EngineError> {
     c.validate()?;
@@ -1812,6 +1862,11 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     let mut all_pairs: Vec<ItemPair> = Vec::with_capacity(rngs.len() * rngs.len() / 2);
     for i in 0..rngs.len() {
         for j in (i + 1)..rngs.len() {
+            // Hypothetical crafted ring candidates represent alternatives for a single ring craft;
+            // never pair two crafted candidates together.
+            if rngs[i].loc == "Crafted" && rngs[j].loc == "Crafted" {
+                continue;
+            }
             all_pairs.push(ItemPair::from_pair(&rngs[i], &rngs[j]));
         }
     }
@@ -1911,14 +1966,26 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
                 && (c.min_dps <= 0 || b.dps >= f64::from(c.min_dps))
         })
         .map(|b| build_score_of_result(b, c));
-    let (results, has_cold_sunder) =
-        run_search_pass(&pool, c, strict_floor, should_stop.as_deref_mut())?;
+    let (results, has_cold_sunder) = run_search_pass(
+        &pool,
+        c,
+        strict_floor,
+        stop_on_first_hit,
+        should_stop.as_deref_mut(),
+    )?;
     if results.is_empty() && strict_floor.is_none() && has_cold_sunder && c.min_cr > RELAXED_MIN_CR
     {
         let mut relaxed = c.clone();
         relaxed.min_cr = RELAXED_MIN_CR;
         let relaxed_floor = baseline.map(|b| build_score_of_result(b, &relaxed));
-        return Ok(run_search_pass(&pool, &relaxed, relaxed_floor, should_stop)?.0);
+        return Ok(run_search_pass(
+            &pool,
+            &relaxed,
+            relaxed_floor,
+            stop_on_first_hit,
+            should_stop,
+        )?
+        .0);
     }
     Ok(results)
 }

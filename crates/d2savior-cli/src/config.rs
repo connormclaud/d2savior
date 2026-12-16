@@ -25,6 +25,15 @@ pub fn get_presets_dir() -> PathBuf {
         .join("presets")
 }
 
+/// Return the platform-specific path to the optional user `craft.toml` threshold overrides.
+#[must_use]
+pub fn get_craft_config_path() -> PathBuf {
+    get_config_path()
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("craft.toml")
+}
+
 fn expand_tilde(raw: &str) -> PathBuf {
     if raw == "~" {
         if let Some(user_dirs) = UserDirs::new() {

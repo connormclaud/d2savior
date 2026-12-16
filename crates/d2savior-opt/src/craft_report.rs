@@ -1,0 +1,403 @@
+//! Crafting optimization report models and human-readable text formatting.
+
+use std::collections::HashMap;
+
+use engine::{BuildResult, TargetType};
+
+use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
+use crate::craft_recipes::{CraftRecipe, OwnedCraftMats};
+
+/// One evaluated craft target (either the easiest upgrade or the best realistic upgrade).
+#[derive(Debug, Clone)]
+pub struct CraftTargetEval {
+    pub candidate: CraftCandidate,
+    pub result: BuildResult,
+    pub unlocked_feasibility: bool,
+    pub score_key: [i64; 10],
+    pub extra_key: [i64; 9],
+}
+
+/// Evaluation result for a single crafting recipe within a build preset.
+#[derive(Debug, Clone)]
+pub struct RecipeUpgradeResult {
+    pub recipe: &'static CraftRecipe,
+    pub baseline: Option<BuildResult>,
+    /// Easiest (highest-probability) roll on this recipe that beats baseline.
+    pub min_upgrade: CraftTargetEval,
+    /// Best-scoring roll on this recipe achievable within the roll/confidence budget.
+    pub realistic_target: CraftTargetEval,
+    /// Optional owned material status (present in default scan mode, `None` in `--theoretical`).
+    pub owned_status: Option<String>,
+}
+
+/// Crafting evaluation results for a single build preset.
+#[derive(Debug, Clone)]
+pub struct PresetCraftReport {
+    pub title: String,
+    pub mode: String,
+    pub offense: String,
+    pub target_type: TargetType,
+    pub diff_name: String,
+    pub baseline: Option<BuildResult>,
+    pub upgrades: Vec<RecipeUpgradeResult>,
+}
+
+/// Full crafting optimization report across all evaluated presets.
+#[derive(Debug, Clone)]
+pub struct CraftReport {
+    pub char_name: String,
+    pub char_class_name: String,
+    pub char_level: i32,
+    pub crafter_level: i32,
+    pub gambler_level: i32,
+    pub diff_name: String,
+    pub rolls: usize,
+    pub confidence_pct: f64,
+    pub min_prob_per_roll: f64,
+    pub theoretical: bool,
+    pub is_merc: bool,
+    pub evaluated_recipe_count: usize,
+    pub owned_mats: Option<OwnedCraftMats>,
+    pub presets: Vec<PresetCraftReport>,
+}
+
+fn format_build_brief(
+    res: &BuildResult,
+    diff_name: &str,
+    offense: &str,
+    target_type: TargetType,
+) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(8);
+    if res.dps > 0.0 {
+        parts.push(format!("DPS: {:.0}", res.dps));
+    }
+    parts.push(format!("Skills: +{}", res.skills));
+    if offense == "caster" {
+        parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
+    }
+    if offense != "caster" && (res.ias != 0 || res.cb != 0) {
+        parts.push(format!(
+            "IAS: {}% (BP {}%) | CB: {}%",
+            res.ias, res.ias_bp, res.cb
+        ));
+    }
+    if offense == "jab" && (res.life_leech != 0 || res.pdr_pct != 0) {
+        if res.leech_hps >= 1.0 {
+            parts.push(format!(
+                "LL: {}% (~{:.0} HP/s) | PDR: {}%",
+                res.life_leech, res.leech_hps, res.pdr_pct
+            ));
+        } else {
+            parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
+        }
+    }
+    if offense == "jab" && res.slow_target_pct > 0 {
+        let slow_cap = target_type.slow_target_cap();
+        if res.slow_target_pct > slow_cap {
+            parts.push(format!("Slow: {}%({}%)", slow_cap, res.slow_target_pct));
+        } else {
+            parts.push(format!("Slow: {}%", res.slow_target_pct));
+        }
+    }
+    parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
+    if res.mf != 0 {
+        parts.push(format!("MF: {}%", res.mf));
+    }
+    parts.push(format!(
+        "{diff_name} Res: F:{} L:{} C:{} P:{}",
+        res.fr, res.lr, res.cr, res.pr
+    ));
+    parts.push(format!("Life: {}", res.life_bo));
+    parts.join(" | ")
+}
+
+fn format_delta_summary(
+    baseline: Option<&BuildResult>,
+    eval: &CraftTargetEval,
+    diff_name: &str,
+    offense: &str,
+) -> String {
+    let Some(b) = baseline else {
+        return "Unlocks feasible build!".to_owned();
+    };
+    if eval.unlocked_feasibility {
+        return "Unlocks feasible build!".to_owned();
+    }
+    let r = &eval.result;
+    let mut deltas: Vec<String> = Vec::new();
+    if r.skills != b.skills {
+        deltas.push(format!("Skills {:+}->{:+}", b.skills, r.skills));
+    }
+    if r.dps > 0.0 && (r.dps - b.dps).abs() >= 1.0 {
+        deltas.push(format!("DPS {:.0}->{:.0}", b.dps, r.dps));
+    }
+    if r.mf != b.mf {
+        deltas.push(format!("MF {}%->{}%", b.mf, r.mf));
+    }
+    if offense == "caster" && r.fcr_bp != b.fcr_bp {
+        deltas.push(format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp));
+    } else if offense == "caster" && r.fcr != b.fcr {
+        deltas.push(format!("FCR {}%->{}%", b.fcr, r.fcr));
+    }
+    if offense != "caster" && r.ias_bp != b.ias_bp {
+        deltas.push(format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp));
+    }
+    if offense != "caster" && r.cb != b.cb {
+        deltas.push(format!("CB {}%->{}%", b.cb, r.cb));
+    }
+    if r.life_leech != b.life_leech {
+        deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
+    }
+    if r.pdr_pct != b.pdr_pct {
+        deltas.push(format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct));
+    }
+    if r.fhr_bp != b.fhr_bp {
+        deltas.push(format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp));
+    }
+    if r.frw != b.frw {
+        deltas.push(format!("FRW {}%->{}%", b.frw, r.frw));
+    }
+    if (r.fr, r.lr, r.cr, r.pr) != (b.fr, b.lr, b.cr, b.pr) {
+        deltas.push(format!(
+            "{diff_name} Res F:{}/L:{}/C:{}/P:{} -> F:{}/L:{}/C:{}/P:{}",
+            b.fr, b.lr, b.cr, b.pr, r.fr, r.lr, r.cr, r.pr
+        ));
+    }
+    if (r.life_bo - b.life_bo).abs() >= 5 {
+        deltas.push(format!("Life {}->{}", b.life_bo, r.life_bo));
+    }
+    if (r.mana_bo - b.mana_bo).abs() >= 10 {
+        deltas.push(format!("Mana {}->{}", b.mana_bo, r.mana_bo));
+    }
+    if deltas.is_empty() {
+        deltas.push("Tiebreaker improvement".to_owned());
+    }
+    deltas.join(" | ")
+}
+
+fn format_odds(prob_per_roll: f64, rolls: usize) -> String {
+    let pct = prob_per_roll * 100.0;
+    let chance_n = hit_chance_in_rolls(prob_per_roll, rolls) * 100.0;
+    if prob_per_roll >= 0.9999 {
+        format!("100% / roll (~1 roll, 100% chance in {rolls})")
+    } else {
+        let exp = (1.0 / prob_per_roll).round().max(1.0);
+        let pct_str = if pct < 0.1 {
+            format!("{pct:.3}%")
+        } else if pct < 1.0 {
+            format!("{pct:.2}%")
+        } else {
+            format!("{pct:.1}%")
+        };
+        format!("{pct_str} / roll (~{exp:.0} rolls, {chance_n:.0}% chance in {rolls})")
+    }
+}
+
+fn format_gear_diff(baseline: &BuildResult, result: &BuildResult) -> Option<String> {
+    let mut base_by_slot: HashMap<&str, Vec<&str>> = HashMap::new();
+    for it in &baseline.items {
+        base_by_slot
+            .entry(it.slot.as_str())
+            .or_default()
+            .push(it.name.as_str());
+    }
+    let mut new_by_slot: HashMap<&str, Vec<&str>> = HashMap::new();
+    for it in &result.items {
+        new_by_slot
+            .entry(it.slot.as_str())
+            .or_default()
+            .push(it.name.as_str());
+    }
+
+    let mut swaps: Vec<String> = Vec::new();
+    let slots = [
+        "weapon", "weapon2h", "shield", "helm", "armor", "gloves", "boots", "belt", "amulet",
+        "ring",
+    ];
+    for slot in slots {
+        let mut b = base_by_slot.remove(slot).unwrap_or_default();
+        let mut n = new_by_slot.remove(slot).unwrap_or_default();
+        b.sort_unstable();
+        n.sort_unstable();
+        if b != n {
+            let b_str = if b.is_empty() {
+                "(none)".to_owned()
+            } else {
+                b.join(", ")
+            };
+            let n_str = if n.is_empty() {
+                "(none)".to_owned()
+            } else {
+                n.join(", ")
+            };
+            swaps.push(format!("{slot}: {b_str} -> {n_str}"));
+        }
+    }
+    if swaps.is_empty() {
+        None
+    } else {
+        Some(swaps.join("; "))
+    }
+}
+
+fn format_confidence_pct(pct: f64) -> String {
+    if pct < 1.0 {
+        format!("{pct:.1}%")
+    } else {
+        format!("{pct:.0}%")
+    }
+}
+
+/// Format a [`CraftReport`] into a human-readable CLI report.
+#[must_use]
+pub fn format_craft_report(report: &CraftReport) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mode_tag = if report.theoretical {
+        if report.crafter_level != report.char_level {
+            format!(
+                "Theoretical (ilvl 99 base, Crafter Lv {}, ignoring Str/Dex & mats)",
+                report.crafter_level
+            )
+        } else {
+            "Theoretical (best base, ignoring Str/Dex & mats)".to_owned()
+        }
+    } else if report.gambler_level != report.char_level || report.crafter_level != report.char_level
+    {
+        format!(
+            "Gambled Lv {} / Crafted Lv {}",
+            report.gambler_level, report.crafter_level
+        )
+    } else {
+        "Gambled bases by character".to_owned()
+    };
+    let target_label = format!("{} ({})", report.char_name, report.char_class_name);
+    let conf_str = format_confidence_pct(report.confidence_pct);
+    lines.push(format!(
+        "=== Craft Optimization: {target_label} | Lv {} | {} ===",
+        report.char_level, report.diff_name
+    ));
+    lines.push(format!(
+        "Budget: {} rolls @ {conf_str} confidence (min {:.2}% / roll) | Mode: {mode_tag} | Recipes evaluated: {}",
+        report.rolls,
+        report.min_prob_per_roll * 100.0,
+        report.evaluated_recipe_count
+    ));
+    if let Some(mats) = &report.owned_mats {
+        let total_pgems: usize = mats.pgems.values().sum();
+        let p_ruby = mats.pgems.get("gpr").copied().unwrap_or(0);
+        let p_ame = mats.pgems.get("gpv").copied().unwrap_or(0);
+        let p_saph = mats.pgems.get("gpb").copied().unwrap_or(0);
+        let p_em = mats.pgems.get("gpg").copied().unwrap_or(0);
+        lines.push(format!(
+            "Owned mats: {} Jewels | {} PGems (Ruby:{p_ruby} Amethyst:{p_ame} Sapphire:{p_saph} Emerald:{p_em})",
+            mats.jewels, total_pgems
+        ));
+    }
+
+    for preset in &report.presets {
+        lines.push(String::new());
+        lines.push(format!("--- {} [{}] ---", preset.title, preset.mode));
+        match &preset.baseline {
+            Some(base) => lines.push(format!(
+                "Baseline: {}",
+                format_build_brief(base, &preset.diff_name, &preset.offense, preset.target_type)
+            )),
+            None => lines.push("Baseline: No feasible build found".to_owned()),
+        }
+
+        if preset.upgrades.is_empty() {
+            lines.push(format!(
+                "No crafted upgrades achievable within {} rolls @ {conf_str} confidence.",
+                report.rolls
+            ));
+            continue;
+        }
+
+        for (idx, up) in preset.upgrades.iter().enumerate() {
+            let owned_suffix = up
+                .owned_status
+                .as_deref()
+                .map(|s| format!(" | {s}"))
+                .unwrap_or_default();
+            lines.push(format!(
+                "  {}. {} [{}] — {}{owned_suffix}",
+                idx + 1,
+                up.recipe.name,
+                up.recipe.slot,
+                up.recipe.formula_label()
+            ));
+
+            let same_target = up.min_upgrade.candidate.mods_label
+                == up.realistic_target.candidate.mods_label
+                && up.min_upgrade.candidate.base_code == up.realistic_target.candidate.base_code;
+
+            if same_target {
+                let c = &up.min_upgrade.candidate;
+                lines.push(format!(
+                    "     Upgrade ({}, rlvl {}): {} | {}",
+                    c.base_name,
+                    c.req_level,
+                    c.mods_label,
+                    format_odds(c.prob_per_roll, report.rolls)
+                ));
+                lines.push(format!(
+                    "     Delta: {}",
+                    format_delta_summary(
+                        up.baseline.as_ref(),
+                        &up.min_upgrade,
+                        &preset.diff_name,
+                        &preset.offense,
+                    )
+                ));
+                if let Some(base) = &up.baseline
+                    && let Some(diff) = format_gear_diff(base, &up.min_upgrade.result)
+                {
+                    lines.push(format!("     Swaps: {diff}"));
+                }
+            } else {
+                let c_min = &up.min_upgrade.candidate;
+                lines.push(format!(
+                    "     Min upgrade ({}, rlvl {}): {} | {}",
+                    c_min.base_name,
+                    c_min.req_level,
+                    c_min.mods_label,
+                    format_odds(c_min.prob_per_roll, report.rolls)
+                ));
+                lines.push(format!(
+                    "       Delta: {}",
+                    format_delta_summary(
+                        up.baseline.as_ref(),
+                        &up.min_upgrade,
+                        &preset.diff_name,
+                        &preset.offense,
+                    )
+                ));
+
+                let c_best = &up.realistic_target.candidate;
+                lines.push(format!(
+                    "     Realistic target ({}, rlvl {}): {} | {}",
+                    c_best.base_name,
+                    c_best.req_level,
+                    c_best.mods_label,
+                    format_odds(c_best.prob_per_roll, report.rolls)
+                ));
+                lines.push(format!(
+                    "       Delta: {}",
+                    format_delta_summary(
+                        up.baseline.as_ref(),
+                        &up.realistic_target,
+                        &preset.diff_name,
+                        &preset.offense,
+                    )
+                ));
+                if let Some(base) = &up.baseline
+                    && let Some(diff) = format_gear_diff(base, &up.realistic_target.result)
+                {
+                    lines.push(format!("       Swaps: {diff}"));
+                }
+            }
+        }
+    }
+
+    lines.join("\n")
+}

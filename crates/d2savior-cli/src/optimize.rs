@@ -1,4 +1,4 @@
-//! `d2savior optimize` (`optimize`, `optimize merc`, `optimize socket`, `optimize respec`) subcommand.
+//! `d2savior optimize` (`optimize`, `optimize merc`, `optimize socket`, `optimize craft`, `optimize respec`) subcommand.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -12,9 +12,12 @@ use d2savior_core::loader::GameData;
 use d2savior_core::resolver::GameDataContext;
 use d2savior_core::stash::SharedStash;
 use d2savior_opt::common::{
-    KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, parse_keep_gear,
+    KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, effective_char_level, parse_keep_gear,
     supported_classes_label, validate_supported_class,
 };
+use d2savior_opt::craft_eval::{CraftOptimizeOptions, DEFAULT_CRAFT_ROLLS, optimize_crafts};
+use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
+use d2savior_opt::craft_report::format_craft_report;
 use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_context};
 use d2savior_opt::merc::{
     MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
@@ -33,7 +36,7 @@ use d2savior_opt::socket_eval::{SocketQuestOptions, optimize_socket_quests};
 use d2savior_opt::socket_report::format_socket_report;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
-use crate::config::get_presets_dir;
+use crate::config::{get_craft_config_path, get_presets_dir};
 use crate::{CommonArgs, open_data_source, writeln_stdout};
 
 fn parse_keep_gear_arg(raw: &str) -> std::result::Result<KeepGearSpec, String> {
@@ -199,6 +202,8 @@ enum OptimizeSubcommand {
     Merc(Box<OptimizeMercArgs>),
     /// Find the best unsocketed gear or runeword base for Larzuk's Socket Quest across characters and shared stash
     Socket(Box<OptimizeSocketArgs>),
+    /// Find Horadric Cube crafted items that can improve the build within a roll budget
+    Craft(Box<OptimizeCraftArgs>),
     /// Jointly optimize gear, charms, and Str/Dex/Vit stat allocation for a character respec
     Respec(Box<OptimizeRespecArgs>),
 }
@@ -261,6 +266,68 @@ struct OptimizeSocketArgs {
     no_quest: bool,
 
     /// Evaluate Larzuk / open-socket upgrades for the target character's Act 2 mercenary instead of the character
+    #[arg(long)]
+    merc: bool,
+
+    /// Require one or more item auras when --merc is set (e.g. meditation, conviction, cleansing, insight, infinity, cure)
+    #[arg(long = "require-aura", value_name = "AURA")]
+    require_aura: Vec<String>,
+
+    /// Do not assume CtC Fade (Treachery) or Chilling Armor (Fortitude) procs are active when --merc is set
+    #[arg(long)]
+    no_procs: bool,
+
+    /// Named target / boss profile when --merc is set (andariel, mephisto, diablo, baal, unleechable)
+    #[arg(long, value_name = "TARGET")]
+    target: Option<MercTarget>,
+
+    /// Exclude equipped gear from specified character(s) when --merc is set (name, comma-separated, 'self', or 'all')
+    #[arg(long = "exclude-equipped", value_name = "CHAR")]
+    exclude_equipped: Vec<String>,
+}
+
+#[derive(Debug, Args)]
+struct OptimizeCraftArgs {
+    #[command(flatten)]
+    shared: SharedOptimizeArgs,
+
+    /// Maximum top recipes to show per build preset
+    #[arg(long, default_value_t = 5)]
+    limit: usize,
+
+    /// Number of craft rolls in the probability budget
+    #[arg(long, default_value_t = DEFAULT_CRAFT_ROLLS, value_name = "N")]
+    rolls: usize,
+
+    /// Target probability of hitting the roll within --rolls (percent 1-99 or fraction 0.01-0.99)
+    #[arg(long, default_value_t = 65.0, value_name = "PCT")]
+    confidence: f64,
+
+    /// Assume best base (ilvl 99, elite tier), ignore Str/Dex reqs, and skip owned material scan (does not change level)
+    #[arg(long, alias = "ideal")]
+    theoretical: bool,
+
+    /// Target character (or merc) level for equippable rlvl and build stats (default: current level)
+    #[arg(long, value_name = "N")]
+    level: Option<i32>,
+
+    /// Character name or level (1-99) used to gamble magic bases (default: target character)
+    #[arg(long, value_name = "NAME|LEVEL")]
+    gambler: Option<String>,
+
+    /// Character name or level (1-99) performing the Horadric Cube craft (default: target character)
+    #[arg(long, value_name = "NAME|LEVEL")]
+    crafter: Option<String>,
+
+    /// Restrict to specific craft family(ies): blood, caster, hit-power, safety
+    #[arg(long, value_name = "FAMILY", value_delimiter = ',')]
+    family: Vec<CraftFamily>,
+
+    /// Restrict to specific slot(s): helm, boots, gloves, belt, shield, armor, amulet, ring, weapon
+    #[arg(long, value_name = "SLOT", value_delimiter = ',')]
+    slot: Vec<CraftSlot>,
+
+    /// Evaluate crafted upgrades for the target character's Act 2 mercenary instead of the character
     #[arg(long)]
     merc: bool,
 
@@ -936,6 +1003,152 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+fn resolve_craft_actor_level(
+    flag: &str,
+    spec: &str,
+    primary: &D2SStruct,
+    extras: &[D2SStruct],
+) -> std::result::Result<i32, String> {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() {
+        return Err(format!("{flag} cannot be empty"));
+    }
+    if let Ok(lvl) = trimmed.parse::<i32>() {
+        if (1..=99).contains(&lvl) {
+            return Ok(lvl);
+        }
+        return Err(format!("{flag} level must be in 1..=99, got {lvl}"));
+    }
+    if primary.char_name().eq_ignore_ascii_case(trimmed) {
+        return Ok(effective_char_level(primary));
+    }
+    if let Some(ch) = extras
+        .iter()
+        .find(|c| c.char_name().eq_ignore_ascii_case(trimmed))
+    {
+        return Ok(effective_char_level(ch));
+    }
+    let mut names: Vec<String> = vec![primary.char_name().into_owned()];
+    names.extend(extras.iter().map(|c| c.char_name().into_owned()));
+    Err(format!(
+        "{flag} '{trimmed}' is neither a level (1-99) nor a loaded character (available: {})",
+        names.join(", ")
+    ))
+}
+
+fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
+    if !args.merc
+        && (!args.require_aura.is_empty()
+            || args.no_procs
+            || args.target.is_some()
+            || !args.exclude_equipped.is_empty())
+    {
+        eprintln!(
+            "Error: --require-aura, --no-procs, --target, and --exclude-equipped require --merc on `optimize craft`"
+        );
+        return Ok(ExitCode::from(2));
+    }
+    if args.rolls == 0 {
+        eprintln!("Error: --rolls must be >= 1");
+        return Ok(ExitCode::from(2));
+    }
+    let confidence = if args.confidence >= 1.0 && args.confidence < 100.0 {
+        args.confidence / 100.0
+    } else if args.confidence > 0.0 && args.confidence < 1.0 {
+        args.confidence
+    } else {
+        eprintln!(
+            "Error: --confidence must be in (0, 1) or [1, 100), got {}",
+            args.confidence
+        );
+        return Ok(ExitCode::from(2));
+    };
+    let required_auras = match parse_required_auras(&args.require_aura) {
+        Ok(mask) => mask,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let prep = match prepare_optimize(&args.shared, args.level, args.merc)? {
+        PrepareOutcome::Ready(p) => *p,
+        PrepareOutcome::Exit(code) => return Ok(code),
+    };
+    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
+    if args.merc {
+        warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
+    }
+
+    let crafter_level = match args
+        .crafter
+        .as_deref()
+        .map(|s| resolve_craft_actor_level("--crafter", s, &prep.primary, &prep.extras))
+        .transpose()
+    {
+        Ok(lvl) => lvl,
+        Err(msg) => {
+            eprintln!("Error: {msg}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let gambler_level = match args
+        .gambler
+        .as_deref()
+        .map(|s| resolve_craft_actor_level("--gambler", s, &prep.primary, &prep.extras))
+        .transpose()
+    {
+        Ok(lvl) => lvl,
+        Err(msg) => {
+            eprintln!("Error: {msg}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+
+    let craft_config_path = (!args.shared.common.no_config).then(get_craft_config_path);
+    let report = match optimize_crafts(
+        &prep.primary,
+        &prep.extras,
+        &prep.stashes,
+        resolver,
+        &prep.formulas,
+        &CraftOptimizeOptions {
+            build: &args.shared.build,
+            max_charm_slots: args.shared.charm_slots,
+            limit: args.limit,
+            keep_equipped: prep.keep_gear,
+            targets: args.shared.targets,
+            target_type: prep.target_type,
+            merc_target: args.target,
+            left_skill: prep.left_skill,
+            right_skill: prep.right_skill,
+            overrides: prep.overrides.as_ref(),
+            theoretical: args.theoretical,
+            level: args.level,
+            crafter_level,
+            gambler_level,
+            rolls: args.rolls,
+            confidence,
+            families: &args.family,
+            slots: &args.slot,
+            merc: args.merc,
+            required_auras,
+            include_merc_procs: !args.no_procs,
+            exclude_equipped: &args.exclude_equipped,
+            user_presets_dir: prep.user_presets_dir.as_deref(),
+            craft_config_path: craft_config_path.as_deref(),
+        },
+    ) {
+        Ok(r) => r,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+
+    let _ = writeln_stdout(format_args!("{}", format_craft_report(&report)))?;
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
     let mut prep = match prepare_optimize(&args.shared, args.level, false)? {
         PrepareOutcome::Ready(p) => *p,
@@ -980,6 +1193,7 @@ pub(crate) fn run_optimize(cmd: OptimizeCommand) -> Result<ExitCode> {
     match cmd.subcommand {
         Some(OptimizeSubcommand::Merc(args)) => run_optimize_merc(&args),
         Some(OptimizeSubcommand::Socket(args)) => run_optimize_socket(&args),
+        Some(OptimizeSubcommand::Craft(args)) => run_optimize_craft(&args),
         Some(OptimizeSubcommand::Respec(args)) => run_optimize_respec(&args),
         None => {
             let prep = match prepare_optimize(&cmd.args.shared, None, false)? {
@@ -1103,5 +1317,50 @@ mod tests {
             TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport", "--ctc-teleport"]);
         let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
         assert_eq!(ov.no_ctc_teleport, Some(false));
+    }
+
+    #[derive(Parser)]
+    struct TestOptimizeCmd {
+        #[command(flatten)]
+        cmd: OptimizeCommand,
+    }
+
+    #[test]
+    fn optimize_craft_cli_flags_parse() {
+        let parsed = TestOptimizeCmd::parse_from([
+            "d2savior optimize",
+            "craft",
+            "--rolls",
+            "100",
+            "--confidence",
+            "75",
+            "--theoretical",
+            "--level",
+            "93",
+            "--gambler",
+            "95",
+            "--crafter",
+            "sork",
+            "--family",
+            "caster,blood",
+            "--slot",
+            "amulet,gloves",
+            "--merc",
+            "--limit",
+            "3",
+        ]);
+        let Some(OptimizeSubcommand::Craft(craft)) = parsed.cmd.subcommand else {
+            panic!("expected craft subcommand");
+        };
+        assert_eq!(craft.rolls, 100);
+        assert!((craft.confidence - 75.0).abs() < 1e-9);
+        assert!(craft.theoretical);
+        assert_eq!(craft.level, Some(93));
+        assert_eq!(craft.gambler.as_deref(), Some("95"));
+        assert_eq!(craft.crafter.as_deref(), Some("sork"));
+        assert_eq!(craft.family, vec![CraftFamily::Caster, CraftFamily::Blood]);
+        assert_eq!(craft.slot, vec![CraftSlot::Amulet, CraftSlot::Gloves]);
+        assert!(craft.merc);
+        assert_eq!(craft.limit, 3);
     }
 }

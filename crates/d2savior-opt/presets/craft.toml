@@ -1,0 +1,32 @@
+# Default minimum keep thresholds for Horadric Cube crafted items.
+#
+# Override any recipe in your user config directory at:
+#   ~/.config/d2savior/craft.toml
+#
+# Table names use "<family>-<slot>" (e.g. [caster-belt], [caster-amulet], [blood-gloves]).
+# Supported fixed-mod keys:
+#   fcr, cb, ds, ow, ll, ml, block, fhr, frw, ed, edef,
+#   str, dex, vit, enr, life, mana, max_mana, mana_regen, maek,
+#   fr, lr, cr, pr, magic_res, dr, mdr, replenish, dtm
+# Set a key to 0 in your user craft.toml to disable a built-in threshold.
+
+[caster-belt]
+fcr = 5
+
+[caster-amulet]
+fcr = 5
+
+[blood-gloves]
+cb = 3
+
+[blood-helm]
+ds = 1
+
+[blood-belt]
+ow = 1
+
+[blood-ring]
+ll = 2
+
+[safety-amulet]
+block = 2

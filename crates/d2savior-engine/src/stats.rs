@@ -125,13 +125,17 @@ macro_rules! define_stats {
                 }
             }
 
-            pub(crate) fn max_each(self, o: Stats) -> Stats {
+            /// Component-wise maximum of every stat field (exact upper bound over a set of items).
+            #[must_use]
+            pub fn max_each(self, o: Stats) -> Stats {
                 Stats {
                     $( $field: stat_max_each!($combine, self.$field, o.$field), )*
                 }
             }
 
-            pub(crate) fn dominates(self, o: Stats) -> bool {
+            /// Return `true` if every stat field in `self` is `>=` the corresponding field in `o`.
+            #[must_use]
+            pub fn dominates(self, o: Stats) -> bool {
                 and_all!( $( stat_dominates!($combine, self.$field, o.$field) ),* )
             }
         }
@@ -173,7 +177,8 @@ impl Stats {
     }
 
     /// Zero fields unused by active constraints or `BuildScore` for exact dominance pruning.
-    pub(crate) fn for_mode(mut self, c: &BuildConstraints) -> Self {
+    #[must_use]
+    pub fn for_mode(mut self, c: &BuildConstraints) -> Self {
         let mode = c.mode;
         let offense = c.offense;
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);

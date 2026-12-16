@@ -52,6 +52,8 @@ pub enum ProfileError {
     Engine(#[from] engine::EngineError),
     #[error("socket evaluation worker thread panicked")]
     WorkerPanicked,
+    #[error("{0}")]
+    CraftConfig(String),
 }
 
 /// Shared character, stash, game-data, and skill-formula inputs for optimizer runs.

@@ -161,6 +161,23 @@ impl<'a> GameDataResolver<'a> {
     }
 
     #[must_use]
+    pub fn magic_prefixes(&self) -> &'a std::collections::HashMap<u16, MagicAffixInfo> {
+        &self.data.magic_prefixes
+    }
+
+    #[must_use]
+    pub fn magic_suffixes(&self) -> &'a std::collections::HashMap<u16, MagicAffixInfo> {
+        &self.data.magic_suffixes
+    }
+
+    #[must_use]
+    pub fn all_items(
+        &self,
+    ) -> &'a std::collections::HashMap<crate::models::ItemCode, ItemTypeInfo> {
+        &self.data.items
+    }
+
+    #[must_use]
     pub fn get_rare_prefix(&self, prefix_id: u16) -> Option<&'a str> {
         self.data.get_rare_prefix(prefix_id)
     }
@@ -208,6 +225,14 @@ impl<'a> GameDataResolver<'a> {
     #[must_use]
     pub fn is_descendant(&self, item_type_code: &str, ancestor_code: &str) -> bool {
         self.data.is_descendant(item_type_code, ancestor_code)
+    }
+
+    #[must_use]
+    pub fn item_type_class(&self, item_type_code: &str) -> Option<&str> {
+        self.data
+            .type_class
+            .get(&item_type_code.trim().to_ascii_lowercase())
+            .map(String::as_str)
     }
 
     #[must_use]
@@ -417,6 +442,17 @@ impl<'a> GameDataResolver<'a> {
         let s0 = &prop.slots[0];
         match s0.func {
             24 => Vec::new(),
+            10 if !s0.stat.is_empty() => self
+                .data
+                .get_stat_by_name(&s0.stat)
+                .map(|si| {
+                    vec![ParsedProperty {
+                        stat_id: StatId(si.stat_id),
+                        value: min_val,
+                        params: vec![param_int % 3, param_int / 3, min_val],
+                    }]
+                })
+                .unwrap_or_default(),
             21 if !s0.stat.is_empty() => self
                 .data
                 .get_stat_by_name(&s0.stat)

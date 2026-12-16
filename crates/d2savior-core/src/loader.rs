@@ -512,6 +512,9 @@ fn load_items_txt(content: &str, item_category: &str) -> HashMap<ItemCode, ItemT
             one_or_two_handed: row.get_bool("1or2handed"),
             wclass: row.get("wclass").trim().to_ascii_lowercase(),
             two_handed_wclass: row.get("2handedwclass").trim().to_ascii_lowercase(),
+            minac: row.get_int("minac", 0),
+            maxac: row.get_int("maxac", 0),
+            magic_lvl: row.get_int("magic lvl", 0),
         };
 
         for alias_col in ["normcode", "ubercode", "ultracode"] {
@@ -535,13 +538,49 @@ fn load_magic_affix(content: &str) -> HashMap<u16, MagicAffixInfo> {
             continue;
         }
         if let Ok(affix_id) = u16::try_from(row.index) {
+            let mods: Vec<SetBonusMod> = (1..=3)
+                .filter_map(|i| {
+                    let code = row.get(&format!("mod{i}code"));
+                    if code.is_empty() {
+                        return None;
+                    }
+                    Some(SetBonusMod {
+                        code: code.to_owned(),
+                        param: row.get(&format!("mod{i}param")).to_owned(),
+                        min_val: row.get_int(&format!("mod{i}min"), 0),
+                        max_val: row.get_int(&format!("mod{i}max"), 0),
+                    })
+                })
+                .collect();
+            let itypes: Vec<String> = (1..=7)
+                .filter_map(|i| {
+                    let t = row.get(&format!("itype{i}"));
+                    (!t.is_empty()).then(|| t.to_ascii_lowercase())
+                })
+                .collect();
+            let etypes: Vec<String> = (1..=5)
+                .filter_map(|i| {
+                    let t = row.get(&format!("etype{i}"));
+                    (!t.is_empty()).then(|| t.to_ascii_lowercase())
+                })
+                .collect();
             map.insert(
                 affix_id,
                 MagicAffixInfo {
                     name: name.to_owned(),
                     affix_id,
+                    version: row.get_int("version", 0),
+                    spawnable: row.get_bool("spawnable"),
+                    rare: row.get_bool("rare"),
                     level: row.get_int("level", 0),
+                    maxlevel: row.get_int("maxlevel", 0),
                     levelreq: row.get_int("levelreq", 0),
+                    classspecific: row.get("classspecific").to_ascii_lowercase(),
+                    frequency: row.get_int("frequency", 0),
+                    group: row.get_int("group", 0),
+                    mods,
+                    itypes,
+                    etypes,
                 },
             );
         }
@@ -979,6 +1018,7 @@ struct ItemTypesLoaded {
     bodyloc: HashMap<String, (u8, u8)>,
     beltable: HashSet<String>,
     max_sockets: HashMap<String, MaxSocketSpec>,
+    type_class: HashMap<String, String>,
 }
 
 fn load_itemtypes(content: &str) -> ItemTypesLoaded {
@@ -987,6 +1027,7 @@ fn load_itemtypes(content: &str) -> ItemTypesLoaded {
     let mut bodyloc: HashMap<String, (u8, u8)> = HashMap::new();
     let mut beltable: HashSet<String> = HashSet::new();
     let mut max_sockets: HashMap<String, MaxSocketSpec> = HashMap::new();
+    let mut type_class: HashMap<String, String> = HashMap::new();
 
     for row in TsvTable::parse(content, true, true, None).rows() {
         let type_name = row.get("itemtype");
@@ -1008,12 +1049,16 @@ fn load_itemtypes(content: &str) -> ItemTypesLoaded {
             max_high: row.get_u8("MaxSockets3", 0),
         };
         let is_beltable = row.get_bool("beltable");
+        let item_class = row.get("class").to_ascii_lowercase();
 
         let key = type_name.to_ascii_lowercase();
         type_equivs.insert(key.clone(), (equiv1.clone(), equiv2.clone()));
         all_codes.insert(key.clone());
         bodyloc.insert(key.clone(), bl);
         max_sockets.insert(key.clone(), sock_spec);
+        if !item_class.is_empty() {
+            type_class.insert(key.clone(), item_class.clone());
+        }
         if is_beltable {
             beltable.insert(key);
         }
@@ -1024,6 +1069,9 @@ fn load_itemtypes(content: &str) -> ItemTypesLoaded {
             all_codes.insert(code_lower.clone());
             bodyloc.insert(code_lower.clone(), bl);
             max_sockets.insert(code_lower.clone(), sock_spec);
+            if !item_class.is_empty() {
+                type_class.insert(code_lower.clone(), item_class);
+            }
             if is_beltable {
                 beltable.insert(code_lower);
             }
@@ -1061,6 +1109,7 @@ fn load_itemtypes(content: &str) -> ItemTypesLoaded {
         bodyloc,
         beltable,
         max_sockets,
+        type_class,
     }
 }
 
@@ -1191,6 +1240,7 @@ pub fn load_version_data(
     vd.type_bodyloc = loaded_types.bodyloc;
     vd.type_beltable = loaded_types.beltable;
     vd.type_max_sockets = loaded_types.max_sockets;
+    vd.type_class = loaded_types.type_class;
 
     let (_, isc_txt) = read_overlay(source, overlays, "ItemStatCost.txt")?;
     (vd.stats, vd.stats_by_name) = load_itemstatcost(&isc_txt);

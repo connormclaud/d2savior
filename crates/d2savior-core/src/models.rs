@@ -382,8 +382,18 @@ pub struct PropertyInfo {
 pub struct MagicAffixInfo {
     pub name: String,
     pub affix_id: u16,
+    pub version: i32,
+    pub spawnable: bool,
+    pub rare: bool,
     pub level: i32,
+    pub maxlevel: i32,
     pub levelreq: i32,
+    pub classspecific: String,
+    pub frequency: i32,
+    pub group: i32,
+    pub mods: Vec<SetBonusMod>,
+    pub itypes: Vec<String>,
+    pub etypes: Vec<String>,
 }
 
 /// Entry from `uniqueitems.txt`.
@@ -605,6 +615,9 @@ pub struct ItemTypeInfo {
     pub one_or_two_handed: bool,
     pub wclass: String,
     pub two_handed_wclass: String,
+    pub minac: i32,
+    pub maxac: i32,
+    pub magic_lvl: i32,
 }
 
 impl Default for ItemTypeInfo {
@@ -657,6 +670,9 @@ impl Default for ItemTypeInfo {
             one_or_two_handed: false,
             wclass: String::new(),
             two_handed_wclass: String::new(),
+            minac: 0,
+            maxac: 0,
+            magic_lvl: 0,
         }
     }
 }
@@ -690,6 +706,7 @@ pub struct VersionData {
     pub type_bodyloc: HashMap<String, (u8, u8)>,
     pub type_beltable: HashSet<String>,
     pub type_max_sockets: HashMap<String, MaxSocketSpec>,
+    pub type_class: HashMap<String, String>,
     pub active_runewords: Vec<RuneWordInfo>,
     pub item_manager: Option<ItemMetaDataManager>,
     pub prop_meta: HashMap<StatId, PropertyMetaData>,
@@ -724,6 +741,7 @@ impl Default for VersionData {
             type_bodyloc: HashMap::new(),
             type_beltable: HashSet::new(),
             type_max_sockets: HashMap::new(),
+            type_class: HashMap::new(),
             active_runewords: Vec::new(),
             item_manager: None,
             prop_meta: HashMap::new(),

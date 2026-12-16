@@ -1,6 +1,10 @@
 //! Build optimizer orchestration, item extraction, presets, socket evaluation, and reporting.
 
 pub mod common;
+pub mod craft_affixes;
+pub mod craft_eval;
+pub mod craft_recipes;
+pub mod craft_report;
 pub mod extract;
 pub mod extract_props;
 pub mod leveling_probe;
