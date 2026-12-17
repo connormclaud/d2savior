@@ -8,6 +8,7 @@ macro_rules! with_stat_fields {
         $mac!(
             all_skills: i32 => add,
             class_skills: i32 => add,
+            full_class_skills: i32 => add,
             blizz_skills: i32 => add,
             cm_skills: i32 => add,
             primary_skill: i32 => add,

@@ -89,10 +89,21 @@ fn slot_excluded_for_cand(cand_slot: &str, item_slot: &str) -> bool {
     }
 }
 
-const fn score_tuple_to_array(t: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) -> [i64; 10] {
+const fn score_tuple_to_array(
+    t: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32),
+) -> [i64; 11] {
     [
-        t.0 as i64, t.1 as i64, t.2 as i64, t.3 as i64, t.4 as i64, t.5 as i64, t.6 as i64,
-        t.7 as i64, t.8 as i64, t.9 as i64,
+        t.0 as i64,
+        t.1 as i64,
+        t.2 as i64,
+        t.3 as i64,
+        t.4 as i64,
+        t.5 as i64,
+        t.6 as i64,
+        t.7 as i64,
+        t.8 as i64,
+        t.9 as i64,
+        t.10 as i64,
     ]
 }
 
@@ -236,7 +247,7 @@ pub fn evaluate_socket_candidates_for_preset(
     let group_results =
         evaluate_candidate_groups(base_items, charms, &c1, baseline.as_ref(), &active_groups)?;
 
-    type SocketRankKey = (u8, [i64; 10], [i64; 9], u8, Reverse<i32>);
+    type SocketRankKey = (u8, [i64; 11], [i64; 9], u8, Reverse<i32>);
     let mut wins: Vec<(SocketRankKey, &SocketCandidateVariant, BuildResult)> = Vec::new();
     for (&(cand, variants), res_list) in active_groups.iter().zip(group_results) {
         let Some(res) = res_list.into_iter().next() else {

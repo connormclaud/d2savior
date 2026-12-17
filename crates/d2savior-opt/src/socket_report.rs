@@ -15,7 +15,7 @@ pub struct SocketUpgradeResult {
     pub baseline: Option<BuildResult>,
     pub result: BuildResult,
     pub unlocked_feasibility: bool,
-    pub score_key: [i64; 10],
+    pub score_key: [i64; 11],
     pub extra_key: [i64; 9],
 }
 

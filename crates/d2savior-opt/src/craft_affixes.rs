@@ -317,6 +317,47 @@ impl<'a> SidePool<'a> {
             _ => 0.0,
         }
     }
+
+    /// Convert into owned group weights for intersection probability evaluation.
+    #[must_use]
+    pub fn to_weights(&self) -> SidePoolWeights {
+        SidePoolWeights {
+            group_weights: self.group_weights.clone(),
+            total_weight: self.total_weight,
+            avg_group_weight: self.avg_group_weight,
+        }
+    }
+}
+
+/// Owned affix-group weights for one side (prefixes or suffixes) at a specific `alvl`.
+#[derive(Debug, Clone)]
+pub struct SidePoolWeights {
+    pub group_weights: HashMap<i32, f64>,
+    pub total_weight: f64,
+    pub avg_group_weight: f64,
+}
+
+impl SidePoolWeights {
+    #[must_use]
+    pub fn prob_hit_targets(&self, targets: &[(i32, f64)], n_draws: usize) -> f64 {
+        let pool = SidePool {
+            affixes: Vec::new(),
+            group_weights: self.group_weights.clone(),
+            total_weight: self.total_weight,
+            avg_group_weight: self.avg_group_weight,
+        };
+        pool.prob_hit_targets(targets, n_draws)
+    }
+}
+
+/// Owned affix-pool distribution for a single crafted base item (used for exact pairwise
+/// event intersections in inclusion-exclusion union probability).
+#[derive(Debug, Clone)]
+pub struct BaseCraftPool {
+    pub base_code: String,
+    pub base_levelreq: i32,
+    pub char_level: i32,
+    pub ilvl_pools: Vec<(i32, f64, SidePoolWeights, SidePoolWeights)>,
 }
 
 /// Exact stat + requirement-reduction signature for affix dominance and deduplication.
@@ -354,6 +395,24 @@ pub struct AffixTargetOption {
     pub standalone_prob: f64,
 }
 
+/// Single prefix or suffix target inside a [`CraftEvent`].
+#[derive(Debug, Clone)]
+pub struct CraftEventTarget {
+    pub group: i32,
+    pub min_levelreq: i32,
+    pub stats_sig: AffixSig,
+    pub qual_weight_by_ilvl: Vec<(i32, f64)>,
+}
+
+/// Exact craft roll event (fixed-mod minimums + prefix/suffix targets) for a [`CraftCandidate`],
+/// used for analytical inclusion-exclusion union probability across multiple winning candidates.
+#[derive(Debug, Clone, Default)]
+pub struct CraftEvent {
+    pub fixed_mins: Vec<i32>,
+    pub prefixes: Vec<CraftEventTarget>,
+    pub suffixes: Vec<CraftEventTarget>,
+}
+
 /// A concrete synthesized crafted item candidate ready for optimizer evaluation.
 #[derive(Debug, Clone)]
 pub struct CraftCandidate {
@@ -367,6 +426,8 @@ pub struct CraftCandidate {
     pub prob_per_roll: f64,
     /// Resulting item required level.
     pub req_level: i32,
+    /// Exact roll event for inclusion-exclusion union probability.
+    pub event: CraftEvent,
     /// Synthesized optimizer `ItemSpec`.
     pub spec: ItemSpec,
 }
@@ -615,15 +676,192 @@ pub fn build_crafted_item_spec(
     })
 }
 
-/// Generate fixed-mod roll profiles `(label_parts, props, prob_fixed)` for a recipe,
-/// respecting configured minimum keep thresholds in `thresholds`.
+/// Return `true` if roll event `inner` is contained in `outer` (every roll satisfying `inner`
+/// also satisfies `outer`), meaning `inner` adds no probability to `outer ∪ inner`.
+#[must_use]
+pub fn event_contains(outer: &CraftEvent, inner: &CraftEvent) -> bool {
+    if outer.fixed_mins.len() != inner.fixed_mins.len() {
+        return false;
+    }
+    if !outer
+        .fixed_mins
+        .iter()
+        .zip(inner.fixed_mins.iter())
+        .all(|(&o, &i)| i >= o)
+    {
+        return false;
+    }
+    let side_contains = |o_side: &[CraftEventTarget], i_side: &[CraftEventTarget]| -> bool {
+        o_side.iter().all(|ot| {
+            i_side
+                .iter()
+                .any(|it| it.group == ot.group && it.stats_sig.dominates(&ot.stats_sig))
+        })
+    };
+    side_contains(&outer.prefixes, &inner.prefixes)
+        && side_contains(&outer.suffixes, &inner.suffixes)
+}
+
+fn merge_event_side<'a>(
+    a: &'a [CraftEventTarget],
+    b: &'a [CraftEventTarget],
+) -> Option<Vec<&'a CraftEventTarget>> {
+    let mut merged: Vec<&'a CraftEventTarget> = a.iter().collect();
+    for tb in b {
+        if let Some(pos) = merged.iter().position(|ta| ta.group == tb.group) {
+            let ta = merged[pos];
+            if ta.stats_sig.dominates(&tb.stats_sig) {
+                // `ta` is already stricter or equal.
+            } else if tb.stats_sig.dominates(&ta.stats_sig) {
+                merged[pos] = tb;
+            } else {
+                // Mutually exclusive tiers in the same affix group -> empty intersection.
+                return None;
+            }
+        } else {
+            merged.push(tb);
+        }
+    }
+    if merged.len() > 3 {
+        return None;
+    }
+    Some(merged)
+}
+
+/// Exact per-roll probability of hitting BOTH craft events `a` and `b` on `pool`.
+#[must_use]
+pub fn compute_intersection_prob(
+    recipe: &CraftRecipe,
+    pool: &BaseCraftPool,
+    a: &CraftEvent,
+    b: &CraftEvent,
+) -> f64 {
+    if a.fixed_mins.len() != recipe.fixed_mods.len()
+        || b.fixed_mins.len() != recipe.fixed_mods.len()
+    {
+        return 0.0;
+    }
+    let mut p_fixed = 1.0;
+    for (i, m) in recipe.fixed_mods.iter().enumerate() {
+        let req = a.fixed_mins[i].max(b.fixed_mins[i]);
+        if req > m.max {
+            return 0.0;
+        }
+        if req > m.min && m.max > m.min {
+            let span = m.max - m.min + 1;
+            p_fixed *= f64::from(m.max - req + 1) / f64::from(span);
+        }
+    }
+    let Some(merged_p) = merge_event_side(&a.prefixes, &b.prefixes) else {
+        return 0.0;
+    };
+    let Some(merged_s) = merge_event_side(&a.suffixes, &b.suffixes) else {
+        return 0.0;
+    };
+    if merged_p.len() + merged_s.len() > 4 {
+        return 0.0;
+    }
+
+    let max_affix_rlvl = merged_p
+        .iter()
+        .chain(merged_s.iter())
+        .map(|t| t.min_levelreq)
+        .max()
+        .unwrap_or(0);
+
+    let mut total_p = 0.0;
+    for (ilvl_idx, &(cilvl, ilvl_w, ref ppool, ref spool)) in pool.ilvl_pools.iter().enumerate() {
+        let p_vec: Vec<(i32, f64)> = merged_p
+            .iter()
+            .map(|t| (t.group, t.qual_weight_by_ilvl[ilvl_idx].1))
+            .collect();
+        let s_vec: Vec<(i32, f64)> = merged_s
+            .iter()
+            .map(|t| (t.group, t.qual_weight_by_ilvl[ilvl_idx].1))
+            .collect();
+        if p_vec.iter().any(|&(_, q)| q <= 0.0) || s_vec.iter().any(|&(_, q)| q <= 0.0) {
+            continue;
+        }
+        let mut p_at_ilvl = 0.0;
+        for &(k, k_prob) in affix_count_dist(cilvl) {
+            if k < p_vec.len() + s_vec.len() {
+                continue;
+            }
+            if crafted_req_level(pool.base_levelreq, max_affix_rlvl, k) > pool.char_level {
+                continue;
+            }
+            for &(np, ns, split_prob) in prefix_suffix_split(k) {
+                if np < p_vec.len() || ns < s_vec.len() {
+                    continue;
+                }
+                let pp = ppool.prob_hit_targets(&p_vec, np);
+                let ps = spool.prob_hit_targets(&s_vec, ns);
+                p_at_ilvl += k_prob * split_prob * pp * ps;
+            }
+        }
+        total_p += ilvl_w * p_at_ilvl;
+    }
+    (total_p * p_fixed).clamp(0.0, 1.0)
+}
+
+/// Analytical sequential inclusion-exclusion lower bound on `P(⋃_i E_i)` across winning craft
+/// events on the same base. Exact for 1 or 2 minimal events, provably `>= max_i P(E_i)` for all `m`.
+/// Returns `(union_prob, minimal_path_count)`.
+#[must_use]
+pub fn union_prob_for_events(
+    recipe: &CraftRecipe,
+    pool: &BaseCraftPool,
+    events: &[(&CraftEvent, f64)],
+) -> (f64, usize) {
+    if events.is_empty() {
+        return (0.0, 0);
+    }
+    let mut sorted: Vec<(&CraftEvent, f64)> = events.to_vec();
+    sorted.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+    let mut minimal: Vec<(&CraftEvent, f64)> = Vec::new();
+    for (ev, p) in sorted {
+        if minimal.iter().any(|&(k, _)| event_contains(k, ev)) {
+            continue;
+        }
+        minimal.retain(|&(k, _)| !event_contains(ev, k));
+        minimal.push((ev, p));
+        if minimal.len() >= 16 {
+            break;
+        }
+    }
+
+    let mut total = 0.0;
+    for i in 0..minimal.len() {
+        let (ei, pi) = minimal[i];
+        let mut overlap = 0.0;
+        for &(ej, _) in &minimal[..i] {
+            overlap += compute_intersection_prob(recipe, pool, ei, ej);
+            if overlap >= pi {
+                break;
+            }
+        }
+        total += (pi - overlap).max(0.0);
+    }
+    (total.clamp(0.0, 1.0), minimal.len())
+}
+
+struct FixedProfile {
+    labels: Vec<String>,
+    props: Vec<ParsedProperty>,
+    mins: Vec<i32>,
+    prob: f64,
+}
+
+/// Generate fixed-mod roll profiles for a recipe, respecting configured minimum keep thresholds
+/// in `thresholds`.
 fn build_fixed_profiles(
     recipe: &CraftRecipe,
     resolver: &GameDataResolver<'_>,
     thresholds: &CraftThresholds,
     p_min: f64,
-) -> Vec<(Vec<String>, Vec<ParsedProperty>, f64)> {
-    let mut profiles: Vec<(Vec<String>, Vec<ParsedProperty>, f64)> = Vec::new();
+) -> Vec<FixedProfile> {
+    let mut profiles: Vec<FixedProfile> = Vec::new();
 
     // Effective minimum for each fixed mod (raised by craft.toml thresholds if configured).
     let eff_mins: Vec<i32> = recipe
@@ -658,7 +896,12 @@ fn build_fixed_profiles(
     } else {
         base_labels.clone()
     };
-    profiles.push((base_profile_labels, min_props, base_p_fixed));
+    profiles.push(FixedProfile {
+        labels: base_profile_labels,
+        props: min_props,
+        mins: eff_mins.clone(),
+        prob: base_p_fixed,
+    });
 
     // Identify key variable fixed mods that still have headroom above their configured minimum.
     let key_mod_idx = recipe.fixed_mods.iter().enumerate().position(|(i, m)| {
@@ -725,7 +968,14 @@ fn build_fixed_profiles(
                     lbls.push(format!("{cmp}{v}{pct} {}", m.label));
                 }
             }
-            profiles.push((lbls, props, p_fixed));
+            let mut mins = eff_mins.clone();
+            mins[idx] = t;
+            profiles.push(FixedProfile {
+                labels: lbls,
+                props,
+                mins,
+                prob: p_fixed,
+            });
         }
     }
 
@@ -740,9 +990,11 @@ fn build_fixed_profiles(
         let mut p_mid = 1.0;
         let mut props = Vec::new();
         let mut lbls = Vec::new();
+        let mut mid_mins = Vec::with_capacity(recipe.fixed_mods.len());
         for (i, m) in recipe.fixed_mods.iter().enumerate() {
             let emin = eff_mins[i];
             let v = emin + (m.max - emin) / 2;
+            mid_mins.push(v);
             if m.max > m.min && v > m.min {
                 let span = m.max - m.min + 1;
                 p_mid *= f64::from(m.max - v + 1) / f64::from(span);
@@ -753,7 +1005,12 @@ fn build_fixed_profiles(
             props.extend(resolve_mod_at_val(m.code, m.param, v, resolver));
         }
         if p_mid >= p_min {
-            profiles.push((lbls, props, p_mid));
+            profiles.push(FixedProfile {
+                labels: lbls,
+                props,
+                mins: mid_mins,
+                prob: p_mid,
+            });
         }
     }
 
@@ -995,8 +1252,23 @@ fn extract_side_targets(
         if deduped.len() > 2 {
             let first = deduped.first().cloned();
             let last = deduped.last().cloned();
+            // When the strongest tier is a full-class skill affix (e.g. +2 Sorc Skills),
+            // also retain the easiest matching skill-tab tier (e.g. +2 Cold Skills) so both
+            // min-upgrade (+2 Cold or +2 Sorc) and tiebreaker target (+2 Sorc) are represented.
+            let matching_tab = last.as_ref().and_then(|l| {
+                let s = l.stats_sig.stats;
+                (s.full_class_skills > 0).then(|| {
+                    deduped
+                        .iter()
+                        .find(|o| {
+                            o.stats_sig.stats.class_skills == s.class_skills
+                                && o.stats_sig.stats.full_class_skills == 0
+                        })
+                        .cloned()
+                })?
+            });
             deduped.clear();
-            for item in [first, last].into_iter().flatten() {
+            for item in [first, matching_tab, last].into_iter().flatten() {
                 if !deduped.iter().any(|k| k.stats_sig == item.stats_sig) {
                     deduped.push(item);
                 }
@@ -1088,6 +1360,17 @@ pub fn generate_craft_candidates(
     base: &ItemTypeInfo,
     env: &CraftSynthEnv<'_>,
 ) -> Vec<CraftCandidate> {
+    generate_craft_candidates_with_pool(recipe, base, env).0
+}
+
+/// Generate all probability-feasible crafted item candidates (`prob >= env.p_min`) for `recipe`
+/// on `base`, along with the owned [`BaseCraftPool`] for analytical inclusion-exclusion union odds.
+#[must_use]
+pub fn generate_craft_candidates_with_pool(
+    recipe: &CraftRecipe,
+    base: &ItemTypeInfo,
+    env: &CraftSynthEnv<'_>,
+) -> (Vec<CraftCandidate>, BaseCraftPool) {
     let resolver = env.resolver;
     let ctx = env.ctx;
     let char_level = env.char_level;
@@ -1104,6 +1387,15 @@ pub fn generate_craft_candidates(
             (cilvl, w, ppool, spool)
         })
         .collect();
+    let owned_pool = BaseCraftPool {
+        base_code: base.code.clone(),
+        base_levelreq: base.levelreq,
+        char_level,
+        ilvl_pools: ilvl_pools
+            .iter()
+            .map(|(cilvl, w, pp, sp)| (*cilvl, *w, pp.to_weights(), sp.to_weights()))
+            .collect(),
+    };
 
     let fixed_profiles = build_fixed_profiles(recipe, resolver, env.thresholds, p_min);
     let prefixes = extract_side_targets(false, &ilvl_pools, base, recipe.slot, env);
@@ -1114,8 +1406,21 @@ pub fn generate_craft_candidates(
         .get_localized_item_name(&base.code, &base.name)
         .to_owned();
 
+    let to_event_targets = |targets: &[&AffixTargetOption]| -> Vec<CraftEventTarget> {
+        targets
+            .iter()
+            .map(|a| CraftEventTarget {
+                group: a.group,
+                min_levelreq: a.min_levelreq,
+                stats_sig: a.stats_sig,
+                qual_weight_by_ilvl: a.qual_weight_by_ilvl.clone(),
+            })
+            .collect()
+    };
+
     let mut push_cand = |fixed_labels: &[String],
                          fixed_props: &[ParsedProperty],
+                         fixed_mins: &[i32],
                          p_targets: &[&AffixTargetOption],
                          s_targets: &[&AffixTargetOption],
                          prob: f64| {
@@ -1177,15 +1482,29 @@ pub fn generate_craft_candidates(
             mods_label,
             prob_per_roll: prob,
             req_level: rlvl,
+            event: CraftEvent {
+                fixed_mins: fixed_mins.to_vec(),
+                prefixes: to_event_targets(p_targets),
+                suffixes: to_event_targets(s_targets),
+            },
             spec,
         });
     };
 
-    for (prof_idx, (fixed_labels, fixed_props, p_fixed)) in fixed_profiles.iter().enumerate() {
+    for (
+        prof_idx,
+        FixedProfile {
+            labels: fixed_labels,
+            props: fixed_props,
+            mins: fixed_mins,
+            prob: p_fixed,
+        },
+    ) in fixed_profiles.iter().enumerate()
+    {
         // 0 random affixes (fixed mods only).
         let p0 = compute_combo_prob(&ilvl_pools, &[], &[], base.levelreq, char_level, *p_fixed);
         if p0 >= p_min {
-            push_cand(fixed_labels, fixed_props, &[], &[], p0);
+            push_cand(fixed_labels, fixed_props, fixed_mins, &[], &[], p0);
         }
 
         // 1 random affix (1P or 1S).
@@ -1195,7 +1514,7 @@ pub fn generate_craft_candidates(
                 compute_combo_prob(&ilvl_pools, &[p], &[], base.levelreq, char_level, *p_fixed);
             if prob >= p_min {
                 feas_p.push(p);
-                push_cand(fixed_labels, fixed_props, &[p], &[], prob);
+                push_cand(fixed_labels, fixed_props, fixed_mins, &[p], &[], prob);
             }
         }
         let mut feas_s: Vec<&AffixTargetOption> = Vec::new();
@@ -1204,7 +1523,7 @@ pub fn generate_craft_candidates(
                 compute_combo_prob(&ilvl_pools, &[], &[s], base.levelreq, char_level, *p_fixed);
             if prob >= p_min {
                 feas_s.push(s);
-                push_cand(fixed_labels, fixed_props, &[], &[s], prob);
+                push_cand(fixed_labels, fixed_props, fixed_mins, &[], &[s], prob);
             }
         }
 
@@ -1225,7 +1544,7 @@ pub fn generate_craft_candidates(
                 );
                 if prob >= p_min {
                     feas_ps.push((p, s));
-                    push_cand(fixed_labels, fixed_props, &[p], &[s], prob);
+                    push_cand(fixed_labels, fixed_props, fixed_mins, &[p], &[s], prob);
                 }
             }
         }
@@ -1247,7 +1566,7 @@ pub fn generate_craft_candidates(
                     *p_fixed,
                 );
                 if prob >= p_min {
-                    push_cand(fixed_labels, fixed_props, &[p1, p2], &[], prob);
+                    push_cand(fixed_labels, fixed_props, fixed_mins, &[p1, p2], &[], prob);
                 }
             }
         }
@@ -1269,7 +1588,7 @@ pub fn generate_craft_candidates(
                     *p_fixed,
                 );
                 if prob >= p_min {
-                    push_cand(fixed_labels, fixed_props, &[], &[s1, s2], prob);
+                    push_cand(fixed_labels, fixed_props, fixed_mins, &[], &[s1, s2], prob);
                 }
             }
         }
@@ -1301,7 +1620,14 @@ pub fn generate_craft_candidates(
                             *p_fixed,
                         );
                         if prob >= p_min {
-                            push_cand(fixed_labels, fixed_props, &[p1, p2], &[s1], prob);
+                            push_cand(
+                                fixed_labels,
+                                fixed_props,
+                                fixed_mins,
+                                &[p1, p2],
+                                &[s1],
+                                prob,
+                            );
                         }
                     }
                 }
@@ -1326,7 +1652,14 @@ pub fn generate_craft_candidates(
                             *p_fixed,
                         );
                         if prob >= p_min {
-                            push_cand(fixed_labels, fixed_props, &[p1], &[s1, s2], prob);
+                            push_cand(
+                                fixed_labels,
+                                fixed_props,
+                                fixed_mins,
+                                &[p1],
+                                &[s1, s2],
+                                prob,
+                            );
                         }
                     }
                 }
@@ -1336,7 +1669,7 @@ pub fn generate_craft_candidates(
 
     // Pareto-prune candidates: drop any candidate dominated in BOTH exact stats and probability
     // (with same MF flag, weapon slot, and weapon class).
-    pareto_prune_craft_candidates(candidates)
+    (pareto_prune_craft_candidates(candidates), owned_pool)
 }
 
 fn pareto_prune_craft_candidates(mut candidates: Vec<CraftCandidate>) -> Vec<CraftCandidate> {
@@ -1614,5 +1947,128 @@ mod tests {
             "+5% LL".to_owned(),
         ];
         assert_eq!(merge_mod_labels(&gte_parts), "≥55 Life, ≥7% LL");
+    }
+
+    #[test]
+    fn caster_amulet_keeps_both_cold_tab_and_full_sorc_skills() {
+        let src = FsDataSource::new(workspace_root().join("data"));
+        let game_data = GameData::load(&src).expect("load game data");
+        let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);
+        let formulas = SkillFormulas::load(&src).expect("load skill formulas");
+        let ctx = ExtractionContext {
+            char_class: CharClass::Sorceress,
+            char_level: 89,
+            ..ExtractionContext::default()
+        };
+        let thresholds = CraftThresholds::default();
+        let recipe = ALL_CRAFT_RECIPES
+            .iter()
+            .find(|r| r.slug() == "caster-amulet")
+            .expect("caster-amulet");
+        let base = resolver.get_item("amu").expect("amu");
+
+        let env = CraftSynthEnv {
+            resolver: &resolver,
+            formulas: &formulas,
+            ctx: &ctx,
+            thresholds: &thresholds,
+            char_level: 89,
+            crafter_level: 89,
+            gambler_level: 89,
+            theoretical: true,
+            p_min: 0.005,
+        };
+        let cands = generate_craft_candidates(recipe, base, &env);
+        let cold2 = cands
+            .iter()
+            .find(|c| c.mods_label == "+2 Cold Skills")
+            .expect("expected +2 Cold Skills candidate");
+        let sorc2 = cands
+            .iter()
+            .find(|c| c.mods_label == "+2 Sorc Skills")
+            .expect("expected +2 Sorc Skills candidate");
+
+        assert_eq!(cold2.spec.stats.class_skills, 2);
+        assert_eq!(cold2.spec.stats.full_class_skills, 0);
+        assert_eq!(sorc2.spec.stats.class_skills, 2);
+        assert_eq!(sorc2.spec.stats.full_class_skills, 2);
+        // +2 Cold (either +2 Cold or +2 Sorc) is strictly easier to roll than +2 Sorc alone.
+        assert!(cold2.prob_per_roll > sorc2.prob_per_roll);
+        // +2 Sorc dominates +2 Cold in Stats (so it wins on tiebreaker).
+        assert!(sorc2.spec.stats.dominates(cold2.spec.stats));
+        assert!(!cold2.spec.stats.dominates(sorc2.spec.stats));
+    }
+
+    #[test]
+    fn union_prob_deduplicates_nested_events_and_combines_distinct_paths() {
+        let src = FsDataSource::new(workspace_root().join("data"));
+        let game_data = GameData::load(&src).expect("load game data");
+        let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);
+        let formulas = SkillFormulas::load(&src).expect("load skill formulas");
+        let ctx = ExtractionContext {
+            char_class: CharClass::Sorceress,
+            char_level: 89,
+            ..ExtractionContext::default()
+        };
+        let thresholds = CraftThresholds::default();
+        let recipe = ALL_CRAFT_RECIPES
+            .iter()
+            .find(|r| r.slug() == "caster-amulet")
+            .expect("caster-amulet");
+        let base = resolver.get_item("amu").expect("amu");
+
+        let env = CraftSynthEnv {
+            resolver: &resolver,
+            formulas: &formulas,
+            ctx: &ctx,
+            thresholds: &thresholds,
+            char_level: 89,
+            crafter_level: 89,
+            gambler_level: 89,
+            theoretical: true,
+            p_min: 0.005,
+        };
+        let (cands, pool) = generate_craft_candidates_with_pool(recipe, base, &env);
+        let cold2 = cands
+            .iter()
+            .find(|c| c.mods_label == "+2 Cold Skills")
+            .expect("+2 Cold Skills");
+        let sorc2 = cands
+            .iter()
+            .find(|c| c.mods_label == "+2 Sorc Skills")
+            .expect("+2 Sorc Skills");
+
+        // Nested events (+2 Sorc ⊆ +2 Cold): union must collapse to 1 path with cold2's probability.
+        assert!(event_contains(&cold2.event, &sorc2.event));
+        let (p_nested, n_nested) = union_prob_for_events(
+            recipe,
+            &pool,
+            &[
+                (&cold2.event, cold2.prob_per_roll),
+                (&sorc2.event, sorc2.prob_per_roll),
+            ],
+        );
+        assert_eq!(n_nested, 1);
+        assert!((p_nested - cold2.prob_per_roll).abs() < 1e-12);
+
+        // Distinct events (+2 Cold Skills vs +10% FCR): union must equal exact p1 + p2 - P(E1 ∩ E2).
+        let fcr10 = cands
+            .iter()
+            .find(|c| c.mods_label == "+10% FCR" || c.mods_label == "10% FCR")
+            .expect("+10% FCR");
+        let p_inter = compute_intersection_prob(recipe, &pool, &cold2.event, &fcr10.event);
+        assert!(p_inter > 0.0 && p_inter < cold2.prob_per_roll.min(fcr10.prob_per_roll));
+        let (p_union, n_union) = union_prob_for_events(
+            recipe,
+            &pool,
+            &[
+                (&cold2.event, cold2.prob_per_roll),
+                (&fcr10.event, fcr10.prob_per_roll),
+            ],
+        );
+        assert_eq!(n_union, 2);
+        let expected = cold2.prob_per_roll + fcr10.prob_per_roll - p_inter;
+        assert!((p_union - expected).abs() < 1e-12);
+        assert!(p_union > cold2.prob_per_roll.max(fcr10.prob_per_roll));
     }
 }

@@ -13,7 +13,7 @@ pub struct CraftTargetEval {
     pub candidate: CraftCandidate,
     pub result: BuildResult,
     pub unlocked_feasibility: bool,
-    pub score_key: [i64; 10],
+    pub score_key: [i64; 11],
     pub extra_key: [i64; 9],
 }
 
@@ -26,6 +26,10 @@ pub struct RecipeUpgradeResult {
     pub min_upgrade: CraftTargetEval,
     /// Best-scoring roll on this recipe achievable within the roll/confidence budget.
     pub realistic_target: CraftTargetEval,
+    /// Analytical inclusion-exclusion lower bound on hitting *any* winning roll on this recipe's base.
+    pub any_upgrade_prob: f64,
+    /// Number of minimal winning affix paths contributing to `any_upgrade_prob`.
+    pub upgrade_path_count: usize,
     /// Optional owned material status (present in default scan mode, `None` in `--theoretical`).
     pub owned_status: Option<String>,
 }
@@ -326,6 +330,15 @@ pub fn format_craft_report(report: &CraftReport) -> String {
                 up.recipe.slot,
                 up.recipe.formula_label()
             ));
+            if up.upgrade_path_count > 1
+                && up.any_upgrade_prob > up.min_upgrade.candidate.prob_per_roll * 1.02
+            {
+                lines.push(format!(
+                    "     Any upgrade ({} paths): {}",
+                    up.upgrade_path_count,
+                    format_odds(up.any_upgrade_prob, report.rolls)
+                ));
+            }
 
             let same_target = up.min_upgrade.candidate.mods_label
                 == up.realistic_target.candidate.mods_label

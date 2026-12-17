@@ -83,6 +83,7 @@ pub(crate) fn res_caps(max_res: Stats, c: &BuildConstraints) -> (i32, i32, i32, 
 #[derive(Clone, Copy)]
 pub(crate) struct EvalSummary {
     pub skills: i32,
+    pub broad_skills: i32,
     pub primary_skill_bonus: i32,
     pub action_skill_bonus: i32,
     pub aura_skill_bonus: i32,
@@ -638,6 +639,7 @@ pub(crate) fn eval_build_summary_with_reqs(
 
     EvalSummary {
         skills,
+        broad_skills: gear.all_skills + charm_all_skills + gear.full_class_skills,
         primary_skill_bonus: gear.primary_skill,
         action_skill_bonus,
         aura_skill_bonus,

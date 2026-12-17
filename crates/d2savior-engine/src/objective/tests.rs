@@ -10,7 +10,7 @@ fn ub_prefix_ordering_matches_exact_prefix_comparison() {
         primary: 10,
         secondary: 20,
         tertiary: 1,
-        tiebreakers: [999, 888, 777, 666, 555, 444, 333],
+        tiebreakers: [999, 888, 777, 666, 555, 444, 333, 222],
         locality: 123,
     };
 
@@ -535,4 +535,83 @@ fn power_mode_respects_lowered_min_pr_and_ignore_pr() {
             "mode {mode:?} should ignore PR when ignore_pr=true"
         );
     }
+}
+
+#[test]
+fn broad_skills_wins_tiebreaker_over_skill_tab() {
+    let base_c = BuildConstraints::default();
+    let hw = HandWeapon::empty();
+    let tab_only = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            class_skills: 2,
+            full_class_skills: 0,
+            life: 200,
+            defense: 500,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &base_c,
+    );
+    let full_class = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            class_skills: 2,
+            full_class_skills: 2,
+            life: 200,
+            defense: 100,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &base_c,
+    );
+    assert_eq!(tab_only.skills, full_class.skills);
+    assert_eq!(tab_only.broad_skills, 10);
+    assert_eq!(full_class.broad_skills, 12);
+    for mode in [
+        SearchMode::Power,
+        SearchMode::Mf,
+        SearchMode::MaxRes,
+        SearchMode::Speed,
+        SearchMode::Leveling,
+        SearchMode::LevelingRes,
+    ] {
+        let mut c = base_c.clone();
+        c.mode = mode;
+        assert!(
+            mode.score(&full_class, &c) > mode.score(&tab_only, &c),
+            "mode {mode:?} should rank +Class/+All skills ahead of +Skill Tab and gear_defense"
+        );
+    }
+    let full_class_same_def = EvalSummary {
+        gear_defense: tab_only.gear_defense,
+        defense: tab_only.defense,
+        ..full_class
+    };
+    let mut c_surv = base_c.clone();
+    c_surv.mode = SearchMode::Survival;
+    assert!(
+        SearchMode::Survival.score(&full_class_same_def, &c_surv)
+            > SearchMode::Survival.score(&tab_only, &c_surv)
+    );
+    let mut c_pr = base_c.clone();
+    c_pr.mode = SearchMode::Power;
+    c_pr.min_pr = 75;
+    assert!(
+        SearchMode::Power.score(&full_class, &c_pr) > SearchMode::Power.score(&tab_only, &c_pr)
+    );
+
+    let mut c_smite = base_c;
+    c_smite.mode = SearchMode::Leveling;
+    c_smite.offense = OffenseProfile::Smite;
+    assert!(
+        SearchMode::Leveling.score(&full_class, &c_smite)
+            > SearchMode::Leveling.score(&tab_only, &c_smite)
+    );
 }

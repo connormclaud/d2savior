@@ -1,5 +1,6 @@
 //! Multi-threaded evaluation and preset orchestration for Horadric Cube crafting optimization.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -18,7 +19,8 @@ use crate::common::{
     KeepGearSpec, TargetType, effective_char_level, parse_keep_gear, validate_supported_class,
 };
 use crate::craft_affixes::{
-    CraftCandidate, CraftSynthEnv, generate_craft_candidates, required_prob_per_roll,
+    BaseCraftPool, CraftCandidate, CraftEvent, CraftSynthEnv, event_contains,
+    generate_craft_candidates_with_pool, required_prob_per_roll, union_prob_for_events,
 };
 use crate::craft_recipes::{
     ALL_CRAFT_RECIPES, CraftFamily, CraftRecipe, CraftSlot, CraftThresholds, OwnedCraftMats,
@@ -103,10 +105,21 @@ impl Default for CraftOptimizeOptions<'_> {
     }
 }
 
-const fn score_tuple_to_array(t: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) -> [i64; 10] {
+const fn score_tuple_to_array(
+    t: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32),
+) -> [i64; 11] {
     [
-        t.0 as i64, t.1 as i64, t.2 as i64, t.3 as i64, t.4 as i64, t.5 as i64, t.6 as i64,
-        t.7 as i64, t.8 as i64, t.9 as i64,
+        t.0 as i64,
+        t.1 as i64,
+        t.2 as i64,
+        t.3 as i64,
+        t.4 as i64,
+        t.5 as i64,
+        t.6 as i64,
+        t.7 as i64,
+        t.8 as i64,
+        t.9 as i64,
+        t.10 as i64,
     ]
 }
 
@@ -224,7 +237,8 @@ fn stats_sort_sum(s: engine::Stats) -> i64 {
         + i64::from(s.defense) / 10
         + i64::from(s.dr_flat)
         + i64::from(s.mdr)
-        + i64::from(s.belt_slots);
+        + i64::from(s.belt_slots)
+        + i64::from(s.full_class_skills);
     skills * 1000 + key_mods * 20 + i64::from(s.mf) * 10 + res * 3 + life_stats * 2 + dmg * 2 + misc
 }
 
@@ -306,7 +320,7 @@ struct PresetEvalContext<'a> {
     charms: &'a [CharmSpec],
     c1: &'a BuildConstraints,
     baseline: Option<&'a BuildResult>,
-    base_keys: Option<([i64; 10], [i64; 9])>,
+    base_keys: Option<([i64; 11], [i64; 9])>,
     inner_workers: usize,
 }
 
@@ -410,21 +424,18 @@ fn result_meets_hard_constraints(res: &BuildResult, c: &BuildConstraints) -> boo
 ///
 /// Returns the smallest (highest-probability) index `i < upper_exclusive` that beats `baseline`
 /// on one of those partner loadouts, allowing the exact binary search to shrink `hi` to `i - 1`.
-fn find_fast_partner_upgrade(
-    recipe: &CraftRecipe,
-    cands: &[CraftCandidate],
-    upper_exclusive: usize,
-    partners: &[&BuildResult],
-    eval_ctx: &PresetEvalContext<'_>,
-) -> Option<(usize, CraftTargetEval)> {
-    if upper_exclusive == 0 || partners.is_empty() {
-        return None;
-    }
-    let c1 = eval_ctx.c1;
+struct PreparedRecipe {
+    recipe: &'static CraftRecipe,
+    cands: Vec<CraftCandidate>,
+    base_pools: HashMap<String, BaseCraftPool>,
+    owned_status: Option<String>,
+}
 
-    // Pre-extract `(other_items, charms)` templates for each partner loadout.
-    // For Ring, generate two templates per partner (replacing ring 1 or ring 2).
-    let mut templates: Vec<(Vec<ItemSpec>, &[CharmSpec])> = Vec::new();
+fn build_partner_templates<'a>(
+    recipe: &CraftRecipe,
+    partners: &[&'a BuildResult],
+) -> Vec<(Vec<ItemSpec>, &'a [CharmSpec])> {
+    let mut templates: Vec<(Vec<ItemSpec>, &'a [CharmSpec])> = Vec::new();
     for p in partners {
         if recipe.slot == CraftSlot::Ring {
             let ring_positions: Vec<usize> = p
@@ -456,49 +467,172 @@ fn find_fast_partner_upgrade(
             templates.push((others, &p.charms));
         }
     }
-    if templates.is_empty() {
+    templates
+}
+
+fn eval_cand_with_templates(
+    cand: &CraftCandidate,
+    templates: &[(Vec<ItemSpec>, &[CharmSpec])],
+    eval_ctx: &PresetEvalContext<'_>,
+) -> Option<CraftTargetEval> {
+    let c1 = eval_ctx.c1;
+    if !c1.allow_mf && cand.spec.stats.mf > 0 {
         return None;
     }
-
-    for (idx, cand) in cands.iter().enumerate().take(upper_exclusive) {
-        if !c1.allow_mf && cand.spec.stats.mf > 0 {
+    for (others, charms) in templates {
+        let mut trial = others.clone();
+        if cand.spec.slot.as_str() == "weapon2h" {
+            trial.retain(|it| it.slot.as_str() != "shield");
+        }
+        trial.push(cand.spec.clone());
+        let Ok(res) = evaluate_build_core(&trial, charms, c1) else {
+            continue;
+        };
+        if !result_meets_hard_constraints(&res, c1) {
             continue;
         }
-        for (others, charms) in &templates {
-            let mut trial = others.clone();
-            if cand.spec.slot.as_str() == "weapon2h" {
-                trial.retain(|it| it.slot.as_str() != "shield");
-            }
-            trial.push(cand.spec.clone());
-            let Ok(res) = evaluate_build_core(&trial, charms, c1) else {
-                continue;
-            };
-            if !result_meets_hard_constraints(&res, c1) {
-                continue;
-            }
-            let Ok(sc) = score_of_result_core(&res, c1) else {
-                continue;
-            };
-            let score_key = score_tuple_to_array(sc);
-            let extra_key = extra_improvement_key(&res);
-            if eval_ctx
-                .base_keys
-                .is_none_or(|(b_score, b_extra)| (score_key, extra_key) > (b_score, b_extra))
-            {
-                return Some((
-                    idx,
-                    CraftTargetEval {
-                        candidate: cand.clone(),
-                        result: res,
-                        unlocked_feasibility: eval_ctx.baseline.is_none(),
-                        score_key,
-                        extra_key,
-                    },
-                ));
-            }
+        let Ok(sc) = score_of_result_core(&res, c1) else {
+            continue;
+        };
+        let score_key = score_tuple_to_array(sc);
+        let extra_key = extra_improvement_key(&res);
+        if eval_ctx
+            .base_keys
+            .is_none_or(|(b_score, b_extra)| (score_key, extra_key) > (b_score, b_extra))
+        {
+            return Some(CraftTargetEval {
+                candidate: cand.clone(),
+                result: res,
+                unlocked_feasibility: eval_ctx.baseline.is_none(),
+                score_key,
+                extra_key,
+            });
         }
     }
     None
+}
+
+fn find_fast_partner_upgrade(
+    recipe: &CraftRecipe,
+    cands: &[CraftCandidate],
+    upper_exclusive: usize,
+    partners: &[&BuildResult],
+    eval_ctx: &PresetEvalContext<'_>,
+) -> Option<(usize, CraftTargetEval)> {
+    if upper_exclusive == 0 || partners.is_empty() {
+        return None;
+    }
+    let templates = build_partner_templates(recipe, partners);
+    if templates.is_empty() {
+        return None;
+    }
+    for (idx, cand) in cands.iter().enumerate().take(upper_exclusive) {
+        if let Some(ev) = eval_cand_with_templates(cand, &templates, eval_ctx) {
+            return Some((idx, ev));
+        }
+    }
+    None
+}
+
+/// Compute analytical inclusion-exclusion union probability across minimal winning candidates
+/// on `target_base_code`. Uses fast partner checks first, then a bounded number of early-exit
+/// solver probes for remaining non-contained candidates.
+#[allow(clippy::too_many_arguments)]
+fn compute_any_upgrade_prob(
+    recipe: &'static CraftRecipe,
+    cands: &[CraftCandidate],
+    base_pools: &HashMap<String, BaseCraftPool>,
+    target_base_code: &str,
+    initial_winner_idxs: &[usize],
+    partners: &[&BuildResult],
+    failed_cache: &std::collections::HashSet<usize>,
+    p_min: f64,
+    eval_ctx: &PresetEvalContext<'_>,
+) -> Result<(f64, usize), ProfileError> {
+    let Some(pool) = base_pools.get(target_base_code) else {
+        let max_p = initial_winner_idxs
+            .iter()
+            .map(|&i| cands[i].prob_per_roll)
+            .fold(0.0_f64, f64::max);
+        return Ok((max_p, usize::from(!initial_winner_idxs.is_empty())));
+    };
+
+    let mut winner_idxs: Vec<usize> = Vec::new();
+    for &idx in initial_winner_idxs {
+        if cands[idx].base_code == target_base_code && !winner_idxs.contains(&idx) {
+            winner_idxs.push(idx);
+        }
+    }
+
+    let templates = build_partner_templates(recipe, partners);
+    if !templates.is_empty() {
+        for (idx, cand) in cands.iter().enumerate() {
+            if cand.base_code != target_base_code
+                || winner_idxs.contains(&idx)
+                || failed_cache.contains(&idx)
+            {
+                continue;
+            }
+            if winner_idxs
+                .iter()
+                .any(|&w| event_contains(&cands[w].event, &cand.event))
+            {
+                continue;
+            }
+            if eval_cand_with_templates(cand, &templates, eval_ctx).is_some() {
+                winner_idxs.push(idx);
+            }
+        }
+    }
+
+    let base_without_slot: Vec<ItemSpec> = eval_ctx
+        .base_items
+        .iter()
+        .filter(|it| !slot_excluded_for_craft(recipe.slot, it.slot.as_str()))
+        .cloned()
+        .collect();
+    let mut trial = Vec::with_capacity(base_without_slot.len() + 1);
+    let mut extra_probes = 0usize;
+    const MAX_UNION_PROBES: usize = 12;
+    let probe_floor = p_min * 0.1;
+    for (idx, cand) in cands.iter().enumerate() {
+        if extra_probes >= MAX_UNION_PROBES || cand.prob_per_roll < probe_floor {
+            break;
+        }
+        if cand.base_code != target_base_code
+            || winner_idxs.contains(&idx)
+            || failed_cache.contains(&idx)
+            || (!eval_ctx.c1.allow_mf && cand.spec.stats.mf > 0)
+        {
+            continue;
+        }
+        if winner_idxs
+            .iter()
+            .any(|&w| event_contains(&cands[w].event, &cand.event))
+        {
+            continue;
+        }
+        extra_probes += 1;
+        trial.clear();
+        trial.extend_from_slice(&base_without_slot);
+        trial.push(cand.spec.clone());
+        let res_list = optimize_builds_first_improvement(
+            &trial,
+            eval_ctx.charms,
+            eval_ctx.c1,
+            eval_ctx.baseline,
+        )
+        .map_err(ProfileError::Engine)?;
+        if eval_single_result(idx, cand, res_list.into_iter().next(), eval_ctx)?.is_some() {
+            winner_idxs.push(idx);
+        }
+    }
+
+    let events: Vec<(&CraftEvent, f64)> = winner_idxs
+        .iter()
+        .map(|&i| (&cands[i].event, cands[i].prob_per_roll))
+        .collect();
+    Ok(union_prob_for_events(recipe, pool, &events))
 }
 
 /// Evaluate a slice of crafted candidates for one recipe against `baseline`.
@@ -806,23 +940,54 @@ fn eval_single_result(
 }
 
 /// Evaluate one recipe (candidates pre-sorted by descending `prob_per_roll`) for a preset.
+#[allow(clippy::too_many_arguments)]
 fn evaluate_recipe_for_preset(
     recipe: &'static CraftRecipe,
     cands: &[CraftCandidate],
+    base_pools: &HashMap<String, BaseCraftPool>,
     eval_ctx: &PresetEvalContext<'_>,
     owned_status: Option<String>,
     run_super_check: bool,
+    p_min: f64,
 ) -> Result<Option<RecipeUpgradeResult>, ProfileError> {
     if cands.is_empty() {
         return Ok(None);
     }
 
-    // Step 1: Check all candidates at once (guarded by super-item when requested)
-    // to get the best realistic target (or reject recipe quickly).
-    let (Some((realistic_idx, realistic_target, super_res)), _) =
-        eval_candidate_slice(recipe, cands, eval_ctx, run_super_check, false, None)?
-    else {
-        return Ok(None);
+    // Candidates with prob_per_roll >= p_min are individually within the user's roll budget.
+    // Candidates in [in_budget_end..] were generated at the relaxed floor (p_gen < p_min) so
+    // multiple distinct sub-p_min upgrade paths can still clear p_min via their union probability.
+    let in_budget_end = cands.partition_point(|c| c.prob_per_roll >= p_min);
+
+    // Step 1: Prefer the best individually-in-budget realistic target; only fall back to
+    // sub-p_min candidates if no single in-budget candidate beats baseline.
+    let (realistic_idx, realistic_target, super_res) = if in_budget_end > 0 {
+        if let (Some((idx, target, sr)), _) = eval_candidate_slice(
+            recipe,
+            &cands[..in_budget_end],
+            eval_ctx,
+            run_super_check,
+            false,
+            None,
+        )? {
+            (idx, target, sr)
+        } else if in_budget_end < cands.len() {
+            let (Some((rel_idx, target, sr)), _) =
+                eval_candidate_slice(recipe, &cands[in_budget_end..], eval_ctx, true, false, None)?
+            else {
+                return Ok(None);
+            };
+            (in_budget_end + rel_idx, target, sr)
+        } else {
+            return Ok(None);
+        }
+    } else {
+        let (Some((idx, target, sr)), _) =
+            eval_candidate_slice(recipe, cands, eval_ctx, run_super_check, false, None)?
+        else {
+            return Ok(None);
+        };
+        (idx, target, sr)
     };
 
     // Only search for a strictly higher-probability min_upgrade than realistic_target.
@@ -837,30 +1002,26 @@ fn evaluate_recipe_for_preset(
     // (baseline, realistic_target, super_item) to shrink the search upper bound without
     // spending a full solver call yet.
     let mut best_min: Option<(usize, CraftTargetEval, bool)> = None;
-    if search_upper > 0 {
-        let mut partners: Vec<&BuildResult> = Vec::with_capacity(3);
-        if let Some(b) = eval_ctx.baseline {
-            partners.push(b);
-        }
-        partners.push(&realistic_target.result);
-        if let Some(sr) = &super_res {
-            partners.push(sr);
-        }
-        if let Some((fast_idx, fast_ev)) =
+    let mut partners: Vec<&BuildResult> = Vec::with_capacity(4);
+    if let Some(b) = eval_ctx.baseline {
+        partners.push(b);
+    }
+    partners.push(&realistic_target.result);
+    if let Some(sr) = &super_res {
+        partners.push(sr);
+    }
+    if search_upper > 0
+        && let Some((fast_idx, fast_ev)) =
             find_fast_partner_upgrade(recipe, cands, search_upper, &partners, eval_ctx)
-        {
-            best_min = Some((fast_idx, fast_ev, true));
-            search_upper = fast_idx;
-        }
+    {
+        best_min = Some((fast_idx, fast_ev, true));
+        search_upper = fast_idx;
     }
 
     // Step 2b: Search remaining prefix cands[0..search_upper] for any strictly higher-probability
     // upgrade using fast early-exit-on-first-improvement.
-    // Probe the full remaining prefix first (up to 8 times on fast hits): when the frontier is
-    // not truncated and no candidate beats baseline, this terminates in 1 miss instead of O(log N)
-    // misses. If truncated or if it keeps hitting, fall back to binary search.
+    let mut failed_cache = std::collections::HashSet::new();
     if search_upper > 0 {
-        let mut failed_cache = std::collections::HashSet::new();
         let mut lo = 0usize;
         let mut hi = search_upper - 1;
         let mut direct_probes = 0usize;
@@ -887,10 +1048,8 @@ fn evaluate_recipe_for_preset(
                 hi = idx - 1;
             } else if mid == hi {
                 if !was_truncated {
-                    // Un-truncated full remaining prefix [0..=hi] had no improving candidate.
                     break;
                 }
-                // Frontier was truncated at MAX_CRAFT_FRONTIER; switch to binary search on [lo..=hi].
                 direct_probes = usize::MAX;
             } else {
                 lo = mid + 1;
@@ -900,40 +1059,69 @@ fn evaluate_recipe_for_preset(
 
     // Refine the final winning min_upgrade candidate with a single-item full evaluation so its
     // reported swaps/deltas reflect the optimal build for that craft.
-    let min_upgrade = if let Some((min_idx, fallback_ev, from_fast_partner)) = best_min {
+    let (min_idx, min_upgrade) = if let Some((idx, fallback_ev, from_fast_partner)) = best_min {
         let (refined, _) = eval_candidate_slice(
             recipe,
-            std::slice::from_ref(&cands[min_idx]),
+            std::slice::from_ref(&cands[idx]),
             eval_ctx,
             false,
             false,
             None,
         )?;
         match refined {
-            Some((_, ev, _)) => ev,
-            None if from_fast_partner => realistic_target.clone(),
-            None => fallback_ev,
+            Some((_, ev, _)) => (idx, ev),
+            None if from_fast_partner => (realistic_idx, realistic_target.clone()),
+            None => (idx, fallback_ev),
         }
     } else {
-        realistic_target.clone()
+        (realistic_idx, realistic_target.clone())
     };
+
+    // Step 3: Compute analytical inclusion-exclusion union probability across minimal winning
+    // candidates on the winning base, and enforce the user's budget p_min on the union odds.
+    partners.push(&min_upgrade.result);
+    let target_base_code = min_upgrade.candidate.base_code.as_str();
+    let initial_winners = if min_idx == realistic_idx {
+        vec![min_idx]
+    } else {
+        vec![min_idx, realistic_idx]
+    };
+    let (any_upgrade_prob, upgrade_path_count) = compute_any_upgrade_prob(
+        recipe,
+        cands,
+        base_pools,
+        target_base_code,
+        &initial_winners,
+        &partners,
+        &failed_cache,
+        p_min,
+        eval_ctx,
+    )?;
+    if any_upgrade_prob < p_min {
+        return Ok(None);
+    }
+
     Ok(Some(RecipeUpgradeResult {
         recipe,
         baseline: eval_ctx.baseline.cloned(),
         min_upgrade,
         realistic_target,
+        any_upgrade_prob,
+        upgrade_path_count,
         owned_status,
     }))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_recipes_for_preset(
     title: String,
     constraints: &BuildConstraints,
     base_items: &[ItemSpec],
     charms: &[CharmSpec],
-    recipe_candidates: &[(&'static CraftRecipe, Vec<CraftCandidate>, Option<String>)],
+    recipe_candidates: &[PreparedRecipe],
     diff_name: String,
     limit: usize,
+    p_min: f64,
 ) -> Result<PresetCraftReport, ProfileError> {
     let mut c1 = constraints.clone();
     c1.limit = 1;
@@ -950,11 +1138,10 @@ fn evaluate_recipes_for_preset(
         None => None,
     };
 
-    let active: Vec<&(&'static CraftRecipe, Vec<CraftCandidate>, Option<String>)> =
-        recipe_candidates
-            .iter()
-            .filter(|(_, cands, _)| !cands.is_empty())
-            .collect();
+    let active: Vec<&PreparedRecipe> = recipe_candidates
+        .iter()
+        .filter(|r| !r.cands.is_empty())
+        .collect();
 
     let total_cpus = std::thread::available_parallelism()
         .map(std::num::NonZeroUsize::get)
@@ -973,8 +1160,8 @@ fn evaluate_recipes_for_preset(
     // recipes in that slot in a single 1-item solver call.
     let mut slot_groups: std::collections::BTreeMap<CraftSlot, Vec<usize>> =
         std::collections::BTreeMap::new();
-    for (idx, (recipe, _, _)) in active.iter().enumerate() {
-        slot_groups.entry(recipe.slot).or_default().push(idx);
+    for (idx, prep) in active.iter().enumerate() {
+        slot_groups.entry(prep.recipe.slot).or_default().push(idx);
     }
 
     let multi_slots: Vec<(CraftSlot, Vec<usize>)> = slot_groups
@@ -1014,7 +1201,7 @@ fn evaluate_recipes_for_preset(
                             ItemSpec,
                         > = std::collections::BTreeMap::new();
                         for &r_idx in rec_idxs {
-                            let cands = &active_ref[r_idx].1;
+                            let cands = &active_ref[r_idx].cands;
                             let elig: Vec<usize> = (0..cands.len())
                                 .filter(|&i| {
                                     eval_ctx_ref.c1.allow_mf || cands[i].spec.stats.mf == 0
@@ -1067,11 +1254,10 @@ fn evaluate_recipes_for_preset(
         }
     }
 
-    let surviving_after_slot: Vec<&(&'static CraftRecipe, Vec<CraftCandidate>, Option<String>)> =
-        active
-            .into_iter()
-            .filter(|(recipe, _, _)| !eliminated_slots.contains(&recipe.slot))
-            .collect();
+    let surviving_after_slot: Vec<&PreparedRecipe> = active
+        .into_iter()
+        .filter(|prep| !eliminated_slots.contains(&prep.recipe.slot))
+        .collect();
 
     // Recipe-level super-item pre-filter: when multiple recipes remain, quickly reject
     // non-improving recipes in parallel so surviving recipes get full inner-thread parallelism.
@@ -1095,15 +1281,17 @@ fn evaluate_recipes_for_preset(
                         if idx >= surv_ref.len() {
                             break;
                         }
-                        let (recipe, cands, _) = surv_ref[idx];
-                        let elig: Vec<usize> = (0..cands.len())
-                            .filter(|&i| eval_ctx_ref.c1.allow_mf || cands[i].spec.stats.mf == 0)
+                        let prep = surv_ref[idx];
+                        let elig: Vec<usize> = (0..prep.cands.len())
+                            .filter(|&i| {
+                                eval_ctx_ref.c1.allow_mf || prep.cands[i].spec.stats.mf == 0
+                            })
                             .collect();
                         let res = if elig.is_empty() {
                             Ok(false)
                         } else {
-                            let sups = build_super_items(recipe.slot, cands, &elig);
-                            super_items_beat_baseline(recipe.slot, sups, eval_ctx_ref)
+                            let sups = build_super_items(prep.recipe.slot, &prep.cands, &elig);
+                            super_items_beat_baseline(prep.recipe.slot, sups, eval_ctx_ref)
                                 .map(|r| r.is_some())
                         };
                         local.push((idx, res));
@@ -1163,13 +1351,15 @@ fn evaluate_recipes_for_preset(
                         if idx >= active_ref.len() {
                             break;
                         }
-                        let (recipe, cands, owned_status) = active_ref[idx];
+                        let prep = active_ref[idx];
                         let r = evaluate_recipe_for_preset(
-                            recipe,
-                            cands,
+                            prep.recipe,
+                            &prep.cands,
+                            &prep.base_pools,
                             eval_ctx_ref,
-                            owned_status.clone(),
+                            prep.owned_status.clone(),
                             run_recipe_super,
+                            p_min,
                         );
                         local.push((idx, r));
                     }
@@ -1201,7 +1391,7 @@ fn evaluate_recipes_for_preset(
         out
     };
 
-    // Rank by realistic target improvement, then easiest min-upgrade probability.
+    // Rank by realistic target improvement, then aggregate upgrade probability.
     upgrades.sort_by(|a, b| {
         b.realistic_target
             .unlocked_feasibility
@@ -1216,12 +1406,7 @@ fn evaluate_recipes_for_preset(
                     .extra_key
                     .cmp(&a.realistic_target.extra_key)
             })
-            .then_with(|| {
-                b.min_upgrade
-                    .candidate
-                    .prob_per_roll
-                    .total_cmp(&a.min_upgrade.candidate.prob_per_roll)
-            })
+            .then_with(|| b.any_upgrade_prob.total_cmp(&a.any_upgrade_prob))
             .then_with(|| a.recipe.name.cmp(b.recipe.name))
     });
     if limit > 0 {
@@ -1338,6 +1523,13 @@ pub fn optimize_crafts(
     };
 
     // Synthesize probability-feasible candidates for each selected recipe.
+    // Relax the internal generation floor (down to 0.25x p_min, capped at 0.1%) so multiple
+    // distinct sub-p_min upgrade paths can still clear p_min via analytical inclusion-exclusion.
+    let p_gen = if p_min > 0.001 {
+        (p_min * 0.25).max(0.001)
+    } else {
+        p_min
+    };
     let synth_env = CraftSynthEnv {
         resolver: &resolver,
         formulas,
@@ -1347,10 +1539,9 @@ pub fn optimize_crafts(
         crafter_level,
         gambler_level,
         theoretical: opts.theoretical,
-        p_min,
+        p_min: p_gen,
     };
-    let mut recipe_candidates: Vec<(&'static CraftRecipe, Vec<CraftCandidate>, Option<String>)> =
-        Vec::with_capacity(selected_recipes.len());
+    let mut recipe_candidates: Vec<PreparedRecipe> = Vec::with_capacity(selected_recipes.len());
     for &recipe in &selected_recipes {
         let bases = resolve_recipe_bases(
             recipe,
@@ -1361,8 +1552,11 @@ pub fn optimize_crafts(
             char_class_code,
         );
         let mut all_cands: Vec<CraftCandidate> = Vec::new();
+        let mut base_pools: HashMap<String, BaseCraftPool> = HashMap::new();
         for base in bases {
-            all_cands.extend(generate_craft_candidates(recipe, base, &synth_env));
+            let (cands, pool) = generate_craft_candidates_with_pool(recipe, base, &synth_env);
+            base_pools.insert(base.code.clone(), pool);
+            all_cands.extend(cands);
         }
         // Sort by descending hit probability for the binary search in `evaluate_recipe_for_preset`.
         all_cands.sort_by(|a, b| {
@@ -1373,7 +1567,12 @@ pub fn optimize_crafts(
                 .then_with(|| a.req_level.cmp(&b.req_level))
         });
         let owned_status = owned_mats.as_ref().map(|m| m.format_recipe_status(recipe));
-        recipe_candidates.push((recipe, all_cands, owned_status));
+        recipe_candidates.push(PreparedRecipe {
+            recipe,
+            cands: all_cands,
+            base_pools,
+            owned_status,
+        });
     }
 
     let preset_specs = if let Some(merc_base) = &merc_base_opt {
@@ -1444,6 +1643,7 @@ pub fn optimize_crafts(
             &recipe_candidates,
             preset.diff_name.clone(),
             opts.limit,
+            p_min,
         )?;
         if opts.merc
             && rep.baseline.is_none()
@@ -1460,6 +1660,7 @@ pub fn optimize_crafts(
                 &recipe_candidates,
                 preset.diff_name,
                 opts.limit,
+                p_min,
             )?;
         }
         preset_reports.push(rep);
@@ -1668,6 +1869,7 @@ mod tests {
             mods_label: "test".to_owned(),
             prob_per_roll: 0.5,
             req_level: 50,
+            event: CraftEvent::default(),
             spec,
         };
         let cands = vec![mk(s1), mk(s2)];

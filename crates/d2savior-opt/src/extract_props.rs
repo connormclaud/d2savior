@@ -80,6 +80,7 @@ pub struct ItemSpecMeta {
 pub struct PropAcc {
     pub all_skills: i32,
     pub class_skills: i32,
+    pub full_class_skills: i32,
     pub blizz_skills: i32,
     pub cm_skills: i32,
     pub primary_skill: i32,
@@ -220,6 +221,7 @@ impl PropAcc {
         engine::Stats {
             all_skills: self.all_skills,
             class_skills: self.class_skills,
+            full_class_skills: self.full_class_skills,
             blizz_skills: self.blizz_skills,
             cm_skills: self.cm_skills,
             primary_skill: self.primary_skill,
@@ -390,7 +392,9 @@ fn apply_sorc_prop(
     let sorc_id = i64::from(CharClass::Sorceress.raw());
     match stat_id {
         StatId::CLASS_SKILLS if params.len() >= 2 && params[0] == sorc_id => {
-            acc.class_skills += params[1] as i32;
+            let bonus = params[1] as i32;
+            acc.class_skills += bonus;
+            acc.full_class_skills += bonus;
         }
         StatId::PASSIVE_COLD_MASTERY => {
             acc.cold_dmg_pct += pval;
@@ -489,7 +493,9 @@ fn apply_paladin_skill_prop(
     );
     match stat_id {
         StatId::CLASS_SKILLS if params.len() >= 2 && params[0] == pal_id => {
-            acc.class_skills += params[1] as i32;
+            let bonus = params[1] as i32;
+            acc.class_skills += bonus;
+            acc.full_class_skills += bonus;
             true
         }
         StatId::SKILL_TAB if params.len() >= 3 && params[1] == pal_id => {

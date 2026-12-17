@@ -8,11 +8,11 @@ pub(crate) struct BuildScore {
     pub(crate) primary: i32,
     pub(crate) secondary: i32,
     pub(crate) tertiary: i32,
-    pub(crate) tiebreakers: [i32; 7],
+    pub(crate) tiebreakers: [i32; 8],
     pub(crate) locality: i32,
 }
 
-pub type ScoreTuple = (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32);
+pub type ScoreTuple = (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32);
 
 impl BuildScore {
     pub(crate) fn without_locality_tuple(self) -> ScoreTuple {
@@ -27,6 +27,7 @@ impl BuildScore {
             self.tiebreakers[4],
             self.tiebreakers[5],
             self.tiebreakers[6],
+            self.tiebreakers[7],
         )
     }
 
@@ -36,7 +37,7 @@ impl BuildScore {
             primary: i32::MIN,
             secondary: i32::MIN,
             tertiary: i32::MIN,
-            tiebreakers: [i32::MIN; 7],
+            tiebreakers: [i32::MIN; 8],
             locality,
         }
     }
@@ -52,7 +53,7 @@ impl BuildScore {
             primary,
             secondary: i32::MAX,
             tertiary: i32::MAX,
-            tiebreakers: [i32::MAX; 7],
+            tiebreakers: [i32::MAX; 8],
             locality: i32::MAX,
         }
     }
@@ -63,7 +64,7 @@ impl BuildScore {
             primary,
             secondary,
             tertiary: i32::MAX,
-            tiebreakers: [i32::MAX; 7],
+            tiebreakers: [i32::MAX; 8],
             locality: i32::MAX,
         }
     }
@@ -76,6 +77,7 @@ impl BuildScore {
             tertiary,
             tiebreakers: [
                 tb0,
+                i32::MAX,
                 i32::MAX,
                 i32::MAX,
                 i32::MAX,
@@ -219,6 +221,7 @@ impl SearchMode {
                     pr_score,
                     sum.life_bo,
                     sum.belt_slots,
+                    sum.broad_skills,
                     sum.gear_defense,
                     0,
                     0,
@@ -246,6 +249,7 @@ impl SearchMode {
                             sum.life_bo,
                             sum.mana_bo,
                             sum.belt_slots,
+                            sum.broad_skills,
                             sum.gear_defense,
                             0,
                             0,
@@ -255,6 +259,7 @@ impl SearchMode {
                             sum.life_bo,
                             sum.mana_bo,
                             sum.belt_slots,
+                            sum.broad_skills,
                             sum.gear_defense,
                             if c.ignore_pr { 0 } else { sum.pr },
                             0,
@@ -273,6 +278,7 @@ impl SearchMode {
                     sum.life_bo,
                     sum.fr_raw + sum.lr_raw + sum.cr_raw + if c.ignore_pr { 0 } else { sum.pr_raw },
                     sum.belt_slots,
+                    sum.broad_skills,
                     sum.gear_defense,
                     0,
                     0,
@@ -290,6 +296,7 @@ impl SearchMode {
                     pr_score,
                     sum.mana_bo,
                     sum.belt_slots,
+                    sum.broad_skills,
                     sum.gear_defense,
                 ],
                 locality: 0,
@@ -306,6 +313,7 @@ impl SearchMode {
                         sum.fhr_bp,
                         res_sum,
                         sum.belt_slots,
+                        sum.broad_skills,
                         sum.gear_defense,
                     ]
                 } else {
@@ -316,6 +324,7 @@ impl SearchMode {
                         sum.fhr_bp,
                         eff_fcr_bp,
                         sum.belt_slots,
+                        sum.broad_skills,
                         sum.gear_defense,
                     ]
                 },
@@ -332,6 +341,7 @@ impl SearchMode {
                     eff_fcr_bp,
                     res_sum,
                     sum.belt_slots,
+                    sum.broad_skills,
                     sum.gear_defense,
                 ],
                 locality: 0,
@@ -359,6 +369,7 @@ impl SearchMode {
                         sum.defense,
                         res_sum,
                         sum.dr_flat + sum.mdr,
+                        sum.broad_skills,
                         sum.gear_defense,
                     ],
                     locality: 0,
