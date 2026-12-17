@@ -4,11 +4,15 @@
 #   ~/.config/d2savior/craft.toml
 #
 # Table names use "<family>-<slot>" (e.g. [caster-belt], [caster-amulet], [blood-gloves]).
-# Supported fixed-mod keys:
-#   fcr, cb, ds, ow, ll, ml, block, fhr, frw, ed, edef,
-#   str, dex, vit, enr, life, mana, max_mana, mana_regen, maek,
-#   fr, lr, cr, pr, magic_res, dr, mdr, replenish, dtm
+# Supported random-affix / total-stat floor keys (any recipe):
+#   fcr, ias, fhr, frw, cb, ds, ow, ll, block, str, dex, vit, enr,
+#   life, mana, mf, fr, lr, cr, pr, all_res, skills, dr, mdr
+# Additional fixed-mod-only keys (valid only on recipes with that fixed mod):
+#   ml, ed, edef, max_mana, mana_regen, maek, magic_res, replenish, dtm
 # Set a key to 0 in your user craft.toml to disable a built-in threshold.
+# Examples for ~/.config/d2savior/craft.toml:
+#   [blood-boots]
+#   frw = 30
 
 [caster-belt]
 fcr = 5
@@ -18,6 +22,7 @@ fcr = 5
 
 [blood-gloves]
 cb = 3
+ias = 20
 
 [blood-helm]
 ds = 1

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use engine::{BuildResult, TargetType};
 
 use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
-use crate::craft_recipes::{CraftRecipe, OwnedCraftMats};
+use crate::craft_recipes::{CraftFamily, CraftRecipe, CraftSlot, OwnedCraftMats};
 
 /// One evaluated craft target (either the easiest upgrade or the best realistic upgrade).
 #[derive(Debug, Clone)]
@@ -61,6 +61,7 @@ pub struct CraftReport {
     pub theoretical: bool,
     pub is_merc: bool,
     pub evaluated_recipe_count: usize,
+    pub evaluated_families: Vec<CraftFamily>,
     pub owned_mats: Option<OwnedCraftMats>,
     pub presets: Vec<PresetCraftReport>,
 }
@@ -410,6 +411,250 @@ pub fn format_craft_report(report: &CraftReport) -> String {
                 }
             }
         }
+    }
+
+    lines.join("\n")
+}
+
+/// Return `true` if `eval` only beats `baseline` on minor tiebreakers (no meaningful gain in
+/// feasibility, DPS, Skills, MF, breakpoints, FRW, CB, sustain, capped resistances, or Life).
+fn is_tiebreaker_only(baseline: Option<&BuildResult>, eval: &CraftTargetEval) -> bool {
+    if eval.unlocked_feasibility {
+        return false;
+    }
+    let Some(base) = baseline else {
+        return false;
+    };
+    let r = &eval.result;
+    let dps_gain = (base.dps <= 0.0 && r.dps > 0.0)
+        || (base.dps > 0.0 && (r.dps - base.dps) / base.dps >= 0.01);
+    let skills_gain = r.skills > base.skills;
+    let mf_gain = r.mf > base.mf;
+    let bp_gain = r.fcr_bp > base.fcr_bp || r.ias_bp > base.ias_bp || r.fhr_bp > base.fhr_bp;
+    let combat_gain = r.frw > base.frw
+        || r.cb > base.cb
+        || r.life_leech > base.life_leech
+        || r.pdr_pct > base.pdr_pct;
+    let res_gain = (r.fr + r.lr + r.cr + r.pr) > (base.fr + base.lr + base.cr + base.pr);
+    let life_gain = r.life_bo > base.life_bo + 5;
+    !(dps_gain || skills_gain || mf_gain || bp_gain || combat_gain || res_gain || life_gain)
+}
+
+/// Format a concise crafting recommendation summary grouped by gem type / craft family.
+#[must_use]
+pub fn format_craft_recommendations(report: &CraftReport) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let target_label = format!("{} ({})", report.char_name, report.char_class_name);
+    let conf_str = format_confidence_pct(report.confidence_pct);
+    lines.push(format!(
+        "=== Craft Recommendations: {target_label} | Lv {} | {} ===",
+        report.char_level, report.diff_name
+    ));
+    let mut header_meta = format!(
+        "Budget: {} rolls @ {conf_str} confidence (min {:.2}% / roll)",
+        report.rolls,
+        report.min_prob_per_roll * 100.0
+    );
+    if let Some(mats) = &report.owned_mats {
+        let total_pgems: usize = mats.pgems.values().sum();
+        let p_ruby = mats.pgems.get("gpr").copied().unwrap_or(0);
+        let p_ame = mats.pgems.get("gpv").copied().unwrap_or(0);
+        let p_saph = mats.pgems.get("gpb").copied().unwrap_or(0);
+        let p_em = mats.pgems.get("gpg").copied().unwrap_or(0);
+        header_meta.push_str(&format!(
+            " | Owned: {} Jewels, {} PGems (Ruby:{p_ruby} Amethyst:{p_ame} Sapphire:{p_saph} Emerald:{p_em})",
+            mats.jewels, total_pgems
+        ));
+    }
+    lines.push(header_meta);
+
+    // Group best upgrade per recipe across all evaluated presets.
+    struct BestRecipeRec<'a> {
+        recipe: &'static CraftRecipe,
+        preset_title: &'a str,
+        preset_diff: &'a str,
+        preset_offense: &'a str,
+        upgrade: &'a RecipeUpgradeResult,
+        tiebreaker_only: bool,
+        owned_crafts: usize,
+        owned_hit_chance: f64,
+    }
+
+    let mut by_recipe: HashMap<&'static str, BestRecipeRec<'_>> = HashMap::new();
+    for preset in &report.presets {
+        for up in &preset.upgrades {
+            let owned_crafts = report
+                .owned_mats
+                .as_ref()
+                .map_or(0, |m| m.crafts_available(up.recipe));
+            let owned_hit_chance = if owned_crafts > 0 {
+                hit_chance_in_rolls(up.any_upgrade_prob, owned_crafts)
+            } else {
+                0.0
+            };
+            let tb_only = is_tiebreaker_only(up.baseline.as_ref(), &up.realistic_target);
+            let candidate = BestRecipeRec {
+                recipe: up.recipe,
+                preset_title: &preset.title,
+                preset_diff: &preset.diff_name,
+                preset_offense: &preset.offense,
+                upgrade: up,
+                tiebreaker_only: tb_only,
+                owned_crafts,
+                owned_hit_chance,
+            };
+            let replace = by_recipe.get(up.recipe.name).is_none_or(|prev| {
+                let c_unlock = candidate.upgrade.realistic_target.unlocked_feasibility;
+                let p_unlock = prev.upgrade.realistic_target.unlocked_feasibility;
+                (c_unlock && !p_unlock)
+                    || (c_unlock == p_unlock
+                        && ((!candidate.tiebreaker_only && prev.tiebreaker_only)
+                            || (candidate.tiebreaker_only == prev.tiebreaker_only
+                                && candidate.upgrade.any_upgrade_prob
+                                    > prev.upgrade.any_upgrade_prob)))
+            });
+            if replace {
+                by_recipe.insert(up.recipe.name, candidate);
+            }
+        }
+    }
+
+    let family_order = [
+        CraftFamily::Caster,
+        CraftFamily::Blood,
+        CraftFamily::HitPower,
+        CraftFamily::Safety,
+    ];
+    let amulet_needs_ilvl_tip = !report.theoretical
+        && !report.is_merc
+        && (report.crafter_level / 2 + (report.gambler_level - 5).max(1) / 2) < 90;
+
+    let mut printed_any_family = false;
+    for family in family_order {
+        if !report.evaluated_families.is_empty() && !report.evaluated_families.contains(&family) {
+            continue;
+        }
+        let owned_gems = report
+            .owned_mats
+            .as_ref()
+            .and_then(|m| m.pgems.get(family.gem_code()).copied())
+            .unwrap_or(0);
+        let mut recs: Vec<&BestRecipeRec<'_>> = by_recipe
+            .values()
+            .filter(|r| r.recipe.family == family)
+            .collect();
+
+        if recs.is_empty() && owned_gems == 0 {
+            continue;
+        }
+        printed_any_family = true;
+
+        recs.sort_by(|a, b| {
+            b.upgrade
+                .realistic_target
+                .unlocked_feasibility
+                .cmp(&a.upgrade.realistic_target.unlocked_feasibility)
+                .then_with(|| a.tiebreaker_only.cmp(&b.tiebreaker_only))
+                .then_with(|| b.owned_hit_chance.total_cmp(&a.owned_hit_chance))
+                .then_with(|| {
+                    b.upgrade
+                        .any_upgrade_prob
+                        .total_cmp(&a.upgrade.any_upgrade_prob)
+                })
+                .then_with(|| a.recipe.name.cmp(b.recipe.name))
+        });
+
+        lines.push(String::new());
+        if report.owned_mats.is_some() {
+            lines.push(format!(
+                "{} ({owned_gems} owned) — {}:",
+                family.gem_name(),
+                family.as_str()
+            ));
+        } else {
+            lines.push(format!("{} ({}):", family.as_str(), family.gem_name()));
+        }
+
+        if recs.is_empty() {
+            lines.push("  No upgrades within budget — save gems.".to_owned());
+            continue;
+        }
+
+        for rec in recs {
+            let up = rec.upgrade;
+            let p_roll = up.any_upgrade_prob;
+            let pct_roll = if p_roll >= 0.01 {
+                format!("{:.1}%", p_roll * 100.0)
+            } else {
+                format!("{:.3}%", p_roll * 100.0)
+            };
+            let exp_rolls = if p_roll > 0.0 {
+                (1.0 / p_roll).round() as usize
+            } else {
+                0
+            };
+            let owned_part = if report.owned_mats.is_some() {
+                if rec.owned_crafts > 0 {
+                    let noun = if rec.owned_crafts == 1 {
+                        "craft"
+                    } else {
+                        "crafts"
+                    };
+                    format!(
+                        "{} {noun} owned, {:.0}% chance in {}; ",
+                        rec.owned_crafts,
+                        rec.owned_hit_chance * 100.0,
+                        rec.owned_crafts
+                    )
+                } else {
+                    "0 crafts owned; ".to_owned()
+                }
+            } else {
+                String::new()
+            };
+            let mut tags = Vec::new();
+            if rec.tiebreaker_only {
+                tags.push("[tiebreaker only]");
+            }
+            if rec.recipe.slot == CraftSlot::Amulet && amulet_needs_ilvl_tip {
+                tags.push("(TZ amulets or wait Lv 93)");
+            }
+            let tag_str = if tags.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", tags.join(" "))
+            };
+            lines.push(format!(
+                "  - {} ({owned_part}{pct_roll} / roll any upgrade, ~{exp_rolls} rolls){tag_str}",
+                rec.recipe.name
+            ));
+
+            let best_mods = &up.realistic_target.candidate.mods_label;
+            let min_mods = &up.min_upgrade.candidate.mods_label;
+            let target_str = if best_mods == min_mods {
+                best_mods.clone()
+            } else {
+                format!("{best_mods} (min: {min_mods})")
+            };
+            let delta = format_delta_summary(
+                up.baseline.as_ref(),
+                &up.realistic_target,
+                rec.preset_diff,
+                rec.preset_offense,
+            );
+            lines.push(format!(
+                "    Target: {target_str} | {}: {delta}",
+                rec.preset_title
+            ));
+        }
+    }
+
+    if !printed_any_family {
+        lines.push(String::new());
+        lines.push(format!(
+            "No crafted upgrades achievable within {} rolls @ {conf_str} confidence.",
+            report.rolls
+        ));
     }
 
     lines.join("\n")

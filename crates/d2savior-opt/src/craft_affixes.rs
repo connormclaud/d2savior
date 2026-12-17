@@ -1074,9 +1074,10 @@ fn extract_side_targets(
     is_suffix: bool,
     ilvl_pools: &[(i32, f64, SidePool<'_>, SidePool<'_>)],
     base: &ItemTypeInfo,
-    slot: CraftSlot,
+    recipe: &CraftRecipe,
     env: &CraftSynthEnv<'_>,
 ) -> Vec<AffixTargetOption> {
+    let slot = recipe.slot;
     let resolver = env.resolver;
     let formulas = env.formulas;
     let ctx = env.ctx;
@@ -1267,8 +1268,20 @@ fn extract_side_targets(
                         .cloned()
                 })?
             });
+            // Also retain the highest-probability tier that satisfies an active stat floor
+            // (e.g. +20% FRW when [blood-boots] has frw = 20 and tiers are 10/20/30%).
+            let floor_match = deduped
+                .iter()
+                .find(|o| {
+                    env.thresholds
+                        .stats_meet_any_nonzero_floor(recipe, &o.stats_sig.stats)
+                })
+                .cloned();
             deduped.clear();
-            for item in [first, matching_tab, last].into_iter().flatten() {
+            for item in [first, matching_tab, floor_match, last]
+                .into_iter()
+                .flatten()
+            {
                 if !deduped.iter().any(|k| k.stats_sig == item.stats_sig) {
                     deduped.push(item);
                 }
@@ -1398,8 +1411,8 @@ pub fn generate_craft_candidates_with_pool(
     };
 
     let fixed_profiles = build_fixed_profiles(recipe, resolver, env.thresholds, p_min);
-    let prefixes = extract_side_targets(false, &ilvl_pools, base, recipe.slot, env);
-    let suffixes = extract_side_targets(true, &ilvl_pools, base, recipe.slot, env);
+    let prefixes = extract_side_targets(false, &ilvl_pools, base, recipe, env);
+    let suffixes = extract_side_targets(true, &ilvl_pools, base, recipe, env);
 
     let mut candidates: Vec<CraftCandidate> = Vec::new();
     let base_name = resolver
@@ -1467,6 +1480,9 @@ pub fn generate_craft_candidates_with_pool(
         let item_name = format!("{} ({})", recipe.name, mods_label);
 
         let spec = build_crafted_item_spec(item_name, base, recipe.slot, &all_props, env);
+        if !env.thresholds.stats_meet_floors(recipe, &spec.stats) {
+            return;
+        }
         let engine_slot =
             if recipe.slot == CraftSlot::Weapon && (base.two_handed || ctx.is_act2_merc) {
                 "weapon2h"
@@ -2070,5 +2086,83 @@ mod tests {
         let expected = cold2.prob_per_roll + fcr10.prob_per_roll - p_inter;
         assert!((p_union - expected).abs() < 1e-12);
         assert!(p_union > cold2.prob_per_roll.max(fcr10.prob_per_roll));
+    }
+
+    #[test]
+    fn random_affix_floors_filter_blood_gloves_ias_and_boots_frw() {
+        let src = FsDataSource::new(workspace_root().join("data"));
+        let game_data = GameData::load(&src).expect("load game data");
+        let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);
+        let formulas = SkillFormulas::load(&src).expect("load skill formulas");
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 85,
+            ..ExtractionContext::default()
+        };
+
+        // Built-in craft.toml enforces ias = 20 on [blood-gloves].
+        let mut thresholds = CraftThresholds::load(None).expect("load built-in craft.toml");
+        let blood_gloves = ALL_CRAFT_RECIPES
+            .iter()
+            .find(|r| r.slug() == "blood-gloves")
+            .expect("blood-gloves");
+        let base_gloves = resolver.get_item("uvg").expect("uvg");
+        let env = CraftSynthEnv {
+            resolver: &resolver,
+            formulas: &formulas,
+            ctx: &ctx,
+            thresholds: &thresholds,
+            char_level: 85,
+            crafter_level: 85,
+            gambler_level: 85,
+            theoretical: true,
+            p_min: 0.005,
+        };
+        let glove_cands = generate_craft_candidates(blood_gloves, base_gloves, &env);
+        assert!(!glove_cands.is_empty());
+        assert!(glove_cands.iter().all(|c| c.spec.stats.ias >= 20));
+
+        // User overlay frw = 30 on [blood-boots] filters out <30% FRW candidates.
+        thresholds
+            .merge_toml("[blood-boots]\nfrw = 30\n", "user-test")
+            .expect("valid frw floor");
+        let blood_boots = ALL_CRAFT_RECIPES
+            .iter()
+            .find(|r| r.slug() == "blood-boots")
+            .expect("blood-boots");
+        let base_boots = resolver.get_item("xtb").expect("xtb");
+        let env_boots = CraftSynthEnv {
+            resolver: &resolver,
+            formulas: &formulas,
+            ctx: &ctx,
+            thresholds: &thresholds,
+            char_level: 85,
+            crafter_level: 85,
+            gambler_level: 85,
+            theoretical: true,
+            p_min: 0.005,
+        };
+        let boot_cands = generate_craft_candidates(blood_boots, base_boots, &env_boots);
+        assert!(!boot_cands.is_empty());
+        assert!(boot_cands.iter().all(|c| c.spec.stats.frw >= 30));
+
+        // Middle-tier floor frw = 20 retains the +20% FRW tier alongside +30% FRW.
+        thresholds
+            .merge_toml("[blood-boots]\nfrw = 20\n", "user-test-20")
+            .expect("valid frw 20 floor");
+        let env_boots_20 = CraftSynthEnv {
+            resolver: &resolver,
+            formulas: &formulas,
+            ctx: &ctx,
+            thresholds: &thresholds,
+            char_level: 85,
+            crafter_level: 85,
+            gambler_level: 85,
+            theoretical: true,
+            p_min: 0.005,
+        };
+        let boot_cands_20 = generate_craft_candidates(blood_boots, base_boots, &env_boots_20);
+        assert!(boot_cands_20.iter().all(|c| c.spec.stats.frw >= 20));
+        assert!(boot_cands_20.iter().any(|c| c.spec.stats.frw == 20));
     }
 }

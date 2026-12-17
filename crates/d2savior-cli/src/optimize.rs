@@ -17,7 +17,7 @@ use d2savior_opt::common::{
 };
 use d2savior_opt::craft_eval::{CraftOptimizeOptions, DEFAULT_CRAFT_ROLLS, optimize_crafts};
 use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
-use d2savior_opt::craft_report::format_craft_report;
+use d2savior_opt::craft_report::{format_craft_recommendations, format_craft_report};
 use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_context};
 use d2savior_opt::merc::{
     MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
@@ -350,6 +350,10 @@ struct OptimizeCraftArgs {
     /// Exclude equipped gear from specified character(s) when --merc is set (name, comma-separated, 'self', or 'all')
     #[arg(long = "exclude-equipped", value_name = "CHAR")]
     exclude_equipped: Vec<String>,
+
+    /// Print a concise crafting recommendation summary grouped by gem type and owned materials
+    #[arg(long)]
+    recommend: bool,
 }
 
 #[derive(Debug, Args)]
@@ -1156,7 +1160,12 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
         }
     };
 
-    let _ = writeln_stdout(format_args!("{}", format_craft_report(&report)))?;
+    let output = if args.recommend {
+        format_craft_recommendations(&report)
+    } else {
+        format_craft_report(&report)
+    };
+    let _ = writeln_stdout(format_args!("{output}"))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1360,6 +1369,7 @@ mod tests {
             "--slot",
             "amulet,gloves",
             "--merc",
+            "--recommend",
             "--limit",
             "3",
         ]);
@@ -1375,6 +1385,7 @@ mod tests {
         assert_eq!(craft.family, vec![CraftFamily::Caster, CraftFamily::Blood]);
         assert_eq!(craft.slot, vec![CraftSlot::Amulet, CraftSlot::Gloves]);
         assert!(craft.merc);
+        assert!(craft.recommend);
         assert_eq!(craft.limit, 3);
     }
 }

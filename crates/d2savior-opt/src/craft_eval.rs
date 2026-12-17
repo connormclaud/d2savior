@@ -1666,6 +1666,11 @@ pub fn optimize_crafts(
         preset_reports.push(rep);
     }
 
+    let mut evaluated_families: Vec<CraftFamily> =
+        selected_recipes.iter().map(|r| r.family).collect();
+    evaluated_families.sort_unstable();
+    evaluated_families.dedup();
+
     Ok(CraftReport {
         char_name: primary_char.char_name().into_owned(),
         char_class_name,
@@ -1679,6 +1684,7 @@ pub fn optimize_crafts(
         theoretical: opts.theoretical,
         is_merc: opts.merc,
         evaluated_recipe_count: selected_recipes.len(),
+        evaluated_families,
         owned_mats,
         presets: preset_reports,
     })

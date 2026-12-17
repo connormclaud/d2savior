@@ -292,7 +292,17 @@ pub fn fixed_mod_toml_key(code: &str) -> &'static str {
     }
 }
 
-/// Per-recipe minimum fixed-mod keep thresholds loaded from built-in + optional user `craft.toml`.
+/// Stat keys supported as random-affix / total-item minimum floors in `craft.toml`.
+const STAT_FLOOR_KEYS: &[&str] = &[
+    "fcr", "ias", "fhr", "frw", "cb", "ds", "ow", "ll", "block", "str", "dex", "vit", "enr",
+    "life", "mana", "mf", "fr", "lr", "cr", "pr", "all_res", "skills", "dr", "mdr",
+];
+
+fn is_stat_floor_key(key: &str) -> bool {
+    STAT_FLOOR_KEYS.contains(&key)
+}
+
+/// Per-recipe minimum fixed-mod and random-affix keep thresholds loaded from built-in + optional user `craft.toml`.
 #[derive(Debug, Clone, Default)]
 pub struct CraftThresholds {
     /// Map from recipe slug (e.g. `"caster-belt"`) to `(mod_key -> min_val)`.
@@ -317,19 +327,24 @@ impl CraftThresholds {
             let entry = self.by_recipe.entry(slug).or_default();
             for (raw_key, val) in mods {
                 let key = raw_key.trim().to_ascii_lowercase().replace('-', "_");
-                let valid_key = recipe
+                let valid_fixed = recipe
                     .fixed_mods
                     .iter()
                     .any(|fm| fixed_mod_toml_key(fm.code) == key);
-                if !valid_key {
-                    let allowed: Vec<&str> = recipe
+                if !valid_fixed && !is_stat_floor_key(&key) {
+                    let mut allowed: Vec<&str> = recipe
                         .fixed_mods
                         .iter()
                         .map(|fm| fixed_mod_toml_key(fm.code))
                         .filter(|k| !k.is_empty())
                         .collect();
+                    for &sk in STAT_FLOOR_KEYS {
+                        if !allowed.contains(&sk) {
+                            allowed.push(sk);
+                        }
+                    }
                     return Err(format!(
-                        "{source_label}: unknown fixed-mod key '{raw_key}' for '[{raw_recipe}]' (valid keys: {})",
+                        "{source_label}: unknown mod key '{raw_key}' for '[{raw_recipe}]' (valid keys: {})",
                         allowed.join(", ")
                     ));
                 }
@@ -366,9 +381,111 @@ impl CraftThresholds {
         };
         if val <= fixed_mod.min {
             fixed_mod.min
+        } else if val > fixed_mod.max && is_stat_floor_key(key) {
+            // Threshold exceeds the fixed-mod max (e.g. fcr = 15 on Caster Amulet); keep the
+            // fixed mod unconstrained so fixed + random affixes can combine, and enforce `val`
+            // on the final item via `stats_meet_floors`.
+            fixed_mod.min
         } else {
             val.min(fixed_mod.max)
         }
+    }
+
+    /// Return `true` if a synthesized candidate's total `stats` satisfy all configured
+    /// random-affix / total-item stat floors for `recipe`.
+    #[must_use]
+    pub fn stats_meet_floors(&self, recipe: &CraftRecipe, stats: &engine::Stats) -> bool {
+        let slug = recipe.slug();
+        let Some(mods) = self.by_recipe.get(&slug) else {
+            return true;
+        };
+        for (key, &min_val) in mods {
+            if min_val <= 0 {
+                continue;
+            }
+            let actual = match key.as_str() {
+                "fcr" => stats.fcr,
+                "ias" => stats.ias,
+                "fhr" => stats.fhr,
+                "frw" => stats.frw,
+                "cb" => stats.cb,
+                "ds" => stats.ds,
+                "ow" => stats.ow,
+                "ll" => stats.life_leech,
+                "block" => stats.block_pct,
+                "str" => stats.str_bonus,
+                "dex" => stats.dex_bonus,
+                "vit" => stats.vit,
+                "enr" => stats.ene,
+                "life" => stats.life,
+                "mana" => stats.mana,
+                "mf" => stats.mf,
+                "fr" => stats.fr,
+                "lr" => stats.lr,
+                "cr" => stats.cr,
+                "pr" => stats.pr,
+                "all_res" => stats.fr.min(stats.lr).min(stats.cr).min(stats.pr),
+                "skills" => stats.all_skills + stats.class_skills,
+                "dr" => stats.dr_flat,
+                "mdr" => stats.mdr,
+                _ => continue,
+            };
+            if actual < min_val {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Return `true` if `stats` satisfies at least one active positive stat floor for `recipe`
+    /// on a stat that `stats` actually provides (non-zero). Used to keep middle-tier affixes
+    /// (e.g. `+20% FRW` when `frw = 20`) during affix-group pruning.
+    #[must_use]
+    pub fn stats_meet_any_nonzero_floor(
+        &self,
+        recipe: &CraftRecipe,
+        stats: &engine::Stats,
+    ) -> bool {
+        let slug = recipe.slug();
+        let Some(mods) = self.by_recipe.get(&slug) else {
+            return false;
+        };
+        for (key, &min_val) in mods {
+            if min_val <= 0 {
+                continue;
+            }
+            let actual = match key.as_str() {
+                "fcr" => stats.fcr,
+                "ias" => stats.ias,
+                "fhr" => stats.fhr,
+                "frw" => stats.frw,
+                "cb" => stats.cb,
+                "ds" => stats.ds,
+                "ow" => stats.ow,
+                "ll" => stats.life_leech,
+                "block" => stats.block_pct,
+                "str" => stats.str_bonus,
+                "dex" => stats.dex_bonus,
+                "vit" => stats.vit,
+                "enr" => stats.ene,
+                "life" => stats.life,
+                "mana" => stats.mana,
+                "mf" => stats.mf,
+                "fr" => stats.fr,
+                "lr" => stats.lr,
+                "cr" => stats.cr,
+                "pr" => stats.pr,
+                "all_res" => stats.fr.min(stats.lr).min(stats.cr).min(stats.pr),
+                "skills" => stats.all_skills + stats.class_skills,
+                "dr" => stats.dr_flat,
+                "mdr" => stats.mdr,
+                _ => continue,
+            };
+            if actual > 0 && actual >= min_val {
+                return true;
+            }
+        }
+        false
     }
 }
 
