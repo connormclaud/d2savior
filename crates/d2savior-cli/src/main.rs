@@ -26,6 +26,7 @@ use d2savior_core::item::D2Item;
 use d2savior_core::item_formatter::{
     FindPattern, format_item_find, format_item_info, format_item_summary,
 };
+use d2savior_core::keybinds::{format_keybindings, parse_key_file, resolve_key_file_path};
 #[cfg(feature = "embed-data")]
 use d2savior_core::loader::EmbeddedDataSource;
 use d2savior_core::loader::{DataError, DataSource, FsDataSource};
@@ -77,8 +78,20 @@ enum Command {
     List(ListArgs),
     /// Display Diablo II shared stash in save directory
     Stash(StashArgs),
+    /// Show character skill hotkeys and .key bindings
+    Keybindings(KeybindingsArgs),
     /// Optimize character gear and charms across saves and shared stash
     Optimize(Box<optimize::OptimizeCommand>),
+}
+
+#[derive(Debug, Args)]
+struct KeybindingsArgs {
+    #[command(flatten)]
+    common: CommonArgs,
+
+    /// Show compact summary (assigned skill hotkeys, active skills, and core keys)
+    #[arg(long)]
+    summary: bool,
 }
 
 #[derive(Debug, Args)]
@@ -668,11 +681,94 @@ fn cmd_parse(args: &ParseArgs) -> Result<ExitCode> {
     process_files(&files, &opts, &ctx, &resolver)
 }
 
+fn cmd_keybindings(args: &KeybindingsArgs) -> Result<ExitCode> {
+    let files = resolve_and_save_targets(&args.common.file_path, args.common.no_config);
+    if files.is_empty() {
+        return Ok(ExitCode::FAILURE);
+    }
+
+    let char_files: Vec<PathBuf> = files
+        .into_iter()
+        .filter(|p| SaveFileKind::from_path(p) == Some(SaveFileKind::Char))
+        .collect();
+    if char_files.is_empty() {
+        eprintln!("Error: No .d2s character files found");
+        return Ok(ExitCode::FAILURE);
+    }
+
+    let ctx = load_context(args.common.data_dir.as_deref(), args.common.lang.as_deref())?;
+    let base_resolver = ctx.resolver(SaveVersion::D2R_1X);
+
+    let mut had_success = false;
+    let mut first = true;
+    for path in &char_files {
+        match load_d2s(path, &ctx.game_data) {
+            Ok((char_data, _)) => {
+                let char_resolver = base_resolver.for_version(char_data.version.or_default_d2r());
+                let key_path = resolve_key_file_path(path);
+                let (key_file, key_source) =
+                    key_path
+                        .as_deref()
+                        .map_or((None, None), |kp| match fs::read(kp) {
+                            Ok(bytes) => match parse_key_file(&bytes) {
+                                Ok(kf) => {
+                                    let label = kp
+                                        .file_name()
+                                        .map(|s| s.to_string_lossy().into_owned())
+                                        .unwrap_or_default();
+                                    (Some(kf), Some(label))
+                                }
+                                Err(err) => {
+                                    eprintln!(
+                                        "Warning: failed to parse key file {}: {err}",
+                                        kp.display()
+                                    );
+                                    (None, None)
+                                }
+                            },
+                            Err(err) => {
+                                eprintln!(
+                                    "Warning: failed to read key file {}: {err}",
+                                    kp.display()
+                                );
+                                (None, None)
+                            }
+                        });
+
+                if !first && !writeln_stdout(format_args!(""))? {
+                    return Ok(ExitCode::SUCCESS);
+                }
+                first = false;
+                let text = format_keybindings(
+                    &char_data,
+                    &char_resolver,
+                    key_file.as_ref(),
+                    key_source.as_deref(),
+                    args.summary,
+                );
+                if !writeln_stdout(format_args!("{text}"))? {
+                    return Ok(ExitCode::SUCCESS);
+                }
+                had_success = true;
+            }
+            Err(err) => {
+                report_parse_error(path, &err, false);
+            }
+        }
+    }
+
+    if !had_success {
+        return Ok(ExitCode::FAILURE);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
         Some(Command::List(args)) => cmd_list(&args),
         Some(Command::Stash(args)) => cmd_stash(&args),
+        Some(Command::Keybindings(args)) => cmd_keybindings(&args),
         Some(Command::Optimize(cmd)) => optimize::run_optimize(*cmd),
         None => cmd_parse(&cli.parse),
     }

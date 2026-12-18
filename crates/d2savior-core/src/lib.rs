@@ -15,6 +15,7 @@ pub mod io;
 pub mod item;
 pub mod item_formatter;
 pub mod item_name;
+pub mod keybinds;
 pub mod loader;
 pub mod localized_data;
 pub mod models;
