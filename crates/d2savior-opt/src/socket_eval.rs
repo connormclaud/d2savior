@@ -275,7 +275,7 @@ pub fn evaluate_socket_candidates_for_preset(
             u8::from(unlocked),
             cand_score,
             cand_extra,
-            u8::from(chosen_variant.owned),
+            chosen_variant.availability_rank(),
             Reverse(cand.locality_rank),
         );
         wins.push((rank_key, chosen_variant, res));
@@ -394,6 +394,7 @@ pub fn optimize_socket_quests(
     let candidate_groups = build_candidate_groups(
         &eligible,
         &sock.rune_counts,
+        &sock.gem_counts,
         &sock.options,
         opts.theoretical,
         opts.no_quest,

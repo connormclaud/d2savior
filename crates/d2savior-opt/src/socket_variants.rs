@@ -8,6 +8,7 @@ use d2savior_core::property_list::ParsedProperty;
 use d2savior_core::resolver::GameDataResolver;
 use engine::ItemSpec;
 
+use crate::cube::plan_runeword_cube_up;
 use crate::extract::{ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, item_to_spec};
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
@@ -36,8 +37,23 @@ pub struct SocketCandidateVariant {
     pub sockets_range: (u8, u8),
     pub owned: bool,
     pub missing_runes: Vec<String>,
+    pub cube_note: Option<String>,
     pub spec: ItemSpec,
     pub total_sockets: u8,
+}
+
+impl SocketCandidateVariant {
+    /// 3-tier availability rank: `2` = directly owned, `1` = cube-required, `0` = theoretical.
+    #[must_use]
+    pub const fn availability_rank(&self) -> u8 {
+        if !self.owned {
+            0
+        } else if self.cube_note.is_some() {
+            1
+        } else {
+            2
+        }
+    }
 }
 
 /// Shared context passed through variant synthesis functions.
@@ -215,8 +231,9 @@ fn pareto_prune_entries<T>(
         .collect();
 
     prepared.sort_by(|a, b| {
-        (!a.variant.owned)
-            .cmp(&(!b.variant.owned))
+        b.variant
+            .availability_rank()
+            .cmp(&a.variant.availability_rank())
             .then_with(|| b.cap.cmp(&a.cap))
             .then_with(|| a.reqs.0.cmp(&b.reqs.0))
             .then_with(|| a.reqs.1.cmp(&b.reqs.1))
@@ -245,14 +262,16 @@ fn pareto_prune_entries<T>(
         };
         let dominated = bucket.iter().any(|k| {
             (k.dominates(&entry) || (k.pvec == entry.pvec && k.reqs == entry.reqs))
-                && (k.variant.owned || !entry.variant.owned)
+                && k.variant.availability_rank() >= entry.variant.availability_rank()
                 && k.cap >= entry.cap
         });
         if dominated {
             continue;
         }
         bucket.retain(|k| {
-            !(entry.dominates(k) && (entry.variant.owned || !k.variant.owned) && entry.cap >= k.cap)
+            !(entry.dominates(k)
+                && entry.variant.availability_rank() >= k.variant.availability_rank()
+                && entry.cap >= k.cap)
         });
         bucket.push(entry);
     }
@@ -402,6 +421,7 @@ fn runeword_matches_item(
 pub fn build_runeword_variants(
     cand: &CandidateItem<'_>,
     rune_counts: &HashMap<String, usize>,
+    gem_counts: &HashMap<String, usize>,
     theoretical: bool,
     env: &mut VariantBuildEnv<'_>,
 ) -> Vec<SocketCandidateVariant> {
@@ -433,18 +453,6 @@ pub fn build_runeword_variants(
             }
         }
 
-        let missing: Vec<String> = req_order
-            .iter()
-            .filter_map(|&(rc, needed)| {
-                let owned_cnt = rune_counts.get(rc).copied().unwrap_or(0);
-                (owned_cnt < needed).then(|| ver_res.get_localized_rune_short_name(rc).to_owned())
-            })
-            .collect();
-        let has_runes = missing.is_empty();
-        if !has_runes && !theoretical {
-            continue;
-        }
-
         let rw_lvlreq = rw
             .rune_codes
             .iter()
@@ -457,6 +465,24 @@ pub fn build_runeword_variants(
             .max()
             .unwrap_or(0);
         if rw_lvlreq > env.ctx.char_level {
+            continue;
+        }
+
+        let missing: Vec<String> = req_order
+            .iter()
+            .filter_map(|&(rc, needed)| {
+                let owned_cnt = rune_counts.get(rc).copied().unwrap_or(0);
+                (owned_cnt < needed).then(|| ver_res.get_localized_rune_short_name(rc).to_owned())
+            })
+            .collect();
+        let has_runes = missing.is_empty();
+        let cube_plan = if has_runes {
+            None
+        } else {
+            plan_runeword_cube_up(&req_order, rune_counts, gem_counts)
+        };
+        let owned = has_runes || cube_plan.is_some();
+        if !owned && !theoretical {
             continue;
         }
 
@@ -507,6 +533,13 @@ pub fn build_runeword_variants(
             continue;
         };
 
+        let missing_runes = if cube_plan.is_some() {
+            Vec::new()
+        } else {
+            missing
+        };
+        let cube_note = cube_plan.map(|p| p.format(ver_res));
+
         variants.push(SocketCandidateVariant {
             item_name: cand.base_name.clone(),
             item_loc: cand.loc.clone(),
@@ -514,8 +547,9 @@ pub fn build_runeword_variants(
             kind: SocketVariantKind::Runeword,
             action_label: format!("{rw_name} ({rune_short})"),
             sockets_range: cand.sockets_range,
-            owned: has_runes,
-            missing_runes: missing,
+            owned,
+            missing_runes,
+            cube_note,
             spec: *spec,
             total_sockets: cand.total_sockets,
         });
@@ -610,6 +644,7 @@ fn synthesize_combo_variant(
         sockets_range: cand.sockets_range,
         owned,
         missing_runes: Vec::new(),
+        cube_note: None,
         spec: *spec,
         total_sockets: cand.total_sockets,
     })
@@ -798,6 +833,7 @@ pub fn build_gear_socket_variants(
 pub fn build_candidate_groups<'a>(
     eligible: &'a [CandidateItem<'a>],
     rune_counts: &HashMap<String, usize>,
+    gem_counts: &HashMap<String, usize>,
     socketables: &[SocketableOption],
     theoretical: bool,
     no_quest: bool,
@@ -814,7 +850,13 @@ pub fn build_candidate_groups<'a>(
             let mut v = Vec::new();
             if is_base_quality && cand.open_sockets == cand.total_sockets && cand.total_sockets >= 2
             {
-                v.extend(build_runeword_variants(cand, rune_counts, theoretical, env));
+                v.extend(build_runeword_variants(
+                    cand,
+                    rune_counts,
+                    gem_counts,
+                    theoretical,
+                    env,
+                ));
             }
             v.extend(build_gear_socket_variants(
                 cand,
@@ -825,7 +867,7 @@ pub fn build_candidate_groups<'a>(
             ));
             pareto_prune_variants(v)
         } else if is_base_quality {
-            build_runeword_variants(cand, rune_counts, theoretical, env)
+            build_runeword_variants(cand, rune_counts, gem_counts, theoretical, env)
         } else {
             build_gear_socket_variants(cand, socketables, env, 1, theoretical)
         };
@@ -908,6 +950,7 @@ mod tests {
         let groups = build_candidate_groups(
             &eligible,
             &sock.rune_counts,
+            &sock.gem_counts,
             &sock.options,
             false,
             false,
@@ -931,6 +974,7 @@ mod tests {
                 sockets_range: (1, 1),
                 owned,
                 missing_runes: Vec::new(),
+                cube_note: None,
                 spec: ItemSpec {
                     name: name.to_owned(),
                     slot: engine::Slot::Helm,
@@ -946,8 +990,11 @@ mod tests {
                 total_sockets: 1,
             };
 
+        let mut cubed_tie = make_var("Ral (cubed)", true, 30, 0, 50);
+        cubed_tie.cube_note = Some("3 Tal->1 Ral".to_owned());
         let variants = vec![
             make_var("Ral (theo)", false, 30, 0, 50),
+            cubed_tie,
             make_var("Ral (owned)", true, 30, 0, 50),
             make_var("Weak FR", true, 15, 0, 50),
             make_var("Lower Req", true, 15, 0, 30),
@@ -956,6 +1003,10 @@ mod tests {
         let pruned = pareto_prune_variants(variants);
         let names: Vec<&str> = pruned.iter().map(|v| v.action_label.as_str()).collect();
         assert!(names.contains(&"Ral (owned)"), "owned tie must be kept");
+        assert!(
+            !names.contains(&"Ral (cubed)"),
+            "cube-required tie must be pruned in favor of directly-owned"
+        );
         assert!(
             !names.contains(&"Ral (theo)"),
             "theoretical tie must be pruned"

@@ -288,14 +288,10 @@ pub fn format_craft_report(report: &CraftReport) -> String {
         report.evaluated_recipe_count
     ));
     if let Some(mats) = &report.owned_mats {
-        let total_pgems: usize = mats.pgems.values().sum();
-        let p_ruby = mats.pgems.get("gpr").copied().unwrap_or(0);
-        let p_ame = mats.pgems.get("gpv").copied().unwrap_or(0);
-        let p_saph = mats.pgems.get("gpb").copied().unwrap_or(0);
-        let p_em = mats.pgems.get("gpg").copied().unwrap_or(0);
+        let pgem_summary = format_pgem_summary(mats);
         lines.push(format!(
-            "Owned mats: {} Jewels | {} PGems (Ruby:{p_ruby} Amethyst:{p_ame} Sapphire:{p_saph} Emerald:{p_em})",
-            mats.jewels, total_pgems
+            "Owned mats: {} Jewels | {pgem_summary}",
+            mats.jewels
         ));
     }
 
@@ -456,15 +452,8 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
         report.min_prob_per_roll * 100.0
     );
     if let Some(mats) = &report.owned_mats {
-        let total_pgems: usize = mats.pgems.values().sum();
-        let p_ruby = mats.pgems.get("gpr").copied().unwrap_or(0);
-        let p_ame = mats.pgems.get("gpv").copied().unwrap_or(0);
-        let p_saph = mats.pgems.get("gpb").copied().unwrap_or(0);
-        let p_em = mats.pgems.get("gpg").copied().unwrap_or(0);
-        header_meta.push_str(&format!(
-            " | Owned: {} Jewels, {} PGems (Ruby:{p_ruby} Amethyst:{p_ame} Sapphire:{p_saph} Emerald:{p_em})",
-            mats.jewels, total_pgems
-        ));
+        let pgem_summary = format_pgem_summary(mats);
+        header_meta.push_str(&format!(" | Owned: {} Jewels, {pgem_summary}", mats.jewels));
     }
     lines.push(header_meta);
 
@@ -537,7 +526,7 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
         let owned_gems = report
             .owned_mats
             .as_ref()
-            .and_then(|m| m.pgems.get(family.gem_code()).copied())
+            .map(|m| m.gem_count_with_cube_up(family.gem_code()))
             .unwrap_or(0);
         let mut recs: Vec<&BestRecipeRec<'_>> = by_recipe
             .values()
@@ -658,4 +647,24 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
     }
 
     lines.join("\n")
+}
+
+fn format_pgem_summary(mats: &OwnedCraftMats) -> String {
+    let total_pgems: usize = mats.pgems.values().sum();
+    let fmt_one = |label: &str, code: &str| -> String {
+        let direct = mats.pgems.get(code).copied().unwrap_or(0);
+        let with_cube = mats.gem_count_with_cube_up(code);
+        if with_cube > direct {
+            format!("{label}:{direct}(+{})", with_cube - direct)
+        } else {
+            format!("{label}:{direct}")
+        }
+    };
+    format!(
+        "{total_pgems} PGems ({} {} {} {})",
+        fmt_one("Ruby", "gpr"),
+        fmt_one("Amethyst", "gpv"),
+        fmt_one("Sapphire", "gpb"),
+        fmt_one("Emerald", "gpg"),
+    )
 }

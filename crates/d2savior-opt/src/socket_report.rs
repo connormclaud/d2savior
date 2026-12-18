@@ -351,7 +351,11 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
                 SocketVariantKind::Runeword => "->",
                 SocketVariantKind::Socket => "+",
             };
-            let missing_note = if !v.missing_runes.is_empty() {
+            let missing_note = if let Some(cube_note) = &v.cube_note
+                && !cube_note.is_empty()
+            {
+                format!(" [cube: {cube_note}]")
+            } else if !v.missing_runes.is_empty() {
                 format!(" [need: {}]", v.missing_runes.join(", "))
             } else if !v.owned {
                 " [theoretical]".to_owned()

@@ -181,6 +181,7 @@ impl SocketableOption {
 pub struct ExtractedSocketables {
     pub options: Vec<SocketableOption>,
     pub rune_counts: HashMap<String, usize>,
+    pub gem_counts: HashMap<String, usize>,
     pub gem_types_count: usize,
     pub jewel_count: usize,
 }
@@ -382,10 +383,12 @@ pub fn extract_socketables(
         }
     }
 
+    let gem_types_count = gem_counts.len();
     ExtractedSocketables {
         options,
         rune_counts,
-        gem_types_count: gem_counts.len(),
+        gem_counts,
+        gem_types_count,
         jewel_count,
     }
 }

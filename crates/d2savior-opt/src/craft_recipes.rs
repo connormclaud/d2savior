@@ -1047,6 +1047,8 @@ pub struct OwnedCraftMats {
     pub runes: HashMap<String, usize>,
     /// Count of owned perfect gems by lowercase code (`"gpr"`, `"gpv"`, `"gpb"`, `"gpg"`).
     pub pgems: HashMap<String, usize>,
+    /// Count of all owned gem tiers by lowercase code (for cube-up calculations).
+    pub gems: HashMap<String, usize>,
     /// Count of owned unequipped non-unique jewels (`"jew"`).
     pub jewels: usize,
 }
@@ -1076,6 +1078,10 @@ impl OwnedCraftMats {
                 continue;
             }
             let code = entry.item.code_str().trim().to_ascii_lowercase();
+            let item_code = d2savior_core::models::ItemCode::from_str_normalized(&code);
+            if d2savior_core::constants::is_gem_code(item_code) {
+                *mats.gems.entry(code.clone()).or_insert(0) += entry.stack_count;
+            }
             match code.as_str() {
                 "r03" | "r04" | "r05" | "r06" | "r07" | "r08" | "r09" | "r10" | "r11" | "r12" => {
                     *mats.runes.entry(code).or_insert(0) += entry.stack_count;
@@ -1095,11 +1101,18 @@ impl OwnedCraftMats {
         mats
     }
 
-    /// Number of crafts of `recipe` that can be performed right now with owned materials.
+    /// Number of gems of `target_code` obtainable by cubing lower tiers 3:1.
+    #[must_use]
+    pub fn gem_count_with_cube_up(&self, target_code: &str) -> usize {
+        crate::cube::cube_up_gem_count(&self.gems, target_code)
+    }
+
+    /// Number of crafts of `recipe` that can be performed right now with owned materials
+    /// (including lower-tier gems cubed 3:1 to perfect gems).
     #[must_use]
     pub fn crafts_available(&self, recipe: &CraftRecipe) -> usize {
         let r = self.runes.get(recipe.rune_code).copied().unwrap_or(0);
-        let g = self.pgems.get(recipe.gem_code()).copied().unwrap_or(0);
+        let g = self.gem_count_with_cube_up(recipe.gem_code());
         r.min(g).min(self.jewels)
     }
 
@@ -1107,16 +1120,24 @@ impl OwnedCraftMats {
     #[must_use]
     pub fn format_recipe_status(&self, recipe: &CraftRecipe) -> String {
         let r = self.runes.get(recipe.rune_code).copied().unwrap_or(0);
-        let g = self.pgems.get(recipe.gem_code()).copied().unwrap_or(0);
+        let g_direct = self.pgems.get(recipe.gem_code()).copied().unwrap_or(0);
+        let g_total = self.gem_count_with_cube_up(recipe.gem_code());
         let j = self.jewels;
-        let avail = r.min(g).min(j);
+        let avail = r.min(g_total).min(j);
+        let gem_part = if g_total > g_direct {
+            format!(
+                "{g_direct}x {} (+{} via cube)",
+                recipe.gem_name(),
+                g_total - g_direct
+            )
+        } else {
+            format!("{g_direct}x {}", recipe.gem_name())
+        };
         format!(
-            "owned: {avail} craft{} ({}x {}, {}x {}, {}x Jewel)",
+            "owned: {avail} craft{} ({}x {}, {gem_part}, {}x Jewel)",
             if avail == 1 { "" } else { "s" },
             r,
             recipe.rune_name,
-            g,
-            recipe.gem_name(),
             j
         )
     }
