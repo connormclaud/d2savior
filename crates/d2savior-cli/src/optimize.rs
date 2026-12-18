@@ -269,6 +269,10 @@ struct OptimizeSocketArgs {
     #[arg(long, value_name = "N")]
     level: Option<i32>,
 
+    /// Jointly reallocate Str/Dex/Vit per candidate so gear +Str/+Dex converts to Vitality
+    #[arg(long)]
+    respec: bool,
+
     /// Evaluate only existing open sockets on already-socketed items without using Larzuk's Socket Quest
     #[arg(long)]
     no_quest: bool,
@@ -318,6 +322,10 @@ struct OptimizeCraftArgs {
     /// Target character (or merc) level for equippable rlvl and build stats (default: current level)
     #[arg(long, value_name = "N")]
     level: Option<i32>,
+
+    /// Jointly reallocate Str/Dex/Vit per candidate so gear +Str/+Dex converts to Vitality
+    #[arg(long)]
+    respec: bool,
 
     /// Character name or level (1-99) used to gamble magic bases (default: target character)
     #[arg(long, value_name = "NAME|LEVEL")]
@@ -985,6 +993,22 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
     }
 
+    if args.merc && args.respec {
+        eprintln!("Error: --respec cannot be combined with --merc");
+        return Ok(ExitCode::from(2));
+    }
+    let respec = if args.respec {
+        match compute_respec_budget(&prep.primary, args.level) {
+            Ok(r) => Some(r),
+            Err(err) => {
+                eprintln!("Error: {err}");
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    } else {
+        None
+    };
+
     let report = match optimize_socket_quests(
         &prep.primary,
         &prep.extras,
@@ -1004,6 +1028,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             overrides: prep.overrides.as_ref(),
             theoretical: args.theoretical,
             level: args.level,
+            respec,
             no_quest: args.no_quest,
             merc: args.merc,
             required_auras,

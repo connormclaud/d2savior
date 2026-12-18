@@ -26,6 +26,7 @@ use crate::presets::ConstraintOverrides;
 use crate::profiles::{
     OptimizeInputs, ProfileError, SocketPresetOptions, engine_class, resolve_socket_presets,
 };
+use crate::respec::RespecBudget;
 use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
     CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
@@ -49,6 +50,7 @@ pub struct SocketQuestOptions<'a> {
     pub overrides: Option<&'a ConstraintOverrides>,
     pub theoretical: bool,
     pub level: Option<i32>,
+    pub respec: Option<RespecBudget>,
     pub no_quest: bool,
     pub merc: bool,
     pub required_auras: u32,
@@ -72,6 +74,7 @@ impl Default for SocketQuestOptions<'_> {
             overrides: None,
             theoretical: false,
             level: None,
+            respec: None,
             no_quest: false,
             merc: false,
             required_auras: 0,
@@ -348,6 +351,7 @@ pub fn optimize_socket_quests(
         (char_level, cctx.char_class.to_string(), cctx, None)
     };
 
+    let ignore_reqs = opts.theoretical || opts.respec.is_some();
     let mut pool = extract_pool_with_context(
         primary_char,
         extra_chars,
@@ -357,7 +361,7 @@ pub fn optimize_socket_quests(
         &ExtractPoolOptions {
             ctx: Some(&ctx),
             keep_equipped: opts.keep_equipped.clone(),
-            ignore_reqs: opts.theoretical,
+            ignore_reqs,
             exclude_equipped: opts.exclude_equipped,
             ..ExtractPoolOptions::default()
         },
@@ -382,7 +386,7 @@ pub fn optimize_socket_quests(
             formulas,
             set_group_ids: &mut pool.set_group_ids,
             global_set_cache: &mut pool.global_set_cache,
-            ignore_reqs: opts.theoretical,
+            ignore_reqs,
             no_quest: opts.no_quest,
             exclude_equipped: opts.exclude_equipped,
         },
@@ -393,7 +397,7 @@ pub fn optimize_socket_quests(
         ctx: &ctx,
         set_group_ids: &mut pool.set_group_ids,
         global_set_cache: &mut pool.global_set_cache,
-        ignore_reqs: opts.theoretical,
+        ignore_reqs,
     };
     let candidate_groups = build_candidate_groups(
         &eligible,
@@ -448,6 +452,7 @@ pub fn optimize_socket_quests(
                 left_skill: opts.left_skill,
                 right_skill: opts.right_skill,
                 overrides: opts.overrides,
+                respec: opts.respec.as_ref(),
                 char_level_override: level_override,
                 user_presets_dir: opts.user_presets_dir,
             },

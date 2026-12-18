@@ -1615,6 +1615,7 @@ pub fn optimize_crafts(
                 left_skill: opts.left_skill,
                 right_skill: opts.right_skill,
                 overrides: opts.overrides,
+                respec: None,
                 char_level_override: opts.level,
                 user_presets_dir: opts.user_presets_dir,
             },

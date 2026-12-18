@@ -121,6 +121,7 @@ pub struct SocketPresetOptions<'a> {
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
+    pub respec: Option<&'a RespecBudget>,
     pub char_level_override: Option<i32>,
     pub user_presets_dir: Option<&'a Path>,
 }
@@ -136,6 +137,7 @@ impl Default for SocketPresetOptions<'_> {
             left_skill: None,
             right_skill: None,
             overrides: None,
+            respec: None,
             char_level_override: None,
             user_presets_dir: None,
         }
@@ -481,7 +483,7 @@ fn resolve_sorc_socket_presets(
         left_skill: opts.left_skill,
         right_skill: opts.right_skill,
         overrides: opts.overrides,
-        respec: None,
+        respec: opts.respec.copied(),
         char_level_override: opts.char_level_override,
         user_presets_dir: opts.user_presets_dir,
     };
@@ -537,7 +539,7 @@ fn resolve_paladin_socket_presets(
             target_type: opts.target_type,
             left_skill: opts.left_skill,
             right_skill: opts.right_skill,
-            respec: None,
+            respec: opts.respec.copied(),
             char_level_override: opts.char_level_override,
             difficulty: preset.difficulty,
             enemy_conviction: preset.enemy_conviction,
