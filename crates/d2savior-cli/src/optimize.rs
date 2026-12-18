@@ -265,6 +265,10 @@ struct OptimizeSocketArgs {
     #[arg(long, alias = "ideal")]
     theoretical: bool,
 
+    /// Target character (or merc) level for equippable rlvl and build stats (default: current level)
+    #[arg(long, value_name = "N")]
+    level: Option<i32>,
+
     /// Evaluate only existing open sockets on already-socketed items without using Larzuk's Socket Quest
     #[arg(long)]
     no_quest: bool,
@@ -972,7 +976,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
-    let prep = match prepare_optimize(&args.shared, None, args.merc)? {
+    let prep = match prepare_optimize(&args.shared, args.level, args.merc)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
     };
@@ -999,6 +1003,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             right_skill: prep.right_skill,
             overrides: prep.overrides.as_ref(),
             theoretical: args.theoretical,
+            level: args.level,
             no_quest: args.no_quest,
             merc: args.merc,
             required_auras,
