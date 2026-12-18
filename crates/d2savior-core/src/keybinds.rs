@@ -180,6 +180,10 @@ pub fn action_name(action_id: u32) -> &'static str {
         0x39 => "Zoom",
         0x3a => "Legacy Toggle",
         0x3b => "Force Move",
+        0x3c => "Horadric Cube",
+        0x3d => "Previous Stash Tab",
+        0x3e => "Next Stash Tab",
+        0x43 => "Show Items (Unfiltered)",
         _ => "",
     }
 }
