@@ -32,6 +32,7 @@ use d2savior_opt::respec::{
     plan_respec_skills, resolve_respec_skill_spec,
 };
 use d2savior_opt::skill_tables::{SkillFormulas, SkillOverride};
+use d2savior_opt::socket_candidates::THEORETICAL_CHAR_LEVEL;
 use d2savior_opt::socket_eval::{SocketQuestOptions, optimize_socket_quests};
 use d2savior_opt::socket_report::format_socket_report;
 
@@ -965,6 +966,38 @@ fn warn_unmatched_exclude_equipped(
     }
 }
 
+fn resolve_socket_respec_level(level: Option<i32>, theoretical: bool) -> Option<i32> {
+    level.or_else(|| theoretical.then_some(THEORETICAL_CHAR_LEVEL))
+}
+
+fn apply_respec_skill_plan(
+    prep: &mut PreparedOptimize,
+    target_level: i32,
+) -> Result<Option<ExitCode>> {
+    if prep.left_skill.is_none() && prep.right_skill.is_none() {
+        return Ok(None);
+    }
+    let left_id = prep.left_skill.and_then(SkillOverride::skill_id);
+    let right_id = prep.right_skill.and_then(SkillOverride::skill_id);
+    let Some(skill_spec) = resolve_respec_skill_spec(prep.primary.char_class(), left_id, right_id)
+    else {
+        return Ok(None);
+    };
+    let tree = SkillTree::load(&prep.data_source).context("failed to load skill tree")?;
+    let plan = match plan_respec_skills(&prep.primary, skill_spec, &tree, Some(target_level)) {
+        Ok(p) => p,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return Ok(Some(ExitCode::FAILURE));
+        }
+    };
+    prep.primary = apply_skill_plan(&prep.primary, &plan);
+    if !writeln_stdout(format_args!("{}\n", format_skill_plan(&plan)))? {
+        return Ok(Some(ExitCode::SUCCESS));
+    }
+    Ok(None)
+}
+
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     if !args.merc
         && (!args.require_aura.is_empty()
@@ -984,11 +1017,10 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
-    let prep = match prepare_optimize(&args.shared, args.level, args.merc)? {
+    let mut prep = match prepare_optimize(&args.shared, args.level, args.merc)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
     };
-    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
     if args.merc {
         warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
     }
@@ -998,16 +1030,22 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         return Ok(ExitCode::from(2));
     }
     let respec = if args.respec {
-        match compute_respec_budget(&prep.primary, args.level) {
-            Ok(r) => Some(r),
+        let respec_level = resolve_socket_respec_level(args.level, args.theoretical);
+        let budget = match compute_respec_budget(&prep.primary, respec_level) {
+            Ok(r) => r,
             Err(err) => {
                 eprintln!("Error: {err}");
                 return Ok(ExitCode::FAILURE);
             }
+        };
+        if let Some(code) = apply_respec_skill_plan(&mut prep, budget.char_level)? {
+            return Ok(code);
         }
+        Some(budget)
     } else {
         None
     };
+    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
 
     let report = match optimize_socket_quests(
         &prep.primary,
@@ -1213,27 +1251,8 @@ fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
         }
     };
 
-    if prep.left_skill.is_some() || prep.right_skill.is_some() {
-        let left_id = prep.left_skill.and_then(SkillOverride::skill_id);
-        let right_id = prep.right_skill.and_then(SkillOverride::skill_id);
-        if let Some(skill_spec) =
-            resolve_respec_skill_spec(prep.primary.char_class(), left_id, right_id)
-        {
-            let tree = SkillTree::load(&prep.data_source).context("failed to load skill tree")?;
-            let plan =
-                match plan_respec_skills(&prep.primary, skill_spec, &tree, Some(respec.char_level))
-                {
-                    Ok(p) => p,
-                    Err(err) => {
-                        eprintln!("Error: {err}");
-                        return Ok(ExitCode::FAILURE);
-                    }
-                };
-            prep.primary = apply_skill_plan(&prep.primary, &plan);
-            if !writeln_stdout(format_args!("{}\n", format_skill_plan(&plan)))? {
-                return Ok(ExitCode::SUCCESS);
-            }
-        }
+    if let Some(code) = apply_respec_skill_plan(&mut prep, respec.char_level)? {
+        return Ok(code);
     }
 
     run_profile_optimize(prep, &args.shared, args.limit, Some(&respec))
@@ -1417,5 +1436,16 @@ mod tests {
         assert!(craft.merc);
         assert!(craft.recommend);
         assert_eq!(craft.limit, 3);
+    }
+
+    #[test]
+    fn resolve_socket_respec_level_respects_theoretical_default() {
+        assert_eq!(resolve_socket_respec_level(None, false), None);
+        assert_eq!(
+            resolve_socket_respec_level(None, true),
+            Some(THEORETICAL_CHAR_LEVEL)
+        );
+        assert_eq!(resolve_socket_respec_level(Some(85), false), Some(85));
+        assert_eq!(resolve_socket_respec_level(Some(85), true), Some(85));
     }
 }

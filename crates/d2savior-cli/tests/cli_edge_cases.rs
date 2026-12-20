@@ -386,3 +386,74 @@ fn stash_tab_filters_single_tab_with_properties_and_validates_range() {
     assert!(!oob.status.success());
     assert!(String::from_utf8_lossy(&oob.stderr).contains("Tab 99 out of range"));
 }
+
+#[test]
+fn optimize_socket_respec_applies_skill_plan_and_theoretical_level() {
+    let smite = "tests/fixtures/paladin_snapshot/smite.d2s";
+
+    let cur = run_raw(&[
+        "optimize",
+        "socket",
+        "--no-config",
+        "--respec",
+        "--left-skill",
+        "smite",
+        "--no-quest",
+        "--keep-gear",
+        "-b",
+        "leveling",
+        "--limit",
+        "1",
+        smite,
+    ]);
+    assert!(
+        cur.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&cur.stderr)
+    );
+    let cur_out = String::from_utf8_lossy(&cur.stdout);
+    assert!(
+        cur_out.contains("=== Respec Skill Plan — Smite (33 pts) ==="),
+        "expected respec skill plan header in output:\n{cur_out}"
+    );
+    assert!(
+        cur_out.contains("Smite 20, Fanaticism 1"),
+        "expected Smite + Fanaticism skill plan allocations in output:\n{cur_out}"
+    );
+    assert!(
+        cur_out.contains("=== Socket Filler Optimizer: smite"),
+        "expected socket report after skill plan:\n{cur_out}"
+    );
+
+    // --theoretical without --level aligns respec skill & stat budgets to lvl 99.
+    let theo = run_raw(&[
+        "optimize",
+        "socket",
+        "--no-config",
+        "--respec",
+        "--theoretical",
+        "--left-skill",
+        "smite",
+        "--no-quest",
+        "--keep-gear",
+        "-b",
+        "leveling",
+        "--limit",
+        "1",
+        smite,
+    ]);
+    assert!(
+        theo.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&theo.stderr)
+    );
+    let theo_out = String::from_utf8_lossy(&theo.stdout);
+    assert!(
+        theo_out.contains("=== Respec Skill Plan — Smite (102 pts) ==="),
+        "expected lvl 99 theoretical respec skill point budget (102 pts), got:\n{theo_out}"
+    );
+    assert!(
+        theo_out.contains("Smite 20, Fanaticism 20, Holy Shield 20"),
+        "expected lvl 99 maxed Smite/Fanaticism/Holy Shield, got:\n{theo_out}"
+    );
+}
