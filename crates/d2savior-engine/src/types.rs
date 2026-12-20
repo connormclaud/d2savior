@@ -1140,6 +1140,9 @@ pub struct CasterSkillModel {
     pub spell_aura_mult: Vec<f64>,
     pub spell_is_aoe: bool,
     pub spell_cooldown_frames: i32,
+    /// Fire/Lightning/Cold resist bonus from an active defensive aura (e.g. Salvation),
+    /// indexed by `eff_aura_bonus` (`skills + aura_skill_bonus`).
+    pub aura_ele_res: Vec<i32>,
 }
 
 impl Default for CasterSkillModel {
@@ -1159,6 +1162,7 @@ impl Default for CasterSkillModel {
             spell_aura_mult: Vec::new(),
             spell_is_aoe: false,
             spell_cooldown_frames: 0,
+            aura_ele_res: Vec::new(),
         }
     }
 }
@@ -1184,6 +1188,9 @@ pub struct MeleeSkillModel {
     /// When Cleansing (`merc_aura::CLEANSING`) and/or Meditation (`merc_aura::MEDITATION`) item auras
     /// are equipped, each independently triggers Prayer's synergy heal (2x or 3x total).
     pub aura_heal_hps: Vec<f64>,
+    /// Fire/Lightning/Cold resist bonus from an active defensive aura (e.g. Salvation),
+    /// indexed by `eff_aura_bonus` (`skills + aura_skill_bonus`).
+    pub aura_ele_res: Vec<i32>,
 }
 
 /// Class-specific skill model attached to `BuildConstraints`.
@@ -1225,6 +1232,26 @@ impl SkillModel {
                 let idx = eff_aura_bonus.max(0) as usize;
                 m.aura_slow_pct[idx.min(m.aura_slow_pct.len() - 1)].max(0)
             })
+    }
+
+    pub(crate) fn has_aura_ele_res(&self) -> bool {
+        match self {
+            Self::Caster(m) => !m.aura_ele_res.is_empty(),
+            Self::Melee(m) => !m.aura_ele_res.is_empty(),
+        }
+    }
+
+    pub(crate) fn aura_ele_res(&self, eff_aura_bonus: i32) -> i32 {
+        let tbl = match self {
+            Self::Caster(m) => &m.aura_ele_res,
+            Self::Melee(m) => &m.aura_ele_res,
+        };
+        if tbl.is_empty() {
+            0
+        } else {
+            let idx = eff_aura_bonus.max(0) as usize;
+            tbl[idx.min(tbl.len() - 1)].max(0)
+        }
     }
 
     pub(crate) fn has_prayer_heal(&self) -> bool {

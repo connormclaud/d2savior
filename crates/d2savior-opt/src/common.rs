@@ -670,16 +670,28 @@ pub const FADE_PROC_SLVL: i32 = 15;
 pub const FADE_PROC_ALL_RES: i32 = 60;
 pub const FADE_PROC_PDR_PCT: i32 = 15;
 
-/// Format a human-readable difficulty label including active Conviction and/or Fade modifiers.
+/// Format a human-readable difficulty label including active Conviction, Fade, and/or Salvation modifiers.
 #[must_use]
-pub fn format_diff_label(diff: Difficulty, enemy_conviction: i32, fade_proc: bool) -> String {
-    match (enemy_conviction > 0, fade_proc) {
-        (true, true) => {
-            format!("{diff} (Conviction Lv{enemy_conviction}, Fade Lv{FADE_PROC_SLVL})")
-        }
-        (true, false) => format!("{diff} (Conviction Lv{enemy_conviction})"),
-        (false, true) => format!("{diff} (Fade Lv{FADE_PROC_SLVL})"),
-        (false, false) => diff.to_string(),
+pub fn format_diff_label(
+    diff: Difficulty,
+    enemy_conviction: i32,
+    fade_proc: bool,
+    salvation: bool,
+) -> String {
+    let mut mods = Vec::new();
+    if enemy_conviction > 0 {
+        mods.push(format!("Conviction Lv{enemy_conviction}"));
+    }
+    if fade_proc {
+        mods.push(format!("Fade Lv{FADE_PROC_SLVL}"));
+    }
+    if salvation {
+        mods.push("Salvation".to_owned());
+    }
+    if mods.is_empty() {
+        diff.to_string()
+    } else {
+        format!("{diff} ({})", mods.join(", "))
     }
 }
 

@@ -6029,6 +6029,261 @@ fn test_base_pdr_pct_search_and_brute_force_parity() {
 }
 
 #[test]
+fn test_salvation_aura_ele_res_search_and_brute_force_parity() {
+    // Salvation scaling with +all_skills / +aura_skill_bonus under Hell (-100) + Conviction (-125).
+    // Verify set/non-set leaves, can_prune_ub, CharmSolver, and brute-force parity.
+    let mut c = test_constraints();
+    c.mode = SearchMode::Leveling;
+    c.offense = OffenseProfile::Melee;
+    c.min_fcr = 0;
+    c.min_fhr = 0;
+    c.min_fr = 75;
+    c.min_lr = 75;
+    c.min_cr = 75;
+    c.min_pr = 0;
+    c.ignore_pr = true;
+    c.max_charm_slots = 3;
+    c.limit = 4;
+    c.character = CharacterStats {
+        char_class: CharClass::Paladin,
+        char_level: 90,
+        base_str: 200,
+        base_dex: 200,
+        base_hell_res: -100,
+        enemy_ele_res_penalty: -125,
+        bo_base_bonus: 0,
+        use_bo: false,
+        ..Default::default()
+    };
+    c.skills = SkillModel::Melee(MeleeSkillModel {
+        // Salvation slvl 1..=10
+        aura_ele_res: vec![60, 70, 77, 82, 85, 88, 91, 93, 95, 97],
+        ..Default::default()
+    });
+
+    // +3 all_skills + +2 Defensive Auras => +5 -> Salvation +88 F/L/C
+    let mut scepter = mk_item("Def Scepter", "weapon", 0, 0, 3, 0, 0);
+    scepter.stats.aura_skill_bonus = 2;
+    scepter.stats.fr = 100;
+    scepter.stats.lr = 100;
+    scepter.stats.cr = 100;
+
+    let mut plain_wep = mk_item("Plain Wep", "weapon", 0, 0, 0, 0, 0);
+    plain_wep.stats.fr = 120;
+    plain_wep.stats.lr = 120;
+    plain_wep.stats.cr = 120;
+
+    let mut set_armor = mk_item("Set Armor", "armor", 0, 0, 1, 0, 0);
+    set_armor.set_group = SetId::new(1);
+    set_armor.set_item_id = 1;
+    set_armor.stats.fr = 80;
+    set_armor.stats.lr = 80;
+    set_armor.stats.cr = 80;
+
+    let mut set_helm = mk_item("Set Helm", "helm", 0, 0, 0, 0, 0);
+    set_helm.set_group = SetId::new(1);
+    set_helm.set_item_id = 2;
+    set_helm.set_bonuses = vec![(
+        2,
+        Stats {
+            all_skills: 2,
+            fr: 20,
+            lr: 20,
+            cr: 20,
+            ..Default::default()
+        },
+    )];
+
+    let mut alt_armor = mk_item("Alt Armor", "armor", 0, 0, 0, 0, 0);
+    alt_armor.stats.fr = 110;
+    alt_armor.stats.lr = 110;
+    alt_armor.stats.cr = 110;
+
+    let items = vec![scepter, plain_wep, set_armor, set_helm, alt_armor];
+    let charms = vec![
+        CharmSpec {
+            name: "AllRes SC 1".into(),
+            size: 1,
+            fr: 15,
+            lr: 15,
+            cr: 15,
+            pr: 15,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "AllRes SC 2".into(),
+            size: 1,
+            fr: 10,
+            lr: 10,
+            cr: 10,
+            pr: 10,
+            ..Default::default()
+        },
+    ];
+
+    let opt = optimize_builds_core(&items, &charms, &c).expect("search ok");
+    let bf_scores = brute_force_top_scores(&items, &charms, &c, SearchMode::Leveling);
+    assert!(!opt.is_empty());
+    assert_eq!(opt.len(), bf_scores.len().min(c.limit));
+    for (o, &bf_sc) in opt.iter().zip(bf_scores.iter()) {
+        assert_eq!((o.fr, o.lr, o.cr), (75, 75, 75));
+        assert_eq!(
+            score_of_result_core(o, &c).expect("score ok"),
+            bf_sc.without_locality_tuple()
+        );
+    }
+}
+
+#[test]
+fn test_salvation_with_dps_tables_skill_charms_caster_and_res_modes_matches_brute_force() {
+    // 1. Smite with action_ed DPS tables (exercises improve_for_dps) + Torch/Anni/Defensive Auras GC
+    //    where Torch/Anni/Def GC Salvation scaling is required to satisfy min_fr/lr/cr = 75.
+    let salv_tbl = vec![60, 70, 77, 82, 85, 88, 91, 93, 95, 97, 99, 100];
+    let mut c_smite = test_constraints();
+    c_smite.mode = SearchMode::Leveling;
+    c_smite.offense = OffenseProfile::Smite;
+    c_smite.min_fcr = 0;
+    c_smite.min_fhr = 0;
+    c_smite.min_fr = 75;
+    c_smite.min_lr = 75;
+    c_smite.min_cr = 75;
+    c_smite.min_pr = 0;
+    c_smite.ignore_pr = true;
+    c_smite.max_charm_slots = 6;
+    c_smite.limit = 4;
+    c_smite.character = CharacterStats {
+        char_class: CharClass::Paladin,
+        char_level: 85,
+        base_str: 200,
+        base_dex: 200,
+        base_hell_res: -100,
+        enemy_ele_res_penalty: -125,
+        bo_base_bonus: 0,
+        use_bo: false,
+        ..Default::default()
+    };
+    c_smite.skills = SkillModel::Melee(MeleeSkillModel {
+        action_ed: (0..=15).map(|b| 300 + b * 15).collect(),
+        action_hits: vec![1],
+        aura_ele_res: salv_tbl.clone(),
+        ..Default::default()
+    });
+
+    let mut wep = mk_item("Phase Blade", "weapon", 0, 0, 0, 0, 0);
+    wep.wclass = Some(WeaponClass::OneHandSwing);
+    wep.wsm = -30;
+    wep.stats.ias = 30;
+    wep.stats.fr = 100;
+    wep.stats.lr = 100;
+    wep.stats.cr = 100;
+
+    let mut shield = mk_item("Sacred Targe", "shield", 0, 0, 0, 0, 0);
+    shield.stats.flat_phys_2x = Half::from_raw(92);
+    shield.stats.fr = 100;
+    shield.stats.lr = 100;
+    shield.stats.cr = 100;
+
+    let torch = CharmSpec {
+        name: "Paladin Torch".into(),
+        size: 2,
+        skills: 3,
+        fr: 10,
+        lr: 10,
+        cr: 10,
+        pr: 10,
+        unique_id: Some(400),
+        ..Default::default()
+    };
+    let anni = CharmSpec {
+        name: "Anni".into(),
+        size: 1,
+        all_skills: 1,
+        fr: 10,
+        lr: 10,
+        cr: 10,
+        pr: 10,
+        unique_id: Some(381),
+        ..Default::default()
+    };
+    let def_gc = CharmSpec {
+        name: "Defensive Auras GC".into(),
+        size: 3,
+        aura_skills: 1,
+        ..Default::default()
+    };
+    let res_sc = CharmSpec {
+        name: "AllRes SC".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        cr: 5,
+        pr: 5,
+        ..Default::default()
+    };
+
+    let smite_items = vec![wep, shield];
+    let smite_charms = vec![torch.clone(), anni.clone(), def_gc.clone(), res_sc.clone()];
+
+    for mode in [
+        SearchMode::Leveling,
+        SearchMode::LevelingRes,
+        SearchMode::MaxRes,
+    ] {
+        let mut cm = c_smite.clone();
+        cm.mode = mode;
+        let opt = optimize_builds_core(&smite_items, &smite_charms, &cm).expect("search ok");
+        let bf = brute_force_top_scores(&smite_items, &smite_charms, &cm, mode);
+        assert!(!opt.is_empty(), "mode {mode:?} should find builds");
+        assert_eq!(opt.len(), bf.len().min(cm.limit), "mode {mode:?} len");
+        for (o, &bf_sc) in opt.iter().zip(bf.iter()) {
+            assert_eq!(
+                score_of_result_core(o, &cm).expect("score ok"),
+                bf_sc.without_locality_tuple(),
+                "mode {mode:?} parity mismatch"
+            );
+        }
+    }
+
+    // 2. Caster Paladin dominance pruning must preserve +aura_skill_bonus when aura_ele_res is active.
+    let mut c_caster = c_smite.clone();
+    c_caster.mode = SearchMode::Power;
+    c_caster.offense = OffenseProfile::Caster;
+    c_caster.min_fr = 75;
+    c_caster.min_lr = 75;
+    c_caster.min_cr = 75;
+    c_caster.max_charm_slots = 0;
+    c_caster.skills = SkillModel::Caster(CasterSkillModel {
+        spell_dmg: (0..=15).map(|b| 5000.0 + f64::from(b) * 500.0).collect(),
+        aura_ele_res: salv_tbl,
+        ..Default::default()
+    });
+
+    // Both amulets have identical non-aura stats except Def Amulet has +3 aura_skill_bonus
+    // (which lifts Salvation from +60 to +82, needed to hit 75 res).
+    let mut plain_ammy = mk_item("Plain Ammy", "amulet", 0, 0, 0, 0, 0);
+    plain_ammy.stats.fr = 220;
+    plain_ammy.stats.lr = 220;
+    plain_ammy.stats.cr = 220;
+
+    let mut def_ammy = mk_item("Def Ammy", "amulet", 0, 0, 0, 0, 0);
+    def_ammy.stats.aura_skill_bonus = 3;
+    def_ammy.stats.fr = 220;
+    def_ammy.stats.lr = 220;
+    def_ammy.stats.cr = 220;
+
+    let caster_items = vec![plain_ammy, def_ammy];
+    let opt_c = optimize_builds_core(&caster_items, &[], &c_caster).expect("caster search ok");
+    let bf_c = brute_force_top_scores(&caster_items, &[], &c_caster, SearchMode::Power);
+    assert_eq!(opt_c.len(), 1);
+    assert_eq!(opt_c.len(), bf_c.len());
+    assert!(opt_c[0].items.iter().any(|it| it.name == "Def Ammy"));
+    assert_eq!(
+        score_of_result_core(&opt_c[0], &c_caster).expect("score ok"),
+        bf_c[0].without_locality_tuple()
+    );
+}
+
+#[test]
 fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force() {
     let mut c = BuildConstraints {
         mode: SearchMode::Speed,

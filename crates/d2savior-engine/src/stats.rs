@@ -219,7 +219,7 @@ impl Stats {
         if !(offense.is_melee_dps() || need_hs_block || need_caster_action) {
             self.action_skill_bonus = 0;
         }
-        if !(offense.is_melee_dps() || need_caster_aura) {
+        if !(offense.is_melee_dps() || need_caster_aura || c.skills.has_aura_ele_res()) {
             self.aura_skill_bonus = 0;
         }
         if !need_melee_dps {

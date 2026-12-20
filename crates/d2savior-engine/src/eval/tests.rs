@@ -238,6 +238,27 @@ fn test_pdr_pct_capped_at_50() {
 }
 
 #[test]
+fn test_aura_ele_res_scales_with_skills_and_skips_poison() {
+    let mut c = BuildConstraints::default();
+    c.character.char_class = CharClass::Paladin;
+    c.character.base_hell_res = -100;
+    c.character.enemy_ele_res_penalty = -125;
+    c.skills = SkillModel::Melee(MeleeSkillModel {
+        // Salvation slvl 1..=5: +60, +70, +77, +82, +85 F/L/C
+        aura_ele_res: vec![60, 70, 77, 82, 85],
+        ..Default::default()
+    });
+
+    let mut shako = mk_test_item("Shako", "helm", 0, 0, 2, 0, 0);
+    shako.stats.aura_skill_bonus = 2; // +2 all_skills + +2 Defensive Auras => idx 4 (+85)
+    let res = eval_build_core(&[&shako], &[], &c, 1);
+    assert_eq!(res.fr_raw, -100 - 125 + 85);
+    assert_eq!(res.lr_raw, -100 - 125 + 85);
+    assert_eq!(res.cr_raw, -100 - 125 + 85);
+    assert_eq!(res.pr_raw, -100); // Poison never gets Salvation or Conviction!
+}
+
+#[test]
 fn test_charm_vit_ene_and_all_skills_bo_scaling() {
     let torch = CharmSpec {
         name: "Hellfire Torch".to_string(),

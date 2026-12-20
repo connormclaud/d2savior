@@ -130,7 +130,16 @@ impl<'a> CharmSolver<'a> {
         let res_axes: usize = if self.c.ignore_pr { 3 } else { 4 };
         let cbf_val = i32::from(leaf.cbf > 0);
         if is_leveling && let Some(cut) = cutoff {
-            let ub_res_vals = [ub_leaf.fr, ub_leaf.lr, ub_leaf.cr, ub_leaf.pr];
+            let ub_salv = self
+                .c
+                .skills
+                .aura_ele_res(ub_leaf.all_skills + ub_leaf.class_skills + ub_leaf.aura_skill_bonus);
+            let ub_res_vals = [
+                ub_leaf.fr + ub_salv,
+                ub_leaf.lr + ub_salv,
+                ub_leaf.cr + ub_salv,
+                ub_leaf.pr,
+            ];
             let max_res_base: i32 = (0..res_axes)
                 .map(|r| ub_res_vals[r].min(base_caps[r]))
                 .sum();
@@ -331,7 +340,26 @@ impl<'a> CharmSolver<'a> {
             if s_req > rem_slots {
                 return;
             }
-            let leaf_res = [leaf.fr, leaf.lr, leaf.cr, leaf.pr];
+            let salv_ub = if st.c.skills.has_aura_ele_res() {
+                let ub_aura_sk = leaf.all_skills
+                    + leaf.class_skills
+                    + leaf.aura_skill_bonus
+                    + cur.all_skills
+                    + cur.class_skills
+                    + cur.aura_skills
+                    + sp.all_skills
+                    + sp.class_skills
+                    + sp.aura_skills;
+                st.c.skills.aura_ele_res(ub_aura_sk)
+            } else {
+                0
+            };
+            let leaf_res = [
+                leaf.fr + salv_ub,
+                leaf.lr + salv_ub,
+                leaf.cr + salv_ub,
+                leaf.pr,
+            ];
             let min_res = [
                 st.c.min_fr,
                 st.c.min_lr,
@@ -427,7 +455,15 @@ impl<'a> CharmSolver<'a> {
             }
 
             if g_idx == dps.groups.len() {
-                let leaf_d = leaf_with_cur(leaf, cur, st.c.character.char_class);
+                let mut leaf_d = leaf_with_cur(leaf, cur, st.c.character.char_class);
+                if st.c.skills.has_aura_ele_res() {
+                    let leaf_d_salv = st.c.skills.aura_ele_res(
+                        leaf_d.all_skills + leaf_d.class_skills + leaf_d.aura_skill_bonus,
+                    );
+                    leaf_d.fr += leaf_d_salv;
+                    leaf_d.lr += leaf_d_salv;
+                    leaf_d.cr += leaf_d_salv;
+                }
                 if leaf_d.fhr + dps.nd_fhr_at[rs_idx] < st.c.min_fhr
                     || leaf_d.frw + dps.nd_frw_at[rs_idx] < st.c.min_frw
                     || leaf_d.mf + dps.nd_mf_at[rs_idx] < st.c.min_mf

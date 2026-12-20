@@ -449,6 +449,7 @@ impl SkillId {
     pub const FIST_OF_THE_HEAVENS: Self = Self(121);
     pub const FANATICISM: Self = Self(122);
     pub const CONVICTION: Self = Self(123);
+    pub const SALVATION: Self = Self(125);
     pub const BATTLE_ORDERS: Self = Self(149);
     pub const BATTLE_COMMAND: Self = Self(155);
     pub const FADE: Self = Self(267);

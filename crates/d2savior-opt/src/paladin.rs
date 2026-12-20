@@ -280,22 +280,24 @@ pub fn detect_paladin_spec(
     }
 
     let pts = |idx: usize| i32::from(s[idx]);
+    let right_is_salvation = right_skill == Some(SkillOverride::Skill(SkillId::SALVATION));
+    let ele_pts = |idx: usize| if right_is_salvation { 0 } else { pts(idx) };
     let candidates: [(i32, i32, &'static str, SkillId); 11] = [
         (
-            pts(PAL_HOLY_FIRE),
-            pts(PAL_HOLY_FIRE) + pts(PAL_RESIST_FIRE),
+            ele_pts(PAL_HOLY_FIRE),
+            ele_pts(PAL_HOLY_FIRE) + ele_pts(PAL_RESIST_FIRE),
             "holy-fire",
             SkillId::HOLY_FIRE,
         ),
         (
-            pts(PAL_HOLY_FREEZE),
-            pts(PAL_HOLY_FREEZE) + pts(PAL_RESIST_COLD),
+            ele_pts(PAL_HOLY_FREEZE),
+            ele_pts(PAL_HOLY_FREEZE) + ele_pts(PAL_RESIST_COLD),
             "holy-freeze",
             SkillId::HOLY_FREEZE,
         ),
         (
-            pts(PAL_HOLY_SHOCK),
-            pts(PAL_HOLY_SHOCK) + pts(PAL_RESIST_LIGHT),
+            ele_pts(PAL_HOLY_SHOCK),
+            ele_pts(PAL_HOLY_SHOCK) + ele_pts(PAL_RESIST_LIGHT),
             "holy-shock",
             SkillId::HOLY_SHOCK,
         ),
@@ -478,7 +480,18 @@ pub fn build_paladin_baseline(
     let diff = opts
         .difficulty
         .unwrap_or_else(|| current_difficulty(char_data));
-    let diff_name = format_diff_label(diff, opts.enemy_conviction, opts.fade_proc);
+    let aura_ele_res = formulas.build_paladin_salvation_res_table(
+        char_data,
+        resolved_spec,
+        opts.right_skill,
+        DEFAULT_MAX_SKILL_BONUS,
+    );
+    let diff_name = format_diff_label(
+        diff,
+        opts.enemy_conviction,
+        opts.fade_proc,
+        !aura_ele_res.is_empty(),
+    );
 
     let conv_eff = formulas.compute_conviction_effect(opts.enemy_conviction);
     let fade_res = if opts.fade_proc { FADE_PROC_ALL_RES } else { 0 };
@@ -536,6 +549,7 @@ pub fn build_paladin_baseline(
             aura_ias: t.aura_ias,
             aura_slow_pct: Vec::new(),
             aura_heal_hps: Vec::new(),
+            aura_ele_res,
         })
     } else {
         let t = formulas.build_paladin_caster_dps_tables(
@@ -554,6 +568,7 @@ pub fn build_paladin_baseline(
             spell_aura_mult: t.spell_aura_mult,
             spell_is_aoe: t.spell_is_aoe,
             spell_cooldown_frames: t.spell_cooldown_frames,
+            aura_ele_res,
             ..CasterSkillModel::default()
         })
     };

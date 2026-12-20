@@ -6,7 +6,9 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Subcommand};
+use d2savior_core::constants::CLASS_SKILL_BASES;
 use d2savior_core::d2s_struct::D2SStruct;
+use d2savior_core::enums::{CharClass, SkillId};
 use d2savior_core::io::{D2iContent, load_d2i, load_d2s};
 use d2savior_core::loader::GameData;
 use d2savior_core::resolver::GameDataContext;
@@ -14,7 +16,7 @@ use d2savior_core::stash::SharedStash;
 use d2savior_opt::common::{
     FADE_PROC_ALL_RES, FADE_PROC_PDR_PCT, FADE_PROC_SLVL, KeepGearSpec,
     SUPPORTED_OPTIMIZER_CLASSES, TargetType, effective_char_level, has_fade_proc_item,
-    parse_keep_gear, supported_classes_label, validate_supported_class,
+    parse_keep_gear, supported_classes_label, valid_skill_levels, validate_supported_class,
 };
 use d2savior_opt::craft_eval::{CraftOptimizeOptions, DEFAULT_CRAFT_ROLLS, optimize_crafts};
 use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
@@ -30,7 +32,7 @@ use d2savior_opt::presets::{
 use d2savior_opt::profiles::{self, OptimizeInputs, OptimizeRunOptions, engine_class};
 use d2savior_opt::respec::{
     RespecBudget, SkillTree, apply_skill_plan, compute_respec_budget, format_skill_plan,
-    plan_respec_skills, resolve_respec_skill_spec,
+    plan_respec_skills_with_utilities, resolve_respec_skill_spec,
 };
 use d2savior_opt::skill_tables::{SkillFormulas, SkillOverride};
 use d2savior_opt::socket_candidates::THEORETICAL_CHAR_LEVEL;
@@ -842,6 +844,26 @@ fn warn_if_missing_fade_item(
     }
 }
 
+fn warn_if_missing_salvation_points(prep: &PreparedOptimize) {
+    if prep.primary.char_class() != CharClass::Paladin
+        || prep.right_skill != Some(SkillOverride::Skill(SkillId::SALVATION))
+    {
+        return;
+    }
+    let pal_base = CLASS_SKILL_BASES[usize::from(CharClass::Paladin.raw())];
+    let salv_off = usize::from(SkillId::SALVATION.raw().saturating_sub(pal_base));
+    let hard_pts = valid_skill_levels(&prep.primary)
+        .get(salv_off)
+        .copied()
+        .unwrap_or(0);
+    if hard_pts == 0 {
+        eprintln!(
+            "Warning: --right-skill salvation specified, but {} has 0 hard points in Salvation (no resist bonus applied; use `optimize respec` or `optimize socket --respec` with `--left-skill` to allocate 1 point)",
+            prep.primary.char_name()
+        );
+    }
+}
+
 fn run_profile_optimize(
     prep: PreparedOptimize,
     shared: &SharedOptimizeArgs,
@@ -852,6 +874,7 @@ fn run_profile_optimize(
         .map(|r| r.char_level)
         .unwrap_or_else(|| effective_char_level(&prep.primary));
     warn_if_missing_fade_item(&prep, &shared.build, Some(eff_level), false);
+    warn_if_missing_salvation_points(&prep);
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
     let primary_inv_loc = format!("{} Inv", prep.primary.char_name());
     let (items, charms) = match extract_pool(
@@ -1047,7 +1070,18 @@ fn apply_respec_skill_plan(
         return Ok(None);
     };
     let tree = SkillTree::load(&prep.data_source).context("failed to load skill tree")?;
-    let plan = match plan_respec_skills(&prep.primary, skill_spec, &tree, Some(target_level)) {
+    let extra_utilities: &[&str] = if right_id == Some(SkillId::SALVATION) {
+        &["Salvation"]
+    } else {
+        &[]
+    };
+    let plan = match plan_respec_skills_with_utilities(
+        &prep.primary,
+        skill_spec,
+        &tree,
+        Some(target_level),
+        extra_utilities,
+    ) {
         Ok(p) => p,
         Err(err) => {
             eprintln!("Error: {err}");
@@ -1113,6 +1147,9 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     } else {
         None
     };
+    if !args.merc {
+        warn_if_missing_salvation_points(&prep);
+    }
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
 
     let report = match optimize_socket_quests(
@@ -1260,6 +1297,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
             .level
             .unwrap_or_else(|| effective_char_level(&prep.primary));
         warn_if_missing_fade_item(&prep, &args.shared.build, Some(eff_level), args.theoretical);
+        warn_if_missing_salvation_points(&prep);
     }
 
     let craft_config_path = (!args.shared.common.no_config).then(get_craft_config_path);

@@ -319,8 +319,12 @@ fn run_sorc_optimize(
     let presets = select_sorc_presets(primary, extras, stashes, resolver, formulas, &sorc_opts)?;
     let mut reports = Vec::with_capacity(presets.len());
     for (title, constraints) in presets {
-        let diff_name =
-            crate::common::format_diff_label(diff, 0, constraints.character.base_pdr_pct > 0);
+        let diff_name = crate::common::format_diff_label(
+            diff,
+            0,
+            constraints.character.base_pdr_pct > 0,
+            false,
+        );
         let report_ctx = ReportContext {
             char_class: CharClass::Sorceress,
             diff_name: &diff_name,
@@ -500,8 +504,12 @@ fn resolve_sorc_socket_presets(
     Ok(sorc_presets
         .into_iter()
         .map(|(title, constraints)| {
-            let diff_name =
-                crate::common::format_diff_label(diff, 0, constraints.character.base_pdr_pct > 0);
+            let diff_name = crate::common::format_diff_label(
+                diff,
+                0,
+                constraints.character.base_pdr_pct > 0,
+                false,
+            );
             SocketPreset {
                 title,
                 constraints,

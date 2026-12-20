@@ -502,10 +502,13 @@ fn apply_paladin_skill_prop(
             let tab = u8::try_from(params[0]).unwrap_or(u8::MAX);
             let bonus = params[2] as i32;
             if split_skills {
+                let uses_defensive_aura = ctx.pal_aura == PalAuraMode::Skill(SkillId::SALVATION);
+                let uses_offensive_aura =
+                    matches!(ctx.pal_aura, PalAuraMode::Skill(id) if id != SkillId::SALVATION);
                 if tab == 0 {
                     acc.action_skill_bonus += bonus;
                     acc.def_skill += bonus;
-                } else if tab == 1 {
+                } else if (tab == 1 && uses_offensive_aura) || (tab == 2 && uses_defensive_aura) {
                     acc.aura_skill_bonus += bonus;
                 }
             } else if pal_tabs.contains(&tab) {
@@ -1074,5 +1077,57 @@ mod tests {
         );
         assert_eq!(acc_off.pdr_pct, 0);
         assert_eq!(acc_off.def_skill, 0);
+    }
+
+    #[test]
+    fn paladin_salvation_routes_defensive_auras_tab_to_aura_skill_bonus() {
+        use d2savior_core::resolver::GameDataContext;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let resolver = ctx_data.resolver(SaveVersion::D2R);
+
+        let pal_id = i64::from(CharClass::Paladin.raw());
+        let off_aura_tab = prop(StatId::SKILL_TAB, 2, vec![1, pal_id, 2]);
+        let def_aura_tab = prop(StatId::SKILL_TAB, 3, vec![2, pal_id, 3]);
+
+        let ctx_salv = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 85,
+            pal_spec: "smite".to_owned(),
+            pal_offense: "smite".to_owned(),
+            pal_aura: PalAuraMode::Skill(SkillId::SALVATION),
+            ..ExtractionContext::default()
+        };
+        let mut acc_salv = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc_salv,
+            &[off_aura_tab.clone(), def_aura_tab.clone()],
+            &resolver,
+            &formulas,
+            &ctx_salv,
+            false,
+            false,
+        );
+        assert_eq!(acc_salv.aura_skill_bonus, 3);
+
+        let ctx_fana = ExtractionContext {
+            pal_aura: PalAuraMode::Skill(SkillId::FANATICISM),
+            ..ctx_salv
+        };
+        let mut acc_fana = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc_fana,
+            &[off_aura_tab, def_aura_tab],
+            &resolver,
+            &formulas,
+            &ctx_fana,
+            false,
+            false,
+        );
+        assert_eq!(acc_fana.aura_skill_bonus, 2);
     }
 }

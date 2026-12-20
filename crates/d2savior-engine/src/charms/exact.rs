@@ -4,11 +4,11 @@ use super::greedy::{
     greedy_fill_remaining, is_res_mode, res_opt_caps,
 };
 use super::solver::CharmSolver;
-use crate::eval::res_caps;
+use crate::eval::{base_res_caps, res_caps};
 use crate::stats::Stats;
 #[cfg(test)]
 use crate::types::ItemSpec;
-use crate::types::{CharmSpec, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
 
 #[derive(Clone, Copy)]
 struct SunderSolveReq<'a> {
@@ -523,6 +523,23 @@ impl<'a> CharmSolver<'a> {
         slot_budget: i32,
         min_main_needed: i32,
     ) -> Option<Vec<&'a CharmSpec>> {
+        if self.apply_salv_res && self.salv_split.is_some() {
+            return self.solve_with_salv_skill_split(leaf, reqs, slot_budget);
+        }
+        let leaf = if self.apply_salv_res {
+            let salv = self
+                .c
+                .skills
+                .aura_ele_res(leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus);
+            Stats {
+                fr: leaf.fr + salv,
+                lr: leaf.lr + salv,
+                cr: leaf.cr + salv,
+                ..leaf
+            }
+        } else {
+            leaf
+        };
         let caps_t = res_caps(leaf, self.c);
         let caps = [caps_t.0, caps_t.1, caps_t.2, caps_t.3];
         if self.c.min_fr > caps[0]
@@ -909,5 +926,216 @@ impl<'a> CharmSolver<'a> {
         ];
         greedy_fill_remaining(&mut state, self.c, self.mode, caps, res_targets, true);
         state.chosen_indices
+    }
+
+    fn solve_with_salv_skill_split(
+        &mut self,
+        leaf: Stats,
+        reqs: (i32, i32),
+        slot_budget: i32,
+    ) -> Option<Vec<&'a CharmSpec>> {
+        let caps_t = res_caps(leaf, self.c);
+        let caps = [caps_t.0, caps_t.1, caps_t.2, caps_t.3];
+        if self.c.min_fr > caps[0]
+            || self.c.min_lr > caps[1]
+            || self.c.min_cr > caps[2]
+            || self.c.effective_min_pr() > caps[3]
+        {
+            return None;
+        }
+        let bc_t = base_res_caps(self.c);
+        let base_caps = [
+            caps[0].min(bc_t.0),
+            caps[1].min(bc_t.1),
+            caps[2].min(bc_t.2),
+            caps[3].min(bc_t.3),
+        ];
+        let res_axes = if self.c.ignore_pr { 3 } else { 4 };
+        let c = self.c;
+        let mode = self.mode;
+        let class = c.character.char_class;
+        let pool = &self.pool;
+        let split = self.salv_split.as_deref_mut()?;
+        let groups = &split.groups;
+        let rest_solver = &mut split.rest_solver;
+
+        type SalvBest<'b> = Option<([i32; 4], Vec<&'b CharmSpec>)>;
+
+        let mut chosen: Vec<&'a CharmSpec> = Vec::new();
+        let mut best: SalvBest<'a> = None;
+
+        #[allow(clippy::too_many_arguments)]
+        fn dfs<'a>(
+            g_idx: usize,
+            rem_slots: i32,
+            leaf_acc: Stats,
+            chosen: &mut Vec<&'a CharmSpec>,
+            groups: &[CharmGroup],
+            pool: &[&'a CharmSpec],
+            rest_solver: &mut CharmSolver<'a>,
+            reqs: (i32, i32),
+            caps: [i32; 4],
+            base_caps: [i32; 4],
+            res_axes: usize,
+            c: &BuildConstraints,
+            mode: SearchMode,
+            class: CharClass,
+            best: &mut SalvBest<'a>,
+        ) {
+            if g_idx == groups.len() {
+                let salv = c.skills.aura_ele_res(
+                    leaf_acc.all_skills + leaf_acc.class_skills + leaf_acc.aura_skill_bonus,
+                );
+                let leaf_d = Stats {
+                    fr: leaf_acc.fr + salv,
+                    lr: leaf_acc.lr + salv,
+                    cr: leaf_acc.cr + salv,
+                    ..leaf_acc
+                };
+                let Some(mut rest) =
+                    rest_solver.solve_with_budget(leaf_d, reqs, rem_slots.max(0), 0)
+                else {
+                    return;
+                };
+                let mut fr = leaf_d.fr;
+                let mut lr = leaf_d.lr;
+                let mut cr = leaf_d.cr;
+                let mut pr = leaf_d.pr;
+                let mut tot_sk = 0i32;
+                let mut tot_mf = 0i32;
+                let mut tot_frw = 0i32;
+                let mut tot_life = 0i32;
+                for &ch in chosen.iter() {
+                    tot_sk += ch.skills_total();
+                    tot_mf += ch.mf;
+                    tot_frw += ch.frw;
+                    tot_life += charm_eff_life(ch, class);
+                }
+                for &ch in &rest {
+                    fr += ch.fr;
+                    lr += ch.lr;
+                    cr += ch.cr;
+                    pr += ch.pr;
+                    tot_sk += ch.skills_total();
+                    tot_mf += ch.mf;
+                    tot_frw += ch.frw;
+                    tot_life += charm_eff_life(ch, class);
+                }
+                let res_vals = [fr, lr, cr, pr];
+                let sum_caps =
+                    |cs: [i32; 4]| -> i32 { (0..res_axes).map(|r| res_vals[r].min(cs[r])).sum() };
+                let score = match mode {
+                    SearchMode::MaxRes => [sum_caps(caps), tot_sk, tot_life, 0],
+                    SearchMode::LevelingRes | SearchMode::Survival => {
+                        [sum_caps(base_caps), tot_sk, tot_life, 0]
+                    }
+                    SearchMode::Power | SearchMode::Leveling => {
+                        [tot_sk, sum_caps(base_caps), tot_life, 0]
+                    }
+                    SearchMode::Mf => [tot_mf, tot_sk, sum_caps(base_caps), tot_life],
+                    SearchMode::Speed => [tot_frw, tot_sk, sum_caps(base_caps), tot_life],
+                };
+                if best.as_ref().is_none_or(|(bs, _)| score > *bs) {
+                    rest.extend_from_slice(chosen);
+                    *best = Some((score, rest));
+                }
+                return;
+            }
+
+            // Branch 0: take none from this group.
+            dfs(
+                g_idx + 1,
+                rem_slots,
+                leaf_acc,
+                chosen,
+                groups,
+                pool,
+                rest_solver,
+                reqs,
+                caps,
+                base_caps,
+                res_axes,
+                c,
+                mode,
+                class,
+                best,
+            );
+
+            match &groups[g_idx] {
+                CharmGroup::Unique { options, .. } => {
+                    for &idx in options {
+                        let ch = pool[idx];
+                        if ch.size <= rem_slots {
+                            chosen.push(ch);
+                            dfs(
+                                g_idx + 1,
+                                rem_slots - ch.size,
+                                leaf_acc.add(ch.to_stats()),
+                                chosen,
+                                groups,
+                                pool,
+                                rest_solver,
+                                reqs,
+                                caps,
+                                base_caps,
+                                res_axes,
+                                c,
+                                mode,
+                                class,
+                                best,
+                            );
+                            chosen.pop();
+                        }
+                    }
+                }
+                CharmGroup::Multi { members, size, .. } => {
+                    let max_take =
+                        ((rem_slots / (*size).max(1)).max(0) as usize).min(members.len());
+                    let mut cur_acc = leaf_acc;
+                    for (k, &idx) in members.iter().take(max_take).enumerate() {
+                        let ch = pool[idx];
+                        chosen.push(ch);
+                        cur_acc = cur_acc.add(ch.to_stats());
+                        dfs(
+                            g_idx + 1,
+                            rem_slots - *size * (k as i32 + 1),
+                            cur_acc,
+                            chosen,
+                            groups,
+                            pool,
+                            rest_solver,
+                            reqs,
+                            caps,
+                            base_caps,
+                            res_axes,
+                            c,
+                            mode,
+                            class,
+                            best,
+                        );
+                    }
+                    chosen.truncate(chosen.len() - max_take);
+                }
+            }
+        }
+
+        dfs(
+            0,
+            slot_budget.max(0),
+            leaf,
+            &mut chosen,
+            groups,
+            pool,
+            rest_solver,
+            reqs,
+            caps,
+            base_caps,
+            res_axes,
+            c,
+            mode,
+            class,
+            &mut best,
+        );
+        best.map(|(_, charms)| charms)
     }
 }

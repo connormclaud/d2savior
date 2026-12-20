@@ -345,6 +345,61 @@ fn optimize_merc_and_socket_merc_cli_workflows_and_validation() {
         String::from_utf8_lossy(&warn_fade.stdout).contains("Fade Lv15"),
         "expected Fade Lv15 in report output"
     );
+
+    // `--right-skill salvation` warns when the Paladin has 0 hard points in Salvation.
+    let warn_salv = run_raw(&[
+        "optimize",
+        "--no-config",
+        "-b",
+        "max-res",
+        "--left-skill",
+        "smite",
+        "--right-skill",
+        "salvation",
+        "smite",
+        "tests/fixtures/uber_snapshot/smite.d2s",
+    ]);
+    assert!(
+        warn_salv.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&warn_salv.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&warn_salv.stderr).contains("0 hard points in Salvation"),
+        "expected 0-point Salvation warning on stderr, got: {}",
+        String::from_utf8_lossy(&warn_salv.stderr)
+    );
+
+    // `optimize respec --left-skill smite --right-skill salvation` allocates Salvation 1 with no warning.
+    let respec_salv = run_raw(&[
+        "optimize",
+        "respec",
+        "--no-config",
+        "-b",
+        "uber-mephisto",
+        "--limit",
+        "1",
+        "--left-skill",
+        "smite",
+        "--right-skill",
+        "salvation",
+        "smite",
+        "tests/fixtures/uber_snapshot/smite.d2s",
+        "tests/fixtures/uber_snapshot/ModernSharedStashSoftCoreV2.d2i",
+    ]);
+    assert!(
+        respec_salv.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&respec_salv.stderr)
+    );
+    assert!(
+        respec_salv.stderr.is_empty(),
+        "unexpected stderr on respec with Salvation: {}",
+        String::from_utf8_lossy(&respec_salv.stderr)
+    );
+    let respec_out = String::from_utf8_lossy(&respec_salv.stdout);
+    assert!(respec_out.contains("Salvation 1"));
+    assert!(respec_out.contains("Hell (Conviction Lv20, Salvation)"));
 }
 
 #[test]

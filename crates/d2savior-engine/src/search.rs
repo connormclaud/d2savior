@@ -1052,11 +1052,15 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             return true;
         }
         let ub_ch = ub.add(self.ch);
+        let ub_salv = self
+            .c
+            .skills
+            .aura_ele_res(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus);
         let min_pr = self.c.effective_min_pr();
         if ub_ch.fhr < self.c.min_fhr
-            || ub_ch.fr < self.c.min_fr
-            || ub_ch.lr < self.c.min_lr
-            || ub_ch.cr < self.c.min_cr
+            || ub_ch.fr + ub_salv < self.c.min_fr
+            || ub_ch.lr + ub_salv < self.c.min_lr
+            || ub_ch.cr + ub_salv < self.c.min_cr
             || ub_ch.pr < min_pr
             || ub_ch.frw < self.c.min_frw
             || ub_ch.mf < self.c.min_mf

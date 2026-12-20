@@ -252,6 +252,7 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
         aura_ias: Vec::new(),
         aura_slow_pct,
         aura_heal_hps,
+        aura_ele_res: Vec::new(),
     })
 }
 

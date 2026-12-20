@@ -390,6 +390,19 @@ impl SearchMode {
         c: &BuildConstraints,
     ) -> BuildScore {
         let (max_hand_ub_dps, max_hand_ub_phys_dps) = max_hand_ub;
+        let ub_ch = if c.skills.has_aura_ele_res() {
+            let salv_ub = c
+                .skills
+                .aura_ele_res(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus);
+            Stats {
+                fr: ub_ch.fr + salv_ub,
+                lr: ub_ch.lr + salv_ub,
+                cr: ub_ch.cr + salv_ub,
+                ..ub_ch
+            }
+        } else {
+            ub_ch
+        };
         let offense = c.offense;
         let has_aura = c.skills.has_aura();
         let level_ub = || {
@@ -484,16 +497,33 @@ impl SearchMode {
         c: &BuildConstraints,
     ) -> i32 {
         let offense = c.offense;
+        let (leaf, extra_salv) = if c.skills.has_aura_ele_res() {
+            let base_aura = leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus;
+            let ch_aura = ch.all_skills + ch.class_skills + ch.aura_skill_bonus;
+            let base_salv = c.skills.aura_ele_res(base_aura);
+            let extra = (c.skills.aura_ele_res(base_aura + ch_aura) - base_salv).max(0);
+            (
+                Stats {
+                    fr: leaf.fr + base_salv,
+                    lr: leaf.lr + base_salv,
+                    cr: leaf.cr + base_salv,
+                    ..leaf
+                },
+                extra,
+            )
+        } else {
+            (leaf, 0)
+        };
         match self {
             Self::LevelingRes | Self::Survival => {
                 let caps_l = res_caps(leaf, c);
                 let cur_sum = res_base_ub(leaf, caps_l, c);
-                (cut_primary - cur_sum).max(0)
+                (cut_primary - cur_sum - 3 * extra_salv).max(0)
             }
             Self::MaxRes => {
                 let caps_l = res_caps(leaf, c);
                 let cur_sum = capped_res_sum(leaf.fr, leaf.lr, leaf.cr, leaf.pr, caps_l, c);
-                (cut_primary - cur_sum).max(0)
+                (cut_primary - cur_sum - 3 * extra_salv).max(0)
             }
             Self::Mf => (cut_primary - leaf.mf).max(0),
             Self::Speed => {

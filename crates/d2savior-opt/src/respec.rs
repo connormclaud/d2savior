@@ -393,6 +393,17 @@ pub fn plan_respec_skills(
     tree: &SkillTree,
     target_level: Option<i32>,
 ) -> Result<SkillPlan, RespecError> {
+    plan_respec_skills_with_utilities(char_data, spec, tree, target_level, &[])
+}
+
+/// Allocate hard skill points for `spec` plus any extra 1-point utility skills (e.g. `"Salvation"`).
+pub fn plan_respec_skills_with_utilities(
+    char_data: &D2SStruct,
+    spec: &str,
+    tree: &SkillTree,
+    target_level: Option<i32>,
+    extra_one_pointers: &[&str],
+) -> Result<SkillPlan, RespecError> {
     let char_class = char_data.char_class();
     let Some((one_pointers, max_order)) = spec_skill_template(char_class, spec) else {
         return Err(RespecError::UnsupportedSpec {
@@ -437,7 +448,7 @@ pub fn plan_respec_skills(
     };
 
     // 1. Unlock 1-point utility skills.
-    for &name in one_pointers {
+    for &name in one_pointers.iter().chain(extra_one_pointers.iter()) {
         let _ = unlock(name, &mut levels, &mut remaining);
     }
 
@@ -462,7 +473,11 @@ pub fn plan_respec_skills(
 
     let mut core_order: Vec<&str> = Vec::new();
     let mut core_set: HashSet<&str> = HashSet::new();
-    for &name in max_order.iter().chain(one_pointers.iter()) {
+    for &name in max_order
+        .iter()
+        .chain(one_pointers.iter())
+        .chain(extra_one_pointers.iter())
+    {
         if core_set.insert(name) {
             core_order.push(name);
         }
@@ -599,6 +614,15 @@ mod tests {
                 .core_allocations
                 .iter()
                 .any(|(n, _)| n == "Blessed Hammer")
+        );
+        let smite_salv =
+            plan_respec_skills_with_utilities(&pal, "smite", &tree, Some(75), &["Salvation"])
+                .unwrap();
+        assert!(
+            smite_salv
+                .core_allocations
+                .iter()
+                .any(|(n, lvl)| n == "Salvation" && *lvl == 1)
         );
         assert_eq!(
             resolve_respec_skill_spec(

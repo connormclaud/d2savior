@@ -11,6 +11,11 @@ use super::greedy::{
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
 
+pub(super) struct SalvSkillSplit<'a> {
+    pub(super) groups: Vec<CharmGroup>,
+    pub(super) rest_solver: CharmSolver<'a>,
+}
+
 pub(crate) struct CharmSolver<'a> {
     pub(crate) pool: Vec<&'a CharmSpec>,
     pub(super) sunder_opts: Vec<&'a CharmSpec>,
@@ -24,6 +29,8 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
     pub(super) failed_floor: FastHashMap<CharmCacheKey, i32>,
     pub(super) dps: Option<Box<DpsRefiner<'a>>>,
+    pub(super) apply_salv_res: bool,
+    pub(super) salv_split: Option<Box<SalvSkillSplit<'a>>>,
 }
 
 impl<'a> CharmSolver<'a> {
@@ -92,6 +99,12 @@ impl<'a> CharmSolver<'a> {
         } else {
             None
         };
+        let apply_salv_res = build_dps_refiner_flag && c.skills.has_aura_ele_res();
+        let salv_split = if apply_salv_res {
+            build_salv_skill_split(&pool, c, mode, max_slots).map(Box::new)
+        } else {
+            None
+        };
 
         Self {
             pool,
@@ -106,8 +119,113 @@ impl<'a> CharmSolver<'a> {
             cache: FastHashMap::default(),
             failed_floor: FastHashMap::default(),
             dps,
+            apply_salv_res,
+            salv_split,
         }
     }
+}
+
+fn build_salv_skill_split<'a>(
+    pool: &[&'a CharmSpec],
+    c: &'a BuildConstraints,
+    mode: SearchMode,
+    max_slots: i32,
+) -> Option<SalvSkillSplit<'a>> {
+    let class = c.character.char_class;
+    let is_salv_skill = |ch: &CharmSpec| ch.all_skills > 0 || ch.skills > 0 || ch.aura_skills > 0;
+    if !pool.iter().any(|ch| is_salv_skill(ch)) {
+        return None;
+    }
+    let mut unique_map: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+    let mut multi_map: BTreeMap<[i32; 14], Vec<usize>> = BTreeMap::new();
+    let mut rest_pool: Vec<&'a CharmSpec> = Vec::new();
+    for (idx, &ch) in pool.iter().enumerate() {
+        if !is_salv_skill(ch) {
+            rest_pool.push(ch);
+            continue;
+        }
+        if let Some(uid) = ch.unique_id {
+            unique_map.entry(uid).or_default().push(idx);
+        } else {
+            let key = [
+                ch.size,
+                ch.all_skills,
+                ch.skills,
+                ch.action_skills,
+                ch.aura_skills,
+                ch.str_bonus,
+                ch.dex_bonus,
+                ch.fhr,
+                ch.frw,
+                ch.mf,
+                ch.fr,
+                ch.lr,
+                ch.cr,
+                ch.pr,
+            ];
+            multi_map.entry(key).or_default().push(idx);
+        }
+    }
+    let mut groups: Vec<CharmGroup> = Vec::new();
+    for (_, mut opts) in unique_map {
+        opts.sort_by(|&a, &b| {
+            let key_of = |ch: &CharmSpec| {
+                (
+                    ch.all_skills + ch.skills + ch.aura_skills,
+                    ch.fr + ch.lr + ch.cr + ch.pr,
+                    charm_eff_life(ch, class),
+                    charm_eff_mana(ch, class),
+                )
+            };
+            key_of(pool[b]).cmp(&key_of(pool[a]))
+        });
+        let mut max_pos = StatTotals::default();
+        let mut min_neg_res = [0i32; 4];
+        let mut min_size = i32::MAX;
+        for &i in &opts {
+            let ch = pool[i];
+            max_pos = max_pos.max_each(StatTotals::from_charm(ch).clamp_non_neg());
+            min_neg_res[0] = min_neg_res[0].min(ch.fr.min(0));
+            min_neg_res[1] = min_neg_res[1].min(ch.lr.min(0));
+            min_neg_res[2] = min_neg_res[2].min(ch.cr.min(0));
+            min_neg_res[3] = min_neg_res[3].min(ch.pr.min(0));
+            min_size = min_size.min(ch.size.max(1));
+        }
+        groups.push(CharmGroup::Unique {
+            options: opts,
+            max_pos,
+            min_size,
+            min_neg_res,
+        });
+    }
+    for (_, mut members) in multi_map {
+        members.sort_by(|&a, &b| {
+            (
+                charm_eff_life(pool[b], class),
+                charm_eff_mana(pool[b], class),
+            )
+                .cmp(&(
+                    charm_eff_life(pool[a], class),
+                    charm_eff_mana(pool[a], class),
+                ))
+        });
+        let rep = pool[members[0]];
+        let size = rep.size.max(1);
+        let max_copies = (max_slots / size).max(0) as usize;
+        members.truncate(max_copies);
+        if !members.is_empty() {
+            groups.push(CharmGroup::Multi {
+                members,
+                size,
+                stats: StatTotals::from_charm(rep),
+            });
+        }
+    }
+    let rest_solver = CharmSolver::new_inner(&rest_pool, c, mode, false);
+    Some(SalvSkillSplit {
+        groups,
+        rest_solver,
+    })
 }
 
 fn main_val_for_mode(ch: &CharmSpec, mode: SearchMode) -> i32 {

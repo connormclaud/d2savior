@@ -724,6 +724,38 @@ impl SkillFormulas {
         }
     }
 
+    /// Build a Salvation F/L/C resist progression table indexed by `eff_aura_bonus`
+    /// (`+All Skills + +Paladin + +Defensive Auras + +Salvation`), or an empty vec if
+    /// Salvation is not the active Paladin aura or has 0 hard points.
+    #[must_use]
+    pub fn build_paladin_salvation_res_table(
+        &self,
+        char_data: &D2SStruct,
+        spec: &str,
+        right_skill: Option<SkillOverride>,
+        max_bonus: usize,
+    ) -> Vec<i32> {
+        if resolve_paladin_aura_id(char_data, spec, right_skill) != Some(SkillId::SALVATION) {
+            return Vec::new();
+        }
+        let skill_levels: &[u8] = if char_data.skills.is_valid() {
+            &char_data.skills.skill_levels
+        } else {
+            &[]
+        };
+        let base_salv = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::SALVATION);
+        if base_salv <= 0 {
+            return Vec::new();
+        }
+        let (par3, par4) = self
+            .formulas
+            .get(&SkillId::SALVATION)
+            .map_or((50, 120), |sf| (sf.param(3, 50), sf.param(4, 120)));
+        (0..=max_bonus)
+            .map(|b| diminishing_returns(par3, par4, base_salv + b as i32))
+            .collect()
+    }
+
     /// Build 1D Paladin caster spell damage and aura multiplier tables from `skills.txt`.
     #[must_use]
     pub fn build_paladin_caster_dps_tables(
@@ -865,11 +897,15 @@ pub fn resolve_paladin_aura_id(
     } else {
         &[]
     };
-    if let Some(aura_id) = elemental_aura_spec_id(spec) {
-        return (hard_pts(skill_levels, PAL_SKILL_BASE, aura_id) > 0).then_some(aura_id);
-    }
     if right_skill == Some(SkillOverride::Disabled) {
         return None;
+    }
+    if right_skill == Some(SkillOverride::Skill(SkillId::SALVATION)) {
+        return (hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::SALVATION) > 0)
+            .then_some(SkillId::SALVATION);
+    }
+    if let Some(aura_id) = elemental_aura_spec_id(spec) {
+        return (hard_pts(skill_levels, PAL_SKILL_BASE, aura_id) > 0).then_some(aura_id);
     }
     if spec == "hammer" {
         let allow_conc = matches!(
@@ -879,19 +915,34 @@ pub fn resolve_paladin_aura_id(
         return (allow_conc && hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::CONCENTRATION) > 0)
             .then_some(SkillId::CONCENTRATION);
     }
-    let eff_right = match right_skill {
-        Some(SkillOverride::Skill(id)) => Some(id),
-        Some(SkillOverride::NormalAttack | SkillOverride::Disabled) => None,
-        None => Some(active_skill_bindings(char_data).1),
-    };
-    if let Some(rs) = eff_right
-        && matches!(
-            rs,
-            SkillId::FANATICISM | SkillId::BLESSED_AIM | SkillId::CONVICTION
-        )
-        && hard_pts(skill_levels, PAL_SKILL_BASE, rs) > 0
-    {
-        return Some(rs);
+    match right_skill {
+        Some(SkillOverride::Skill(rs)) => {
+            if matches!(
+                rs,
+                SkillId::FANATICISM
+                    | SkillId::BLESSED_AIM
+                    | SkillId::CONVICTION
+                    | SkillId::SALVATION
+            ) && hard_pts(skill_levels, PAL_SKILL_BASE, rs) > 0
+            {
+                return Some(rs);
+            }
+            return None;
+        }
+        Some(SkillOverride::NormalAttack | SkillOverride::Disabled) => return None,
+        None => {
+            let active_right = active_skill_bindings(char_data).1;
+            if matches!(
+                active_right,
+                SkillId::FANATICISM
+                    | SkillId::BLESSED_AIM
+                    | SkillId::CONVICTION
+                    | SkillId::SALVATION
+            ) && hard_pts(skill_levels, PAL_SKILL_BASE, active_right) > 0
+            {
+                return Some(active_right);
+            }
+        }
     }
     if matches!(spec, "smite" | "zeal" | "sacrifice" | "charge" | "leveling")
         && hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM) > 0
@@ -1069,5 +1120,34 @@ mod tests {
             DEFAULT_MAX_SKILL_BONUS,
         );
         assert!(!pal_tables.action_ed.is_empty());
+
+        // Explicit --right-skill salvation must not fall through to Fanaticism.
+        let mut pal_with_salv = pal.clone();
+        let salv_off = usize::from(SkillId::SALVATION.raw() - PAL_SKILL_BASE);
+        let fana_off = usize::from(SkillId::FANATICISM.raw() - PAL_SKILL_BASE);
+        pal_with_salv.skills.skill_levels[fana_off] = 20;
+        pal_with_salv.skills.skill_levels[salv_off] = 0;
+        let salv_ov = Some(SkillOverride::Skill(SkillId::SALVATION));
+        assert_eq!(
+            resolve_paladin_aura_id(&pal_with_salv, "smite", salv_ov),
+            None
+        );
+        assert!(
+            formulas
+                .build_paladin_salvation_res_table(&pal_with_salv, "smite", salv_ov, 10)
+                .is_empty()
+        );
+
+        pal_with_salv.skills.skill_levels[salv_off] = 1;
+        assert_eq!(
+            resolve_paladin_aura_id(&pal_with_salv, "smite", salv_ov),
+            Some(SkillId::SALVATION)
+        );
+        let salv_tbl =
+            formulas.build_paladin_salvation_res_table(&pal_with_salv, "smite", salv_ov, 10);
+        // Salvation dm34(50, 120): slvl 1 = 60, slvl 5 = 85, slvl 10 = 97.
+        assert_eq!(salv_tbl[0], 60);
+        assert_eq!(salv_tbl[4], 85);
+        assert_eq!(salv_tbl[9], 97);
     }
 }

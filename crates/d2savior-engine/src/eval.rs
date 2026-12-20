@@ -385,12 +385,14 @@ pub(crate) fn eval_build_summary_with_reqs(
     let charm_psn_dps_2x: Half = charms.iter().map(|ch| ch.psn_dps_2x).sum();
 
     let skills = gear.total_skills() + charm_skills;
+    let aura_skill_bonus = gear.aura_skill_bonus + charm_aura_skills;
     let fcr = gear.fcr;
     let fhr = gear.fhr + charm_fhr;
     let frw = gear.frw + charm_frw;
     let mf = gear.mf + charm_mf;
 
-    let base_ele_res = c.character.base_ele_res();
+    let base_ele_res =
+        c.character.base_ele_res() + c.skills.aura_ele_res(skills + aura_skill_bonus);
     let fr_raw = base_ele_res + gear.fr + charm_fr;
     let lr_raw = base_ele_res + gear.lr + charm_lr;
     let cr_raw = base_ele_res + gear.cr + charm_cr;
@@ -530,7 +532,6 @@ pub(crate) fn eval_build_summary_with_reqs(
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(gear, c);
     let offense = c.offense;
     let action_skill_bonus = gear.action_skill_bonus + charm_action_skills;
-    let aura_skill_bonus = gear.aura_skill_bonus + charm_aura_skills;
     let total_dex = eff_base_dex + gear.dex_bonus + charm_dex;
     let combined_ar_stats = Stats {
         all_skills: gear.all_skills + charm_all_skills,
