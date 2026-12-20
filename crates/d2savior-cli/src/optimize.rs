@@ -864,6 +864,16 @@ fn warn_if_missing_salvation_points(prep: &PreparedOptimize) {
     }
 }
 
+fn emit_player_optimize_warnings(
+    prep: &PreparedOptimize,
+    build: &str,
+    eff_level: i32,
+    theoretical: bool,
+) {
+    warn_if_missing_fade_item(prep, build, Some(eff_level), theoretical);
+    warn_if_missing_salvation_points(prep);
+}
+
 fn run_profile_optimize(
     prep: PreparedOptimize,
     shared: &SharedOptimizeArgs,
@@ -873,8 +883,7 @@ fn run_profile_optimize(
     let eff_level = respec
         .map(|r| r.char_level)
         .unwrap_or_else(|| effective_char_level(&prep.primary));
-    warn_if_missing_fade_item(&prep, &shared.build, Some(eff_level), false);
-    warn_if_missing_salvation_points(&prep);
+    emit_player_optimize_warnings(&prep, &shared.build, eff_level, false);
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
     let primary_inv_loc = format!("{} Inv", prep.primary.char_name());
     let (items, charms) = match extract_pool(
@@ -1120,11 +1129,6 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     };
     if args.merc {
         warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
-    } else {
-        let eff_level = args
-            .level
-            .unwrap_or_else(|| effective_char_level(&prep.primary));
-        warn_if_missing_fade_item(&prep, &args.shared.build, Some(eff_level), args.theoretical);
     }
 
     if args.merc && args.respec {
@@ -1148,7 +1152,11 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         None
     };
     if !args.merc {
-        warn_if_missing_salvation_points(&prep);
+        let eff_level = respec
+            .map(|r| r.char_level)
+            .or(args.level)
+            .unwrap_or_else(|| effective_char_level(&prep.primary));
+        emit_player_optimize_warnings(&prep, &args.shared.build, eff_level, args.theoretical);
     }
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
 
@@ -1296,8 +1304,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
         let eff_level = args
             .level
             .unwrap_or_else(|| effective_char_level(&prep.primary));
-        warn_if_missing_fade_item(&prep, &args.shared.build, Some(eff_level), args.theoretical);
-        warn_if_missing_salvation_points(&prep);
+        emit_player_optimize_warnings(&prep, &args.shared.build, eff_level, args.theoretical);
     }
 
     let craft_config_path = (!args.shared.common.no_config).then(get_craft_config_path);
