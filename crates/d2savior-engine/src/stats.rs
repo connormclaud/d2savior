@@ -177,6 +177,19 @@ impl Stats {
         self.max_fr + self.max_lr + self.max_cr + self.max_pr
     }
 
+    /// Return a copy of `self` with active defensive-aura F/L/C resist (e.g. Salvation) added.
+    #[inline]
+    pub(crate) fn with_aura_ele_res(mut self, skills: &crate::types::SkillModel) -> Self {
+        if skills.has_aura_ele_res() {
+            let salv =
+                skills.aura_ele_res(self.all_skills + self.class_skills + self.aura_skill_bonus);
+            self.fr += salv;
+            self.lr += salv;
+            self.cr += salv;
+        }
+        self
+    }
+
     /// Zero fields unused by active constraints or `BuildScore` for exact dominance pruning.
     #[must_use]
     pub fn for_mode(mut self, c: &BuildConstraints) -> Self {

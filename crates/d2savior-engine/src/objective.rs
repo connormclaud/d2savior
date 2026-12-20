@@ -390,19 +390,7 @@ impl SearchMode {
         c: &BuildConstraints,
     ) -> BuildScore {
         let (max_hand_ub_dps, max_hand_ub_phys_dps) = max_hand_ub;
-        let ub_ch = if c.skills.has_aura_ele_res() {
-            let salv_ub = c
-                .skills
-                .aura_ele_res(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus);
-            Stats {
-                fr: ub_ch.fr + salv_ub,
-                lr: ub_ch.lr + salv_ub,
-                cr: ub_ch.cr + salv_ub,
-                ..ub_ch
-            }
-        } else {
-            ub_ch
-        };
+        let ub_ch = ub_ch.with_aura_ele_res(&c.skills);
         let offense = c.offense;
         let has_aura = c.skills.has_aura();
         let level_ub = || {
@@ -497,22 +485,13 @@ impl SearchMode {
         c: &BuildConstraints,
     ) -> i32 {
         let offense = c.offense;
-        let (leaf, extra_salv) = if c.skills.has_aura_ele_res() {
+        let leaf = leaf.with_aura_ele_res(&c.skills);
+        let extra_salv = if c.skills.has_aura_ele_res() {
             let base_aura = leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus;
             let ch_aura = ch.all_skills + ch.class_skills + ch.aura_skill_bonus;
-            let base_salv = c.skills.aura_ele_res(base_aura);
-            let extra = (c.skills.aura_ele_res(base_aura + ch_aura) - base_salv).max(0);
-            (
-                Stats {
-                    fr: leaf.fr + base_salv,
-                    lr: leaf.lr + base_salv,
-                    cr: leaf.cr + base_salv,
-                    ..leaf
-                },
-                extra,
-            )
+            (c.skills.aura_ele_res(base_aura + ch_aura) - c.skills.aura_ele_res(base_aura)).max(0)
         } else {
-            (leaf, 0)
+            0
         };
         match self {
             Self::LevelingRes | Self::Survival => {

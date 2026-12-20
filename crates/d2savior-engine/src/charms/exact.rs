@@ -527,16 +527,7 @@ impl<'a> CharmSolver<'a> {
             return self.solve_with_salv_skill_split(leaf, reqs, slot_budget);
         }
         let leaf = if self.apply_salv_res {
-            let salv = self
-                .c
-                .skills
-                .aura_ele_res(leaf.all_skills + leaf.class_skills + leaf.aura_skill_bonus);
-            Stats {
-                fr: leaf.fr + salv,
-                lr: leaf.lr + salv,
-                cr: leaf.cr + salv,
-                ..leaf
-            }
+            leaf.with_aura_ele_res(&self.c.skills)
         } else {
             leaf
         };
@@ -983,15 +974,7 @@ impl<'a> CharmSolver<'a> {
             best: &mut SalvBest<'a>,
         ) {
             if g_idx == groups.len() {
-                let salv = c.skills.aura_ele_res(
-                    leaf_acc.all_skills + leaf_acc.class_skills + leaf_acc.aura_skill_bonus,
-                );
-                let leaf_d = Stats {
-                    fr: leaf_acc.fr + salv,
-                    lr: leaf_acc.lr + salv,
-                    cr: leaf_acc.cr + salv,
-                    ..leaf_acc
-                };
+                let leaf_d = leaf_acc.with_aura_ele_res(&c.skills);
                 let Some(mut rest) =
                     rest_solver.solve_with_budget(leaf_d, reqs, rem_slots.max(0), 0)
                 else {

@@ -130,16 +130,8 @@ impl<'a> CharmSolver<'a> {
         let res_axes: usize = if self.c.ignore_pr { 3 } else { 4 };
         let cbf_val = i32::from(leaf.cbf > 0);
         if is_leveling && let Some(cut) = cutoff {
-            let ub_salv = self
-                .c
-                .skills
-                .aura_ele_res(ub_leaf.all_skills + ub_leaf.class_skills + ub_leaf.aura_skill_bonus);
-            let ub_res_vals = [
-                ub_leaf.fr + ub_salv,
-                ub_leaf.lr + ub_salv,
-                ub_leaf.cr + ub_salv,
-                ub_leaf.pr,
-            ];
+            let ub_res = ub_leaf.with_aura_ele_res(&self.c.skills);
+            let ub_res_vals = [ub_res.fr, ub_res.lr, ub_res.cr, ub_res.pr];
             let max_res_base: i32 = (0..res_axes)
                 .map(|r| ub_res_vals[r].min(base_caps[r]))
                 .sum();
@@ -455,15 +447,8 @@ impl<'a> CharmSolver<'a> {
             }
 
             if g_idx == dps.groups.len() {
-                let mut leaf_d = leaf_with_cur(leaf, cur, st.c.character.char_class);
-                if st.c.skills.has_aura_ele_res() {
-                    let leaf_d_salv = st.c.skills.aura_ele_res(
-                        leaf_d.all_skills + leaf_d.class_skills + leaf_d.aura_skill_bonus,
-                    );
-                    leaf_d.fr += leaf_d_salv;
-                    leaf_d.lr += leaf_d_salv;
-                    leaf_d.cr += leaf_d_salv;
-                }
+                let leaf_d = leaf_with_cur(leaf, cur, st.c.character.char_class)
+                    .with_aura_ele_res(&st.c.skills);
                 if leaf_d.fhr + dps.nd_fhr_at[rs_idx] < st.c.min_fhr
                     || leaf_d.frw + dps.nd_frw_at[rs_idx] < st.c.min_frw
                     || leaf_d.mf + dps.nd_mf_at[rs_idx] < st.c.min_mf
