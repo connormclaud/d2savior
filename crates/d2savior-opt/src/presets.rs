@@ -837,6 +837,28 @@ mod tests {
         assert_eq!(uber_meph.len(), 1);
         assert!(uber_meph[0].no_life_tap_override);
 
+        let pal_tz = resolve_build_expr("tz", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(pal_tz.len(), 1);
+        assert_eq!(pal_tz[0].mode, SearchMode::Power);
+        assert_eq!(pal_tz[0].min_fcr, 0);
+        assert_eq!(pal_tz[0].min_fhr, 48);
+        assert_eq!(pal_tz[0].min_fr, 75);
+        assert_eq!(pal_tz[0].min_pr, 75);
+
+        let pal_power = resolve_build_expr("power", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(pal_power.len(), 1);
+        assert_eq!(pal_power[0].mode, SearchMode::Power);
+        assert_eq!(pal_power[0].min_fhr, 48);
+
+        let pal_mf_speed =
+            resolve_build_expr("mf-speed", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(pal_mf_speed.len(), 1);
+        assert_eq!(pal_mf_speed[0].mode, SearchMode::Mf);
+        assert_eq!(pal_mf_speed[0].min_fcr, 125);
+        assert_eq!(pal_mf_speed[0].min_fhr, 48);
+        assert_eq!(pal_mf_speed[0].min_fr, 75);
+        assert_eq!(pal_mf_speed[0].min_pr, 0);
+
         let trav = resolve_build_expr("trav", CharClass::Sorceress, None, None, None).unwrap();
         assert_eq!(trav.len(), 1);
         assert_eq!(trav[0].mode, SearchMode::Power);

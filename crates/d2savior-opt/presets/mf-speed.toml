@@ -1,10 +1,16 @@
-title = "2A. Max MF & Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C)"
-class = "sorceress"
 mode = "mf"
 allow_mf = true
-min_fcr = 105
-min_fhr = 60
 min_fr = 75
 min_lr = 75
 min_cr = 75
 min_pr = 0
+
+[sorceress]
+title = "2A. Max MF & Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C)"
+min_fcr = 105
+min_fhr = 60
+
+[paladin]
+title = "Max MF & Boss Farm — Speed (125% FCR, 48% FHR, 75% F/L/C)"
+min_fcr = 125
+min_fhr = 48
