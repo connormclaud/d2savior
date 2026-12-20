@@ -298,7 +298,6 @@ fn run_sorc_optimize(
     )
     .and_then(sorc_filler_name);
     let diff = current_difficulty(primary);
-    let diff_name = diff.to_string();
     let resist_penalty = difficulty_resist_penalty(primary, Some(diff));
 
     let sorc_opts = SorcPresetOptions {
@@ -320,6 +319,8 @@ fn run_sorc_optimize(
     let presets = select_sorc_presets(primary, extras, stashes, resolver, formulas, &sorc_opts)?;
     let mut reports = Vec::with_capacity(presets.len());
     for (title, constraints) in presets {
+        let diff_name =
+            crate::common::format_diff_label(diff, 0, constraints.character.base_pdr_pct > 0);
         let report_ctx = ReportContext {
             char_class: CharClass::Sorceress,
             diff_name: &diff_name,
@@ -403,6 +404,7 @@ fn run_paladin_optimize(
             char_level_override: None,
             difficulty: preset.difficulty,
             enemy_conviction: preset.enemy_conviction,
+            fade_proc: preset.fade_proc,
         };
 
         let report = if uses_leveling_probe(preset, opts.overrides) {
@@ -471,7 +473,7 @@ fn resolve_sorc_socket_presets(
         resolver,
         formulas,
     } = inputs;
-    let diff_name = current_difficulty(primary_char).to_string();
+    let diff = current_difficulty(primary_char);
     let sorc_opts = SorcPresetOptions {
         build: opts.build.unwrap_or("all"),
         max_charm_slots: opts.max_charm_slots,
@@ -497,10 +499,14 @@ fn resolve_sorc_socket_presets(
     )?;
     Ok(sorc_presets
         .into_iter()
-        .map(|(title, constraints)| SocketPreset {
-            title,
-            constraints,
-            diff_name: diff_name.clone(),
+        .map(|(title, constraints)| {
+            let diff_name =
+                crate::common::format_diff_label(diff, 0, constraints.character.base_pdr_pct > 0);
+            SocketPreset {
+                title,
+                constraints,
+                diff_name,
+            }
         })
         .collect())
 }
@@ -543,6 +549,7 @@ fn resolve_paladin_socket_presets(
             char_level_override: opts.char_level_override,
             difficulty: preset.difficulty,
             enemy_conviction: preset.enemy_conviction,
+            fade_proc: preset.fade_proc,
         };
 
         if uses_leveling_probe(preset, opts.overrides) {

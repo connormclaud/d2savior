@@ -272,6 +272,38 @@ fn cli_smite_optimize_socket_and_respec_goldens() {
         "smite_optimize_respec_uber.golden.txt",
         "smite_optimize_respec_uber",
     );
+
+    let uber_dir = fixture("uber_snapshot");
+    let fade_out = Command::new(env!("CARGO_BIN_EXE_d2savior"))
+        .args([
+            "optimize",
+            "--no-config",
+            "-b",
+            "uber-mephisto",
+            "--with-fade-proc",
+            "smite",
+            &uber_dir,
+        ])
+        .current_dir(repo_root())
+        .output()
+        .expect("failed to execute d2savior binary");
+    assert!(
+        fade_out.status.success(),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&fade_out.stderr)
+    );
+    // Treachery is equipped on smite's mercenary in uber_snapshot, so no missing-Fade warning.
+    assert!(
+        fade_out.stderr.is_empty(),
+        "unexpected stderr when Treachery is present: {}",
+        String::from_utf8_lossy(&fade_out.stderr)
+    );
+    let fade_stdout = String::from_utf8(fade_out.stdout).expect("UTF-8 stdout");
+    assert_matches_golden(
+        &fade_stdout,
+        "smite_uber_mephisto_fade.golden.txt",
+        "smite_uber_mephisto_fade",
+    );
 }
 
 #[test]

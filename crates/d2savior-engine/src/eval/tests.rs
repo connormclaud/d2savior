@@ -226,6 +226,15 @@ fn test_pdr_pct_capped_at_50() {
 
     let res_under = eval_build_core(&[&armor], &[], &BuildConstraints::default(), 1);
     assert_eq!(res_under.pdr_pct, 30);
+
+    let mut c_fade = BuildConstraints::default();
+    c_fade.character.base_pdr_pct = 15;
+    let res_fade_only = eval_build_core(&[], &[], &c_fade, 1);
+    assert_eq!(res_fade_only.pdr_pct, 15);
+    let res_fade_plus_gear = eval_build_core(&[&armor], &[], &c_fade, 1);
+    assert_eq!(res_fade_plus_gear.pdr_pct, 45);
+    let res_fade_capped = eval_build_core(&[&armor, &helm], &[], &c_fade, 1);
+    assert_eq!(res_fade_capped.pdr_pct, 50);
 }
 
 #[test]

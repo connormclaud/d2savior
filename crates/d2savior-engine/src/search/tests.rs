@@ -5960,6 +5960,75 @@ fn test_enemy_conviction_search_and_brute_force_parity() {
 }
 
 #[test]
+fn test_base_pdr_pct_search_and_brute_force_parity() {
+    // Exercise base_pdr_pct (e.g. Fade Lv15 = +15% PDR) with both set and non-set leaves,
+    // a min_pdr constraint satisfied only via base_pdr_pct + gear, and 50% hard cap.
+    let mut c = test_constraints();
+    c.mode = SearchMode::Leveling;
+    c.offense = OffenseProfile::Melee;
+    c.min_fcr = 0;
+    c.min_fhr = 0;
+    c.min_fr = 0;
+    c.min_lr = 0;
+    c.min_cr = 0;
+    c.min_pr = 0;
+    c.min_pdr = 25;
+    c.max_charm_slots = 0;
+    c.limit = 4;
+    c.character = CharacterStats {
+        char_class: CharClass::Paladin,
+        char_level: 90,
+        base_str: 200,
+        base_dex: 200,
+        base_hell_res: 0,
+        base_pdr_pct: 15,
+        bo_base_bonus: 0,
+        use_bo: false,
+        ..Default::default()
+    };
+
+    let mut set_helm = mk_item("Set Helm", "helm", 0, 0, 1, 0, 0);
+    set_helm.set_group = SetId::new(1);
+    set_helm.set_item_id = 1;
+    set_helm.stats.pdr_pct = 5;
+
+    let mut set_belt = mk_item("Set Belt", "belt", 0, 0, 0, 0, 0);
+    set_belt.set_group = SetId::new(1);
+    set_belt.set_item_id = 2;
+    set_belt.set_bonuses = vec![(
+        2,
+        Stats {
+            pdr_pct: 10,
+            ..Default::default()
+        },
+    )];
+
+    let mut shako = mk_item("Shako", "helm", 0, 0, 2, 0, 0);
+    shako.stats.pdr_pct = 10;
+
+    let mut dungos = mk_item("Verdungo", "belt", 0, 0, 0, 0, 0);
+    dungos.stats.pdr_pct = 15;
+
+    let mut shaft = mk_item("Shaftstop", "armor", 0, 0, 0, 0, 0);
+    shaft.stats.pdr_pct = 30;
+
+    let items = vec![set_helm, set_belt, shako, dungos, shaft];
+    let opt = optimize_builds_core(&items, &[], &c).expect("search ok");
+    let bf_scores = brute_force_top_scores(&items, &[], &c, SearchMode::Leveling);
+    assert!(!opt.is_empty());
+    assert_eq!(opt.len(), bf_scores.len().min(c.limit));
+    for (o, &bf_sc) in opt.iter().zip(bf_scores.iter()) {
+        assert!(o.pdr_pct >= 25 && o.pdr_pct <= 50);
+        assert_eq!(
+            score_of_result_core(o, &c).expect("score ok"),
+            bf_sc.without_locality_tuple()
+        );
+    }
+    // Shako (10) + Verdungo (15) + Shaftstop (30) + base (15) = 70 -> capped at 50.
+    assert_eq!(opt[0].pdr_pct, 50);
+}
+
+#[test]
 fn test_speed_mode_prefers_200_fcr_then_frw_skips_sunder_and_matches_brute_force() {
     let mut c = BuildConstraints {
         mode: SearchMode::Speed,

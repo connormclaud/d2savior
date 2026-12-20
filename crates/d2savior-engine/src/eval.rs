@@ -660,7 +660,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         cb: gear.cb,
         cbf: gear.cbf > 0,
         slow_target_pct: gear.slow_target_pct.clamp(0, 100),
-        pdr_pct: gear.pdr_pct.min(HARD_MAX_PDR_PCT),
+        pdr_pct: (c.character.base_pdr_pct + gear.pdr_pct).min(HARD_MAX_PDR_PCT),
         fire_abs_pct: gear.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT),
         dr_flat: gear.dr_flat,
         mdr: gear.mdr,

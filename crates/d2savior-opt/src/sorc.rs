@@ -14,8 +14,9 @@ use engine::{BuildConstraints, CasterSkillModel, CharacterStats, SkillModel, Tar
 use thiserror::Error;
 
 use crate::common::{
-    CharacterBaseline, CommonError, KeepGearSpec, TargetType, detect_cta_bo_bonus,
-    effective_char_level, resolve_fixed_gear, synthesize_monster_stats, validate_sorceress,
+    CharacterBaseline, CommonError, FADE_PROC_ALL_RES, FADE_PROC_PDR_PCT, KeepGearSpec, TargetType,
+    detect_cta_bo_bonus, effective_char_level, resolve_fixed_gear, synthesize_monster_stats,
+    validate_sorceress,
 };
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
 use crate::respec::RespecBudget;
@@ -235,6 +236,10 @@ pub fn select_sorc_presets(
     for preset in resolved_presets {
         let mode = preset.mode;
         let mut c = baseline.build_constraints(mode, opts.limit);
+        if preset.fade_proc {
+            c.character.base_hell_res += FADE_PROC_ALL_RES;
+            c.character.base_pdr_pct += FADE_PROC_PDR_PCT;
+        }
         preset.apply_to_constraints(&mut c);
         let mut title = preset.title.unwrap_or(preset.name);
         if eff_targets > 1 {
@@ -282,6 +287,31 @@ mod tests {
         assert_eq!(
             profiles[0].1.character.char_class,
             engine::CharClass::Sorceress
+        );
+
+        let fade_ov = ConstraintOverrides {
+            fade_proc: Some(true),
+            ..ConstraintOverrides::default()
+        };
+        let fade_profiles = select_sorc_presets(
+            &sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                overrides: Some(&fade_ov),
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fade_profiles[0].1.character.base_hell_res,
+            profiles[0].1.character.base_hell_res + FADE_PROC_ALL_RES
+        );
+        assert_eq!(
+            fade_profiles[0].1.character.base_pdr_pct,
+            profiles[0].1.character.base_pdr_pct + FADE_PROC_PDR_PCT
         );
     }
 }

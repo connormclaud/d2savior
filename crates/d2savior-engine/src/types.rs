@@ -1008,6 +1008,8 @@ pub struct CharacterStats {
     pub base_max_lr: i32,
     pub base_max_cr: i32,
     pub base_max_pr: i32,
+    /// Baseline Physical Damage Reduction % from active pre-buffs (e.g. +15 from Fade Lv15).
+    pub base_pdr_pct: i32,
     pub bo_base_bonus: i32,
     pub use_bo: bool,
     /// Total allocatable stat points for respec mode (`< 0` disables respec allocation).
@@ -1068,6 +1070,7 @@ impl Default for CharacterStats {
             base_max_lr: 0,
             base_max_cr: 0,
             base_max_pr: 0,
+            base_pdr_pct: 0,
             bo_base_bonus: 4,
             use_bo: true,
             respec_stat_budget: -1,

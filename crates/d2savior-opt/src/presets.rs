@@ -60,6 +60,7 @@ pub struct ConstraintOverrides {
     pub min_pr: Option<i32>,
     pub ignore_pr: Option<bool>,
     pub no_ctc_teleport: Option<bool>,
+    pub fade_proc: Option<bool>,
     pub require_cbf: Option<bool>,
     pub min_frw: Option<i32>,
     pub min_ias: Option<i32>,
@@ -96,6 +97,11 @@ impl ConstraintOverrides {
             Some(false) => tags.push("ctc-tele".to_owned()),
             None => {}
         }
+        match self.fade_proc {
+            Some(true) => tags.push("Fade".to_owned()),
+            Some(false) => tags.push("no-Fade".to_owned()),
+            None => {}
+        }
         let int_fields: [(&str, Option<i32>); 15] = [
             ("FCR", self.min_fcr),
             ("FHR", self.min_fhr),
@@ -122,6 +128,10 @@ impl ConstraintOverrides {
     }
 
     /// Apply non-None override fields directly onto a [`BuildConstraints`].
+    ///
+    /// Note: `fade_proc` is intentionally applied during character baseline construction
+    /// (`build_paladin_baseline` / `select_sorc_presets`) rather than here to avoid
+    /// double-counting when `apply_to` is called multiple times.
     pub fn apply_to(&self, bc: &mut BuildConstraints) {
         if let Some(mode) = self.mode {
             bc.mode = mode;
@@ -203,6 +213,7 @@ pub struct ResolvedPreset {
     pub min_pr: i32,
     pub ignore_pr: bool,
     pub no_ctc_teleport: bool,
+    pub fade_proc: bool,
     pub require_cbf: bool,
     pub min_frw: i32,
     pub min_ias: i32,
@@ -255,6 +266,9 @@ impl ResolvedPreset {
         if let Some(v) = ov.no_ctc_teleport {
             self.no_ctc_teleport = v;
         }
+        if let Some(v) = ov.fade_proc {
+            self.fade_proc = v;
+        }
         if let Some(v) = ov.require_cbf {
             self.require_cbf = v;
         }
@@ -302,6 +316,7 @@ impl ResolvedPreset {
             min_pr: Some(self.min_pr),
             ignore_pr: Some(self.ignore_pr),
             no_ctc_teleport: Some(self.no_ctc_teleport),
+            fade_proc: Some(self.fade_proc),
             require_cbf: Some(self.require_cbf),
             min_frw: Some(self.min_frw),
             min_ias: Some(self.min_ias),
@@ -410,6 +425,7 @@ struct RawPreset {
     require_cbf: Option<bool>,
     ignore_pr: Option<bool>,
     no_ctc_teleport: Option<bool>,
+    fade_proc: Option<bool>,
     min_fcr: Option<i32>,
     min_fhr: Option<i32>,
     min_fr: Option<i32>,
@@ -444,6 +460,7 @@ struct PartialPreset {
     require_cbf: Option<bool>,
     ignore_pr: Option<bool>,
     no_ctc_teleport: Option<bool>,
+    fade_proc: Option<bool>,
     min_fcr: Option<i32>,
     min_fhr: Option<i32>,
     min_fr: Option<i32>,
@@ -505,6 +522,7 @@ impl RawPreset {
             require_cbf: self.require_cbf,
             ignore_pr: self.ignore_pr,
             no_ctc_teleport: self.no_ctc_teleport,
+            fade_proc: self.fade_proc,
             min_fcr: self.min_fcr,
             min_fhr: self.min_fhr,
             min_fr: self.min_fr,
@@ -564,6 +582,9 @@ impl PartialPreset {
         }
         if other.no_ctc_teleport.is_some() {
             self.no_ctc_teleport = other.no_ctc_teleport;
+        }
+        if other.fade_proc.is_some() {
+            self.fade_proc = other.fade_proc;
         }
         if other.min_fcr.is_some() {
             self.min_fcr = other.min_fcr;
@@ -784,6 +805,7 @@ fn partial_to_resolved(
         min_pr: doc.min_pr.unwrap_or(0),
         ignore_pr: doc.ignore_pr.unwrap_or(false),
         no_ctc_teleport: doc.no_ctc_teleport.unwrap_or(false),
+        fade_proc: doc.fade_proc.unwrap_or(false),
         require_cbf: doc.require_cbf.unwrap_or(false),
         min_frw: doc.min_frw.unwrap_or(0),
         min_ias: doc.min_ias.unwrap_or(0),
@@ -1005,7 +1027,7 @@ mod tests {
         // User preset extending built-in 'power'.
         std::fs::write(
             dir.join("custom-power.toml"),
-            "extends = [\"power\"]\nmin_mf = 123\n",
+            "extends = [\"power\"]\nmin_mf = 123\nfade_proc = true\n",
         )
         .unwrap();
         let resolved =
@@ -1014,6 +1036,21 @@ mod tests {
         assert_eq!(resolved.len(), 1);
         assert_eq!(resolved[0].min_fcr, 105);
         assert_eq!(resolved[0].min_mf, 123);
+        assert!(resolved[0].fade_proc);
+
+        // CLI override can disable fade_proc set by a preset.
+        let disabled = resolve_build_expr(
+            "custom-power",
+            CharClass::Sorceress,
+            Some(&ConstraintOverrides {
+                fade_proc: Some(false),
+                ..ConstraintOverrides::default()
+            }),
+            Some(&dir),
+            None,
+        )
+        .unwrap();
+        assert!(!disabled[0].fade_proc);
 
         // Circular extends must error cleanly.
         std::fs::write(dir.join("cyc-a.toml"), "extends = [\"cyc-b\"]\n").unwrap();

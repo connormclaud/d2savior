@@ -17,9 +17,9 @@ use engine::{
 use thiserror::Error;
 
 use crate::common::{
-    CharacterBaseline, CommonError, KeepGearSpec, TargetType, active_skill_bindings,
-    detect_cta_bo_bonus, effective_char_level, resolve_fixed_gear, synthesize_monster_stats,
-    title_case_dashed, validate_paladin,
+    CharacterBaseline, CommonError, FADE_PROC_ALL_RES, FADE_PROC_PDR_PCT, KeepGearSpec, TargetType,
+    active_skill_bindings, detect_cta_bo_bonus, effective_char_level, format_diff_label,
+    resolve_fixed_gear, synthesize_monster_stats, title_case_dashed, validate_paladin,
 };
 use crate::leveling_probe::{
     LevelingProbeConfig, collect_leveling_alternatives, format_opt1_label, probe_leveling_opt1,
@@ -415,6 +415,7 @@ pub struct PaladinOptions<'a> {
     pub respec: Option<RespecBudget>,
     pub difficulty: Option<Difficulty>,
     pub enemy_conviction: i32,
+    pub fade_proc: bool,
 }
 
 impl Default for PaladinOptions<'_> {
@@ -433,6 +434,7 @@ impl Default for PaladinOptions<'_> {
             respec: None,
             difficulty: None,
             enemy_conviction: 0,
+            fade_proc: false,
         }
     }
 }
@@ -476,15 +478,13 @@ pub fn build_paladin_baseline(
     let diff = opts
         .difficulty
         .unwrap_or_else(|| current_difficulty(char_data));
-    let diff_name = if opts.enemy_conviction > 0 {
-        format!("{diff} (Conviction Lv{})", opts.enemy_conviction)
-    } else {
-        diff.to_string()
-    };
+    let diff_name = format_diff_label(diff, opts.enemy_conviction, opts.fade_proc);
 
     let conv_eff = formulas.compute_conviction_effect(opts.enemy_conviction);
-    let base_res =
-        difficulty_resist_penalty(char_data, Some(diff)) + compute_anya_resist_bonus(char_data);
+    let fade_res = if opts.fade_proc { FADE_PROC_ALL_RES } else { 0 };
+    let base_res = difficulty_resist_penalty(char_data, Some(diff))
+        + compute_anya_resist_bonus(char_data)
+        + fade_res;
     let pal_max = compute_paladin_passive_max_res(char_data);
 
     let bo_base_bonus = opts.bo_base_bonus.unwrap_or_else(|| {
@@ -584,6 +584,7 @@ pub fn build_paladin_baseline(
             base_max_lr: pal_max.lightning,
             base_max_cr: pal_max.cold,
             base_max_pr: 0,
+            base_pdr_pct: if opts.fade_proc { FADE_PROC_PDR_PCT } else { 0 },
             bo_base_bonus,
             use_bo: bo_base_bonus > 0,
             respec_stat_budget: opts.respec.map_or(-1, |r| r.stat_budget),
@@ -640,6 +641,7 @@ pub fn build_paladin_preset_constraints(
     base_opts.targets = eff_targets;
     base_opts.difficulty = preset.difficulty.or(opts.difficulty);
     base_opts.enemy_conviction = preset.enemy_conviction;
+    base_opts.fade_proc = preset.fade_proc;
 
     let pb = build_paladin_baseline(
         char_data,

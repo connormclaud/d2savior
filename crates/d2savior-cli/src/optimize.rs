@@ -12,8 +12,9 @@ use d2savior_core::loader::GameData;
 use d2savior_core::resolver::GameDataContext;
 use d2savior_core::stash::SharedStash;
 use d2savior_opt::common::{
-    KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, effective_char_level, parse_keep_gear,
-    supported_classes_label, validate_supported_class,
+    FADE_PROC_ALL_RES, FADE_PROC_PDR_PCT, FADE_PROC_SLVL, KeepGearSpec,
+    SUPPORTED_OPTIMIZER_CLASSES, TargetType, effective_char_level, has_fade_proc_item,
+    parse_keep_gear, supported_classes_label, validate_supported_class,
 };
 use d2savior_opt::craft_eval::{CraftOptimizeOptions, DEFAULT_CRAFT_ROLLS, optimize_crafts};
 use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
@@ -149,6 +150,14 @@ struct SharedOptimizeArgs {
     /// Allow items with Chance to Cast Teleport when struck (overrides preset such as lk)
     #[arg(long, overrides_with = "no_ctc_teleport")]
     ctc_teleport: bool,
+
+    /// Assume pre-buffed Treachery Fade proc (Fade Lv15: +60 all res, +15% PDR)
+    #[arg(long, overrides_with = "no_fade_proc")]
+    with_fade_proc: bool,
+
+    /// Do not assume pre-buffed Fade proc (overrides a preset with fade_proc = true)
+    #[arg(long, overrides_with = "with_fade_proc")]
+    no_fade_proc: bool,
 
     /// Minimum Faster Run/Walk floor
     #[arg(long, value_name = "N")]
@@ -531,6 +540,13 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
     } else {
         None
     };
+    let fade_proc = if shared.with_fade_proc {
+        Some(true)
+    } else if shared.no_fade_proc {
+        Some(false)
+    } else {
+        None
+    };
     let overrides = ConstraintOverrides {
         mode: shared.mode,
         allow_mf,
@@ -543,6 +559,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_pr,
         ignore_pr: shared.ignore_pr.then_some(true),
         no_ctc_teleport,
+        fade_proc,
         min_frw: shared.min_frw,
         min_ias: shared.min_ias,
         min_cb: shared.min_cb,
@@ -685,6 +702,12 @@ fn prepare_optimize(
         return Ok(PrepareOutcome::Exit(ExitCode::SUCCESS));
     }
 
+    if merc_mode && (shared.with_fade_proc || shared.no_fade_proc) {
+        eprintln!(
+            "Error: --with-fade-proc / --no-fade-proc cannot be combined with mercenary optimization (use --no-procs to disable merc Treachery Fade)"
+        );
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
+    }
     if shared.targets.is_some_and(|t| t < 1) {
         eprintln!("Error: --targets must be >= 1");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
@@ -783,12 +806,52 @@ fn prepare_optimize(
     })))
 }
 
+fn warn_if_missing_fade_item(
+    prep: &PreparedOptimize,
+    build: &str,
+    max_level: Option<i32>,
+    theoretical: bool,
+) {
+    if theoretical {
+        return;
+    }
+    let char_name = prep.primary.char_name();
+    let Ok(presets) = resolve_build_expr(
+        build,
+        prep.primary.char_class(),
+        prep.overrides.as_ref(),
+        prep.user_presets_dir.as_deref(),
+        Some(char_name.as_ref()),
+    ) else {
+        return;
+    };
+    if !presets.iter().any(|p| p.fade_proc) {
+        return;
+    }
+    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
+    if !has_fade_proc_item(
+        Some(&prep.primary),
+        &prep.extras,
+        &prep.stashes,
+        resolver,
+        max_level,
+    ) {
+        eprintln!(
+            "Warning: Fade proc assumed (Fade Lv{FADE_PROC_SLVL}: +{FADE_PROC_ALL_RES} all res, +{FADE_PROC_PDR_PCT}% PDR), but no equippable CtC Fade item (e.g. Treachery) was found in the loaded saves"
+        );
+    }
+}
+
 fn run_profile_optimize(
     prep: PreparedOptimize,
     shared: &SharedOptimizeArgs,
     limit: usize,
     respec: Option<&RespecBudget>,
 ) -> Result<ExitCode> {
+    let eff_level = respec
+        .map(|r| r.char_level)
+        .unwrap_or_else(|| effective_char_level(&prep.primary));
+    warn_if_missing_fade_item(&prep, &shared.build, Some(eff_level), false);
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
     let primary_inv_loc = format!("{} Inv", prep.primary.char_name());
     let (items, charms) = match extract_pool(
@@ -1023,6 +1086,11 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
     };
     if args.merc {
         warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
+    } else {
+        let eff_level = args
+            .level
+            .unwrap_or_else(|| effective_char_level(&prep.primary));
+        warn_if_missing_fade_item(&prep, &args.shared.build, Some(eff_level), args.theoretical);
     }
 
     if args.merc && args.respec {
@@ -1186,6 +1254,13 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
+
+    if !args.merc {
+        let eff_level = args
+            .level
+            .unwrap_or_else(|| effective_char_level(&prep.primary));
+        warn_if_missing_fade_item(&prep, &args.shared.build, Some(eff_level), args.theoretical);
+    }
 
     let craft_config_path = (!args.shared.common.no_config).then(get_craft_config_path);
     let report = match optimize_crafts(
@@ -1389,6 +1464,22 @@ mod tests {
             TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport", "--ctc-teleport"]);
         let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
         assert_eq!(ov.no_ctc_teleport, Some(false));
+    }
+
+    #[test]
+    fn build_overrides_handles_fade_proc_flags() {
+        let enabled = TestOptimize::parse_from(["d2savior optimize", "--with-fade-proc"]);
+        let ov = build_overrides(&enabled.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.fade_proc, Some(true));
+
+        let disabled = TestOptimize::parse_from(["d2savior optimize", "--no-fade-proc"]);
+        let ov = build_overrides(&disabled.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.fade_proc, Some(false));
+
+        let last_wins =
+            TestOptimize::parse_from(["d2savior optimize", "--with-fade-proc", "--no-fade-proc"]);
+        let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.fade_proc, Some(false));
     }
 
     #[derive(Parser)]

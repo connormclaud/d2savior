@@ -1249,6 +1249,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         lr: gear.lr + self.c.character.base_ele_res(),
                         cr: gear.cr + self.c.character.base_ele_res(),
                         pr: gear.pr + self.c.character.base_hell_res,
+                        pdr_pct: gear.pdr_pct + self.c.character.base_pdr_pct,
                         str_bonus: gear.str_bonus + self.c.character.eff_init_str(),
                         dex_bonus: gear.dex_bonus + self.c.character.eff_init_dex(),
                         ..gear
@@ -1262,6 +1263,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         lr: leaf.lr - self.c.character.base_ele_res(),
                         cr: leaf.cr - self.c.character.base_ele_res(),
                         pr: leaf.pr - self.c.character.base_hell_res,
+                        pdr_pct: leaf.pdr_pct - self.c.character.base_pdr_pct,
                         str_bonus: leaf.str_bonus - self.c.character.eff_init_str(),
                         dex_bonus: leaf.dex_bonus - self.c.character.eff_init_dex(),
                         ..leaf
@@ -1616,6 +1618,7 @@ fn run_search_pass<'b, 's>(
         lr: c.character.base_ele_res(),
         cr: c.character.base_ele_res(),
         pr: c.character.base_hell_res,
+        pdr_pct: c.character.base_pdr_pct,
         str_bonus: c.character.eff_init_str(),
         dex_bonus: c.character.eff_init_dex(),
         ..Default::default()

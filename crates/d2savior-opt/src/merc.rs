@@ -531,6 +531,7 @@ pub fn build_act2_merc_baseline(
             base_max_lr: 0,
             base_max_cr: 0,
             base_max_pr: 0,
+            base_pdr_pct: 0,
             bo_base_bonus: 0,
             use_bo: false,
             respec_stat_budget: -1,

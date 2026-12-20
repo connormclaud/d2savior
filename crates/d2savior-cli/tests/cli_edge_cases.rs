@@ -310,6 +310,41 @@ fn optimize_merc_and_socket_merc_cli_workflows_and_validation() {
     ]);
     assert_eq!(bad_sock.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad_sock.stderr).contains("require --merc"));
+
+    // `--with-fade-proc` with `optimize merc` exits with code 2.
+    let bad_merc_fade = run_raw(&[
+        "optimize",
+        "merc",
+        "--with-fade-proc",
+        "--no-config",
+        "tests/fixtures/sork.d2s",
+    ]);
+    assert_eq!(bad_merc_fade.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&bad_merc_fade.stderr).contains("--with-fade-proc"));
+
+    // `--with-fade-proc` warns on stderr when no CtC Fade item (e.g. Treachery) is in the pool.
+    let warn_fade = run_raw(&[
+        "optimize",
+        "--with-fade-proc",
+        "--no-config",
+        "-b",
+        "glass",
+        "tests/fixtures/sork.d2s",
+    ]);
+    assert!(
+        warn_fade.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&warn_fade.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&warn_fade.stderr).contains("no equippable CtC Fade item"),
+        "expected missing Treachery warning on stderr, got: {}",
+        String::from_utf8_lossy(&warn_fade.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&warn_fade.stdout).contains("Fade Lv15"),
+        "expected Fade Lv15 in report output"
+    );
 }
 
 #[test]

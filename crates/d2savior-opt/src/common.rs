@@ -665,6 +665,65 @@ pub fn collect_merc_pool_items<'a>(
     out
 }
 
+/// Skill level, all-resist bonus, and physical damage reduction % granted by a Treachery Fade proc.
+pub const FADE_PROC_SLVL: i32 = 15;
+pub const FADE_PROC_ALL_RES: i32 = 60;
+pub const FADE_PROC_PDR_PCT: i32 = 15;
+
+/// Format a human-readable difficulty label including active Conviction and/or Fade modifiers.
+#[must_use]
+pub fn format_diff_label(diff: Difficulty, enemy_conviction: i32, fade_proc: bool) -> String {
+    match (enemy_conviction > 0, fade_proc) {
+        (true, true) => {
+            format!("{diff} (Conviction Lv{enemy_conviction}, Fade Lv{FADE_PROC_SLVL})")
+        }
+        (true, false) => format!("{diff} (Conviction Lv{enemy_conviction})"),
+        (false, true) => format!("{diff} (Fade Lv{FADE_PROC_SLVL})"),
+        (false, false) => diff.to_string(),
+    }
+}
+
+/// Return `true` if `item` grants Chance to Cast Fade when struck (e.g. Treachery).
+#[must_use]
+pub fn item_has_fade_proc(
+    item: &D2Item,
+    resolver: &GameDataResolver<'_>,
+    version: SaveVersion,
+) -> bool {
+    collect_item_properties(item, resolver, version, None, false)
+        .into_iter()
+        .any(|prop| {
+            prop.stat_id == StatId::SKILL_ON_GETHIT
+                && prop.params.len() >= 3
+                && prop.params[2] > 0
+                && prop.params[1] == i64::from(SkillId::FADE.raw())
+        })
+}
+
+/// Return `true` if any item in the character/stash/merc pool grants CtC Fade when struck
+/// (e.g. Treachery) and meets `max_level` (when set).
+#[must_use]
+pub fn has_fade_proc_item(
+    primary_char: Option<&D2SStruct>,
+    extra_chars: &[D2SStruct],
+    stashes: &[SharedStash],
+    resolver: GameDataResolver<'_>,
+    max_level: Option<i32>,
+) -> bool {
+    let mut pool = collect_pool_items(primary_char, extra_chars, stashes, resolver, false);
+    if let Some(ch) = primary_char {
+        collect_merc_equipped_items(&mut pool, ch, true, 0, resolver);
+    }
+    let extra_base_idx = 1 + stashes.len();
+    for (i, ch) in extra_chars.iter().enumerate() {
+        collect_merc_equipped_items(&mut pool, ch, false, extra_base_idx + i, resolver);
+    }
+    pool.into_iter().any(|entry| {
+        max_level.is_none_or(|ml| item_levelreq(entry.item, &entry.resolver) <= ml)
+            && item_has_fade_proc(entry.item, &entry.resolver, entry.version)
+    })
+}
+
 /// Return max Battle Orders bonus (`oskill + all_skills + BC + swap shield all_skills`) from any
 /// CTA in pool, else `default`.
 #[must_use]
@@ -883,5 +942,42 @@ mod tests {
         assert!(should_exclude_char_equipped("sork", true, &multi));
         assert!(should_exclude_char_equipped("Javazon", false, &multi));
         assert!(!should_exclude_char_equipped("smite", false, &multi));
+    }
+
+    #[test]
+    fn has_fade_proc_item_checks_merc_gear_and_max_level() {
+        use std::path::PathBuf;
+
+        use d2savior_core::io::load_d2s;
+        use d2savior_core::loader::FsDataSource;
+        use d2savior_core::resolver::GameDataContext;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx = GameDataContext::load(&source, "enUS").unwrap();
+
+        // smite in uber_snapshot has Treachery (rlvl 43) equipped on its mercenary.
+        let (smite, _) = load_d2s(
+            root.join("tests/fixtures/uber_snapshot/smite.d2s"),
+            &ctx.game_data,
+        )
+        .unwrap();
+        let res = ctx.resolver(smite.version.or_default_d2r());
+        assert!(has_fade_proc_item(Some(&smite), &[], &[], res, None));
+        assert!(has_fade_proc_item(Some(&smite), &[], &[], res, Some(43)));
+        assert!(!has_fade_proc_item(Some(&smite), &[], &[], res, Some(42)));
+
+        // sork fixture has no CtC Fade item.
+        let (sork, _) = load_d2s(root.join("tests/fixtures/sork.d2s"), &ctx.game_data).unwrap();
+        let sork_res = ctx.resolver(sork.version.or_default_d2r());
+        assert!(!has_fade_proc_item(Some(&sork), &[], &[], sork_res, None));
+        // But finds Treachery when smite is passed as an extra character.
+        assert!(has_fade_proc_item(
+            Some(&sork),
+            std::slice::from_ref(&smite),
+            &[],
+            sork_res,
+            Some(75),
+        ));
     }
 }
