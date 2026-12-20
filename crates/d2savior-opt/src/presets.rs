@@ -47,31 +47,56 @@ pub enum PresetError {
     Invalid(String),
 }
 
-/// Optional CLI or programmatic overrides layered on top of a resolved preset.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ConstraintOverrides {
-    pub mode: Option<SearchMode>,
-    pub allow_mf: Option<bool>,
-    pub min_fcr: Option<i32>,
-    pub min_fhr: Option<i32>,
-    pub min_fr: Option<i32>,
-    pub min_lr: Option<i32>,
-    pub min_cr: Option<i32>,
-    pub min_pr: Option<i32>,
-    pub ignore_pr: Option<bool>,
-    pub no_ctc_teleport: Option<bool>,
-    pub fade_proc: Option<bool>,
-    pub require_cbf: Option<bool>,
-    pub min_frw: Option<i32>,
-    pub min_ias: Option<i32>,
-    pub min_cb: Option<i32>,
-    pub min_ll: Option<i32>,
-    pub min_pdr: Option<i32>,
-    pub min_fire_abs: Option<i32>,
-    pub min_mf: Option<i32>,
-    pub min_dps: Option<i32>,
-    pub min_block: Option<i32>,
+/// Invoke `$mac` with every overridable preset constraint field `(name: Type)`.
+macro_rules! for_each_constraint_field {
+    ($mac:ident) => {
+        $mac! {
+            mode: SearchMode,
+            allow_mf: bool,
+            min_fcr: i32,
+            min_fhr: i32,
+            min_fr: i32,
+            min_lr: i32,
+            min_cr: i32,
+            min_pr: i32,
+            ignore_pr: bool,
+            no_ctc_teleport: bool,
+            fade_proc: bool,
+            require_cbf: bool,
+            min_frw: i32,
+            min_ias: i32,
+            min_cb: i32,
+            min_ll: i32,
+            min_pdr: i32,
+            min_fire_abs: i32,
+            min_mf: i32,
+            min_dps: i32,
+            min_block: i32,
+        }
+    };
 }
+
+macro_rules! define_constraint_overrides {
+    ($($field:ident: $ty:ty,)*) => {
+        /// Optional CLI or programmatic overrides layered on top of a resolved preset.
+        #[derive(Debug, Clone, Default, PartialEq, Eq)]
+        pub struct ConstraintOverrides {
+            $(pub $field: Option<$ty>,)*
+        }
+
+        impl ConstraintOverrides {
+            fn merge_from(&mut self, other: &Self) {
+                $(
+                    if other.$field.is_some() {
+                        self.$field = other.$field;
+                    }
+                )*
+            }
+        }
+    };
+}
+
+for_each_constraint_field!(define_constraint_overrides);
 
 impl ConstraintOverrides {
     /// Return short human-readable tags for active overrides (for report titles).
@@ -229,112 +254,40 @@ pub struct ResolvedPreset {
     pub enemy_conviction: i32,
 }
 
-impl ResolvedPreset {
-    /// Return a copy with any non-None override fields applied.
-    #[must_use]
-    pub fn apply_overrides(mut self, overrides: Option<&ConstraintOverrides>) -> Self {
-        let Some(ov) = overrides else {
-            return self;
-        };
-        if let Some(mode) = ov.mode {
-            self.mode = mode;
-        }
-        if let Some(v) = ov.allow_mf {
-            self.allow_mf = v;
-        }
-        if let Some(v) = ov.min_fcr {
-            self.min_fcr = v;
-        }
-        if let Some(v) = ov.min_fhr {
-            self.min_fhr = v;
-        }
-        if let Some(v) = ov.min_fr {
-            self.min_fr = v;
-        }
-        if let Some(v) = ov.min_lr {
-            self.min_lr = v;
-        }
-        if let Some(v) = ov.min_cr {
-            self.min_cr = v;
-        }
-        if let Some(v) = ov.min_pr {
-            self.min_pr = v;
-        }
-        if let Some(v) = ov.ignore_pr {
-            self.ignore_pr = v;
-        }
-        if let Some(v) = ov.no_ctc_teleport {
-            self.no_ctc_teleport = v;
-        }
-        if let Some(v) = ov.fade_proc {
-            self.fade_proc = v;
-        }
-        if let Some(v) = ov.require_cbf {
-            self.require_cbf = v;
-        }
-        if let Some(v) = ov.min_frw {
-            self.min_frw = v;
-        }
-        if let Some(v) = ov.min_ias {
-            self.min_ias = v;
-        }
-        if let Some(v) = ov.min_cb {
-            self.min_cb = v;
-        }
-        if let Some(v) = ov.min_ll {
-            self.min_ll = v;
-        }
-        if let Some(v) = ov.min_pdr {
-            self.min_pdr = v;
-        }
-        if let Some(v) = ov.min_fire_abs {
-            self.min_fire_abs = v;
-        }
-        if let Some(v) = ov.min_mf {
-            self.min_mf = v;
-        }
-        if let Some(v) = ov.min_dps {
-            self.min_dps = v;
-        }
-        if let Some(v) = ov.min_block {
-            self.min_block = v;
-        }
-        self
-    }
+macro_rules! impl_resolved_preset_overrides {
+    ($($field:ident: $ty:ty,)*) => {
+        impl ResolvedPreset {
+            /// Return a copy with any non-None override fields applied.
+            #[must_use]
+            pub fn apply_overrides(mut self, overrides: Option<&ConstraintOverrides>) -> Self {
+                let Some(ov) = overrides else {
+                    return self;
+                };
+                $(
+                    if let Some(v) = ov.$field {
+                        self.$field = v;
+                    }
+                )*
+                self
+            }
 
-    /// Convert all constraint fields of this resolved preset into [`ConstraintOverrides`].
-    #[must_use]
-    pub fn to_overrides(&self) -> ConstraintOverrides {
-        ConstraintOverrides {
-            mode: Some(self.mode),
-            allow_mf: Some(self.allow_mf),
-            min_fcr: Some(self.min_fcr),
-            min_fhr: Some(self.min_fhr),
-            min_fr: Some(self.min_fr),
-            min_lr: Some(self.min_lr),
-            min_cr: Some(self.min_cr),
-            min_pr: Some(self.min_pr),
-            ignore_pr: Some(self.ignore_pr),
-            no_ctc_teleport: Some(self.no_ctc_teleport),
-            fade_proc: Some(self.fade_proc),
-            require_cbf: Some(self.require_cbf),
-            min_frw: Some(self.min_frw),
-            min_ias: Some(self.min_ias),
-            min_cb: Some(self.min_cb),
-            min_ll: Some(self.min_ll),
-            min_pdr: Some(self.min_pdr),
-            min_fire_abs: Some(self.min_fire_abs),
-            min_mf: Some(self.min_mf),
-            min_dps: Some(self.min_dps),
-            min_block: Some(self.min_block),
-        }
-    }
+            /// Convert all constraint fields of this resolved preset into [`ConstraintOverrides`].
+            #[must_use]
+            pub fn to_overrides(&self) -> ConstraintOverrides {
+                ConstraintOverrides {
+                    $($field: Some(self.$field),)*
+                }
+            }
 
-    /// Apply this preset's constraint fields directly onto a [`BuildConstraints`].
-    pub fn apply_to_constraints(&self, bc: &mut BuildConstraints) {
-        self.to_overrides().apply_to(bc);
-    }
+            /// Apply this preset's constraint fields directly onto a [`BuildConstraints`].
+            pub fn apply_to_constraints(&self, bc: &mut BuildConstraints) {
+                self.to_overrides().apply_to(bc);
+            }
+        }
+    };
 }
+
+for_each_constraint_field!(impl_resolved_preset_overrides);
 
 /// Origin of a discovered preset.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -452,31 +405,25 @@ struct PartialPreset {
     strategy: Option<PresetStrategy>,
     extends: Vec<String>,
     presets: Vec<String>,
-    mode: Option<SearchMode>,
     difficulty: Option<Difficulty>,
     target_type: Option<TargetType>,
     enemy_conviction: Option<i32>,
-    allow_mf: Option<bool>,
-    require_cbf: Option<bool>,
-    ignore_pr: Option<bool>,
-    no_ctc_teleport: Option<bool>,
-    fade_proc: Option<bool>,
-    min_fcr: Option<i32>,
-    min_fhr: Option<i32>,
-    min_fr: Option<i32>,
-    min_lr: Option<i32>,
-    min_cr: Option<i32>,
-    min_pr: Option<i32>,
-    min_frw: Option<i32>,
-    min_ias: Option<i32>,
-    min_cb: Option<i32>,
-    min_ll: Option<i32>,
-    min_pdr: Option<i32>,
-    min_fire_abs: Option<i32>,
-    min_mf: Option<i32>,
-    min_dps: Option<i32>,
-    min_block: Option<i32>,
+    constraints: ConstraintOverrides,
 }
+
+macro_rules! extract_raw_constraints {
+    ($($field:ident: $ty:ty,)*) => {
+        impl RawPreset {
+            fn extract_constraints(&self) -> ConstraintOverrides {
+                ConstraintOverrides {
+                    $($field: self.$field,)*
+                }
+            }
+        }
+    };
+}
+
+for_each_constraint_field!(extract_raw_constraints);
 
 impl RawPreset {
     fn into_partial(
@@ -489,6 +436,7 @@ impl RawPreset {
                 "Nested class section is not allowed in preset '{source_label}'"
             )));
         }
+        let constraints = self.extract_constraints();
         let classes = match self.classes {
             Some(raw) => {
                 let dedup = raw.into_dedup_vec();
@@ -514,30 +462,10 @@ impl RawPreset {
             strategy: self.strategy,
             extends: self.extends,
             presets: self.presets,
-            mode: self.mode,
             difficulty: self.difficulty,
             target_type: self.target_type,
             enemy_conviction: self.enemy_conviction,
-            allow_mf: self.allow_mf,
-            require_cbf: self.require_cbf,
-            ignore_pr: self.ignore_pr,
-            no_ctc_teleport: self.no_ctc_teleport,
-            fade_proc: self.fade_proc,
-            min_fcr: self.min_fcr,
-            min_fhr: self.min_fhr,
-            min_fr: self.min_fr,
-            min_lr: self.min_lr,
-            min_cr: self.min_cr,
-            min_pr: self.min_pr,
-            min_frw: self.min_frw,
-            min_ias: self.min_ias,
-            min_cb: self.min_cb,
-            min_ll: self.min_ll,
-            min_pdr: self.min_pdr,
-            min_fire_abs: self.min_fire_abs,
-            min_mf: self.min_mf,
-            min_dps: self.min_dps,
-            min_block: self.min_block,
+            constraints,
         })
     }
 }
@@ -559,9 +487,6 @@ impl PartialPreset {
         if !other.presets.is_empty() {
             self.presets.clone_from(&other.presets);
         }
-        if other.mode.is_some() {
-            self.mode = other.mode;
-        }
         if other.difficulty.is_some() {
             self.difficulty = other.difficulty;
         }
@@ -571,66 +496,7 @@ impl PartialPreset {
         if other.enemy_conviction.is_some() {
             self.enemy_conviction = other.enemy_conviction;
         }
-        if other.allow_mf.is_some() {
-            self.allow_mf = other.allow_mf;
-        }
-        if other.require_cbf.is_some() {
-            self.require_cbf = other.require_cbf;
-        }
-        if other.ignore_pr.is_some() {
-            self.ignore_pr = other.ignore_pr;
-        }
-        if other.no_ctc_teleport.is_some() {
-            self.no_ctc_teleport = other.no_ctc_teleport;
-        }
-        if other.fade_proc.is_some() {
-            self.fade_proc = other.fade_proc;
-        }
-        if other.min_fcr.is_some() {
-            self.min_fcr = other.min_fcr;
-        }
-        if other.min_fhr.is_some() {
-            self.min_fhr = other.min_fhr;
-        }
-        if other.min_fr.is_some() {
-            self.min_fr = other.min_fr;
-        }
-        if other.min_lr.is_some() {
-            self.min_lr = other.min_lr;
-        }
-        if other.min_cr.is_some() {
-            self.min_cr = other.min_cr;
-        }
-        if other.min_pr.is_some() {
-            self.min_pr = other.min_pr;
-        }
-        if other.min_frw.is_some() {
-            self.min_frw = other.min_frw;
-        }
-        if other.min_ias.is_some() {
-            self.min_ias = other.min_ias;
-        }
-        if other.min_cb.is_some() {
-            self.min_cb = other.min_cb;
-        }
-        if other.min_ll.is_some() {
-            self.min_ll = other.min_ll;
-        }
-        if other.min_pdr.is_some() {
-            self.min_pdr = other.min_pdr;
-        }
-        if other.min_fire_abs.is_some() {
-            self.min_fire_abs = other.min_fire_abs;
-        }
-        if other.min_mf.is_some() {
-            self.min_mf = other.min_mf;
-        }
-        if other.min_dps.is_some() {
-            self.min_dps = other.min_dps;
-        }
-        if other.min_block.is_some() {
-            self.min_block = other.min_block;
-        }
+        self.constraints.merge_from(&other.constraints);
     }
 }
 
@@ -795,31 +661,32 @@ fn partial_to_resolved(
         title: doc.title,
         char_class: doc.classes,
         strategy: doc.strategy,
-        mode: doc.mode.unwrap_or(default_mode),
-        allow_mf: doc.allow_mf.unwrap_or(true),
-        min_fcr: doc.min_fcr.unwrap_or(0),
-        min_fhr: doc.min_fhr.unwrap_or(0),
-        min_fr: doc.min_fr.unwrap_or(0),
-        min_lr: doc.min_lr.unwrap_or(0),
-        min_cr: doc.min_cr.unwrap_or(0),
-        min_pr: doc.min_pr.unwrap_or(0),
-        ignore_pr: doc.ignore_pr.unwrap_or(false),
-        no_ctc_teleport: doc.no_ctc_teleport.unwrap_or(false),
-        fade_proc: doc.fade_proc.unwrap_or(false),
-        require_cbf: doc.require_cbf.unwrap_or(false),
-        min_frw: doc.min_frw.unwrap_or(0),
-        min_ias: doc.min_ias.unwrap_or(0),
-        min_cb: doc.min_cb.unwrap_or(0),
-        min_ll: doc.min_ll.unwrap_or(0),
-        min_pdr: doc.min_pdr.unwrap_or(0),
-        min_fire_abs: doc.min_fire_abs.unwrap_or(0),
-        min_mf: doc.min_mf.unwrap_or(0),
-        min_dps: doc.min_dps.unwrap_or(0),
-        min_block: doc.min_block.unwrap_or(0),
+        mode: default_mode,
+        allow_mf: true,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        ignore_pr: false,
+        no_ctc_teleport: false,
+        fade_proc: false,
+        require_cbf: false,
+        min_frw: 0,
+        min_ias: 0,
+        min_cb: 0,
+        min_ll: 0,
+        min_pdr: 0,
+        min_fire_abs: 0,
+        min_mf: 0,
+        min_dps: 0,
+        min_block: 0,
         difficulty: doc.difficulty,
         target_type: doc.target_type,
         enemy_conviction: doc.enemy_conviction.unwrap_or(0),
     }
+    .apply_overrides(Some(&doc.constraints))
 }
 
 fn expand_term(
