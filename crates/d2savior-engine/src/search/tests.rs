@@ -917,17 +917,9 @@ fn brute_force_top_scores(
     let offense = rc.offense;
     let require_shield = offense.requires_shield();
     let require_melee = offense.requires_melee() && !c.is_hands_fixed();
-    let norm = normalize_set_items(
-        items,
-        c.allow_mf,
-        c.no_ctc_teleport,
-        require_shield,
-        require_melee,
-        |slot| c.is_slot_fixed(slot),
-    );
+    let norm = normalize_set_items(items, c, require_shield, require_melee);
     let items = norm.as_slice();
-    let valid_item =
-        |i: &ItemSpec| (c.allow_mf || i.stats.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
+    let valid_item = |i: &ItemSpec| c.allows_item(i);
     let empty_shield = ItemSpec::empty(Slot::Shield);
     let empty_weapon = ItemSpec::empty(Slot::Weapon);
     let empty_ring = ItemSpec::empty(Slot::Ring);
@@ -2534,11 +2526,9 @@ fn test_set_bonus_2pc_unlocks_ias_and_ignores_duplicate_rings() {
     anon_b.set_bonuses = vec![(2, anon_bonus)];
     let norm = normalize_set_items(
         &[anon_a, anon_b, anon_shield],
-        true,
+        &BuildConstraints::default(),
         false,
         false,
-        false,
-        |_| false,
     );
     assert_eq!(norm.len(), 3);
     assert_eq!(norm[0].set_item_id, -1);
@@ -6705,6 +6695,56 @@ fn test_no_ctc_teleport_excludes_items_with_ctc_teleport() {
         without_occy
             .iter()
             .all(|r| r.items[0].canonical_key() != "The Oculus")
+    );
+}
+
+#[test]
+fn test_no_life_tap_override_excludes_items_with_ctc_curse() {
+    let mut saracens = mk_item("Saracen's Chance (Amulet)", "amulet", 0, 0, 0, 25, 0);
+    saracens.canonical_name = "Saracen's Chance".to_string();
+    saracens.ctc_overwrites_life_tap = true;
+
+    let mut entropy = mk_item("Entropy Mark (Rare Amulet)", "amulet", 0, 0, 0, 16, 0);
+    entropy.canonical_name = "Entropy Mark".to_string();
+
+    let mut c = BuildConstraints {
+        mode: SearchMode::Leveling,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        limit: 3,
+        character: CharacterStats {
+            base_hell_res: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    // With no_life_tap_override = false, Saracen's Chance is eligible.
+    let with_curse =
+        optimize_builds_core(&[saracens.clone(), entropy.clone()], &[], &c).expect("search ok");
+    assert!(
+        with_curse
+            .iter()
+            .any(|r| r.items.iter().any(|i| i.name == saracens.name))
+    );
+
+    // With no_life_tap_override = true, Saracen's Chance is excluded and Entropy Mark is selected.
+    c.no_life_tap_override = true;
+    let without_curse = optimize_builds_core(&[saracens, entropy], &[], &c).expect("search ok");
+    assert!(without_curse.iter().all(|r| {
+        r.items
+            .iter()
+            .all(|i| i.canonical_key() != "Saracen's Chance")
+    }));
+    assert!(
+        without_curse[0]
+            .items
+            .iter()
+            .any(|i| i.name == "Entropy Mark (Rare Amulet)")
     );
 }
 

@@ -104,6 +104,7 @@ pub struct PropAcc {
     pub ctc_lifetap_pct: i32,
     pub ctc_orb_dmg_2x: i32,
     pub ctc_teleport: bool,
+    pub ctc_overwrites_life_tap: bool,
     pub ar: i32,
     pub ar_pct: i32,
     pub itd: i32,
@@ -312,6 +313,7 @@ impl PropAcc {
             splash_fire: meta.splash_fire,
             splash_fire_2x: engine::Half::from_raw(meta.splash_fire_2x),
             ctc_teleport: self.ctc_teleport,
+            ctc_overwrites_life_tap: self.ctc_overwrites_life_tap,
             is_empty: false,
         }
     }
@@ -833,6 +835,21 @@ pub fn apply_props_to_acc(
             continue;
         }
 
+        if matches!(
+            prop.stat_id,
+            StatId::SKILL_ON_ATTACK
+                | StatId::SKILL_ON_KILL
+                | StatId::SKILL_ON_HIT
+                | StatId::SKILL_ON_GETHIT
+        ) && prop.params.len() >= 3
+            && prop.params[2] > 0
+            && u16::try_from(prop.params[1])
+                .ok()
+                .is_some_and(|sid| SkillId(sid).overwrites_life_tap())
+        {
+            acc.ctc_overwrites_life_tap = true;
+        }
+
         match prop.stat_id.raw() {
             0 => acc.str_bonus += pval,
             1 => acc.ene += pval,
@@ -1017,6 +1034,83 @@ mod tests {
             false,
         );
         assert!(!other_acc.ctc_teleport);
+    }
+
+    #[test]
+    fn ctc_curse_flags_life_tap_overriding_skills_and_preserves_life_tap_and_decrep() {
+        let (gd, formulas) = load_env();
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            pal_offense: "smite".to_owned(),
+            ..Default::default()
+        };
+
+        let overriding = [
+            (StatId::SKILL_ON_GETHIT, SkillId::IRON_MAIDEN),
+            (StatId::SKILL_ON_HIT, SkillId::AMPLIFY_DAMAGE),
+            (StatId::SKILL_ON_HIT, SkillId::DECREPIFY),
+            (StatId::SKILL_ON_HIT, SkillId::WEAKEN),
+            (StatId::SKILL_ON_GETHIT, SkillId::LOWER_RESIST),
+            (StatId::SKILL_ON_GETHIT, SkillId::DIM_VISION),
+            (StatId::SKILL_ON_GETHIT, SkillId::TERROR),
+            (StatId::SKILL_ON_HIT, SkillId::CONFUSE),
+            (StatId::SKILL_ON_ATTACK, SkillId::ATTRACT),
+            (StatId::SKILL_ON_KILL, SkillId::HOWL),
+            (StatId::SKILL_ON_HIT, SkillId::TAUNT),
+            (StatId::SKILL_ON_HIT, SkillId::BATTLE_CRY),
+            (StatId::SKILL_ON_KILL, SkillId::GRIM_WARD),
+            (StatId::SKILL_ON_GETHIT, SkillId::CLOAK_OF_SHADOWS),
+        ];
+        for (stat_id, skill_id) in overriding {
+            let mut acc = PropAcc::default();
+            apply_props_to_acc(
+                &mut acc,
+                &[prop(stat_id, 0, vec![2, i64::from(skill_id.raw()), 10])],
+                &resolver,
+                &formulas,
+                &ctx,
+                true,
+                false,
+            );
+            assert!(
+                acc.ctc_overwrites_life_tap,
+                "expected ctc_overwrites_life_tap for {skill_id:?}"
+            );
+            assert!(
+                acc.to_item_spec(ItemSpecMeta::default())
+                    .ctc_overwrites_life_tap
+            );
+            if skill_id == SkillId::DECREPIFY {
+                assert_eq!(acc.ctc_decrep_pct, 10);
+            }
+        }
+
+        // Life Tap itself and non-curse skills must NOT set ctc_curse.
+        for (stat_id, skill_id) in [
+            (StatId::SKILL_ON_HIT, SkillId::LIFE_TAP),
+            (StatId::SKILL_ON_GETHIT, SkillId::TELEPORT),
+            (StatId::SKILL_ON_GETHIT, SkillId::FADE),
+            (StatId::SKILL_ON_HIT, SkillId::STATIC_FIELD),
+        ] {
+            let mut acc = PropAcc::default();
+            apply_props_to_acc(
+                &mut acc,
+                &[prop(stat_id, 0, vec![5, i64::from(skill_id.raw()), 10])],
+                &resolver,
+                &formulas,
+                &ctx,
+                true,
+                false,
+            );
+            assert!(
+                !acc.ctc_overwrites_life_tap,
+                "unexpected ctc_overwrites_life_tap for {skill_id:?}"
+            );
+            if skill_id == SkillId::LIFE_TAP {
+                assert_eq!(acc.ctc_lifetap_pct, 10);
+            }
+        }
     }
 
     #[test]

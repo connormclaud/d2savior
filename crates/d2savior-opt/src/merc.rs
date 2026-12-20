@@ -490,31 +490,17 @@ pub fn build_act2_merc_baseline(
     let net_base_res = base.resistances.fire + penalty;
 
     Ok(BuildConstraints {
-        allow_mf: true,
         min_fcr: 0,
         min_fhr: 0,
         min_fr: -100,
         min_lr: -100,
         min_cr: -100,
         min_pr: -100,
-        ignore_pr: false,
-        no_ctc_teleport: false,
         max_charm_slots: 0,
         mode,
         limit: 3,
         gear_policy,
         offense: OffenseProfile::Jab,
-        require_cbf: false,
-        min_frw: 0,
-        min_ias: 0,
-        min_cb: 0,
-        min_ll: 0,
-        min_pdr: 0,
-        min_fire_abs: 0,
-        min_mf: 0,
-        min_dps: 0,
-        min_block: 0,
-        required_auras: 0,
         character: CharacterStats {
             char_class: CharClass::Act2Merc,
             char_level: base.level,
@@ -559,6 +545,7 @@ pub fn build_act2_merc_baseline(
             },
         },
         skills: build_act2_merc_skill_model(base),
+        ..BuildConstraints::default()
     })
 }
 

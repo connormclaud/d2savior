@@ -779,6 +779,7 @@ pub struct ItemSpec {
     pub splash_fire: bool,
     pub splash_fire_2x: Half,
     pub ctc_teleport: bool,
+    pub ctc_overwrites_life_tap: bool,
     pub is_empty: bool,
 }
 
@@ -822,6 +823,25 @@ impl ItemSpec {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.is_empty || self.name == "(empty)"
+    }
+
+    /// Bitmask of item-level exclusion flags used by [`BuildConstraints::allows_item`]
+    /// and Pareto pruning buckets (`bit 0 = mf`, `bit 1 = ctc_teleport`,
+    /// `bit 2 = ctc_overwrites_life_tap`).
+    #[inline]
+    #[must_use]
+    pub const fn exclusion_flags(&self) -> u8 {
+        let mut flags = 0u8;
+        if self.stats.mf != 0 {
+            flags |= 1 << 0;
+        }
+        if self.ctc_teleport {
+            flags |= 1 << 1;
+        }
+        if self.ctc_overwrites_life_tap {
+            flags |= 1 << 2;
+        }
+        flags
     }
 
     pub(crate) fn weapon_class(&self) -> WeaponClass {
@@ -1400,6 +1420,7 @@ pub struct BuildConstraints {
     pub min_pr: i32,
     pub ignore_pr: bool,
     pub no_ctc_teleport: bool,
+    pub no_life_tap_override: bool,
     pub max_charm_slots: i32,
     pub mode: SearchMode,
     pub limit: usize,
@@ -1429,6 +1450,15 @@ impl BuildConstraints {
     pub const fn effective_min_pr(&self) -> i32 {
         if self.ignore_pr { -10_000 } else { self.min_pr }
     }
+
+    /// Return true if `item` satisfies all item-level exclusion constraints.
+    #[inline]
+    #[must_use]
+    pub const fn allows_item(&self, item: &ItemSpec) -> bool {
+        (self.allow_mf || item.stats.mf == 0)
+            && (!self.no_ctc_teleport || !item.ctc_teleport)
+            && (!self.no_life_tap_override || !item.ctc_overwrites_life_tap)
+    }
 }
 
 impl Default for BuildConstraints {
@@ -1443,6 +1473,7 @@ impl Default for BuildConstraints {
             min_pr: 0,
             ignore_pr: false,
             no_ctc_teleport: false,
+            no_life_tap_override: false,
             max_charm_slots: 23,
             mode: SearchMode::Power,
             limit: 5,

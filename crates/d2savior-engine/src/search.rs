@@ -708,15 +708,12 @@ fn build_hands(
 
 pub(crate) fn normalize_set_items(
     items: &[ItemSpec],
-    allow_mf: bool,
-    no_ctc_teleport: bool,
+    c: &BuildConstraints,
     require_shield: bool,
     require_melee: bool,
-    is_slot_fixed: impl Fn(Slot) -> bool,
 ) -> Vec<ItemSpec> {
     let excluded = |it: &ItemSpec| {
-        (!allow_mf && it.stats.mf != 0)
-            || (no_ctc_teleport && it.ctc_teleport)
+        !c.allows_item(it)
             || (require_shield && it.slot == Slot::Weapon2h)
             || (require_melee && it.slot.is_weapon() && !it.hand_weapon().can_zeal)
     };
@@ -779,7 +776,7 @@ pub(crate) fn normalize_set_items(
                     .retain(|(req, b)| *req >= 2 && *req <= max_pcs && *b != Stats::default());
             }
         }
-        if !is_slot_fixed(cloned.slot)
+        if !c.is_slot_fixed(cloned.slot)
             && was_set
             && cloned.set_group.is_none()
             && cloned.stats() == Stats::default()
@@ -1773,15 +1770,12 @@ fn optimize_builds_with_baseline_impl<'s>(
     let offense = c.offense;
     let mode = c.mode;
 
-    let valid_item =
-        |i: &ItemSpec| (c.allow_mf || i.stats.mf == 0) && (!c.no_ctc_teleport || !i.ctc_teleport);
+    let valid_item = |i: &ItemSpec| c.allows_item(i);
     let norm_items = normalize_set_items(
         items,
-        c.allow_mf,
-        c.no_ctc_teleport,
+        c,
         offense.requires_shield(),
         offense.requires_melee() && !c.is_weapon_fixed(),
-        |slot| c.is_slot_fixed(slot),
     );
 
     let hands = build_hands(&norm_items, &valid_item, c);

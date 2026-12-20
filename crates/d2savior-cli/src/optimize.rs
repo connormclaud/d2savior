@@ -153,6 +153,14 @@ struct SharedOptimizeArgs {
     #[arg(long, overrides_with = "no_ctc_teleport")]
     ctc_teleport: bool,
 
+    /// Disallow items with Chance to Cast curses that overwrite Life Tap (e.g. Iron Maiden, Decrepify, Amplify Damage)
+    #[arg(long, overrides_with = "life_tap_override")]
+    no_life_tap_override: bool,
+
+    /// Allow items with Chance to Cast curses that overwrite Life Tap (overrides preset such as uber)
+    #[arg(long, overrides_with = "no_life_tap_override")]
+    life_tap_override: bool,
+
     /// Assume pre-buffed Treachery Fade proc (Fade Lv15: +60 all res, +15% PDR)
     #[arg(long, overrides_with = "no_fade_proc")]
     with_fade_proc: bool,
@@ -542,6 +550,13 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
     } else {
         None
     };
+    let no_life_tap_override = if shared.no_life_tap_override {
+        Some(true)
+    } else if shared.life_tap_override {
+        Some(false)
+    } else {
+        None
+    };
     let fade_proc = if shared.with_fade_proc {
         Some(true)
     } else if shared.no_fade_proc {
@@ -561,6 +576,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_pr,
         ignore_pr: shared.ignore_pr.then_some(true),
         no_ctc_teleport,
+        no_life_tap_override,
         fade_proc,
         min_frw: shared.min_frw,
         min_ias: shared.min_ias,
@@ -1509,6 +1525,25 @@ mod tests {
             TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport", "--ctc-teleport"]);
         let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
         assert_eq!(ov.no_ctc_teleport, Some(false));
+    }
+
+    #[test]
+    fn build_overrides_handles_life_tap_override_flags() {
+        let disallowed = TestOptimize::parse_from(["d2savior optimize", "--no-life-tap-override"]);
+        let ov = build_overrides(&disallowed.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.no_life_tap_override, Some(true));
+
+        let allowed = TestOptimize::parse_from(["d2savior optimize", "--life-tap-override"]);
+        let ov = build_overrides(&allowed.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.no_life_tap_override, Some(false));
+
+        let last_wins = TestOptimize::parse_from([
+            "d2savior optimize",
+            "--no-life-tap-override",
+            "--life-tap-override",
+        ]);
+        let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
+        assert_eq!(ov.no_life_tap_override, Some(false));
     }
 
     #[test]

@@ -420,8 +420,16 @@ impl SkillId {
     pub const CHILLING_ARMOR: Self = Self(60);
     pub const FROZEN_ORB: Self = Self(64);
     pub const COLD_MASTERY: Self = Self(65);
+    pub const AMPLIFY_DAMAGE: Self = Self(66);
+    pub const DIM_VISION: Self = Self(71);
+    pub const WEAKEN: Self = Self(72);
+    pub const IRON_MAIDEN: Self = Self(76);
+    pub const TERROR: Self = Self(77);
+    pub const CONFUSE: Self = Self(81);
     pub const LIFE_TAP: Self = Self(82);
+    pub const ATTRACT: Self = Self(86);
     pub const DECREPIFY: Self = Self(87);
+    pub const LOWER_RESIST: Self = Self(91);
     pub const SACRIFICE: Self = Self(96);
     pub const SMITE: Self = Self(97);
     pub const MIGHT: Self = Self(98);
@@ -450,8 +458,13 @@ impl SkillId {
     pub const FANATICISM: Self = Self(122);
     pub const CONVICTION: Self = Self(123);
     pub const SALVATION: Self = Self(125);
+    pub const HOWL: Self = Self(130);
+    pub const TAUNT: Self = Self(137);
+    pub const BATTLE_CRY: Self = Self(146);
     pub const BATTLE_ORDERS: Self = Self(149);
+    pub const GRIM_WARD: Self = Self(150);
     pub const BATTLE_COMMAND: Self = Self(155);
+    pub const CLOAK_OF_SHADOWS: Self = Self(264);
     pub const FADE: Self = Self(267);
     pub const VENOM: Self = Self(278);
 
@@ -459,6 +472,28 @@ impl SkillId {
     #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
+    }
+
+    /// Return true if this skill occupies the D2R curse slot and overwrites Life Tap.
+    #[must_use]
+    pub const fn overwrites_life_tap(self) -> bool {
+        matches!(
+            self,
+            Self::AMPLIFY_DAMAGE
+                | Self::DIM_VISION
+                | Self::WEAKEN
+                | Self::IRON_MAIDEN
+                | Self::TERROR
+                | Self::CONFUSE
+                | Self::ATTRACT
+                | Self::DECREPIFY
+                | Self::LOWER_RESIST
+                | Self::HOWL
+                | Self::TAUNT
+                | Self::BATTLE_CRY
+                | Self::GRIM_WARD
+                | Self::CLOAK_OF_SHADOWS
+        )
     }
 }
 
@@ -515,6 +550,7 @@ impl StatId {
     pub const SKILL_TAB: Self = Self(188);
     pub const NUM_SOCKETS: Self = Self(194);
     pub const SKILL_ON_ATTACK: Self = Self(195);
+    pub const SKILL_ON_KILL: Self = Self(196);
     pub const SKILL_ON_HIT: Self = Self(198);
     pub const SKILL_ON_GETHIT: Self = Self(201);
     pub const ARMOR_PER_LEVEL: Self = Self(214);

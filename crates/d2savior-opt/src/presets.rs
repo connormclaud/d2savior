@@ -47,6 +47,35 @@ pub enum PresetError {
     Invalid(String),
 }
 
+/// Invoke `$mac` with every preset constraint field that maps 1:1 onto [`BuildConstraints`].
+macro_rules! for_each_bc_constraint_field {
+    ($mac:ident) => {
+        $mac! {
+            mode: SearchMode,
+            allow_mf: bool,
+            min_fcr: i32,
+            min_fhr: i32,
+            min_fr: i32,
+            min_lr: i32,
+            min_cr: i32,
+            min_pr: i32,
+            ignore_pr: bool,
+            no_ctc_teleport: bool,
+            no_life_tap_override: bool,
+            require_cbf: bool,
+            min_frw: i32,
+            min_ias: i32,
+            min_cb: i32,
+            min_ll: i32,
+            min_pdr: i32,
+            min_fire_abs: i32,
+            min_mf: i32,
+            min_dps: i32,
+            min_block: i32,
+        }
+    };
+}
+
 /// Invoke `$mac` with every overridable preset constraint field `(name: Type)`.
 macro_rules! for_each_constraint_field {
     ($mac:ident) => {
@@ -61,6 +90,7 @@ macro_rules! for_each_constraint_field {
             min_pr: i32,
             ignore_pr: bool,
             no_ctc_teleport: bool,
+            no_life_tap_override: bool,
             fade_proc: bool,
             require_cbf: bool,
             min_frw: i32,
@@ -122,6 +152,11 @@ impl ConstraintOverrides {
             Some(false) => tags.push("ctc-tele".to_owned()),
             None => {}
         }
+        match self.no_life_tap_override {
+            Some(true) => tags.push("no-LT-override".to_owned()),
+            Some(false) => tags.push("LT-override".to_owned()),
+            None => {}
+        }
         match self.fade_proc {
             Some(true) => tags.push("Fade".to_owned()),
             Some(false) => tags.push("no-Fade".to_owned()),
@@ -158,66 +193,16 @@ impl ConstraintOverrides {
     /// (`build_paladin_baseline` / `select_sorc_presets`) rather than here to avoid
     /// double-counting when `apply_to` is called multiple times.
     pub fn apply_to(&self, bc: &mut BuildConstraints) {
-        if let Some(mode) = self.mode {
-            bc.mode = mode;
+        macro_rules! apply_bc_fields {
+            ($($field:ident: $ty:ty,)*) => {
+                $(
+                    if let Some(v) = self.$field {
+                        bc.$field = v;
+                    }
+                )*
+            };
         }
-        if let Some(v) = self.allow_mf {
-            bc.allow_mf = v;
-        }
-        if let Some(v) = self.min_fcr {
-            bc.min_fcr = v;
-        }
-        if let Some(v) = self.min_fhr {
-            bc.min_fhr = v;
-        }
-        if let Some(v) = self.min_fr {
-            bc.min_fr = v;
-        }
-        if let Some(v) = self.min_lr {
-            bc.min_lr = v;
-        }
-        if let Some(v) = self.min_cr {
-            bc.min_cr = v;
-        }
-        if let Some(v) = self.min_pr {
-            bc.min_pr = v;
-        }
-        if let Some(v) = self.ignore_pr {
-            bc.ignore_pr = v;
-        }
-        if let Some(v) = self.no_ctc_teleport {
-            bc.no_ctc_teleport = v;
-        }
-        if let Some(v) = self.require_cbf {
-            bc.require_cbf = v;
-        }
-        if let Some(v) = self.min_frw {
-            bc.min_frw = v;
-        }
-        if let Some(v) = self.min_ias {
-            bc.min_ias = v;
-        }
-        if let Some(v) = self.min_cb {
-            bc.min_cb = v;
-        }
-        if let Some(v) = self.min_ll {
-            bc.min_ll = v;
-        }
-        if let Some(v) = self.min_pdr {
-            bc.min_pdr = v;
-        }
-        if let Some(v) = self.min_fire_abs {
-            bc.min_fire_abs = v;
-        }
-        if let Some(v) = self.min_mf {
-            bc.min_mf = v;
-        }
-        if let Some(v) = self.min_dps {
-            bc.min_dps = v;
-        }
-        if let Some(v) = self.min_block {
-            bc.min_block = v;
-        }
+        for_each_bc_constraint_field!(apply_bc_fields);
     }
 }
 
@@ -238,6 +223,7 @@ pub struct ResolvedPreset {
     pub min_pr: i32,
     pub ignore_pr: bool,
     pub no_ctc_teleport: bool,
+    pub no_life_tap_override: bool,
     pub fade_proc: bool,
     pub require_cbf: bool,
     pub min_frw: i32,
@@ -378,6 +364,7 @@ struct RawPreset {
     require_cbf: Option<bool>,
     ignore_pr: Option<bool>,
     no_ctc_teleport: Option<bool>,
+    no_life_tap_override: Option<bool>,
     fade_proc: Option<bool>,
     min_fcr: Option<i32>,
     min_fhr: Option<i32>,
@@ -671,6 +658,7 @@ fn partial_to_resolved(
         min_pr: 0,
         ignore_pr: false,
         no_ctc_teleport: false,
+        no_life_tap_override: false,
         fade_proc: false,
         require_cbf: false,
         min_frw: 0,
@@ -839,6 +827,15 @@ mod tests {
         assert_eq!(lk[0].min_fhr, 60);
         assert!(lk[0].ignore_pr);
         assert!(resolve_build_expr("lk", CharClass::Paladin, None, None, None).is_err());
+
+        let uber = resolve_build_expr("uber", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(uber.len(), 1);
+        assert!(uber[0].no_life_tap_override);
+
+        let uber_meph =
+            resolve_build_expr("uber-mephisto", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(uber_meph.len(), 1);
+        assert!(uber_meph[0].no_life_tap_override);
 
         let trav = resolve_build_expr("trav", CharClass::Sorceress, None, None, None).unwrap();
         assert_eq!(trav.len(), 1);

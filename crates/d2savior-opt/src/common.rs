@@ -13,8 +13,7 @@ use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
 pub use engine::TargetType;
 use engine::{
-    BuildConstraints, CharacterStats, GearPolicy, OffenseProfile, SearchMode, SkillModel, Slot,
-    TargetProfile,
+    BuildConstraints, CharacterStats, GearPolicy, SearchMode, SkillModel, Slot, TargetProfile,
 };
 use thiserror::Error;
 
@@ -854,34 +853,20 @@ impl CharacterBaseline {
     #[must_use]
     pub fn build_constraints(&self, mode: SearchMode, limit: usize) -> BuildConstraints {
         BuildConstraints {
-            allow_mf: true,
             min_fcr: 0,
             min_fhr: 0,
             min_fr: 0,
             min_lr: 0,
             min_cr: 0,
             min_pr: 0,
-            ignore_pr: false,
-            no_ctc_teleport: false,
             max_charm_slots: self.max_charm_slots,
             mode,
             limit,
             gear_policy: self.gear_policy.clone(),
-            offense: OffenseProfile::Caster,
-            require_cbf: false,
-            min_frw: 0,
-            min_ias: 0,
-            min_cb: 0,
-            min_ll: 0,
-            min_pdr: 0,
-            min_fire_abs: 0,
-            min_mf: 0,
-            min_dps: 0,
-            min_block: 0,
-            required_auras: 0,
             character: self.character.clone(),
             target: self.target.clone(),
             skills: self.skills.clone(),
+            ..BuildConstraints::default()
         }
     }
 }

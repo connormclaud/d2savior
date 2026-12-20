@@ -143,7 +143,7 @@ struct PreparedEntry<T> {
     payload: T,
     variant: SocketCandidateVariant,
     cap: usize,
-    mf_flag: bool,
+    exclusion_flags: u8,
     pvec: Vec<i32>,
     reqs: (i32, i32),
     vsum: i64,
@@ -215,13 +215,13 @@ fn pareto_prune_entries<T>(
                     mask |= 1u64 << bit;
                 }
             }
-            let mf_flag = variant.spec.stats.mf > 0;
+            let exclusion_flags = variant.spec.exclusion_flags();
             let reqs = (variant.spec.req_str, variant.spec.req_dex);
             PreparedEntry {
                 payload,
                 variant,
                 cap,
-                mf_flag,
+                exclusion_flags,
                 pvec,
                 reqs,
                 vsum,
@@ -240,13 +240,12 @@ fn pareto_prune_entries<T>(
             .then_with(|| b.vsum.cmp(&a.vsum))
     });
 
-    let mut kept_false: Vec<PreparedEntry<T>> = Vec::new();
-    let mut kept_true: Vec<PreparedEntry<T>> = Vec::new();
-    let mut seen_identical: HashSet<(bool, Vec<i32>, i32, i32, usize)> = HashSet::new();
+    let mut buckets: BTreeMap<u8, Vec<PreparedEntry<T>>> = BTreeMap::new();
+    let mut seen_identical: HashSet<(u8, Vec<i32>, i32, i32, usize)> = HashSet::new();
 
     for entry in prepared {
         let sig = (
-            entry.mf_flag,
+            entry.exclusion_flags,
             entry.pvec.clone(),
             entry.reqs.0,
             entry.reqs.1,
@@ -255,11 +254,7 @@ fn pareto_prune_entries<T>(
         if !seen_identical.insert(sig) {
             continue;
         }
-        let bucket = if entry.mf_flag {
-            &mut kept_true
-        } else {
-            &mut kept_false
-        };
+        let bucket = buckets.entry(entry.exclusion_flags).or_default();
         let dominated = bucket.iter().any(|k| {
             (k.dominates(&entry) || (k.pvec == entry.pvec && k.reqs == entry.reqs))
                 && k.variant.availability_rank() >= entry.variant.availability_rank()
@@ -276,9 +271,9 @@ fn pareto_prune_entries<T>(
         bucket.push(entry);
     }
 
-    kept_false
-        .into_iter()
-        .chain(kept_true)
+    buckets
+        .into_values()
+        .flatten()
         .map(|e| (e.payload, e.variant))
         .collect()
 }
@@ -992,6 +987,8 @@ mod tests {
 
         let mut cubed_tie = make_var("Ral (cubed)", true, 30, 0, 50);
         cubed_tie.cube_note = Some("3 Tal->1 Ral".to_owned());
+        let mut curse_dom = make_var("Gloom (CtC curse)", true, 45, 0, 50);
+        curse_dom.spec.ctc_overwrites_life_tap = true;
         let variants = vec![
             make_var("Ral (theo)", false, 30, 0, 50),
             cubed_tie,
@@ -999,10 +996,15 @@ mod tests {
             make_var("Weak FR", true, 15, 0, 50),
             make_var("Lower Req", true, 15, 0, 30),
             make_var("Topaz MF", true, 0, 24, 50),
+            curse_dom,
         ];
         let pruned = pareto_prune_variants(variants);
         let names: Vec<&str> = pruned.iter().map(|v| v.action_label.as_str()).collect();
         assert!(names.contains(&"Ral (owned)"), "owned tie must be kept");
+        assert!(
+            names.contains(&"Gloom (CtC curse)"),
+            "CtC curse bucket is preserved separately and must not prune non-curse Ral (owned)"
+        );
         assert!(
             !names.contains(&"Ral (cubed)"),
             "cube-required tie must be pruned in favor of directly-owned"
