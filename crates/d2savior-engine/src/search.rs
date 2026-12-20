@@ -1248,30 +1248,12 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     let items_ref = leaf_items_ref(hand, self.groups, &self.chosen_slots, rp);
                     let (gear, all_sk_non_wep, reqs_exact) =
                         compute_effective_gear_stats_and_reqs(&items_ref);
-                    let leaf = Stats {
-                        fr: gear.fr + self.c.character.base_ele_res(),
-                        lr: gear.lr + self.c.character.base_ele_res(),
-                        cr: gear.cr + self.c.character.base_ele_res(),
-                        pr: gear.pr + self.c.character.base_hell_res,
-                        pdr_pct: gear.pdr_pct + self.c.character.base_pdr_pct,
-                        str_bonus: gear.str_bonus + self.c.character.eff_init_str(),
-                        dex_bonus: gear.dex_bonus + self.c.character.eff_init_dex(),
-                        ..gear
-                    };
+                    let leaf = self.c.character.add_baseline(gear);
                     (Some(items_ref), gear, leaf, all_sk_non_wep, reqs_exact)
                 } else {
                     // With no set pieces anywhere on the leaf, `cur.acc.add(rp.max_stats)` is exact.
                     let leaf = cur.acc.add(rp_max_stats);
-                    let gear = Stats {
-                        fr: leaf.fr - self.c.character.base_ele_res(),
-                        lr: leaf.lr - self.c.character.base_ele_res(),
-                        cr: leaf.cr - self.c.character.base_ele_res(),
-                        pr: leaf.pr - self.c.character.base_hell_res,
-                        pdr_pct: leaf.pdr_pct - self.c.character.base_pdr_pct,
-                        str_bonus: leaf.str_bonus - self.c.character.eff_init_str(),
-                        dex_bonus: leaf.dex_bonus - self.c.character.eff_init_dex(),
-                        ..leaf
-                    };
+                    let gear = self.c.character.sub_baseline(leaf);
                     (
                         None,
                         gear,
@@ -1617,16 +1599,7 @@ fn run_search_pass<'b, 's>(
     let has_cold_sunder = charm_solver.has_cold_sunder();
     let ch = charm_solver.charm_ub_stats();
 
-    let init_acc = Stats {
-        fr: c.character.base_ele_res(),
-        lr: c.character.base_ele_res(),
-        cr: c.character.base_ele_res(),
-        pr: c.character.base_hell_res,
-        pdr_pct: c.character.base_pdr_pct,
-        str_bonus: c.character.eff_init_str(),
-        dex_bonus: c.character.eff_init_dex(),
-        ..Default::default()
-    };
+    let init_acc = c.character.init_acc();
 
     let mut hand_order: Vec<usize> = (0..pool.hands.len()).collect();
     let (max_hand_ub_dps, max_hand_ub_phys_dps) = if c.offense.uses_dps_tables(c) {

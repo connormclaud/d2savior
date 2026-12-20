@@ -556,15 +556,7 @@ pub(super) fn greedy_charms_pass<'a>(
     fhr_first: bool,
 ) -> Option<Vec<&'a CharmSpec>> {
     let (gear, _) = compute_effective_gear_stats(items);
-    let leaf = Stats {
-        fr: gear.fr + c.character.base_ele_res(),
-        lr: gear.lr + c.character.base_ele_res(),
-        cr: gear.cr + c.character.base_ele_res(),
-        pr: gear.pr + c.character.base_hell_res,
-        str_bonus: gear.str_bonus + c.character.eff_init_str(),
-        dex_bonus: gear.dex_bonus + c.character.eff_init_dex(),
-        ..gear
-    };
+    let leaf = c.character.add_baseline(gear);
     greedy_charms_pass_indices(
         leaf,
         pool,

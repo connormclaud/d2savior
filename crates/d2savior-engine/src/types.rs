@@ -1049,6 +1049,51 @@ impl CharacterStats {
             self.base_dex
         }
     }
+
+    /// Initial accumulator `Stats` populated with character baseline resistances, PDR, and Str/Dex.
+    #[inline]
+    pub(crate) fn init_acc(&self) -> Stats {
+        Stats {
+            fr: self.base_ele_res(),
+            lr: self.base_ele_res(),
+            cr: self.base_ele_res(),
+            pr: self.base_hell_res,
+            pdr_pct: self.base_pdr_pct,
+            str_bonus: self.eff_init_str(),
+            dex_bonus: self.eff_init_dex(),
+            ..Default::default()
+        }
+    }
+
+    /// Convert raw gear `Stats` into leaf `Stats` by adding character baseline modifiers.
+    #[inline]
+    pub(crate) fn add_baseline(&self, gear: Stats) -> Stats {
+        Stats {
+            fr: gear.fr + self.base_ele_res(),
+            lr: gear.lr + self.base_ele_res(),
+            cr: gear.cr + self.base_ele_res(),
+            pr: gear.pr + self.base_hell_res,
+            pdr_pct: gear.pdr_pct + self.base_pdr_pct,
+            str_bonus: gear.str_bonus + self.eff_init_str(),
+            dex_bonus: gear.dex_bonus + self.eff_init_dex(),
+            ..gear
+        }
+    }
+
+    /// Recover raw gear `Stats` from leaf `Stats` by subtracting character baseline modifiers.
+    #[inline]
+    pub(crate) fn sub_baseline(&self, leaf: Stats) -> Stats {
+        Stats {
+            fr: leaf.fr - self.base_ele_res(),
+            lr: leaf.lr - self.base_ele_res(),
+            cr: leaf.cr - self.base_ele_res(),
+            pr: leaf.pr - self.base_hell_res,
+            pdr_pct: leaf.pdr_pct - self.base_pdr_pct,
+            str_bonus: leaf.str_bonus - self.eff_init_str(),
+            dex_bonus: leaf.dex_bonus - self.eff_init_dex(),
+            ..leaf
+        }
+    }
 }
 
 impl Default for CharacterStats {
