@@ -916,12 +916,18 @@ pub(super) struct DpsIndex {
     pub(super) order_elem: Vec<UbGroupEntry>,
     pub(super) order_psn: Vec<UbGroupEntry>,
     pub(super) order_res: [Vec<UbGroupEntry>; 4],
+    pub(super) order_res_total: Vec<UbGroupEntry>,
+    pub(super) order_life: Vec<UbGroupEntry>,
+    pub(super) order_vit_life: Vec<UbGroupEntry>,
     pub(super) order_fhr: Vec<UbGroupEntry>,
     pub(super) order_frw: Vec<UbGroupEntry>,
     pub(super) order_mf: Vec<UbGroupEntry>,
     pub(super) group_has_util: Vec<bool>,
     pub(super) pure_dps: PureDpsSolver,
     pub(super) nd_res_at: Vec<[i32; 4]>,
+    pub(super) nd_res_total_at: Vec<i32>,
+    pub(super) nd_life_at: Vec<i32>,
+    pub(super) nd_vit_life_at: Vec<i32>,
     pub(super) nd_fhr_at: Vec<i32>,
     pub(super) nd_frw_at: Vec<i32>,
     pub(super) nd_mf_at: Vec<i32>,
@@ -939,8 +945,10 @@ fn build_dps_refiner<'a>(
 ) -> DpsRefiner<'a> {
     let class = c.character.char_class;
     let caster_mode = c.offense.uses_caster_dps(c);
+    let is_smite = c.offense == crate::dps::OffenseProfile::Smite;
     let is_pure_dps = |ch: &CharmSpec| {
         !caster_mode
+            && !is_smite
             && (ch.ar > 0
                 || ch.flat_phys_2x.is_positive()
                 || ch.flat_fire_2x.is_positive()
@@ -972,14 +980,15 @@ fn build_dps_refiner<'a>(
         if caster_mode {
             ch.skills_total() > 0
         } else {
-            ch.ar > 0
-                || ch.dex_bonus > 0
+            ch.dex_bonus > 0
                 || ch.str_bonus > 0
                 || ch.skills_total() > 0
-                || ch.flat_phys_2x.is_positive()
-                || ch.flat_fire_2x.is_positive()
-                || ch.flat_elem_2x.is_positive()
-                || ch.psn_dps_2x.is_positive()
+                || (!is_smite
+                    && (ch.ar > 0
+                        || ch.flat_phys_2x.is_positive()
+                        || ch.flat_fire_2x.is_positive()
+                        || ch.flat_elem_2x.is_positive()
+                        || ch.psn_dps_2x.is_positive()))
         }
     };
     let dps_uids: HashSet<i32> = pool
@@ -1010,11 +1019,11 @@ fn build_dps_refiner<'a>(
             ch.skills,
             ch.action_skills,
             ch.aura_skills,
-            ch.ar,
-            ch.flat_phys_2x.raw(),
-            ch.flat_fire_2x.raw(),
-            ch.flat_elem_2x.raw(),
-            ch.psn_dps_2x.raw(),
+            if is_smite { 0 } else { ch.ar },
+            if is_smite { 0 } else { ch.flat_phys_2x.raw() },
+            if is_smite { 0 } else { ch.flat_fire_2x.raw() },
+            if is_smite { 0 } else { ch.flat_elem_2x.raw() },
+            if is_smite { 0 } else { ch.psn_dps_2x.raw() },
         ]
     };
 
@@ -1049,10 +1058,10 @@ fn build_dps_refiner<'a>(
             let key_of = |ch: &CharmSpec| {
                 (
                     ch.skills_total(),
-                    ch.ar,
+                    if is_smite { 0 } else { ch.ar },
                     ch.dex_bonus,
                     ch.str_bonus,
-                    ch.fr + ch.lr + ch.cr + ch.pr,
+                    ch.fr + ch.lr + ch.cr + if active_pr { ch.pr } else { 0 },
                     charm_eff_life(ch, class),
                     charm_eff_mana(ch, class),
                 )
@@ -1111,13 +1120,17 @@ fn build_dps_refiner<'a>(
                 let ch = pool[options[0]];
                 (
                     ch.skills_total() * 1000
-                        + ch.ar
                         + ch.dex_bonus * 10
                         + ch.str_bonus * 5
-                        + ch.flat_phys_2x.raw() * 10
-                        + ch.flat_fire_2x.raw() * 5
-                        + ch.flat_elem_2x.raw() * 5
-                        + ch.psn_dps_2x.raw() * 3,
+                        + if is_smite {
+                            0
+                        } else {
+                            ch.ar
+                                + ch.flat_phys_2x.raw() * 10
+                                + ch.flat_fire_2x.raw() * 5
+                                + ch.flat_elem_2x.raw() * 5
+                                + ch.psn_dps_2x.raw() * 3
+                        },
                     (*min_size).max(1),
                     options[0],
                     *max_pos,
@@ -1131,13 +1144,17 @@ fn build_dps_refiner<'a>(
                 let ch = pool[members[0]];
                 (
                     ch.skills_total() * 1000
-                        + ch.ar
                         + ch.dex_bonus * 10
                         + ch.str_bonus * 5
-                        + ch.flat_phys_2x.raw() * 10
-                        + ch.flat_fire_2x.raw() * 5
-                        + ch.flat_elem_2x.raw() * 5
-                        + ch.psn_dps_2x.raw() * 3,
+                        + if is_smite {
+                            0
+                        } else {
+                            ch.ar
+                                + ch.flat_phys_2x.raw() * 10
+                                + ch.flat_fire_2x.raw() * 5
+                                + ch.flat_elem_2x.raw() * 5
+                                + ch.psn_dps_2x.raw() * 3
+                        },
                     (*size).max(1),
                     members[0],
                     *stats,
@@ -1189,18 +1206,20 @@ fn build_dps_refiner<'a>(
     let order_aura_skills = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.aura_skills);
     let order_str = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.str_bonus);
     let order_dex = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.dex_bonus);
-    let order_ar = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| ch.ar);
+    let order_ar = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
+        if is_smite { 0 } else { ch.ar }
+    });
     let order_phys = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
-        ch.flat_phys_2x.raw()
+        if is_smite { 0 } else { ch.flat_phys_2x.raw() }
     });
     let order_fire = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
-        ch.flat_fire_2x.raw()
+        if is_smite { 0 } else { ch.flat_fire_2x.raw() }
     });
     let order_elem = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
-        ch.flat_elem_2x.raw()
+        if is_smite { 0 } else { ch.flat_elem_2x.raw() }
     });
     let order_psn = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
-        ch.psn_dps_2x.raw()
+        if is_smite { 0 } else { ch.psn_dps_2x.raw() }
     });
     let order_res = [
         sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.fr),
@@ -1208,6 +1227,13 @@ fn build_dps_refiner<'a>(
         sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.cr),
         sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.pr),
     ];
+    let order_res_total = sorted_ub_entries(&dps_groups, pool, &[], |ch| {
+        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
+    });
+    let order_life = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.life.max(0));
+    let order_vit_life = sorted_ub_entries(&dps_groups, pool, &[], |ch| {
+        class.life_per_vit(ch.vit.max(0))
+    });
     let order_fhr = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.fhr);
     let order_frw = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.frw);
     let order_mf = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.mf);
@@ -1228,6 +1254,19 @@ fn build_dps_refiner<'a>(
                 eval_sorted_ub(&non_dps_solver.non_dps.order_res[2], 0, si),
                 eval_sorted_ub(&non_dps_solver.non_dps.order_res[3], 0, si),
             ]
+        })
+        .collect();
+    let nd_res_total_at: Vec<i32> = (0..slots_len)
+        .map(|s| eval_sorted_ub(&non_dps_solver.non_dps.order_res_total_all, 0, s as i32))
+        .collect();
+    let nd_life_at: Vec<i32> = (0..slots_len)
+        .map(|s| super::greedy::charm_stat_ub(&non_dps_pool, s as i32, |ch| ch.life.max(0)))
+        .collect();
+    let nd_vit_life_at: Vec<i32> = (0..slots_len)
+        .map(|s| {
+            super::greedy::charm_stat_ub(&non_dps_pool, s as i32, |ch| {
+                class.life_per_vit(ch.vit.max(0))
+            })
         })
         .collect();
     let nd_fhr_at: Vec<i32> = (0..slots_len)
@@ -1257,12 +1296,18 @@ fn build_dps_refiner<'a>(
             order_elem,
             order_psn,
             order_res,
+            order_res_total,
+            order_life,
+            order_vit_life,
             order_fhr,
             order_frw,
             order_mf,
             group_has_util: dps_group_has_util,
             pure_dps,
             nd_res_at,
+            nd_res_total_at,
+            nd_life_at,
+            nd_vit_life_at,
             nd_fhr_at,
             nd_frw_at,
             nd_mf_at,

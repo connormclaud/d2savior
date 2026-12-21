@@ -364,29 +364,53 @@ pub(crate) fn eval_build_summary_with_reqs(
     reqs: (i32, i32),
     c: &BuildConstraints,
 ) -> EvalSummary {
-    let charm_all_skills: i32 = charms.iter().map(|ch| ch.all_skills).sum();
-    let charm_skills: i32 = charms.iter().map(|ch| ch.general_skills()).sum();
+    let mut charm_all_skills = 0i32;
+    let mut charm_skills = 0i32;
+    let mut charm_action_skills = 0i32;
+    let mut charm_aura_skills = 0i32;
+    let mut charm_str = 0i32;
+    let mut charm_dex = 0i32;
+    let mut charm_fhr = 0i32;
+    let mut charm_frw = 0i32;
+    let mut charm_mf = 0i32;
+    let mut charm_fr = 0i32;
+    let mut charm_lr = 0i32;
+    let mut charm_cr = 0i32;
+    let mut charm_pr = 0i32;
+    let mut charm_life = 0i32;
+    let mut charm_mana = 0i32;
+    let mut charm_vit = 0i32;
+    let mut charm_ene = 0i32;
+    let mut charm_ar = 0i32;
+    let mut charm_flat_phys_2x = Half::ZERO;
+    let mut charm_flat_fire_2x = Half::ZERO;
+    let mut charm_flat_elem_2x = Half::ZERO;
+    let mut charm_psn_dps_2x = Half::ZERO;
+    for ch in charms {
+        charm_all_skills += ch.all_skills;
+        charm_skills += ch.general_skills();
+        charm_action_skills += ch.action_skills;
+        charm_aura_skills += ch.aura_skills;
+        charm_str += ch.str_bonus;
+        charm_dex += ch.dex_bonus;
+        charm_fhr += ch.fhr;
+        charm_frw += ch.frw;
+        charm_mf += ch.mf;
+        charm_fr += ch.fr;
+        charm_lr += ch.lr;
+        charm_cr += ch.cr;
+        charm_pr += ch.pr;
+        charm_life += ch.life;
+        charm_mana += ch.mana;
+        charm_vit += ch.vit;
+        charm_ene += ch.ene;
+        charm_ar += ch.ar;
+        charm_flat_phys_2x += ch.flat_phys_2x;
+        charm_flat_fire_2x += ch.flat_fire_2x;
+        charm_flat_elem_2x += ch.flat_elem_2x;
+        charm_psn_dps_2x += ch.psn_dps_2x;
+    }
     let charm_class_skills = charm_skills - charm_all_skills;
-    let charm_action_skills: i32 = charms.iter().map(|ch| ch.action_skills).sum();
-    let charm_aura_skills: i32 = charms.iter().map(|ch| ch.aura_skills).sum();
-    let charm_str: i32 = charms.iter().map(|ch| ch.str_bonus).sum();
-    let charm_dex: i32 = charms.iter().map(|ch| ch.dex_bonus).sum();
-    let charm_fhr: i32 = charms.iter().map(|ch| ch.fhr).sum();
-    let charm_frw: i32 = charms.iter().map(|ch| ch.frw).sum();
-    let charm_mf: i32 = charms.iter().map(|ch| ch.mf).sum();
-    let charm_fr: i32 = charms.iter().map(|ch| ch.fr).sum();
-    let charm_lr: i32 = charms.iter().map(|ch| ch.lr).sum();
-    let charm_cr: i32 = charms.iter().map(|ch| ch.cr).sum();
-    let charm_pr: i32 = charms.iter().map(|ch| ch.pr).sum();
-    let charm_life: i32 = charms.iter().map(|ch| ch.life).sum();
-    let charm_mana: i32 = charms.iter().map(|ch| ch.mana).sum();
-    let charm_vit: i32 = charms.iter().map(|ch| ch.vit).sum();
-    let charm_ene: i32 = charms.iter().map(|ch| ch.ene).sum();
-    let charm_ar: i32 = charms.iter().map(|ch| ch.ar).sum();
-    let charm_flat_phys_2x: Half = charms.iter().map(|ch| ch.flat_phys_2x).sum();
-    let charm_flat_fire_2x: Half = charms.iter().map(|ch| ch.flat_fire_2x).sum();
-    let charm_flat_elem_2x: Half = charms.iter().map(|ch| ch.flat_elem_2x).sum();
-    let charm_psn_dps_2x: Half = charms.iter().map(|ch| ch.psn_dps_2x).sum();
 
     let skills = gear.total_skills() + charm_skills;
     let aura_skill_bonus = gear.aura_skill_bonus + charm_aura_skills;

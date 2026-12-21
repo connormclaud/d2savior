@@ -50,32 +50,36 @@ impl<'a> CharmSolver<'a> {
         let caster_mode = offense.uses_caster_dps(self.c);
         let min_dps_f = f64::from(self.c.min_dps);
         let min_dps_ub_f = min_dps_f - 1e-6;
-        let respec_max_min_tdex =
-            if self.c.character.is_respec() && self.c.min_block > 0 && has_shield {
-                let (hs_base, def_base) = (
-                    self.c.skills.holy_shield_base_lvl(),
-                    self.c.skills.defiance_base_lvl(),
-                );
-                let (_, _, hs_block_min) = compute_holy_shield(
-                    self.c.character.char_class,
-                    true,
-                    hs_base,
-                    def_base,
-                    gear.total_skills() + gear.def_skill,
-                );
-                let shield_block_min = (gear.block_pct
-                    + self.c.character.char_class.class_block_bonus()
-                    + hs_block_min)
+        let block_min_dex = if self.c.min_block > 0 && has_shield {
+            let (hs_base, def_base) = (
+                self.c.skills.holy_shield_base_lvl(),
+                self.c.skills.defiance_base_lvl(),
+            );
+            let (_, _, hs_block_min) = compute_holy_shield(
+                self.c.character.char_class,
+                true,
+                hs_base,
+                def_base,
+                gear.total_skills() + gear.def_skill,
+            );
+            let shield_block_min =
+                (gear.block_pct + self.c.character.char_class.class_block_bonus() + hs_block_min)
                     .max(0);
-                min_dex_for_block(
-                    self.c.min_block,
-                    shield_block_min,
-                    self.c.character.char_level,
-                )
-                .unwrap_or(0)
-            } else {
-                0
-            };
+            min_dex_for_block(
+                self.c.min_block,
+                shield_block_min,
+                self.c.character.char_level,
+            )
+            .unwrap_or(0)
+        } else {
+            0
+        };
+        let respec_max_min_tdex = if self.c.character.is_respec() {
+            block_min_dex
+        } else {
+            0
+        };
+        let req_dex_total = reqs.1.max(block_min_dex);
         let dps_leaf = if self.c.character.is_respec() {
             Stats {
                 str_bonus: leaf.str_bonus.max(reqs.0),
@@ -186,6 +190,7 @@ impl<'a> CharmSolver<'a> {
             leaf: Stats,
             dps_leaf: Stats,
             respec_max_min_tdex: i32,
+            req_dex_total: i32,
             reqs: (i32, i32),
             cutoff: Option<(i32, i32, i32)>,
             cbf_val: i32,
@@ -200,9 +205,37 @@ impl<'a> CharmSolver<'a> {
             cur_indices: Vec<usize>,
             pure_buf: Vec<(f64, u64)>,
             cth_cache: Vec<Option<CthEval>>,
+            skill_fast_cache: Vec<([i32; 4], FastLeafDps)>,
             best_charms: &'b mut Vec<&'a CharmSpec>,
             best_sum: &'b mut EvalSummary,
             best_score: &'b mut BuildScore,
+        }
+
+        #[inline]
+        fn cached_fast_for_skills(
+            st: &DpsStatic<'_, '_>,
+            cache: &mut Vec<([i32; 4], FastLeafDps)>,
+            sk_key: [i32; 4],
+            deltas: NonSkillDeltas,
+        ) -> FastLeafDps {
+            if sk_key == [0, 0, 0, 0] {
+                return st.base_fast.with_non_skill_deltas(deltas);
+            }
+            if let Some((_, base_sk)) = cache.iter().find(|(k, _)| *k == sk_key) {
+                return base_sk.with_non_skill_deltas(deltas);
+            }
+            let sk_leaf = StatTotals {
+                all_skills: sk_key[0],
+                class_skills: sk_key[1],
+                action_skills: sk_key[2],
+                aura_skills: sk_key[3],
+                ..Default::default()
+            }
+            .add_to_stats(st.dps_leaf)
+            .with_aura_ele_res(&st.c.skills);
+            let base_sk = st.c.offense.fast_leaf_dps(st.hw, sk_leaf, st.c);
+            cache.push((sk_key, base_sk));
+            base_sk.with_non_skill_deltas(deltas)
         }
 
         #[inline]
@@ -258,12 +291,59 @@ impl<'a> CharmSolver<'a> {
             cur.add_to_stats(leaf)
         }
 
+        #[inline]
+        fn max_life_bo_ub(
+            st: &DpsStatic<'_, '_>,
+            g_idx: usize,
+            rem_slots: i32,
+            cur_life: i32,
+            cur_vit_life: i32,
+            rem_all_sk: i32,
+            cur_all_sk: i32,
+        ) -> i32 {
+            let dps = st.dps;
+            let rs = rem_slots.max(0);
+            let max_s = (rs as usize).min(dps.nd_life_at.len() - 1);
+            let (add_life, add_vit_life) = if g_idx >= dps.groups.len() {
+                (dps.nd_life_at[max_s], dps.nd_vit_life_at[max_s])
+            } else {
+                let mut best_l = 0i32;
+                let mut best_v = 0i32;
+                for s in 0..=max_s {
+                    let dps_rem = rs - s as i32;
+                    best_l = best_l
+                        .max(dps.nd_life_at[s] + eval_sorted_ub(&dps.order_life, g_idx, dps_rem));
+                    best_v = best_v.max(
+                        dps.nd_vit_life_at[s] + eval_sorted_ub(&dps.order_vit_life, g_idx, dps_rem),
+                    );
+                }
+                (best_l, best_v)
+            };
+            let class = st.c.character.char_class;
+            let bo_able_life = st.c.character.base_life + st.gear.life + cur_life + add_life;
+            let vit_life = class.life_per_vit(st.gear.vit) + cur_vit_life + add_vit_life;
+            let mult_pct = if st.c.character.use_bo {
+                let bo_lvl =
+                    st.c.character.bo_base_bonus + st.all_sk_non_wep + cur_all_sk + rem_all_sk;
+                32 + 3 * bo_lvl + st.gear.pct_life
+            } else {
+                st.gear.pct_life
+            };
+            let mult = 1.0 + f64::from(mult_pct) / 100.0;
+            (f64::from(bo_able_life.max(0)) * mult.max(0.0)) as i32
+                + vit_life
+                + st.gear.life_per_lvl
+                + 2
+        }
+
         fn dfs_dps<'b, 'a>(
             st: &DpsStatic<'b, 'a>,
             mut_ctx: &mut DpsMut<'b, 'a>,
             mut g_idx: usize,
             rem_slots: i32,
             cur: StatTotals,
+            cur_life: i32,
+            cur_vit_life: i32,
         ) {
             let dps = st.dps;
             if g_idx < dps.groups.len() && rem_slots < dps.min_size[g_idx] {
@@ -333,15 +413,18 @@ impl<'a> CharmSolver<'a> {
                 return;
             }
             let salv_ub = if st.c.skills.has_aura_ele_res() {
+                let rem_all = ub_rem_at(g_idx, sp.all_skills, &dps.order_all_skills, rem_slots);
+                let rem_cls = ub_rem_at(g_idx, sp.class_skills, &dps.order_class_skills, rem_slots);
+                let rem_aura = ub_rem_at(g_idx, sp.aura_skills, &dps.order_aura_skills, rem_slots);
                 let ub_aura_sk = leaf.all_skills
                     + leaf.class_skills
                     + leaf.aura_skill_bonus
                     + cur.all_skills
                     + cur.class_skills
                     + cur.aura_skills
-                    + sp.all_skills
-                    + sp.class_skills
-                    + sp.aura_skills;
+                    + rem_all
+                    + rem_cls
+                    + rem_aura;
                 st.c.skills.aura_ele_res(ub_aura_sk)
             } else {
                 0
@@ -397,6 +480,33 @@ impl<'a> CharmSolver<'a> {
                     if s_req > rem_slots {
                         return;
                     }
+                }
+            }
+            let mut unmet_axes = 0usize;
+            let mut total_deficit = 0i32;
+            for r in 0..4 {
+                if r == 3 && st.c.ignore_pr {
+                    continue;
+                }
+                let def = min_res[r] - (leaf_res[r] + cur.res[r]);
+                if def > 0 {
+                    unmet_axes += 1;
+                    total_deficit += def;
+                }
+            }
+            if unmet_axes >= 2 {
+                let max_s = (rem_slots.max(0) as usize).min(dps.nd_res_total_at.len() - 1);
+                let mut found_total = false;
+                for s in (s_req.max(0) as usize)..=max_s {
+                    let dps_g = eval_sorted_ub(&dps.order_res_total, g_idx, rem_slots - s as i32);
+                    if dps.nd_res_total_at[s] + dps_g >= total_deficit {
+                        s_req = s_req.max(s as i32);
+                        found_total = true;
+                        break;
+                    }
+                }
+                if !found_total {
+                    return;
                 }
             }
             let mut s_req_res = s_req;
@@ -513,44 +623,54 @@ impl<'a> CharmSolver<'a> {
                     }
                     return;
                 }
-                let fast = if cur.all_skills == 0
-                    && cur.class_skills == 0
-                    && cur.action_skills == 0
-                    && cur.aura_skills == 0
-                {
-                    let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
-                        (
-                            (leaf.str_bonus + cur.str_bonus + st.non_dps_str_ub).max(st.reqs.0)
-                                - st.dps_leaf.str_bonus,
-                            (leaf.dex_bonus + cur.dex_bonus + st.non_dps_dex_ub)
-                                .max(st.reqs.1)
-                                .max(st.respec_max_min_tdex)
-                                - st.dps_leaf.dex_bonus,
-                        )
-                    } else {
-                        (cur.str_bonus, cur.dex_bonus)
-                    };
-                    st.base_fast.with_non_skill_deltas(NonSkillDeltas {
-                        str_bonus: eff_str_delta,
-                        dex_bonus: eff_dex_delta,
-                        ar: cur.ar,
-                        phys_2x: cur.flat_phys_2x,
-                        fire_2x: cur.flat_fire_2x,
-                        elem_2x: cur.flat_elem_2x,
-                        psn_2x: cur.psn_dps_2x,
-                    })
+                let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
+                    (
+                        (leaf.str_bonus + cur.str_bonus + st.non_dps_str_ub).max(st.reqs.0)
+                            - st.dps_leaf.str_bonus,
+                        (leaf.dex_bonus + cur.dex_bonus + st.non_dps_dex_ub)
+                            .max(st.reqs.1)
+                            .max(st.respec_max_min_tdex)
+                            - st.dps_leaf.dex_bonus,
+                    )
                 } else {
-                    let eff_leaf_d = if st.c.character.is_respec() {
-                        Stats {
-                            str_bonus: leaf_d.str_bonus.max(st.reqs.0),
-                            dex_bonus: leaf_d.dex_bonus.max(st.reqs.1).max(st.respec_max_min_tdex),
-                            ..leaf_d
-                        }
-                    } else {
-                        leaf_d
-                    };
-                    st.c.offense.fast_leaf_dps(st.hw, eff_leaf_d, st.c)
+                    (cur.str_bonus, cur.dex_bonus)
                 };
+                let deltas = NonSkillDeltas {
+                    str_bonus: eff_str_delta,
+                    dex_bonus: eff_dex_delta,
+                    ar: if st.base_fast.is_smite { 0 } else { cur.ar },
+                    phys_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.flat_phys_2x
+                    },
+                    fire_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.flat_fire_2x
+                    },
+                    elem_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.flat_elem_2x
+                    },
+                    psn_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.psn_dps_2x
+                    },
+                };
+                let fast = cached_fast_for_skills(
+                    st,
+                    &mut mut_ctx.skill_fast_cache,
+                    [
+                        cur.all_skills,
+                        cur.class_skills,
+                        cur.action_skills,
+                        cur.aura_skills,
+                    ],
+                    deltas,
+                );
                 let max_pure_s = (dps_rem_slots.max(0) as usize).min(st.max_slots.max(0) as usize);
                 let leaf_d_res = [leaf_d.fr, leaf_d.lr, leaf_d.cr, leaf_d.pr];
                 let leaf_ub_dps = dps.pure_dps.max_dps_ub(&fast, max_pure_s);
@@ -649,6 +769,29 @@ impl<'a> CharmSolver<'a> {
                         {
                             continue;
                         }
+                        if st.c.mode == SearchMode::Leveling
+                            && st.base_fast.is_smite
+                            && !st.c.character.is_respec()
+                            && cand_top3
+                                == (
+                                    mut_ctx.best_score.primary,
+                                    mut_ctx.best_score.secondary,
+                                    mut_ctx.best_score.tertiary,
+                                )
+                        {
+                            let max_life = max_life_bo_ub(
+                                st,
+                                dps.groups.len(),
+                                rem_nd,
+                                cur_life,
+                                cur_vit_life,
+                                0,
+                                cur.all_skills,
+                            );
+                            if max_life < mut_ctx.best_score.tiebreakers[0] {
+                                continue;
+                            }
+                        }
                         prev_tested_bucket = Some(cand_bucket);
                     }
                     let Some(mut cand_charms) =
@@ -742,35 +885,6 @@ impl<'a> CharmSolver<'a> {
                 }
                 .add_to_stats(leaf);
                 st.c.offense.compute_caster_dps(ub_dps_stats, st.c)
-            } else if cur.all_skills + rem_all_sk == 0
-                && cur.class_skills + rem_cls_sk == 0
-                && cur.action_skills + rem_act_sk == 0
-                && cur.aura_skills + rem_aura_sk == 0
-            {
-                let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
-                    (
-                        (leaf.str_bonus + cur.str_bonus + rem_str + st.non_dps_str_ub)
-                            .max(st.reqs.0)
-                            - st.dps_leaf.str_bonus,
-                        (leaf.dex_bonus + cur.dex_bonus + rem_dex + st.non_dps_dex_ub)
-                            .max(st.reqs.1)
-                            .max(st.respec_max_min_tdex)
-                            - st.dps_leaf.dex_bonus,
-                    )
-                } else {
-                    (cur.str_bonus + rem_str, cur.dex_bonus + rem_dex)
-                };
-                st.base_fast
-                    .with_non_skill_deltas(NonSkillDeltas {
-                        str_bonus: eff_str_delta,
-                        dex_bonus: eff_dex_delta,
-                        ar: cur.ar + rem_ar,
-                        phys_2x: cur.flat_phys_2x + rem_phys,
-                        fire_2x: cur.flat_fire_2x + rem_fire,
-                        elem_2x: cur.flat_elem_2x + rem_elem,
-                        psn_2x: cur.psn_dps_2x + rem_psn,
-                    })
-                    .eval_eff_dps()
             } else {
                 let (eff_str_delta, eff_dex_delta) = if st.c.character.is_respec() {
                     (
@@ -785,22 +899,47 @@ impl<'a> CharmSolver<'a> {
                 } else {
                     (cur.str_bonus + rem_str, cur.dex_bonus + rem_dex)
                 };
-                let ub_dps_stats = StatTotals {
-                    all_skills: cur.all_skills + rem_all_sk,
-                    class_skills: cur.class_skills + rem_cls_sk,
-                    action_skills: cur.action_skills + rem_act_sk,
-                    aura_skills: cur.aura_skills + rem_aura_sk,
+                let deltas = NonSkillDeltas {
                     str_bonus: eff_str_delta,
                     dex_bonus: eff_dex_delta,
-                    ar: cur.ar + rem_ar,
-                    flat_phys_2x: cur.flat_phys_2x + rem_phys,
-                    flat_fire_2x: cur.flat_fire_2x + rem_fire,
-                    flat_elem_2x: cur.flat_elem_2x + rem_elem,
-                    psn_dps_2x: cur.psn_dps_2x + rem_psn,
-                    ..Default::default()
-                }
-                .add_to_stats(st.dps_leaf);
-                st.c.offense.compute_eff_dps(st.hw, ub_dps_stats, st.c)
+                    ar: if st.base_fast.is_smite {
+                        0
+                    } else {
+                        cur.ar + rem_ar
+                    },
+                    phys_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.flat_phys_2x + rem_phys
+                    },
+                    fire_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.flat_fire_2x + rem_fire
+                    },
+                    elem_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.flat_elem_2x + rem_elem
+                    },
+                    psn_2x: if st.base_fast.is_smite {
+                        Half::ZERO
+                    } else {
+                        cur.psn_dps_2x + rem_psn
+                    },
+                };
+                cached_fast_for_skills(
+                    st,
+                    &mut mut_ctx.skill_fast_cache,
+                    [
+                        cur.all_skills + rem_all_sk,
+                        cur.class_skills + rem_cls_sk,
+                        cur.action_skills + rem_act_sk,
+                        cur.aura_skills + rem_aura_sk,
+                    ],
+                    deltas,
+                )
+                .eval_eff_dps()
             };
             if st.c.min_dps > 0 && ub_dps < st.min_dps_ub_f {
                 return;
@@ -825,8 +964,32 @@ impl<'a> CharmSolver<'a> {
                 {
                     return;
                 }
+                if st.c.mode == SearchMode::Leveling
+                    && st.base_fast.is_smite
+                    && !st.c.character.is_respec()
+                    && ub_top3
+                        == (
+                            mut_ctx.best_score.primary,
+                            mut_ctx.best_score.secondary,
+                            mut_ctx.best_score.tertiary,
+                        )
+                {
+                    let max_life = max_life_bo_ub(
+                        st,
+                        g_idx,
+                        rem_slots,
+                        cur_life,
+                        cur_vit_life,
+                        rem_all_sk,
+                        cur.all_skills,
+                    );
+                    if max_life < mut_ctx.best_score.tiebreakers[0] {
+                        return;
+                    }
+                }
             }
 
+            let class = st.c.character.char_class;
             match &dps.groups[g_idx] {
                 CharmGroup::Unique { options, .. } => {
                     for &opt_idx in options {
@@ -841,10 +1004,20 @@ impl<'a> CharmSolver<'a> {
                             g_idx + 1,
                             rem_slots - ch.size,
                             cur.add_scaled(StatTotals::from_charm(ch), 1),
+                            cur_life + ch.life,
+                            cur_vit_life + class.life_per_vit(ch.vit),
                         );
                         mut_ctx.cur_indices.pop();
                     }
-                    dfs_dps(st, mut_ctx, g_idx + 1, rem_slots, cur);
+                    dfs_dps(
+                        st,
+                        mut_ctx,
+                        g_idx + 1,
+                        rem_slots,
+                        cur,
+                        cur_life,
+                        cur_vit_life,
+                    );
                 }
                 CharmGroup::Multi {
                     members,
@@ -857,21 +1030,34 @@ impl<'a> CharmSolver<'a> {
                         && stats.class_skills == 0
                         && stats.action_skills == 0
                         && stats.aura_skills == 0;
-                    let skip_multi = ch_skills_zero
-                        && stats.ar == 0
-                        && stats.flat_phys_2x.is_zero()
-                        && stats.flat_fire_2x.is_zero()
-                        && stats.flat_elem_2x.is_zero()
-                        && stats.psn_dps_2x.is_zero()
-                        && !dps.group_has_util[g_idx]
-                        && (stats.str_bonus <= 0
-                            || (st.base_fast.str_pct == 0
-                                && leaf.str_bonus + cur.str_bonus >= st.reqs.0))
-                        && stats.dex_bonus <= 0;
+                    let is_smite = st.base_fast.is_smite;
+                    let ch_dps_dead = ch_skills_zero
+                        && (is_smite
+                            || (stats.ar == 0
+                                && stats.flat_phys_2x.is_zero()
+                                && stats.flat_fire_2x.is_zero()
+                                && stats.flat_elem_2x.is_zero()
+                                && stats.psn_dps_2x.is_zero()));
+                    let str_ok = stats.str_bonus <= 0
+                        || (st.base_fast.str_pct == 0
+                            && leaf.str_bonus + cur.str_bonus >= st.reqs.0);
+                    let dex_ok = stats.dex_bonus <= 0
+                        || (is_smite
+                            && !st.c.character.is_respec()
+                            && st.c.mode != SearchMode::Survival
+                            && leaf.dex_bonus + cur.dex_bonus >= st.req_dex_total);
+                    let skip_multi = ch_dps_dead && !dps.group_has_util[g_idx] && str_ok && dex_ok;
                     if !skip_multi {
                         let max_k = ((dps_rem_slots / size).min(members.len() as i32)).max(0);
                         for k in (1..=max_k).rev() {
                             let ku = k as usize;
+                            let mut add_life = 0i32;
+                            let mut add_vit_life = 0i32;
+                            for &idx in &members[..ku] {
+                                let ch = st.pool[idx];
+                                add_life += ch.life;
+                                add_vit_life += class.life_per_vit(ch.vit);
+                            }
                             mut_ctx.cur_indices.extend_from_slice(&members[..ku]);
                             dfs_dps(
                                 st,
@@ -879,12 +1065,22 @@ impl<'a> CharmSolver<'a> {
                                 g_idx + 1,
                                 rem_slots - k * size,
                                 cur.add_scaled(stats, k),
+                                cur_life + add_life,
+                                cur_vit_life + add_vit_life,
                             );
                             let new_len = mut_ctx.cur_indices.len() - ku;
                             mut_ctx.cur_indices.truncate(new_len);
                         }
                     }
-                    dfs_dps(st, mut_ctx, g_idx + 1, rem_slots, cur);
+                    dfs_dps(
+                        st,
+                        mut_ctx,
+                        g_idx + 1,
+                        rem_slots,
+                        cur,
+                        cur_life,
+                        cur_vit_life,
+                    );
                 }
             }
         }
@@ -894,6 +1090,7 @@ impl<'a> CharmSolver<'a> {
             cur_indices: Vec::new(),
             pure_buf: Vec::with_capacity((self.max_slots.max(0) as usize) + 1),
             cth_cache: Vec::new(),
+            skill_fast_cache: Vec::new(),
             best_charms,
             best_sum,
             best_score,
@@ -917,6 +1114,7 @@ impl<'a> CharmSolver<'a> {
                 leaf,
                 dps_leaf,
                 respec_max_min_tdex,
+                req_dex_total,
                 reqs,
                 cutoff,
                 cbf_val,
@@ -931,6 +1129,8 @@ impl<'a> CharmSolver<'a> {
                 0,
                 self.max_slots.max(0),
                 StatTotals::default(),
+                0,
+                0,
             );
         } else {
             for &sunder in self.sunder_opts.iter() {
@@ -956,6 +1156,7 @@ impl<'a> CharmSolver<'a> {
                     leaf: leaf.add(sunder.to_stats()),
                     dps_leaf: dps_leaf.add(sunder.to_stats()),
                     respec_max_min_tdex,
+                    req_dex_total,
                     reqs,
                     cutoff,
                     cbf_val,
@@ -964,7 +1165,15 @@ impl<'a> CharmSolver<'a> {
                     res_axes,
                     base_fast,
                 };
-                dfs_dps(&st, &mut mut_ctx, 0, rem, StatTotals::default());
+                dfs_dps(
+                    &st,
+                    &mut mut_ctx,
+                    0,
+                    rem,
+                    StatTotals::default(),
+                    sunder.life,
+                    self.c.character.char_class.life_per_vit(sunder.vit),
+                );
             }
         }
     }
