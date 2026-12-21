@@ -84,6 +84,7 @@ impl<'a> CharmSolver<'a> {
         rem_room: [i32; 4],
         min_needed: i32,
         scratch: &mut Vec<(i32, i32, i32)>,
+        include_pure: bool,
     ) -> i32 {
         if rem_slots <= 0 {
             return 0;
@@ -92,7 +93,12 @@ impl<'a> CharmSolver<'a> {
         if room_sum < min_needed || room_sum == 0 {
             return room_sum;
         }
-        let total_ub = eval_sorted_ub(&self.non_dps.order_res_total, min_g_idx, rem_slots);
+        let total_tbl = if include_pure {
+            &self.non_dps.order_res_total_all
+        } else {
+            &self.non_dps.order_res_total
+        };
+        let total_ub = eval_sorted_ub(total_tbl, min_g_idx, rem_slots);
         if total_ub < min_needed || total_ub == 0 {
             return total_ub;
         }
@@ -143,6 +149,18 @@ impl<'a> CharmSolver<'a> {
                         + stats.res[3].max(0).min(rem_room[3]);
                     if val > 0 {
                         scratch.push((val, *size, members.len() as i32));
+                    }
+                }
+            }
+        }
+        if include_pure {
+            for (r, &room) in rem_room.iter().enumerate() {
+                if room > 0 {
+                    for &(val, sz, cnt) in &self.non_dps.pure_res_ub_items[r] {
+                        let capped = val.min(room);
+                        if capped > 0 {
+                            scratch.push((capped, sz, cnt));
+                        }
                     }
                 }
             }
@@ -323,6 +341,7 @@ impl<'a> CharmSolver<'a> {
                                     rem_room,
                                     min_needed,
                                     &mut ctx.scratch,
+                                    false,
                                 )
                                 > best
                         }
@@ -350,12 +369,31 @@ impl<'a> CharmSolver<'a> {
             if delta[2] < 0 && delta[2] + eval_sorted_ub(&nd.order_fhr, g_idx, rem_slots) < 0 {
                 return;
             }
+            let mut res_def = [0i32; 4];
+            let mut res_def_sum = 0i32;
+            let mut res_def_axes = 0usize;
             for r in 0..4 {
-                if delta[3 + r] < 0
-                    && delta[3 + r] + eval_sorted_ub(&nd.order_res[r], g_idx, rem_slots) < 0
-                {
-                    return;
+                if delta[3 + r] < 0 {
+                    let d = -delta[3 + r];
+                    res_def[r] = d;
+                    res_def_sum += d;
+                    res_def_axes += 1;
+                    if delta[3 + r] + eval_sorted_ub(&nd.order_res[r], g_idx, rem_slots) < 0 {
+                        return;
+                    }
                 }
+            }
+            if res_def_axes >= 2
+                && s.max_res_gain_ub(
+                    g_idx,
+                    rem_slots,
+                    res_def,
+                    res_def_sum,
+                    &mut ctx.scratch,
+                    true,
+                ) < res_def_sum
+            {
+                return;
             }
             if delta[7] < 0 && delta[7] + eval_sorted_ub(&nd.order_frw, g_idx, rem_slots) < 0 {
                 return;
@@ -873,8 +911,14 @@ impl<'a> CharmSolver<'a> {
                 },
             ];
             let mut scratch = Vec::new();
-            if self.max_res_gain_ub(0, slot_budget, rem_room_init, min_main_needed, &mut scratch)
-                < min_main_needed
+            if self.max_res_gain_ub(
+                0,
+                slot_budget,
+                rem_room_init,
+                min_main_needed,
+                &mut scratch,
+                false,
+            ) < min_main_needed
             {
                 record_failed_floor(self);
                 return None;

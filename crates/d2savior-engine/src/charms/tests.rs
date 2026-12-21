@@ -2272,3 +2272,110 @@ fn test_shared_charm_cache_and_fork_share_indices() {
     forked_a.cache.insert(key, None);
     assert!(forked_b.cache.is_empty());
 }
+
+#[test]
+fn test_ignore_pr_masks_groups_and_res_feas_ub_includes_pure_and_neg_res() {
+    let sc_tri = CharmSpec {
+        name: "Tri SC".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        cr: 5,
+        ..Default::default()
+    };
+    let sc_all = CharmSpec {
+        name: "All SC".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        cr: 5,
+        pr: 11,
+        ..Default::default()
+    };
+    let sc_pr = CharmSpec {
+        name: "Emerald SC".into(),
+        size: 1,
+        pr: 11,
+        ..Default::default()
+    };
+    let sc_pure_fr = CharmSpec {
+        name: "Ruby SC".into(),
+        size: 1,
+        fr: 11,
+        ..Default::default()
+    };
+    let sc_pure_lr = CharmSpec {
+        name: "Amber SC".into(),
+        size: 1,
+        lr: 11,
+        ..Default::default()
+    };
+    let sc_neg_mix = CharmSpec {
+        name: "NegMix SC".into(),
+        size: 1,
+        fr: 15,
+        lr: -10,
+        ..Default::default()
+    };
+
+    let c_ign = BuildConstraints {
+        mode: SearchMode::Leveling,
+        ignore_pr: true,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: -100,
+        min_fhr: 0,
+        max_charm_slots: 3,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            base_hell_res: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let pool = [
+        &sc_tri,
+        &sc_tri,
+        &sc_all,
+        &sc_pr,
+        &sc_pure_fr,
+        &sc_pure_fr,
+        &sc_pure_lr,
+        &sc_neg_mix,
+    ];
+    let mut solver = new_solver(&pool, &c_ign, SearchMode::Leveling);
+    // Emerald SC is ignored and Tri SC + All SC merge into a single Multi group when ignore_pr = true.
+    assert_eq!(solver.non_dps.groups.len(), 2); // merged (Tri+All) and NegMix
+    assert_eq!(solver.non_dps.pure_axes[6].max_gain, 0);
+
+    // Pure FR/LR charms alone can satisfy FR=-22, LR=-11 in 3 slots (must NOT be pruned).
+    let leaf_ok = Stats {
+        fr: 53,
+        lr: 64,
+        cr: 75,
+        pr: -100,
+        ..Default::default()
+    };
+    assert!(solver.solve(&[], leaf_ok, (0, 0)).is_some());
+
+    // FR=-15, LR=-15, CR=-15 in 3 slots: satisfied by 3x (Tri/All) SC (must NOT be pruned).
+    let leaf_tri = Stats {
+        fr: 60,
+        lr: 60,
+        cr: 60,
+        pr: -100,
+        ..Default::default()
+    };
+    assert!(solver.solve(&[], leaf_tri, (0, 0)).is_some());
+
+    // FR=-16, LR=-16, CR=-16 in 3 slots: total deficit 48 > max 3*15=45 -> infeasible.
+    let leaf_bad = Stats {
+        fr: 59,
+        lr: 59,
+        cr: 59,
+        pr: -100,
+        ..Default::default()
+    };
+    assert!(solver.solve(&[], leaf_bad, (0, 0)).is_none());
+}
