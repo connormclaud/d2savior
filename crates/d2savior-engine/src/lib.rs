@@ -10,8 +10,9 @@ pub use dps::{ACT2_MERC_FHR_FRAMES, OffenseProfile, WeaponClass, act2_merc_fhr_f
 pub use eval::{blizzard_damage, blizzard_damage_with_base, evaluate_build_core};
 pub use objective::ScoreTuple;
 pub use search::{
-    optimize_builds_core, optimize_builds_first_improvement,
+    SequentialSearchGuard, optimize_builds_core, optimize_builds_first_improvement,
     optimize_builds_first_improvement_until, optimize_builds_with_baseline, score_of_result_core,
+    sequential_search_guard,
 };
 pub use stats::Stats;
 pub use types::{

@@ -342,3 +342,24 @@ fn cli_list_builds_shows_builtin_presets() {
         );
     }
 }
+
+#[test]
+fn normalize_eval_count_edge_cases() {
+    assert_eq!(normalize_eval_count(""), "");
+    assert_eq!(
+        normalize_eval_count("Option #1 (evaluated 123 pruned sets):"),
+        "Option #1 (evaluated <N> pruned sets):"
+    );
+    assert_eq!(
+        normalize_eval_count("(evaluated 1 pruned sets) and (evaluated 99999 pruned sets)"),
+        "(evaluated <N> pruned sets) and (evaluated <N> pruned sets)"
+    );
+    assert_eq!(
+        normalize_eval_count("(evaluated  pruned sets) (evaluated 42)"),
+        "(evaluated  pruned sets) (evaluated 42)"
+    );
+    assert_eq!(
+        normalize_eval_count("(evaluated (evaluated 42 pruned sets)"),
+        "(evaluated (evaluated <N> pruned sets)"
+    );
+}

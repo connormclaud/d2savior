@@ -729,6 +729,7 @@ fn eval_candidate_slice(
         let err_slot: Mutex<Option<ProfileError>> = Mutex::new(None);
 
         let run_worker = || {
+            let _seq = engine::sequential_search_guard();
             let mut trial = Vec::with_capacity(base_without_slot.len() + 1);
             loop {
                 let pos = next_pos.fetch_add(1, Ordering::Relaxed);
@@ -819,6 +820,7 @@ fn eval_candidate_slice(
         let err_slot: Mutex<Option<ProfileError>> = Mutex::new(None);
 
         let run_worker = || {
+            let _seq = engine::sequential_search_guard();
             let mut trial = Vec::with_capacity(base_without_slot.len() + 1);
             loop {
                 let pos = next_pos.fetch_add(1, Ordering::Relaxed);
@@ -1190,6 +1192,7 @@ fn evaluate_recipes_for_preset(
                 let active_ref = &active;
                 let eval_ctx_ref = &eval_ctx;
                 handles.push(scope.spawn(move || {
+                    let _seq = engine::sequential_search_guard();
                     let mut local = Vec::new();
                     loop {
                         let s_idx = next_ref.fetch_add(1, Ordering::Relaxed);
@@ -1276,6 +1279,7 @@ fn evaluate_recipes_for_preset(
                 let surv_ref = &surviving_after_slot;
                 let eval_ctx_ref = &eval_ctx;
                 handles.push(scope.spawn(move || {
+                    let _seq = engine::sequential_search_guard();
                     let mut local = Vec::new();
                     loop {
                         let idx = next_ref.fetch_add(1, Ordering::Relaxed);
@@ -1346,6 +1350,7 @@ fn evaluate_recipes_for_preset(
                 let active_ref = &surviving;
                 let eval_ctx_ref = &recipe_eval_ctx;
                 handles.push(scope.spawn(move || {
+                    let _seq = engine::sequential_search_guard();
                     let mut local = Vec::new();
                     loop {
                         let idx = next_ref.fetch_add(1, Ordering::Relaxed);

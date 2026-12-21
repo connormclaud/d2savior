@@ -2211,3 +2211,64 @@ fn test_power_mode_filler_prefers_life_over_pr_when_min_pr_lowered() {
     assert_eq!(p3.len(), 1);
     assert_eq!(p3[0].name, "SC of Vita");
 }
+
+#[test]
+fn test_shared_charm_cache_and_fork_share_indices() {
+    use std::sync::Arc;
+
+    use super::dp::CharmCacheKey;
+    use super::solver::{SharedCharmCache, SharedCharmCaches};
+
+    let cache = SharedCharmCache::new();
+    let key = CharmCacheKey {
+        sunder_idx: 0,
+        slot_budget: 10,
+        need_str: 0,
+        need_dex: 0,
+        need_fhr: 0,
+        need_frw: 0,
+        need_mf: 0,
+        delta_res: [0; 4],
+        room: [0; 4],
+    };
+    let mut key_other_sunder = key;
+    key_other_sunder.sunder_idx = 1;
+
+    // First inserted cache entry wins (no overwrite churn), and sunder_idx keys stay isolated.
+    cache.insert_cache(key, Some((2, vec![1, 2])));
+    cache.insert_cache(key, Some((9, vec![9])));
+    assert_eq!(cache.get_cache(&key), Some(Some((2, vec![1, 2]))));
+    assert_eq!(cache.get_cache(&key_other_sunder), None);
+
+    // record_failed_floor always retains the minimum (strongest) floor.
+    cache.record_failed_floor(key, 5);
+    cache.record_failed_floor(key, 3);
+    cache.record_failed_floor(key, 7);
+    assert_eq!(cache.get_failed_floor(&key), Some(3));
+
+    // CharmSolver::fork shares immutable Arc indices while isolating L1 caches.
+    let c = BuildConstraints {
+        mode: SearchMode::Leveling,
+        max_charm_slots: 4,
+        ..Default::default()
+    };
+    let vita = CharmSpec {
+        name: "SC of Vita".into(),
+        size: 1,
+        life: 20,
+        ..Default::default()
+    };
+    let pool = [&vita];
+    let template = CharmSolver::new(&pool, &c);
+    let shared_caches = SharedCharmCaches::for_solver(&template);
+    let mut forked_a = template.fork(&shared_caches);
+    let forked_b = template.fork(&shared_caches);
+
+    assert!(Arc::ptr_eq(&template.pool, &forked_a.pool));
+    assert!(Arc::ptr_eq(&template.sunder_opts, &forked_a.sunder_opts));
+    assert!(Arc::ptr_eq(&template.non_dps, &forked_a.non_dps));
+    assert!(Arc::ptr_eq(&forked_a.non_dps, &forked_b.non_dps));
+
+    forked_a.cache.insert(key, None);
+    assert!(forked_b.cache.is_empty());
+}

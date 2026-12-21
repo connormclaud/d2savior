@@ -176,6 +176,7 @@ fn evaluate_candidate_groups(
             let next_ref = &next_idx;
             let eval_ref = &eval_one;
             handles.push(scope.spawn(move || {
+                let _seq = engine::sequential_search_guard();
                 let mut local = Vec::new();
                 loop {
                     let idx = next_ref.fetch_add(1, Ordering::Relaxed);

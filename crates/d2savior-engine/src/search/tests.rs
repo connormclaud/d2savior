@@ -6801,3 +6801,103 @@ fn test_speed_mode_uses_effective_frw_and_matches_brute_force() {
         bf_higher[0].without_locality_tuple()
     );
 }
+
+#[test]
+fn test_parallel_vs_sequential_parity_limits_and_ties() {
+    let items = vec![
+        ItemSpec {
+            name: "Weapon A".into(),
+            slot: Slot::Weapon,
+            stats: Stats {
+                all_skills: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Weapon B".into(),
+            slot: Slot::Weapon,
+            stats: Stats {
+                all_skills: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Helm A".into(),
+            slot: Slot::Helm,
+            stats: Stats {
+                life: 50,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Helm B".into(),
+            slot: Slot::Helm,
+            stats: Stats {
+                life: 50,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Armor A".into(),
+            slot: Slot::Armor,
+            stats: Stats {
+                fr: 30,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+        ItemSpec {
+            name: "Armor B".into(),
+            slot: Slot::Armor,
+            stats: Stats {
+                fr: 30,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    ];
+    let charms = vec![CharmSpec {
+        name: "SC of Vita".into(),
+        size: 1,
+        life: 20,
+        ..Default::default()
+    }];
+
+    for limit in [0, 1, 3, 8] {
+        let c = BuildConstraints {
+            mode: SearchMode::Power,
+            offense: OffenseProfile::Caster,
+            min_fcr: 0,
+            min_fhr: 0,
+            min_fr: -100,
+            min_lr: -100,
+            min_cr: -100,
+            min_pr: -100,
+            limit,
+            ..Default::default()
+        };
+        let par = optimize_builds_core(&items, &charms, &c).expect("parallel ok");
+        let seq = {
+            let _guard = sequential_search_guard();
+            optimize_builds_core(&items, &charms, &c).expect("sequential ok")
+        };
+        assert_eq!(par.len(), seq.len(), "length mismatch for limit={limit}");
+        for (a, b) in par.iter().zip(seq.iter()) {
+            assert_eq!(
+                score_of_result_core(a, &c).unwrap(),
+                score_of_result_core(b, &c).unwrap(),
+                "score mismatch for limit={limit}"
+            );
+            let a_names: Vec<&str> = a.items.iter().map(|i| i.name.as_str()).collect();
+            let b_names: Vec<&str> = b.items.iter().map(|i| i.name.as_str()).collect();
+            assert_eq!(
+                a_names, b_names,
+                "tie-break order mismatch for limit={limit}"
+            );
+        }
+    }
+}

@@ -1,7 +1,33 @@
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+thread_local! {
+    static SEQUENTIAL_SEARCH_DEPTH: Cell<usize> = const { Cell::new(0) };
+}
+
+/// RAII guard that suppresses nested parallel search fan-out on the current thread.
+pub struct SequentialSearchGuard;
+
+impl Drop for SequentialSearchGuard {
+    fn drop(&mut self) {
+        SEQUENTIAL_SEARCH_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// Suppress nested parallel search fan-out on the current thread while the returned guard lives.
+#[must_use]
+pub fn sequential_search_guard() -> SequentialSearchGuard {
+    SEQUENTIAL_SEARCH_DEPTH.with(|d| d.set(d.get() + 1));
+    SequentialSearchGuard
+}
+
+#[inline]
+fn is_sequential_search() -> bool {
+    SEQUENTIAL_SEARCH_DEPTH.with(Cell::get) > 0
+}
 
 use crate::charms::{CharmSolver, DpsBest, DpsLeafInput, SharedCharmCaches};
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
@@ -158,8 +184,15 @@ impl TopResults {
         if !self.would_accept(score) {
             return;
         }
-
         let sig = build_sig(&res, offense);
+        self.push_with_sig(score, sig, res);
+    }
+
+    fn push_with_sig(&mut self, score: BuildScore, sig: BuildSig, res: BuildResult) {
+        if !self.would_accept(score) {
+            return;
+        }
+
         let seq = self.seq;
         self.seq += 1;
 
@@ -186,6 +219,59 @@ impl TopResults {
                 res
             })
             .collect()
+    }
+}
+
+/// Lightweight shared top-K cutoff tracker storing only `(score, sig)` (no `BuildResult` clones).
+struct SharedCutoff {
+    limit: usize,
+    score_floor: Option<BuildScore>,
+    entries: Vec<(BuildScore, BuildSig)>,
+}
+
+impl SharedCutoff {
+    fn new(limit: usize, score_floor: Option<BuildScore>) -> Self {
+        Self {
+            limit,
+            score_floor,
+            entries: Vec::with_capacity(limit.saturating_add(1)),
+        }
+    }
+
+    fn kth_cutoff(&self) -> Option<BuildScore> {
+        let entry_cut = if self.limit > 0 && self.entries.len() >= self.limit {
+            self.entries.last().map(|e| e.0)
+        } else {
+            None
+        };
+        entry_cut.max(self.score_floor)
+    }
+
+    /// Record `(score, sig)` and return `true` if `kth_cutoff()` changed.
+    fn push(&mut self, score: BuildScore, sig: BuildSig) -> bool {
+        if self.score_floor.is_some_and(|floor| score < floor) {
+            return false;
+        }
+        if self.limit > 0
+            && self.entries.len() >= self.limit
+            && self.entries.last().is_some_and(|worst| score <= worst.0)
+        {
+            return false;
+        }
+        let before = self.kth_cutoff();
+        if let Some(pos) = self.entries.iter().position(|e| e.1 == sig) {
+            if score > self.entries[pos].0 {
+                self.entries[pos].0 = score;
+                self.entries.sort_by_key(|e| Reverse(e.0));
+            }
+        } else {
+            self.entries.push((score, sig));
+            self.entries.sort_by_key(|e| Reverse(e.0));
+            if self.limit > 0 {
+                self.entries.truncate(self.limit);
+            }
+        }
+        self.kth_cutoff() != before
     }
 }
 
@@ -984,7 +1070,7 @@ struct SearchState<'a, 'b, 's> {
     score_floor: Option<BuildScore>,
     found_first: bool,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
-    shared_top: Option<&'b Mutex<TopResults>>,
+    shared_top: Option<&'b Mutex<SharedCutoff>>,
     shared_cut_ver: Option<&'b AtomicU64>,
     local_cut_ver: u64,
     top_results: TopResults,
@@ -1491,19 +1577,18 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 continue;
             }
             let res = sum.into_result(&items_ref, &charms_sel, 0);
-            if let Some(shared) = self.shared_top
-                && let Ok(mut g) = shared.lock()
-            {
-                let before = g.kth_cutoff();
-                g.push(score, res.clone(), offense);
-                let after = g.kth_cutoff();
-                if after != before
+            if let Some(shared) = self.shared_top {
+                let sig = build_sig(&res, offense);
+                if let Ok(mut g) = shared.lock()
+                    && g.push(score, sig.clone())
                     && let Some(ver_atom) = self.shared_cut_ver
                 {
                     ver_atom.fetch_add(1, Ordering::Release);
                 }
+                self.top_results.push_with_sig(score, sig, res);
+            } else {
+                self.top_results.push(score, res, offense);
             }
-            self.top_results.push(score, res, offense);
             if self.stop_on_first_hit
                 && self
                     .score_floor
@@ -1519,6 +1604,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         if self.found_first || self.check_interrupted() {
             return;
         }
+        self.refresh_shared_cutoff();
         let possible_g =
             cur.g_two | (cur.g_one & self.global_sets.suf_one[idx]) | self.global_sets.suf_two[idx];
         let ub = cur
@@ -1697,7 +1783,8 @@ fn run_search_pass<'b, 's>(
     let max_workers = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);
-    let can_parallel = should_stop.is_none() && !stop_on_first_hit && max_workers > 1;
+    let can_parallel =
+        should_stop.is_none() && !stop_on_first_hit && !is_sequential_search() && max_workers > 1;
 
     if can_parallel
         && let Some(res) = run_parallel_search_pass(
@@ -1858,8 +1945,8 @@ fn run_parallel_search_pass(
 
     let workers = max_workers.min(tasks.len());
     let next_idx = AtomicUsize::new(0);
-    let shared_top = Mutex::new(TopResults::with_floor(c.limit, score_floor));
-    let shared_cut_ver = AtomicU64::new(0);
+    let shared_cutoff = (c.limit > 0).then(|| Mutex::new(SharedCutoff::new(c.limit, score_floor)));
+    let shared_cut_ver = (c.limit > 0).then(|| AtomicU64::new(0));
     let shared_caches = SharedCharmCaches::for_solver(template_solver);
     let mut results_by_task: Vec<Option<(usize, TopResults)>> =
         (0..tasks.len()).map(|_| None).collect();
@@ -1870,8 +1957,8 @@ fn run_parallel_search_pass(
         for _ in 0..workers {
             let next_ref = &next_idx;
             let tasks_ref = &tasks;
-            let shared_ref = &shared_top;
-            let ver_ref = &shared_cut_ver;
+            let shared_ref = shared_cutoff.as_ref();
+            let ver_ref = shared_cut_ver.as_ref();
             let caches_ref = &shared_caches;
             handles.push(scope.spawn(move || {
                 let mut state = SearchState {
@@ -1898,8 +1985,8 @@ fn run_parallel_search_pass(
                     score_floor,
                     found_first: false,
                     should_stop: None,
-                    shared_top: Some(shared_ref),
-                    shared_cut_ver: Some(ver_ref),
+                    shared_top: shared_ref,
+                    shared_cut_ver: ver_ref,
                     local_cut_ver: 0,
                     top_results: TopResults::with_floor(c.limit, score_floor),
                 };
@@ -1910,9 +1997,12 @@ fn run_parallel_search_pass(
                         break;
                     }
                     let task = &tasks_ref[t_idx];
-                    let ver = ver_ref.load(Ordering::Acquire);
-                    let global_cut = shared_ref.lock().ok().and_then(|g| g.kth_cutoff());
-                    state.local_cut_ver = ver;
+                    let global_cut = if let (Some(sr), Some(vr)) = (shared_ref, ver_ref) {
+                        state.local_cut_ver = vr.load(Ordering::Acquire);
+                        sr.lock().ok().and_then(|g| g.kth_cutoff())
+                    } else {
+                        None
+                    };
                     state.top_results =
                         TopResults::with_floor(c.limit, score_floor.max(global_cut));
                     state.chosen_hand = task.hand_idx;

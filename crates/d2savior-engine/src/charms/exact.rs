@@ -21,6 +21,29 @@ struct SunderSolveReq<'a> {
     min_main_needed: i32,
 }
 
+#[allow(clippy::too_many_arguments)]
+fn top_off_filler_with(
+    pool: &[&CharmSpec],
+    c: &BuildConstraints,
+    mode: SearchMode,
+    core: &[usize],
+    leaf: Stats,
+    caps: [i32; 4],
+    slot_budget: i32,
+    forbidden_uid: Option<i32>,
+) -> Vec<usize> {
+    let mut state = CharmState::new(pool, slot_budget.max(0), leaf);
+    if let Some(uid) = forbidden_uid {
+        state.unique_ids.insert(uid);
+    }
+    for &idx in core {
+        state.pick(idx);
+    }
+    let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.effective_min_pr()];
+    greedy_fill_remaining(&mut state, c, mode, caps, res_targets, true);
+    state.chosen_indices
+}
+
 impl<'a> CharmSolver<'a> {
     #[inline]
     fn res_main_axes(&self) -> usize {
@@ -719,26 +742,40 @@ impl<'a> CharmSolver<'a> {
             room,
         };
         let forbidden_uid = prepicked.and_then(|s| s.unique_id);
-        let finish_cached = |this: &mut Self, cached: &Option<(i32, Vec<usize>)>| match cached {
-            None => None,
-            Some((cached_main, idxs)) => {
-                if *cached_main < min_main_needed {
-                    None
-                } else if uses_room_in_cache {
-                    Some(idxs.clone())
-                } else {
-                    Some(this.top_off_filler(idxs, leaf, caps, slot_budget, forbidden_uid))
+        let finish_cached =
+            |pool: &[&'a CharmSpec],
+             c: &'a BuildConstraints,
+             mode: SearchMode,
+             cached: &Option<(i32, Vec<usize>)>| match cached {
+                None => None,
+                Some((cached_main, idxs)) => {
+                    if *cached_main < min_main_needed {
+                        None
+                    } else if uses_room_in_cache {
+                        Some(idxs.clone())
+                    } else {
+                        Some(top_off_filler_with(
+                            pool,
+                            c,
+                            mode,
+                            idxs,
+                            leaf,
+                            caps,
+                            slot_budget,
+                            forbidden_uid,
+                        ))
+                    }
                 }
-            }
-        };
-        if let Some(cached) = self.cache.get(&key).cloned() {
-            return finish_cached(self, &cached);
+            };
+        if let Some(cached) = self.cache.get(&key) {
+            return finish_cached(&self.pool, self.c, self.mode, cached);
         }
         if let Some(shared) = self.shared_cache.as_ref()
             && let Some(cached) = shared.get_cache(&key)
         {
-            self.cache.insert(key, cached.clone());
-            return finish_cached(self, &cached);
+            let out = finish_cached(&self.pool, self.c, self.mode, &cached);
+            self.cache.insert(key, cached);
+            return out;
         }
         if min_main_needed > 0 {
             if self
@@ -931,21 +968,16 @@ impl<'a> CharmSolver<'a> {
         slot_budget: i32,
         forbidden_uid: Option<i32>,
     ) -> Vec<usize> {
-        let mut state = CharmState::new(&self.pool, slot_budget.max(0), leaf);
-        if let Some(uid) = forbidden_uid {
-            state.unique_ids.insert(uid);
-        }
-        for &idx in core {
-            state.pick(idx);
-        }
-        let res_targets = [
-            self.c.min_fr,
-            self.c.min_lr,
-            self.c.min_cr,
-            self.c.effective_min_pr(),
-        ];
-        greedy_fill_remaining(&mut state, self.c, self.mode, caps, res_targets, true);
-        state.chosen_indices
+        top_off_filler_with(
+            &self.pool,
+            self.c,
+            self.mode,
+            core,
+            leaf,
+            caps,
+            slot_budget,
+            forbidden_uid,
+        )
     }
 
     fn solve_with_salv_skill_split(

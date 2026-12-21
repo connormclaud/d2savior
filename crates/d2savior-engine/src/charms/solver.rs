@@ -60,7 +60,8 @@ impl SharedCharmCache {
     fn shard(&self, key: &CharmCacheKey) -> &RwLock<SharedCacheShard> {
         let mut h = FxHasher::default();
         key.hash(&mut h);
-        &self.shards[(h.finish() as usize) & (SHARED_CACHE_SHARDS - 1)]
+        let h = h.finish();
+        &self.shards[((h ^ (h >> 32)) as usize) & (SHARED_CACHE_SHARDS - 1)]
     }
 
     pub(super) fn get_cache(&self, key: &CharmCacheKey) -> Option<Option<(i32, Vec<usize>)>> {
@@ -69,7 +70,7 @@ impl SharedCharmCache {
 
     pub(super) fn insert_cache(&self, key: CharmCacheKey, val: Option<(i32, Vec<usize>)>) {
         if let Ok(mut guard) = self.shard(&key).write() {
-            guard.cache.insert(key, val);
+            guard.cache.entry(key).or_insert(val);
         }
     }
 
