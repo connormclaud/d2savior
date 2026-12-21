@@ -261,9 +261,9 @@ impl CharmGroup {
                 }
             }
             Self::Multi { members, size, .. } => {
-                let val = extract(pool[members[0]]);
-                if val > 0 {
-                    Some((val, *size, members.len() as i32))
+                let max_val = members.iter().map(|&i| extract(pool[i])).max().unwrap_or(0);
+                if max_val > 0 {
+                    Some((max_val, *size, members.len() as i32))
                 } else {
                     None
                 }

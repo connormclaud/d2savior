@@ -70,16 +70,15 @@ impl<'a> CharmSolver<'a> {
                 shield_block_min,
                 self.c.character.char_level,
             )
-            .unwrap_or(0)
         } else {
-            0
+            Some(0)
         };
         let respec_max_min_tdex = if self.c.character.is_respec() {
-            block_min_dex
+            block_min_dex.unwrap_or(0)
         } else {
             0
         };
-        let req_dex_total = reqs.1.max(block_min_dex);
+        let req_dex_total = reqs.1.max(block_min_dex.unwrap_or(i32::MAX));
         let dps_leaf = if self.c.character.is_respec() {
             Stats {
                 str_bonus: leaf.str_bonus.max(reqs.0),
@@ -231,8 +230,7 @@ impl<'a> CharmSolver<'a> {
                 aura_skills: sk_key[3],
                 ..Default::default()
             }
-            .add_to_stats(st.dps_leaf)
-            .with_aura_ele_res(&st.c.skills);
+            .add_to_stats(st.dps_leaf);
             let base_sk = st.c.offense.fast_leaf_dps(st.hw, sk_leaf, st.c);
             cache.push((sk_key, base_sk));
             base_sk.with_non_skill_deltas(deltas)
@@ -322,18 +320,22 @@ impl<'a> CharmSolver<'a> {
             let class = st.c.character.char_class;
             let bo_able_life = st.c.character.base_life + st.gear.life + cur_life + add_life;
             let vit_life = class.life_per_vit(st.gear.vit) + cur_vit_life + add_vit_life;
+            let sunder_all_sk = st.prepicked_sunder.map_or(0, |s| s.all_skills);
             let mult_pct = if st.c.character.use_bo {
-                let bo_lvl =
-                    st.c.character.bo_base_bonus + st.all_sk_non_wep + cur_all_sk + rem_all_sk;
+                let bo_lvl = st.c.character.bo_base_bonus
+                    + st.all_sk_non_wep
+                    + sunder_all_sk
+                    + cur_all_sk
+                    + rem_all_sk;
                 32 + 3 * bo_lvl + st.gear.pct_life
             } else {
                 st.gear.pct_life
             };
             let mult = 1.0 + f64::from(mult_pct) / 100.0;
-            (f64::from(bo_able_life.max(0)) * mult.max(0.0)) as i32
-                + vit_life
-                + st.gear.life_per_lvl
-                + 2
+            ((f64::from(bo_able_life.max(0)) * mult.max(0.0)) as i32)
+                .saturating_add(vit_life)
+                .saturating_add(st.gear.life_per_lvl)
+                .saturating_add(2)
         }
 
         fn dfs_dps<'b, 'a>(
@@ -660,17 +662,30 @@ impl<'a> CharmSolver<'a> {
                         cur.psn_dps_2x
                     },
                 };
-                let fast = cached_fast_for_skills(
-                    st,
-                    &mut mut_ctx.skill_fast_cache,
-                    [
-                        cur.all_skills,
-                        cur.class_skills,
-                        cur.action_skills,
-                        cur.aura_skills,
-                    ],
-                    deltas,
-                );
+                let fast = if st.c.offense == OffenseProfile::Jab {
+                    let eff_leaf_d = if st.c.character.is_respec() {
+                        Stats {
+                            str_bonus: leaf_d.str_bonus.max(st.reqs.0),
+                            dex_bonus: leaf_d.dex_bonus.max(st.reqs.1).max(st.respec_max_min_tdex),
+                            ..leaf_d
+                        }
+                    } else {
+                        leaf_d
+                    };
+                    st.c.offense.fast_leaf_dps(st.hw, eff_leaf_d, st.c)
+                } else {
+                    cached_fast_for_skills(
+                        st,
+                        &mut mut_ctx.skill_fast_cache,
+                        [
+                            cur.all_skills,
+                            cur.class_skills,
+                            cur.action_skills,
+                            cur.aura_skills,
+                        ],
+                        deltas,
+                    )
+                };
                 let max_pure_s = (dps_rem_slots.max(0) as usize).min(st.max_slots.max(0) as usize);
                 let leaf_d_res = [leaf_d.fr, leaf_d.lr, leaf_d.cr, leaf_d.pr];
                 let leaf_ub_dps = dps.pure_dps.max_dps_ub(&fast, max_pure_s);
@@ -1138,6 +1153,15 @@ impl<'a> CharmSolver<'a> {
                 if rem < 0 {
                     continue;
                 }
+                mut_ctx.skill_fast_cache.clear();
+                let sunder_stats = sunder.to_stats();
+                let sunder_leaf = leaf.add(sunder_stats);
+                let sunder_dps_leaf = dps_leaf.add(sunder_stats);
+                let sunder_base_fast = if caster_mode {
+                    FastLeafDps::default()
+                } else {
+                    offense.fast_leaf_dps(hw, sunder_dps_leaf, self.c)
+                };
                 let st = DpsStatic {
                     pool: &self.pool,
                     c: self.c,
@@ -1153,8 +1177,8 @@ impl<'a> CharmSolver<'a> {
                     all_sk_non_wep,
                     hw,
                     has_shield,
-                    leaf: leaf.add(sunder.to_stats()),
-                    dps_leaf: dps_leaf.add(sunder.to_stats()),
+                    leaf: sunder_leaf,
+                    dps_leaf: sunder_dps_leaf,
                     respec_max_min_tdex,
                     req_dex_total,
                     reqs,
@@ -1163,7 +1187,7 @@ impl<'a> CharmSolver<'a> {
                     dps,
                     base_caps,
                     res_axes,
-                    base_fast,
+                    base_fast: sunder_base_fast,
                 };
                 dfs_dps(
                     &st,

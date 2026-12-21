@@ -198,9 +198,8 @@ pub(crate) fn charm_stat_ub(
             best_unique
                 .entry(uid)
                 .and_modify(|e| {
-                    if val > e.0 {
-                        *e = (val, ch.size);
-                    }
+                    e.0 = e.0.max(val);
+                    e.1 = e.1.min(ch.size);
                 })
                 .or_insert((val, ch.size));
         } else {

@@ -2456,3 +2456,66 @@ fn test_ignore_pr_masks_groups_and_res_feas_ub_includes_pure_and_neg_res() {
     let mr_solver = new_solver(&pool, &c_max_res_ign, SearchMode::MaxRes);
     assert_eq!(mr_solver.non_dps.pure_res_ub_items[3].len(), 0);
 }
+
+#[test]
+fn test_charm_stat_ub_and_multi_life_vit_ub_soundness() {
+    // HIGH #2: charm_stat_ub must keep min_size across Unique options, not only the size of max_val.
+    let uniq_big = CharmSpec {
+        name: "Unique Big".into(),
+        size: 3,
+        life: 20,
+        unique_id: Some(901),
+        ..Default::default()
+    };
+    let uniq_small = CharmSpec {
+        name: "Unique Small".into(),
+        size: 1,
+        life: 19,
+        unique_id: Some(901),
+        ..Default::default()
+    };
+    let filler_sc = CharmSpec {
+        name: "Filler SC".into(),
+        size: 1,
+        life: 20,
+        ..Default::default()
+    };
+    let u_pool = [&uniq_big, &uniq_small, &filler_sc];
+    assert!(
+        super::greedy::charm_stat_ub(&u_pool[..2], 1, |ch| ch.life) >= 19,
+        "Unique min_size=1 option with life=19 must not be underestimated as size=3"
+    );
+    assert!(super::greedy::charm_stat_ub(&u_pool, 2, |ch| ch.life) >= 39);
+
+    // HIGH #1: CharmGroup::Multi with mixed life/vit members must report max across all members.
+    let vit_sk = CharmSpec {
+        name: "Vit Skiller".into(),
+        size: 1,
+        skills: 1,
+        vit: 7, // eff_life = 21 on Paladin (3/vit), not BO-able
+        life: 0,
+        ..Default::default()
+    };
+    let life_sk = CharmSpec {
+        name: "Life Skiller".into(),
+        size: 1,
+        skills: 1,
+        life: 20, // BO-able -> beats vit=7 when BO mult > 1.05
+        vit: 0,
+        ..Default::default()
+    };
+    let m_pool = [&vit_sk, &life_sk];
+    let g = super::dp::CharmGroup::Multi {
+        members: vec![0, 1],
+        size: 1,
+        stats: super::dp::StatTotals::from_charm(&vit_sk),
+    };
+    assert_eq!(
+        g.ub_entry_with_pool(&m_pool, |ch| ch.life),
+        Some((20, 1, 2))
+    );
+    assert_eq!(
+        g.ub_entry_with_pool(&m_pool, |ch| CharClass::Paladin.life_per_vit(ch.vit)),
+        Some((21, 1, 2))
+    );
+}
