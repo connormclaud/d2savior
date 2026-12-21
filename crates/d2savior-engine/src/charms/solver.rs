@@ -206,7 +206,9 @@ impl<'a> CharmSolver<'a> {
             sum_neg[0] += ch.fr.min(0);
             sum_neg[1] += ch.lr.min(0);
             sum_neg[2] += ch.cr.min(0);
-            sum_neg[3] += ch.pr.min(0);
+            if !c.ignore_pr {
+                sum_neg[3] += ch.pr.min(0);
+            }
         }
 
         let ub = StatTotals::from_pool_ub(&pool, max_slots);
@@ -266,6 +268,7 @@ fn build_salv_skill_split<'a>(
     let mut unique_map: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
     let mut multi_map: BTreeMap<[i32; 14], Vec<usize>> = BTreeMap::new();
     let mut rest_pool: Vec<&'a CharmSpec> = Vec::new();
+    let active_pr = !c.ignore_pr;
     for (idx, &ch) in pool.iter().enumerate() {
         if !is_salv_skill(ch) {
             rest_pool.push(ch);
@@ -288,7 +291,7 @@ fn build_salv_skill_split<'a>(
                 ch.fr,
                 ch.lr,
                 ch.cr,
-                ch.pr,
+                if active_pr { ch.pr } else { 0 },
             ];
             multi_map.entry(key).or_default().push(idx);
         }
@@ -299,7 +302,7 @@ fn build_salv_skill_split<'a>(
             let key_of = |ch: &CharmSpec| {
                 (
                     ch.all_skills + ch.skills + ch.aura_skills,
-                    ch.fr + ch.lr + ch.cr + ch.pr,
+                    ch.fr + ch.lr + ch.cr + if active_pr { ch.pr } else { 0 },
                     charm_eff_life(ch, class),
                     charm_eff_mana(ch, class),
                 )
@@ -647,11 +650,17 @@ fn build_non_dps_index(
         let mut min_size = i32::MAX;
         for &i in &opts {
             let ch = pool[i];
-            max_pos = max_pos.max_each(StatTotals::from_charm(ch).clamp_non_neg());
+            let mut st = StatTotals::from_charm(ch).clamp_non_neg();
+            if !active_pr {
+                st.res[3] = 0;
+            }
+            max_pos = max_pos.max_each(st);
             min_neg_res[0] = min_neg_res[0].min(ch.fr.min(0));
             min_neg_res[1] = min_neg_res[1].min(ch.lr.min(0));
             min_neg_res[2] = min_neg_res[2].min(ch.cr.min(0));
-            min_neg_res[3] = min_neg_res[3].min(ch.pr.min(0));
+            if active_pr {
+                min_neg_res[3] = min_neg_res[3].min(ch.pr.min(0));
+            }
             min_size = min_size.min(ch.size.max(1));
         }
         groups.push(CharmGroup::Unique {
@@ -678,10 +687,14 @@ fn build_non_dps_index(
         let max_copies = (max_slots / size).max(0) as usize;
         members.truncate(max_copies);
         if !members.is_empty() {
+            let mut stats = StatTotals::from_charm(rep);
+            if !active_pr {
+                stats.res[3] = 0;
+            }
             groups.push(CharmGroup::Multi {
                 members,
                 size,
-                stats: StatTotals::from_charm(rep),
+                stats,
             });
         }
     }
@@ -699,7 +712,7 @@ fn build_non_dps_index(
                     + ch.fr.max(0)
                     + ch.lr.max(0)
                     + ch.cr.max(0)
-                    + ch.pr.max(0);
+                    + if active_pr { ch.pr.max(0) } else { 0 };
                 (
                     mv * 1000 / sz,
                     feas,
@@ -755,10 +768,14 @@ fn build_non_dps_index(
         sorted_ub_entries(&groups, pool, &pure_items[3], |ch| ch.fr),
         sorted_ub_entries(&groups, pool, &pure_items[4], |ch| ch.lr),
         sorted_ub_entries(&groups, pool, &pure_items[5], |ch| ch.cr),
-        sorted_ub_entries(&groups, pool, &pure_items[6], |ch| ch.pr),
+        if active_pr {
+            sorted_ub_entries(&groups, pool, &pure_items[6], |ch| ch.pr)
+        } else {
+            Vec::new()
+        },
     ];
     let order_res_total = sorted_ub_entries(&groups, pool, &[], |ch| {
-        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + ch.pr.max(0)
+        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
     });
     let mut pure_res_all: Vec<(usize, &CharmSpec, i32)> = Vec::new();
     let pure_res_ub_items: [Vec<(i32, i32, i32)>; 4] = std::array::from_fn(|r| {
@@ -768,18 +785,20 @@ fn build_non_dps_index(
         let mut by_val_size: BTreeMap<(i32, i32), i32> = BTreeMap::new();
         for &(idx, ch, val) in &pure_items[3 + r] {
             pure_res_all.push((idx, ch, val));
-            if val > 0 {
-                *by_val_size.entry((val, ch.size.max(1))).or_insert(0) += 1;
-            }
+            *by_val_size.entry((val, ch.size.max(1))).or_insert(0) += 1;
         }
         by_val_size
             .into_iter()
             .map(|((val, sz), cnt)| (val, sz, cnt))
             .collect()
     });
-    let order_res_total_all = sorted_ub_entries(&groups, pool, &pure_res_all, |ch| {
-        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
-    });
+    let order_res_total_all = if pure_res_all.is_empty() {
+        order_res_total.clone()
+    } else {
+        sorted_ub_entries(&groups, pool, &pure_res_all, |ch| {
+            ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
+        })
+    };
     let order_skills = sorted_ub_entries(&groups, pool, &[], |ch| ch.skills_total());
     let order_mf = sorted_ub_entries(&groups, pool, &pure_items[8], |ch| ch.mf);
 
@@ -974,6 +993,7 @@ fn build_dps_refiner<'a>(
     let mut dps_multi_map: BTreeMap<[i32; 19], Vec<usize>> = BTreeMap::new();
     let mut non_dps_pool: Vec<&'a CharmSpec> = Vec::new();
 
+    let active_pr = !c.ignore_pr;
     let multi_key = |ch: &CharmSpec| {
         [
             ch.size,
@@ -982,7 +1002,7 @@ fn build_dps_refiner<'a>(
             ch.fr,
             ch.lr,
             ch.cr,
-            ch.pr,
+            if active_pr { ch.pr } else { 0 },
             ch.mf,
             ch.str_bonus,
             ch.dex_bonus,
@@ -1142,7 +1162,7 @@ fn build_dps_refiner<'a>(
             || ch.fr != 0
             || ch.lr != 0
             || ch.cr != 0
-            || ch.pr != 0
+            || (active_pr && ch.pr != 0)
     };
     let mut dps_group_has_util = Vec::with_capacity(dps_groups.len());
     for g in &dps_groups {

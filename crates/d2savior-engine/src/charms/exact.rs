@@ -77,6 +77,7 @@ impl<'a> CharmSolver<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn max_res_gain_ub(
         &self,
         min_g_idx: usize,
@@ -85,13 +86,16 @@ impl<'a> CharmSolver<'a> {
         min_needed: i32,
         scratch: &mut Vec<(i32, i32, i32)>,
         include_pure: bool,
+        precomputed_per_res_ub: Option<i32>,
     ) -> i32 {
         if rem_slots <= 0 {
             return 0;
         }
-        let room_sum: i32 = rem_room.iter().sum();
-        if room_sum < min_needed || room_sum == 0 {
-            return room_sum;
+        if precomputed_per_res_ub.is_none() {
+            let room_sum: i32 = rem_room.iter().sum();
+            if room_sum < min_needed || room_sum == 0 {
+                return room_sum;
+            }
         }
         let total_tbl = if include_pure {
             &self.non_dps.order_res_total_all
@@ -102,21 +106,29 @@ impl<'a> CharmSolver<'a> {
         if total_ub < min_needed || total_ub == 0 {
             return total_ub;
         }
-        let mut active_axes = 0usize;
-        let mut per_res_ub = 0i32;
-        for (r, &room) in rem_room.iter().enumerate() {
-            if room > 0 {
-                active_axes += 1;
-                per_res_ub += room.min(eval_sorted_ub(
-                    &self.non_dps.order_res[r],
-                    min_g_idx,
-                    rem_slots,
-                ));
+        let per_res_ub = if let Some(p) = precomputed_per_res_ub {
+            if p < min_needed || p == 0 {
+                return p;
             }
-        }
-        if per_res_ub < min_needed || per_res_ub == 0 || active_axes <= 1 {
-            return per_res_ub;
-        }
+            p
+        } else {
+            let mut active_axes = 0usize;
+            let mut sum = 0i32;
+            for (r, &room) in rem_room.iter().enumerate() {
+                if room > 0 {
+                    active_axes += 1;
+                    sum += room.min(eval_sorted_ub(
+                        &self.non_dps.order_res[r],
+                        min_g_idx,
+                        rem_slots,
+                    ));
+                }
+            }
+            if sum < min_needed || sum == 0 || active_axes <= 1 {
+                return sum;
+            }
+            sum
+        };
         scratch.clear();
         for g in &self.non_dps.groups[min_g_idx..] {
             match g {
@@ -165,7 +177,9 @@ impl<'a> CharmSolver<'a> {
                 }
             }
         }
-        scratch.sort_unstable_by(|a, b| (b.0 * a.1).cmp(&(a.0 * b.1)));
+        scratch.sort_unstable_by(|a, b| {
+            (i64::from(b.0) * i64::from(a.1)).cmp(&(i64::from(a.0) * i64::from(b.1)))
+        });
         let mut rem = rem_slots;
         let mut joint_ub = 0;
         for &(val, sz, cnt) in scratch.iter() {
@@ -175,7 +189,8 @@ impl<'a> CharmSolver<'a> {
                 rem -= take * sz;
             }
             if rem > 0 && take < cnt {
-                joint_ub += (val * rem + sz - 1) / sz;
+                joint_ub +=
+                    ((i64::from(val) * i64::from(rem) + i64::from(sz) - 1) / i64::from(sz)) as i32;
                 break;
             }
             if rem == 0 {
@@ -342,6 +357,7 @@ impl<'a> CharmSolver<'a> {
                                     min_needed,
                                     &mut ctx.scratch,
                                     false,
+                                    None,
                                 )
                                 > best
                         }
@@ -372,26 +388,34 @@ impl<'a> CharmSolver<'a> {
             let mut res_def = [0i32; 4];
             let mut res_def_sum = 0i32;
             let mut res_def_axes = 0usize;
+            let mut per_res_ub = 0i32;
             for r in 0..4 {
+                if r == 3 && s.c.ignore_pr {
+                    continue;
+                }
                 if delta[3 + r] < 0 {
                     let d = -delta[3 + r];
+                    let ub_r = eval_sorted_ub(&nd.order_res[r], g_idx, rem_slots);
+                    if ub_r < d {
+                        return;
+                    }
                     res_def[r] = d;
                     res_def_sum += d;
                     res_def_axes += 1;
-                    if delta[3 + r] + eval_sorted_ub(&nd.order_res[r], g_idx, rem_slots) < 0 {
-                        return;
-                    }
+                    per_res_ub += d.min(ub_r);
                 }
             }
             if res_def_axes >= 2
-                && s.max_res_gain_ub(
-                    g_idx,
-                    rem_slots,
-                    res_def,
-                    res_def_sum,
-                    &mut ctx.scratch,
-                    true,
-                ) < res_def_sum
+                && (per_res_ub < res_def_sum
+                    || s.max_res_gain_ub(
+                        g_idx,
+                        rem_slots,
+                        res_def,
+                        res_def_sum,
+                        &mut ctx.scratch,
+                        true,
+                        Some(per_res_ub),
+                    ) < res_def_sum)
             {
                 return;
             }
@@ -419,6 +443,7 @@ impl<'a> CharmSolver<'a> {
                                 0
                             }
                         };
+                        let ch_pr = if s.c.ignore_pr { 0 } else { ch.pr };
                         ctx.cur_indices.push(opt_idx);
                         dfs_charms(
                             ctx,
@@ -431,7 +456,7 @@ impl<'a> CharmSolver<'a> {
                                 delta[3] + ch.fr,
                                 delta[4] + ch.lr,
                                 delta[5] + ch.cr,
-                                delta[6] + ch.pr,
+                                delta[6] + ch_pr,
                                 delta[7] + ch.frw,
                                 delta[8] + ch.mf,
                             ],
@@ -439,7 +464,7 @@ impl<'a> CharmSolver<'a> {
                                 cur_res_added[0] + ch.fr,
                                 cur_res_added[1] + ch.lr,
                                 cur_res_added[2] + ch.cr,
-                                cur_res_added[3] + ch.pr,
+                                cur_res_added[3] + ch_pr,
                             ],
                             cur_scalar + ch_scalar,
                         );
@@ -738,7 +763,11 @@ impl<'a> CharmSolver<'a> {
             leaf_res[0].saturating_sub(mins[0]).min(-self.sum_neg[0]),
             leaf_res[1].saturating_sub(mins[1]).min(-self.sum_neg[1]),
             leaf_res[2].saturating_sub(mins[2]).min(-self.sum_neg[2]),
-            leaf_res[3].saturating_sub(mins[3]).min(-self.sum_neg[3]),
+            if self.c.ignore_pr {
+                0
+            } else {
+                leaf_res[3].saturating_sub(mins[3]).min(-self.sum_neg[3])
+            },
         ];
         let uses_room_in_cache = is_res_mode(self.mode) || self.mode == SearchMode::Leveling;
         let room = if is_res_mode(self.mode) {
@@ -918,6 +947,7 @@ impl<'a> CharmSolver<'a> {
                 min_main_needed,
                 &mut scratch,
                 false,
+                None,
             ) < min_main_needed
             {
                 record_failed_floor(self);

@@ -2378,4 +2378,81 @@ fn test_ignore_pr_masks_groups_and_res_feas_ub_includes_pure_and_neg_res() {
         ..Default::default()
     };
     assert!(solver.solve(&[], leaf_bad, (0, 0)).is_none());
+
+    // Feasible combo requiring NegMix (fr:15, lr:-10) + pure LR (11): nets FR +15, LR +1 in 2 slots.
+    let neg_mix_pool = [&sc_neg_mix, &sc_pure_lr];
+    let mut neg_mix_solver = new_solver(&neg_mix_pool, &c_ign, SearchMode::Leveling);
+    let leaf_neg_ok = Stats {
+        fr: 60,
+        lr: 74,
+        cr: 75,
+        pr: -100,
+        ..Default::default()
+    };
+    let res_neg = neg_mix_solver
+        .solve(&[], leaf_neg_ok, (0, 0))
+        .expect("must find NegMix + Amber");
+    assert_eq!(res_neg.iter().map(|c| c.fr).sum::<i32>(), 15);
+    assert_eq!(res_neg.iter().map(|c| c.lr).sum::<i32>(), 1);
+
+    // Merging negative-PR and 0-PR charms in one Multi group under ignore_pr=true must never falsely prune.
+    let sc_neg_pr = CharmSpec {
+        name: "NegPR Tri SC".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        pr: -10,
+        life: 20,
+        ..Default::default()
+    };
+    let sc_zero_pr = CharmSpec {
+        name: "ZeroPR Tri SC".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        pr: 0,
+        ..Default::default()
+    };
+    let neg_pr_pool = [&sc_neg_pr, &sc_zero_pr];
+    let mut neg_pr_solver = new_solver(&neg_pr_pool, &c_ign, SearchMode::Leveling);
+    assert_eq!(neg_pr_solver.non_dps.groups.len(), 1);
+    let leaf_need_two = Stats {
+        fr: 65,
+        lr: 65,
+        cr: 75,
+        pr: -100,
+        ..Default::default()
+    };
+    assert_eq!(
+        neg_pr_solver
+            .solve(&[], leaf_need_two, (0, 0))
+            .expect("must not falsely prune merged neg-PR + 0-PR")
+            .len(),
+        2
+    );
+
+    // ignore_pr=false keeps Emerald SC, keeps Tri/All separate, and populates pure_res_ub_items[3].
+    let mut c_with_pr = c_ign.clone();
+    c_with_pr.ignore_pr = false;
+    c_with_pr.min_pr = 75;
+    let mut pr_solver = new_solver(&pool, &c_with_pr, SearchMode::Leveling);
+    assert_eq!(pr_solver.non_dps.groups.len(), 3); // Tri, All, NegMix
+    assert!(!pr_solver.non_dps.pure_res_ub_items[3].is_empty());
+    let leaf_pr_bad = Stats {
+        fr: 75,
+        lr: 75,
+        cr: 75,
+        pr: 52, // deficit 23 > max 11 (Emerald) + 11 (All) = 22
+        ..Default::default()
+    };
+    assert!(pr_solver.solve(&[], leaf_pr_bad, (0, 0)).is_none());
+
+    // MaxRes with ignore_pr=true excludes PR from groups and scoring.
+    let mut c_max_res_ign = c_ign;
+    c_max_res_ign.mode = SearchMode::MaxRes;
+    c_max_res_ign.min_fr = 0;
+    c_max_res_ign.min_lr = 0;
+    c_max_res_ign.min_cr = 0;
+    let mr_solver = new_solver(&pool, &c_max_res_ign, SearchMode::MaxRes);
+    assert_eq!(mr_solver.non_dps.pure_res_ub_items[3].len(), 0);
 }
