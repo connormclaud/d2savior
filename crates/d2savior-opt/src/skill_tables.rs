@@ -526,24 +526,8 @@ impl SkillFormulas {
             } else {
                 resolve_paladin_aura_id(char_data, spec, right_skill)
             };
-            let (aura_ed, aura_ias) = if support_aura_id == Some(SkillId::FANATICISM)
-                && let Some(ff) = self.formulas.get(&SkillId::FANATICISM)
-            {
-                let base_f = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM);
-                let par3 = ff.param(3, 10);
-                let par4 = ff.param(4, 40);
-                let par5 = ff.param(5, 50);
-                let par6 = ff.param(6, 17);
-                let ed = (0..=max_bonus)
-                    .map(|b| par5 + (base_f + b as i32 - 1) * par6)
-                    .collect();
-                let ias = (0..=max_bonus)
-                    .map(|b| diminishing_returns(par3, par4, base_f + b as i32))
-                    .collect();
-                (ed, ias)
-            } else {
-                (vec![0], vec![0])
-            };
+            let (aura_ed, aura_ias) =
+                self.build_support_aura_ed_ias(skill_levels, support_aura_id, max_bonus);
             let base_smite = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::SMITE);
             let action_ed = if base_smite > 0
                 && let Some(smf) = self.formulas.get(&SkillId::SMITE)
@@ -724,6 +708,32 @@ impl SkillFormulas {
         }
     }
 
+    fn build_support_aura_ed_ias(
+        &self,
+        skill_levels: &[u8],
+        support_aura_id: Option<SkillId>,
+        max_bonus: usize,
+    ) -> (Vec<i32>, Vec<i32>) {
+        if support_aura_id == Some(SkillId::FANATICISM)
+            && let Some(ff) = self.formulas.get(&SkillId::FANATICISM)
+        {
+            let base_f = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM);
+            let par3 = ff.param(3, 10);
+            let par4 = ff.param(4, 40);
+            let par5 = ff.param(5, 50);
+            let par6 = ff.param(6, 17);
+            let ed = (0..=max_bonus)
+                .map(|b| par5 + (base_f + b as i32 - 1) * par6)
+                .collect();
+            let ias = (0..=max_bonus)
+                .map(|b| diminishing_returns(par3, par4, base_f + b as i32))
+                .collect();
+            (ed, ias)
+        } else {
+            (vec![0], vec![0])
+        }
+    }
+
     /// Build a Salvation F/L/C resist progression table indexed by `eff_aura_bonus`
     /// (`+All Skills + +Paladin + +Defensive Auras + +Salvation`), or an empty vec if
     /// Salvation is not the active Paladin aura or has 0 hard points.
@@ -885,6 +895,13 @@ impl SkillFormulas {
     }
 }
 
+fn is_paladin_support_aura(skill: SkillId) -> bool {
+    matches!(
+        skill,
+        SkillId::FANATICISM | SkillId::BLESSED_AIM | SkillId::CONVICTION | SkillId::SALVATION
+    )
+}
+
 /// Return the active elemental or support aura skill ID modeled for a Paladin `spec`.
 #[must_use]
 pub fn resolve_paladin_aura_id(
@@ -917,14 +934,7 @@ pub fn resolve_paladin_aura_id(
     }
     match right_skill {
         Some(SkillOverride::Skill(rs)) => {
-            if matches!(
-                rs,
-                SkillId::FANATICISM
-                    | SkillId::BLESSED_AIM
-                    | SkillId::CONVICTION
-                    | SkillId::SALVATION
-            ) && hard_pts(skill_levels, PAL_SKILL_BASE, rs) > 0
-            {
+            if is_paladin_support_aura(rs) && hard_pts(skill_levels, PAL_SKILL_BASE, rs) > 0 {
                 return Some(rs);
             }
             return None;
@@ -932,13 +942,8 @@ pub fn resolve_paladin_aura_id(
         Some(SkillOverride::NormalAttack | SkillOverride::Disabled) => return None,
         None => {
             let active_right = active_skill_bindings(char_data).1;
-            if matches!(
-                active_right,
-                SkillId::FANATICISM
-                    | SkillId::BLESSED_AIM
-                    | SkillId::CONVICTION
-                    | SkillId::SALVATION
-            ) && hard_pts(skill_levels, PAL_SKILL_BASE, active_right) > 0
+            if is_paladin_support_aura(active_right)
+                && hard_pts(skill_levels, PAL_SKILL_BASE, active_right) > 0
             {
                 return Some(active_right);
             }
