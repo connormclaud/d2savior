@@ -109,6 +109,14 @@ struct SharedOptimizeArgs {
     #[arg(long, overrides_with = "cbf")]
     no_cbf: bool,
 
+    /// Require Slain Monsters Rest in Peace (e.g. Nature's Peace for Nihlathak)
+    #[arg(long, overrides_with = "no_rip")]
+    rip: bool,
+
+    /// Do not require Slain Monsters Rest in Peace
+    #[arg(long, overrides_with = "rip")]
+    no_rip: bool,
+
     /// Allow Magic Find gear
     #[arg(long, overrides_with = "no_mf")]
     mf: bool,
@@ -568,7 +576,14 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
     } else {
         None
     };
-    let required_flags = d2savior_opt::gear_flag::parse_list(&shared.require_flag)?;
+    let mut required_flags = d2savior_opt::gear_flag::parse_list(&shared.require_flag)?;
+    let mut cleared_flags = 0u32;
+    if shared.rip {
+        required_flags |= d2savior_opt::gear_flag::RIP;
+    } else if shared.no_rip {
+        cleared_flags |= d2savior_opt::gear_flag::RIP;
+        required_flags &= !d2savior_opt::gear_flag::RIP;
+    }
     let overrides = ConstraintOverrides {
         mode: shared.mode,
         allow_mf,
@@ -593,7 +608,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
         min_dps: shared.min_dps,
         min_block: eff_min_block,
         required_flags,
-        cleared_flags: 0,
+        cleared_flags,
     };
     Ok((overrides != ConstraintOverrides::default()).then_some(overrides))
 }
@@ -1597,6 +1612,32 @@ mod tests {
             .expect("valid")
             .expect("non-empty overrides");
         assert_eq!(ov.fade_proc, Some(false));
+    }
+
+    #[test]
+    fn build_overrides_handles_rip_and_require_flag() {
+        let rip = TestOptimize::parse_from(["d2savior optimize", "--rip"]);
+        let ov = build_overrides(&rip.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.required_flags, d2savior_opt::gear_flag::RIP);
+        assert_eq!(ov.cleared_flags, 0);
+
+        let no_rip = TestOptimize::parse_from(["d2savior optimize", "--no-rip"]);
+        let ov = build_overrides(&no_rip.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.required_flags, 0);
+        assert_eq!(ov.cleared_flags, d2savior_opt::gear_flag::RIP);
+
+        let via_generic = TestOptimize::parse_from(["d2savior optimize", "--require-flag", "rip"]);
+        let ov = build_overrides(&via_generic.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.required_flags, d2savior_opt::gear_flag::RIP);
+
+        let bad = TestOptimize::parse_from(["d2savior optimize", "--require-flag", "bogus"]);
+        assert!(build_overrides(&bad.args.shared).is_err());
     }
 
     #[derive(Parser)]

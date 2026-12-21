@@ -137,12 +137,18 @@ pub mod merc_aura {
 
 /// Bitmask constants and helpers for boolean gear trait requirements (e.g. RIP, Teleport, PMH).
 pub mod gear_flag {
-    pub const ALL_NAMES: &[&str] = &[];
+    pub const RIP: u32 = 1 << 0;
+
+    pub const ALL_NAMES: &[&str] = &["rip"];
 
     /// Parse a user-facing gear flag name or alias into its bitmask flag.
     #[must_use]
-    pub fn parse_name(_raw: &str) -> Option<u32> {
-        None
+    pub fn parse_name(raw: &str) -> Option<u32> {
+        let norm = raw.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+        match norm.as_str() {
+            "rip" | "rest-in-peace" => Some(RIP),
+            _ => None,
+        }
     }
 
     /// Parse one or more comma- or `+`-separated gear flag names into a bitmask.
@@ -172,8 +178,12 @@ pub mod gear_flag {
 
     /// Format all set gear flag bits in `mask` as human-readable names.
     #[must_use]
-    pub fn format_mask(_mask: u32) -> Vec<&'static str> {
-        Vec::new()
+    pub fn format_mask(mask: u32) -> Vec<&'static str> {
+        const TABLE: [(u32, &str); 1] = [(RIP, "RIP")];
+        TABLE
+            .iter()
+            .filter_map(|&(bit, name)| ((mask & bit) != 0).then_some(name))
+            .collect()
     }
 }
 

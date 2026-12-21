@@ -885,6 +885,7 @@ pub fn apply_props_to_acc(
             150 => acc.slow_target_pct += pval,
             187 => acc.cold_sunder += pval,
             153 if pval > 0 => acc.cbf = 1,
+            108 if pval > 0 => acc.gear_flags |= engine::gear_flag::RIP,
             201 if prop.params.len() >= 3
                 && prop.params[1] == i64::from(SkillId::TELEPORT.raw())
                 && prop.params[2] > 0 =>
@@ -1226,5 +1227,35 @@ mod tests {
             false,
         );
         assert_eq!(acc_fana.aura_skill_bonus, 2);
+    }
+
+    #[test]
+    fn rest_in_peace_prop_sets_rip_gear_flag() {
+        use d2savior_core::resolver::GameDataContext;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let resolver = ctx_data.resolver(SaveVersion::D2R);
+        let ctx = ExtractionContext::default();
+
+        let rip_prop = prop(StatId(108), 1, vec![1]);
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc,
+            &[rip_prop],
+            &resolver,
+            &formulas,
+            &ctx,
+            false,
+            false,
+        );
+        assert_eq!(
+            acc.gear_flags & engine::gear_flag::RIP,
+            engine::gear_flag::RIP
+        );
+        assert!(acc.has_useful_stats());
     }
 }
