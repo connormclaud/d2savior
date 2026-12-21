@@ -933,7 +933,7 @@ impl<'a> CharmSolver<'a> {
                 StatTotals::default(),
             );
         } else {
-            for &sunder in &self.sunder_opts {
+            for &sunder in self.sunder_opts.iter() {
                 let rem = self.raw_max_slots - sunder.size;
                 if rem < 0 {
                     continue;

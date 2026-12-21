@@ -1,9 +1,9 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
-use crate::charms::{CharmSolver, DpsBest, DpsLeafInput, SharedCharmCache};
+use crate::charms::{CharmSolver, DpsBest, DpsLeafInput, SharedCharmCaches};
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
 use crate::eval::eval_build_summary;
@@ -1702,6 +1702,7 @@ fn run_search_pass<'b, 's>(
     if can_parallel
         && let Some(res) = run_parallel_search_pass(
             pool,
+            &charm_solver,
             &hand_order,
             max_hand_ub_dps,
             max_hand_ub_phys_dps,
@@ -1776,6 +1777,7 @@ struct SearchTask {
 #[allow(clippy::too_many_arguments)]
 fn run_parallel_search_pass(
     pool: &SearchPool<'_>,
+    template_solver: &CharmSolver<'_>,
     hand_order: &[usize],
     max_hand_ub_dps: i32,
     max_hand_ub_phys_dps: f64,
@@ -1858,7 +1860,7 @@ fn run_parallel_search_pass(
     let next_idx = AtomicUsize::new(0);
     let shared_top = Mutex::new(TopResults::with_floor(c.limit, score_floor));
     let shared_cut_ver = AtomicU64::new(0);
-    let shared_cache = Arc::new(SharedCharmCache::new());
+    let shared_caches = SharedCharmCaches::for_solver(template_solver);
     let mut results_by_task: Vec<Option<(usize, TopResults)>> =
         (0..tasks.len()).map(|_| None).collect();
     let mut panic_payload: Option<Box<dyn std::any::Any + Send>> = None;
@@ -1870,7 +1872,7 @@ fn run_parallel_search_pass(
             let tasks_ref = &tasks;
             let shared_ref = &shared_top;
             let ver_ref = &shared_cut_ver;
-            let cache_clone = Arc::clone(&shared_cache);
+            let caches_ref = &shared_caches;
             handles.push(scope.spawn(move || {
                 let mut state = SearchState {
                     hands: pool.hands,
@@ -1885,7 +1887,7 @@ fn run_parallel_search_pass(
                     global_sets: pool.global_sets,
                     has_overflow_set_ub,
                     ch,
-                    charm_solver: CharmSolver::new(pool.raw_pool, c).with_shared_cache(cache_clone),
+                    charm_solver: template_solver.fork(caches_ref),
                     c,
                     chosen_hand: 0,
                     chosen_slots: Vec::with_capacity(pool.groups.len()),

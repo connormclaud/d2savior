@@ -26,6 +26,29 @@ pub(crate) struct SharedCharmCache {
     shards: [RwLock<SharedCacheShard>; SHARED_CACHE_SHARDS],
 }
 
+/// Shared L2 caches for an outer `CharmSolver` and its optional inner DPS / Salvation solvers.
+pub(crate) struct SharedCharmCaches {
+    outer: Arc<SharedCharmCache>,
+    dps: Option<Arc<SharedCharmCache>>,
+    salv: Option<Arc<SharedCharmCache>>,
+}
+
+impl SharedCharmCaches {
+    pub(crate) fn for_solver(template: &CharmSolver<'_>) -> Self {
+        Self {
+            outer: Arc::new(SharedCharmCache::new()),
+            dps: template
+                .dps
+                .as_ref()
+                .map(|_| Arc::new(SharedCharmCache::new())),
+            salv: template
+                .salv_split
+                .as_ref()
+                .map(|_| Arc::new(SharedCharmCache::new())),
+        }
+    }
+}
+
 impl SharedCharmCache {
     pub(crate) fn new() -> Self {
         Self {
@@ -66,20 +89,20 @@ impl SharedCharmCache {
 }
 
 pub(super) struct SalvSkillSplit<'a> {
-    pub(super) groups: Vec<CharmGroup>,
+    pub(super) groups: Arc<Vec<CharmGroup>>,
     pub(super) rest_solver: CharmSolver<'a>,
 }
 
 pub(crate) struct CharmSolver<'a> {
-    pub(crate) pool: Vec<&'a CharmSpec>,
-    pub(super) sunder_opts: Vec<&'a CharmSpec>,
+    pub(crate) pool: Arc<Vec<&'a CharmSpec>>,
+    pub(super) sunder_opts: Arc<Vec<&'a CharmSpec>>,
     pub(super) c: &'a BuildConstraints,
     pub(super) mode: SearchMode,
     pub(super) raw_max_slots: i32,
     pub(super) max_slots: i32,
     pub(super) sum_neg: [i32; 4],
     pub(super) ub: StatTotals,
-    pub(super) non_dps: NonDpsIndex,
+    pub(super) non_dps: Arc<NonDpsIndex>,
     pub(super) cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
     pub(super) failed_floor: FastHashMap<CharmCacheKey, i32>,
     pub(super) shared_cache: Option<Arc<SharedCharmCache>>,
@@ -110,9 +133,51 @@ impl<'a> CharmSolver<'a> {
         Self::new_inner(raw_pool, c, c.mode, true)
     }
 
-    pub(crate) fn with_shared_cache(mut self, shared_cache: Arc<SharedCharmCache>) -> Self {
-        self.shared_cache = Some(shared_cache);
-        self
+    /// Fork a worker-local `CharmSolver` that shares all immutable pools and DP indices via `Arc`
+    /// while using fresh thread-local L1 caches and attaching shared L2 caches.
+    pub(crate) fn fork(&self, caches: &SharedCharmCaches) -> Self {
+        self.fork_inner(
+            Arc::clone(&caches.outer),
+            caches.dps.as_ref(),
+            caches.salv.as_ref(),
+        )
+    }
+
+    fn fork_inner(
+        &self,
+        outer_cache: Arc<SharedCharmCache>,
+        dps_cache: Option<&Arc<SharedCharmCache>>,
+        salv_cache: Option<&Arc<SharedCharmCache>>,
+    ) -> Self {
+        let dps = self.dps.as_ref().zip(dps_cache).map(|(d, inner)| {
+            Box::new(DpsRefiner {
+                index: Arc::clone(&d.index),
+                non_dps_solver: d.non_dps_solver.fork_inner(Arc::clone(inner), None, None),
+            })
+        });
+        let salv_split = self.salv_split.as_ref().zip(salv_cache).map(|(s, inner)| {
+            Box::new(SalvSkillSplit {
+                groups: Arc::clone(&s.groups),
+                rest_solver: s.rest_solver.fork_inner(Arc::clone(inner), None, None),
+            })
+        });
+        Self {
+            pool: Arc::clone(&self.pool),
+            sunder_opts: Arc::clone(&self.sunder_opts),
+            c: self.c,
+            mode: self.mode,
+            raw_max_slots: self.raw_max_slots,
+            max_slots: self.max_slots,
+            sum_neg: self.sum_neg,
+            ub: self.ub,
+            non_dps: Arc::clone(&self.non_dps),
+            cache: FastHashMap::default(),
+            failed_floor: FastHashMap::default(),
+            shared_cache: Some(outer_cache),
+            dps,
+            apply_salv_res: self.apply_salv_res,
+            salv_split,
+        }
     }
 
     #[cfg(test)]
@@ -167,15 +232,15 @@ impl<'a> CharmSolver<'a> {
         };
 
         Self {
-            pool,
-            sunder_opts,
+            pool: Arc::new(pool),
+            sunder_opts: Arc::new(sunder_opts),
             c,
             mode,
             raw_max_slots,
             max_slots,
             sum_neg,
             ub,
-            non_dps,
+            non_dps: Arc::new(non_dps),
             cache: FastHashMap::default(),
             failed_floor: FastHashMap::default(),
             shared_cache: None,
@@ -284,7 +349,7 @@ fn build_salv_skill_split<'a>(
     }
     let rest_solver = CharmSolver::new_inner(&rest_pool, c, mode, false);
     Some(SalvSkillSplit {
-        groups,
+        groups: Arc::new(groups),
         rest_solver,
     })
 }
@@ -818,7 +883,7 @@ pub(super) struct DpsIndex {
 }
 
 pub(super) struct DpsRefiner<'a> {
-    pub(super) index: DpsIndex,
+    pub(super) index: Arc<DpsIndex>,
     pub(super) non_dps_solver: CharmSolver<'a>,
 }
 
@@ -1130,7 +1195,7 @@ fn build_dps_refiner<'a>(
         .collect();
 
     DpsRefiner {
-        index: DpsIndex {
+        index: Arc::new(DpsIndex {
             groups: dps_groups,
             suf_pos,
             min_size,
@@ -1155,7 +1220,7 @@ fn build_dps_refiner<'a>(
             nd_fhr_at,
             nd_frw_at,
             nd_mf_at,
-        },
+        }),
         non_dps_solver,
     }
 }
