@@ -525,10 +525,10 @@ impl SkillFormulas {
             let support_aura_id = if right_skill == Some(SkillOverride::Disabled) {
                 None
             } else {
-                resolve_paladin_aura_id(char_data, spec, right_skill)
+                resolve_paladin_aura_id_for_offense(char_data, spec, offense, right_skill)
             };
             let (aura_ed, aura_ias) =
-                self.build_support_aura_ed_ias(skill_levels, support_aura_id, max_bonus);
+                self.build_support_aura_ed_ias(spec, skill_levels, support_aura_id, max_bonus);
             let base_smite = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::SMITE);
             let action_ed = if base_smite > 0
                 && let Some(smf) = self.formulas.get(&SkillId::SMITE)
@@ -609,7 +609,7 @@ impl SkillFormulas {
             if right_skill == Some(SkillOverride::Disabled) || has_aura || aura_id.is_some() {
                 None
             } else {
-                resolve_paladin_aura_id(char_data, spec, right_skill)
+                resolve_paladin_aura_id_for_offense(char_data, spec, offense, right_skill)
             };
 
         let (aura_ar_pct, aura_target_def_pct) =
@@ -695,7 +695,7 @@ impl SkillFormulas {
         };
 
         let (aura_ed, aura_ias) =
-            self.build_support_aura_ed_ias(skill_levels, support_aura_id, max_bonus);
+            self.build_support_aura_ed_ias(spec, skill_levels, support_aura_id, max_bonus);
 
         PaladinDpsTables {
             aura_hit_dmg,
@@ -714,6 +714,7 @@ impl SkillFormulas {
 
     fn build_support_aura_ed_ias(
         &self,
+        spec: &str,
         skill_levels: &[u8],
         support_aura_id: Option<SkillId>,
         max_bonus: usize,
@@ -728,36 +729,27 @@ impl SkillFormulas {
         let Some(af) = self.formulas.get(&aura_id) else {
             return (vec![0], vec![0]);
         };
+        let linear_ed = |base: i32, step: i32| -> Vec<i32> {
+            (0..=max_bonus)
+                .map(|b| base + (base_lvl + b as i32 - 1) * step)
+                .collect()
+        };
         match aura_id {
             SkillId::FANATICISM => {
-                let par3 = af.param(3, 10);
-                let par4 = af.param(4, 40);
-                let par5 = af.param(5, 50);
-                let par6 = af.param(6, 17);
-                let ed = (0..=max_bonus)
-                    .map(|b| par5 + (base_lvl + b as i32 - 1) * par6)
-                    .collect();
-                let ias = (0..=max_bonus)
-                    .map(|b| diminishing_returns(par3, par4, base_lvl + b as i32))
-                    .collect();
+                let ed = linear_ed(af.param(5, 50), af.param(6, 17));
+                let ias = if spec == "charge" {
+                    vec![0]
+                } else {
+                    let par3 = af.param(3, 10);
+                    let par4 = af.param(4, 40);
+                    (0..=max_bonus)
+                        .map(|b| diminishing_returns(par3, par4, base_lvl + b as i32))
+                        .collect()
+                };
                 (ed, ias)
             }
-            SkillId::CONCENTRATION => {
-                let par3 = af.param(3, 60);
-                let par4 = af.param(4, 15);
-                let ed = (0..=max_bonus)
-                    .map(|b| par3 + (base_lvl + b as i32 - 1) * par4)
-                    .collect();
-                (ed, vec![0])
-            }
-            SkillId::MIGHT => {
-                let par3 = af.param(3, 40);
-                let par4 = af.param(4, 10);
-                let ed = (0..=max_bonus)
-                    .map(|b| par3 + (base_lvl + b as i32 - 1) * par4)
-                    .collect();
-                (ed, vec![0])
-            }
+            SkillId::CONCENTRATION => (linear_ed(af.param(3, 60), af.param(4, 15)), vec![0]),
+            SkillId::MIGHT => (linear_ed(af.param(3, 40), af.param(4, 10)), vec![0]),
             _ => (vec![0], vec![0]),
         }
     }
@@ -935,11 +927,24 @@ fn is_paladin_support_aura(skill: SkillId) -> bool {
     )
 }
 
-/// Return the active elemental or support aura skill ID modeled for a Paladin `spec`.
+/// Return the active elemental or support aura skill ID modeled for a Paladin `spec`
+/// (with `hammer` restricted to Concentration unless overridden by a non-caster `offense`).
 #[must_use]
 pub fn resolve_paladin_aura_id(
     char_data: &D2SStruct,
     spec: &str,
+    right_skill: Option<SkillOverride>,
+) -> Option<SkillId> {
+    resolve_paladin_aura_id_for_offense(char_data, spec, "", right_skill)
+}
+
+/// Like [`resolve_paladin_aura_id`], but lets non-caster overrides such as `smite` on a
+/// `hammer` spec resolve melee support auras normally.
+#[must_use]
+pub fn resolve_paladin_aura_id_for_offense(
+    char_data: &D2SStruct,
+    spec: &str,
+    offense: &str,
     right_skill: Option<SkillOverride>,
 ) -> Option<SkillId> {
     let skill_levels: &[u8] = if char_data.skills.is_valid() {
@@ -957,7 +962,7 @@ pub fn resolve_paladin_aura_id(
     if let Some(aura_id) = elemental_aura_spec_id(spec) {
         return (hard_pts(skill_levels, PAL_SKILL_BASE, aura_id) > 0).then_some(aura_id);
     }
-    if spec == "hammer" {
+    if spec == "hammer" && offense != "smite" {
         let allow_conc = matches!(
             right_skill,
             None | Some(SkillOverride::Skill(SkillId::CONCENTRATION))
@@ -982,7 +987,8 @@ pub fn resolve_paladin_aura_id(
             }
         }
     }
-    if matches!(spec, "smite" | "zeal" | "sacrifice" | "charge" | "leveling")
+    if (offense == "smite"
+        || matches!(spec, "smite" | "zeal" | "sacrifice" | "charge" | "leveling"))
         && hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM) > 0
     {
         return Some(SkillId::FANATICISM);
@@ -1289,5 +1295,67 @@ mod tests {
         assert!(hf_tbl.has_aura);
         assert_eq!(hf_tbl.aura_ed, vec![0]);
         assert_eq!(hf_tbl.aura_ias, vec![0]);
+
+        // Disabled right_skill suppresses aura ED/IAS on non-Smite melee.
+        let disabled_tbl = formulas.build_paladin_dps_tables(
+            &pal,
+            "zeal",
+            "zeal",
+            Some(SkillOverride::Disabled),
+            3,
+        );
+        assert_eq!(disabled_tbl.aura_ed, vec![0]);
+        assert_eq!(disabled_tbl.aura_ias, vec![0]);
+
+        // Explicit --right-skill might with 0 hard points returns None (no Fanat fallback).
+        let might_off = usize::from(SkillId::MIGHT.raw() - PAL_SKILL_BASE);
+        let might_ov = Some(SkillOverride::Skill(SkillId::MIGHT));
+        pal.skills.skill_levels[might_off] = 0;
+        assert_eq!(resolve_paladin_aura_id(&pal, "zeal", might_ov), None);
+
+        // Might on non-Smite melee (sacrifice) applies ED with no IAS.
+        pal.skills.skill_levels[might_off] = 5;
+        let sac_might = formulas.build_paladin_dps_tables(&pal, "sacrifice", "melee", might_ov, 3);
+        assert_eq!(sac_might.aura_ed[0], 80);
+        assert_eq!(sac_might.aura_ias, vec![0]);
+
+        // Charge ignores IAS in D2R: Fanaticism applies ED, but aura_ias stays [0].
+        let charge_fana = formulas.build_paladin_dps_tables(&pal, "charge", "melee", fana_ov, 3);
+        assert_eq!(charge_fana.aura_ed[0], 373);
+        assert_eq!(charge_fana.aura_ias, vec![0]);
+
+        // Auto-detect on Zeal picks bound Concentration over Fanaticism fallback.
+        use d2savior_core::d2s_struct::HeaderVariant;
+        pal.weapon_set = 0;
+        match &mut pal.header {
+            HeaderVariant::V69(h) => {
+                h.hotkeys.right_skill_1 = u32::from(SkillId::CONCENTRATION.raw());
+            }
+            HeaderVariant::Common(h) => {
+                h.hotkeys.right_skill_1 = u32::from(SkillId::CONCENTRATION.raw());
+            }
+        }
+        let zeal_auto = formulas.build_paladin_dps_tables(&pal, "zeal", "zeal", None, 3);
+        assert_eq!(zeal_auto.aura_ed[0], 345);
+        assert_eq!(zeal_auto.aura_ias, vec![0]);
+
+        // Hammer spec overridden with offense == "smite" must still honor explicit/bound melee auras.
+        let hammer_smite_fana =
+            formulas.build_paladin_dps_tables(&pal, "hammer", "smite", fana_ov, 3);
+        assert_eq!(hammer_smite_fana.aura_ed[0], 373);
+        assert_eq!(hammer_smite_fana.aura_ias[0], 35);
+        let hammer_smite_might =
+            formulas.build_paladin_dps_tables(&pal, "hammer", "smite", might_ov, 3);
+        assert_eq!(hammer_smite_might.aura_ed[0], 80);
+        assert_eq!(hammer_smite_might.aura_ias, vec![0]);
+        // Caster mode on hammer spec remains Concentration-only.
+        assert_eq!(
+            resolve_paladin_aura_id_for_offense(&pal, "hammer", "caster", fana_ov),
+            None
+        );
+        assert_eq!(
+            resolve_paladin_aura_id_for_offense(&pal, "hammer", "smite", fana_ov),
+            Some(SkillId::FANATICISM)
+        );
     }
 }

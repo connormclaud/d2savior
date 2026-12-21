@@ -26,7 +26,7 @@ use crate::extract_props::{
 };
 use crate::paladin::{detect_paladin_spec, paladin_offense_profile};
 use crate::skill_tables::{
-    SkillFormulas, SkillOverride, resolve_paladin_aura_id, resolve_sorc_cold_armor,
+    SkillFormulas, SkillOverride, resolve_paladin_aura_id_for_offense, resolve_sorc_cold_armor,
     resolve_sorc_filler_skill,
 };
 
@@ -841,8 +841,13 @@ pub fn resolve_extraction_context(
         None
     };
     let pal_aura = if is_pal {
-        resolve_paladin_aura_id(primary_char, &resolved_pal_spec, right_skill)
-            .map_or(PalAuraMode::Disabled, PalAuraMode::Skill)
+        resolve_paladin_aura_id_for_offense(
+            primary_char,
+            &resolved_pal_spec,
+            &resolved_pal_offense,
+            right_skill,
+        )
+        .map_or(PalAuraMode::Disabled, PalAuraMode::Skill)
     } else {
         PalAuraMode::Disabled
     };

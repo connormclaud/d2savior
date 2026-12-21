@@ -1785,4 +1785,38 @@ fn non_smite_melee_applies_aura_ed_and_ias() {
         );
         assert!(with_ias.dps > ed_only.dps);
     }
+
+    // Exact Zeal rollback frames/BP and additive ED stacking (excluding flat fire/psn),
+    // plus independent clamping across mismatched aura_ed (len 3) and aura_ias (len 1).
+    let bonus_ring = ItemSpec {
+        name: "Aura Ring".into(),
+        slot: Slot::Ring,
+        stats: Stats {
+            aura_skill_bonus: 5, // clamps aura_ed@idx2 (250) and aura_ias@idx0 (35)
+            off_ed: 50,
+            flat_fire_2x: Half::from_raw(200),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut stack_c = base_constraints(OffenseProfile::Zeal, vec![100, 175, 250], vec![35]);
+    if let SkillModel::Melee(ref mut m) = stack_c.skills {
+        m.action_ed = vec![100];
+    }
+    let stack_base = eval_build_core(&[&wep], &[], &stack_c, 1);
+    let stack_ring = eval_build_core(&[&wep, &bonus_ring], &[], &stack_c, 1);
+    // OneHandSwing: action_frame=7, frames_per_dir=15, WSM=0, IAS=0, skill_eias=35 -> speed=345:
+    // f_rollback = ceil(256*7/345) = 6, f_last = ceil(256*15/345) - 1 = 11, ias_bp = 0.
+    assert_eq!(stack_ring.ias_frames, 6);
+    assert_eq!(stack_ring.ias_last_frames, 11);
+    assert_eq!(stack_ring.ias_bp, 0);
+    // Additive ED: base = 100 (action) + 100 (aura@0) = 200% (3.0x);
+    // with ring = 100 (action) + 250 (aura@clamped 2) + 50 (off_ed) = 400% (5.0x).
+    // Flat fire dmg is unaffected by ED: 100 avg phys + 100 avg fire.
+    let expected_ratio = (100.0 * 5.0 + 100.0) / (100.0 * 3.0);
+    assert!(
+        (stack_ring.dps / stack_base.dps - expected_ratio).abs() < 1e-6,
+        "expected additive ED ratio {expected_ratio}, got {}",
+        stack_ring.dps / stack_base.dps
+    );
 }
