@@ -5,7 +5,7 @@ mod greedy;
 mod solver;
 
 pub(crate) use dps::{DpsBest, DpsLeafInput};
-pub(crate) use solver::CharmSolver;
+pub(crate) use solver::{CharmSolver, SharedCharmCache};
 
 #[cfg(test)]
 use crate::dps::HandWeapon;

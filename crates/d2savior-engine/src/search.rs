@@ -1,7 +1,9 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
-use crate::charms::{CharmSolver, DpsBest, DpsLeafInput};
+use crate::charms::{CharmSolver, DpsBest, DpsLeafInput, SharedCharmCache};
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
 use crate::eval::eval_build_summary;
@@ -982,6 +984,9 @@ struct SearchState<'a, 'b, 's> {
     score_floor: Option<BuildScore>,
     found_first: bool,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
+    shared_top: Option<&'b Mutex<TopResults>>,
+    shared_cut_ver: Option<&'b AtomicU64>,
+    local_cut_ver: u64,
     top_results: TopResults,
 }
 
@@ -996,6 +1001,21 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             return true;
         }
         false
+    }
+
+    #[inline]
+    fn refresh_shared_cutoff(&mut self) {
+        let (Some(ver_atom), Some(shared)) = (self.shared_cut_ver, self.shared_top) else {
+            return;
+        };
+        let cur_ver = ver_atom.load(Ordering::Acquire);
+        if cur_ver != self.local_cut_ver {
+            if let Ok(g) = shared.lock() {
+                let global_cut = g.kth_cutoff();
+                self.top_results.score_floor = self.top_results.score_floor.max(global_cut);
+            }
+            self.local_cut_ver = cur_ver;
+        }
     }
 
     #[inline]
@@ -1222,6 +1242,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             if self.check_interrupted() {
                 return;
             }
+            self.refresh_shared_cutoff();
             let rp = &self.ring_pairs[rp_idx];
             let (rp_one, rp_two) = self.global_sets.ring_pair_masks[rp_idx];
             let leaf_possible_g = cur.g_two | rp_two | (cur.g_one & rp_one);
@@ -1470,6 +1491,18 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 continue;
             }
             let res = sum.into_result(&items_ref, &charms_sel, 0);
+            if let Some(shared) = self.shared_top
+                && let Ok(mut g) = shared.lock()
+            {
+                let before = g.kth_cutoff();
+                g.push(score, res.clone(), offense);
+                let after = g.kth_cutoff();
+                if after != before
+                    && let Some(ver_atom) = self.shared_cut_ver
+                {
+                    ver_atom.fetch_add(1, Ordering::Release);
+                }
+            }
             self.top_results.push(score, res, offense);
             if self.stop_on_first_hit
                 && self
@@ -1661,6 +1694,28 @@ fn run_search_pass<'b, 's>(
     };
 
     let has_overflow_set_ub = pool.global_sets.overflow_ub != Stats::default();
+    let max_workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1);
+    let can_parallel = should_stop.is_none() && !stop_on_first_hit && max_workers > 1;
+
+    if can_parallel
+        && let Some(res) = run_parallel_search_pass(
+            pool,
+            &hand_order,
+            max_hand_ub_dps,
+            max_hand_ub_phys_dps,
+            has_overflow_set_ub,
+            ch,
+            init_acc,
+            c,
+            score_floor,
+            max_workers,
+        )
+    {
+        return Ok((res, has_cold_sunder));
+    }
+
     let mut state = SearchState {
         hands: pool.hands,
         hand_order,
@@ -1685,6 +1740,9 @@ fn run_search_pass<'b, 's>(
         score_floor,
         found_first: false,
         should_stop,
+        shared_top: None,
+        shared_cut_ver: None,
+        local_cut_ver: 0,
         top_results: TopResults::with_floor(c.limit, score_floor),
     };
 
@@ -1706,6 +1764,200 @@ fn run_search_pass<'b, 's>(
     }
     let total_evals = state.evals;
     Ok((state.top_results.finish(total_evals), has_cold_sunder))
+}
+
+struct SearchTask {
+    hand_idx: usize,
+    prefix_len: usize,
+    prefix_slots: [usize; 2],
+    node: DfsNode,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_parallel_search_pass(
+    pool: &SearchPool<'_>,
+    hand_order: &[usize],
+    max_hand_ub_dps: i32,
+    max_hand_ub_phys_dps: f64,
+    has_overflow_set_ub: bool,
+    ch: Stats,
+    init_acc: Stats,
+    c: &BuildConstraints,
+    score_floor: Option<BuildScore>,
+    max_workers: usize,
+) -> Option<Vec<BuildResult>> {
+    let mut tasks = Vec::new();
+    let split_depth = pool.groups.len().min(2);
+    for &h_idx in hand_order {
+        let h = &pool.hands[h_idx];
+        let (h_one, h_two) = pool.global_sets.hand_masks[h_idx];
+        let n1 = DfsNode {
+            acc: init_acc.add(h.max_stats),
+            reqs: merge_reqs((0, 0), h.reqs),
+            max_reqs: merge_reqs((0, 0), h.max_reqs),
+            g_one: h_one,
+            g_two: h_two,
+            non_wep_all_sk: 0,
+            has_set: h.set_sig.is_some(),
+        };
+        if split_depth == 0 {
+            tasks.push(SearchTask {
+                hand_idx: h_idx,
+                prefix_len: 0,
+                prefix_slots: [0; 2],
+                node: n1,
+            });
+            continue;
+        }
+        for (i0, it0) in pool.groups[0].iter().enumerate() {
+            let bit0 = pool.global_sets.group_masks[0][i0];
+            let n2 = DfsNode {
+                acc: n1.acc.add(it0.max_total_stats()),
+                reqs: merge_reqs(n1.reqs, item_eff_reqs(it0)),
+                max_reqs: merge_reqs(n1.max_reqs, item_max_eff_reqs(it0)),
+                g_one: n1.g_one | bit0,
+                g_two: n1.g_two | (n1.g_one & bit0),
+                non_wep_all_sk: n1.non_wep_all_sk + it0.stats.all_skills,
+                has_set: n1.has_set || it0.set_group.is_some(),
+            };
+            if split_depth == 1 {
+                tasks.push(SearchTask {
+                    hand_idx: h_idx,
+                    prefix_len: 1,
+                    prefix_slots: [i0, 0],
+                    node: n2,
+                });
+                continue;
+            }
+            for (i1, it1) in pool.groups[1].iter().enumerate() {
+                let bit1 = pool.global_sets.group_masks[1][i1];
+                let n3 = DfsNode {
+                    acc: n2.acc.add(it1.max_total_stats()),
+                    reqs: merge_reqs(n2.reqs, item_eff_reqs(it1)),
+                    max_reqs: merge_reqs(n2.max_reqs, item_max_eff_reqs(it1)),
+                    g_one: n2.g_one | bit1,
+                    g_two: n2.g_two | (n2.g_one & bit1),
+                    non_wep_all_sk: n2.non_wep_all_sk + it1.stats.all_skills,
+                    has_set: n2.has_set || it1.set_group.is_some(),
+                };
+                tasks.push(SearchTask {
+                    hand_idx: h_idx,
+                    prefix_len: 2,
+                    prefix_slots: [i0, i1],
+                    node: n3,
+                });
+            }
+        }
+    }
+
+    if tasks.len() < 2 {
+        return None;
+    }
+
+    let workers = max_workers.min(tasks.len());
+    let next_idx = AtomicUsize::new(0);
+    let shared_top = Mutex::new(TopResults::with_floor(c.limit, score_floor));
+    let shared_cut_ver = AtomicU64::new(0);
+    let shared_cache = Arc::new(SharedCharmCache::new());
+    let mut results_by_task: Vec<Option<(usize, TopResults)>> =
+        (0..tasks.len()).map(|_| None).collect();
+    let mut panic_payload: Option<Box<dyn std::any::Any + Send>> = None;
+
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(workers);
+        for _ in 0..workers {
+            let next_ref = &next_idx;
+            let tasks_ref = &tasks;
+            let shared_ref = &shared_top;
+            let ver_ref = &shared_cut_ver;
+            let cache_clone = Arc::clone(&shared_cache);
+            handles.push(scope.spawn(move || {
+                let mut state = SearchState {
+                    hands: pool.hands,
+                    hand_order: Vec::new(),
+                    max_hand_ub_dps,
+                    max_hand_ub_phys_dps,
+                    groups: pool.groups,
+                    ring_pairs: pool.ring_pairs,
+                    suf: pool.suf,
+                    suf_max_reqs: pool.suf_max_reqs,
+                    min_non_hand_block: pool.min_non_hand_block,
+                    global_sets: pool.global_sets,
+                    has_overflow_set_ub,
+                    ch,
+                    charm_solver: CharmSolver::new(pool.raw_pool, c).with_shared_cache(cache_clone),
+                    c,
+                    chosen_hand: 0,
+                    chosen_slots: Vec::with_capacity(pool.groups.len()),
+                    evals: 0,
+                    visits: 0,
+                    interrupted: false,
+                    stop_on_first_hit: false,
+                    score_floor,
+                    found_first: false,
+                    should_stop: None,
+                    shared_top: Some(shared_ref),
+                    shared_cut_ver: Some(ver_ref),
+                    local_cut_ver: 0,
+                    top_results: TopResults::with_floor(c.limit, score_floor),
+                };
+                let mut local = Vec::new();
+                loop {
+                    let t_idx = next_ref.fetch_add(1, Ordering::Relaxed);
+                    if t_idx >= tasks_ref.len() {
+                        break;
+                    }
+                    let task = &tasks_ref[t_idx];
+                    let ver = ver_ref.load(Ordering::Acquire);
+                    let global_cut = shared_ref.lock().ok().and_then(|g| g.kth_cutoff());
+                    state.local_cut_ver = ver;
+                    state.top_results =
+                        TopResults::with_floor(c.limit, score_floor.max(global_cut));
+                    state.chosen_hand = task.hand_idx;
+                    state.chosen_slots.clear();
+                    state
+                        .chosen_slots
+                        .extend_from_slice(&task.prefix_slots[..task.prefix_len]);
+                    state.evals = 0;
+                    state.dfs(1 + task.prefix_len, task.node);
+                    let top = std::mem::replace(
+                        &mut state.top_results,
+                        TopResults::with_floor(c.limit, score_floor),
+                    );
+                    local.push((t_idx, state.evals, top));
+                }
+                local
+            }));
+        }
+        for handle in handles {
+            match handle.join() {
+                Ok(local) => {
+                    for (t_idx, evals, top) in local {
+                        results_by_task[t_idx] = Some((evals, top));
+                    }
+                }
+                Err(payload) => {
+                    if panic_payload.is_none() {
+                        panic_payload = Some(payload);
+                    }
+                }
+            }
+        }
+    });
+
+    if let Some(payload) = panic_payload {
+        std::panic::resume_unwind(payload);
+    }
+
+    let mut total_evals = 0usize;
+    let mut merged = TopResults::with_floor(c.limit, score_floor);
+    for (evals, top) in results_by_task.into_iter().flatten() {
+        total_evals += evals;
+        for (score, _, _, res) in top.entries {
+            merged.push(score, res, c.offense);
+        }
+    }
+    Some(merged.finish(total_evals))
 }
 
 pub fn optimize_builds_core(

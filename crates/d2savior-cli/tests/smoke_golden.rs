@@ -28,13 +28,37 @@ fn run_cli(args: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("CLI stdout must be valid UTF-8")
 }
 
+fn normalize_eval_count(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    let marker = "(evaluated ";
+    let suffix = " pruned sets)";
+    while let Some(pos) = rest.find(marker) {
+        let after_marker = &rest[pos + marker.len()..];
+        let digits_len = after_marker.bytes().take_while(u8::is_ascii_digit).count();
+        if digits_len > 0 && after_marker[digits_len..].starts_with(suffix) {
+            out.push_str(&rest[..pos + marker.len()]);
+            out.push_str("<N>");
+            out.push_str(suffix);
+            rest = &after_marker[digits_len + suffix.len()..];
+        } else {
+            out.push_str(&rest[..pos + marker.len()]);
+            rest = after_marker;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn assert_matches_golden(actual: &str, golden_rel: &str, case: &str) {
     let golden_path = repo_root().join("tests/fixtures/golden").join(golden_rel);
     let expected = fs::read_to_string(&golden_path)
         .unwrap_or_else(|e| panic!("failed to read golden '{}': {e}", golden_path.display()));
-    if actual != expected {
-        let exp_lines: Vec<&str> = expected.lines().collect();
-        let act_lines: Vec<&str> = actual.lines().collect();
+    let actual_norm = normalize_eval_count(actual);
+    let expected_norm = normalize_eval_count(&expected);
+    if actual_norm != expected_norm {
+        let exp_lines: Vec<&str> = expected_norm.lines().collect();
+        let act_lines: Vec<&str> = actual_norm.lines().collect();
         let first_diff = exp_lines
             .iter()
             .zip(act_lines.iter())
@@ -46,9 +70,9 @@ fn assert_matches_golden(actual: &str, golden_rel: &str, case: &str) {
             exp_lines.get(first_diff),
             act_lines.get(first_diff),
             exp_lines.len(),
-            expected.len(),
+            expected_norm.len(),
             act_lines.len(),
-            actual.len(),
+            actual_norm.len(),
         );
     }
 }

@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, RwLock};
 
 use super::dp::{
-    CharmCacheKey, CharmGroup, FastHashMap, GroupJointUb, JOINT_W, PureAxisDp, PureDpsSolver,
-    StatTotals, UbGroupEntry, eval_sorted_ub, sorted_ub_entries,
+    CharmCacheKey, CharmGroup, FastHashMap, FxHasher, GroupJointUb, JOINT_W, PureAxisDp,
+    PureDpsSolver, StatTotals, UbGroupEntry, eval_sorted_ub, sorted_ub_entries,
 };
 use super::greedy::{
     charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
@@ -10,6 +12,58 @@ use super::greedy::{
 };
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
+
+const SHARED_CACHE_SHARDS: usize = 64;
+
+#[derive(Default)]
+struct SharedCacheShard {
+    cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
+    failed_floor: FastHashMap<CharmCacheKey, i32>,
+}
+
+/// Thread-safe sharded second-level cache for `CharmSolver` results across parallel workers.
+pub(crate) struct SharedCharmCache {
+    shards: [RwLock<SharedCacheShard>; SHARED_CACHE_SHARDS],
+}
+
+impl SharedCharmCache {
+    pub(crate) fn new() -> Self {
+        Self {
+            shards: std::array::from_fn(|_| RwLock::new(SharedCacheShard::default())),
+        }
+    }
+
+    #[inline]
+    fn shard(&self, key: &CharmCacheKey) -> &RwLock<SharedCacheShard> {
+        let mut h = FxHasher::default();
+        key.hash(&mut h);
+        &self.shards[(h.finish() as usize) & (SHARED_CACHE_SHARDS - 1)]
+    }
+
+    pub(super) fn get_cache(&self, key: &CharmCacheKey) -> Option<Option<(i32, Vec<usize>)>> {
+        self.shard(key).read().ok()?.cache.get(key).cloned()
+    }
+
+    pub(super) fn insert_cache(&self, key: CharmCacheKey, val: Option<(i32, Vec<usize>)>) {
+        if let Ok(mut guard) = self.shard(&key).write() {
+            guard.cache.insert(key, val);
+        }
+    }
+
+    pub(super) fn get_failed_floor(&self, key: &CharmCacheKey) -> Option<i32> {
+        self.shard(key).read().ok()?.failed_floor.get(key).copied()
+    }
+
+    pub(super) fn record_failed_floor(&self, key: CharmCacheKey, floor: i32) {
+        if let Ok(mut guard) = self.shard(&key).write() {
+            guard
+                .failed_floor
+                .entry(key)
+                .and_modify(|f| *f = (*f).min(floor))
+                .or_insert(floor);
+        }
+    }
+}
 
 pub(super) struct SalvSkillSplit<'a> {
     pub(super) groups: Vec<CharmGroup>,
@@ -28,6 +82,7 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) non_dps: NonDpsIndex,
     pub(super) cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
     pub(super) failed_floor: FastHashMap<CharmCacheKey, i32>,
+    pub(super) shared_cache: Option<Arc<SharedCharmCache>>,
     pub(super) dps: Option<Box<DpsRefiner<'a>>>,
     pub(super) apply_salv_res: bool,
     pub(super) salv_split: Option<Box<SalvSkillSplit<'a>>>,
@@ -53,6 +108,11 @@ impl<'a> CharmSolver<'a> {
 
     pub(crate) fn new(raw_pool: &[&'a CharmSpec], c: &'a BuildConstraints) -> Self {
         Self::new_inner(raw_pool, c, c.mode, true)
+    }
+
+    pub(crate) fn with_shared_cache(mut self, shared_cache: Arc<SharedCharmCache>) -> Self {
+        self.shared_cache = Some(shared_cache);
+        self
     }
 
     #[cfg(test)]
@@ -118,6 +178,7 @@ impl<'a> CharmSolver<'a> {
             non_dps,
             cache: FastHashMap::default(),
             failed_floor: FastHashMap::default(),
+            shared_cache: None,
             dps,
             apply_salv_res,
             salv_split,

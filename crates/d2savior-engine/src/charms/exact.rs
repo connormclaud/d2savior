@@ -1,4 +1,4 @@
-use super::dp::{CharmCacheKey, CharmGroup, FastHashMap, eval_sorted_ub};
+use super::dp::{CharmCacheKey, CharmGroup, eval_sorted_ub};
 use super::greedy::{
     CharmState, GreedyCharmOpts, charm_eff_life, charm_eff_mana, greedy_charms_indices,
     greedy_fill_remaining, is_res_mode, res_opt_caps,
@@ -719,28 +719,54 @@ impl<'a> CharmSolver<'a> {
             room,
         };
         let forbidden_uid = prepicked.and_then(|s| s.unique_id);
-        if let Some(cached) = self.cache.get(&key) {
-            return match cached {
-                None => None,
-                Some((cached_main, idxs)) => {
-                    if *cached_main < min_main_needed {
-                        None
-                    } else if uses_room_in_cache {
-                        Some(idxs.clone())
-                    } else {
-                        Some(self.top_off_filler(idxs, leaf, caps, slot_budget, forbidden_uid))
-                    }
+        let finish_cached = |this: &mut Self, cached: &Option<(i32, Vec<usize>)>| match cached {
+            None => None,
+            Some((cached_main, idxs)) => {
+                if *cached_main < min_main_needed {
+                    None
+                } else if uses_room_in_cache {
+                    Some(idxs.clone())
+                } else {
+                    Some(this.top_off_filler(idxs, leaf, caps, slot_budget, forbidden_uid))
                 }
-            };
+            }
+        };
+        if let Some(cached) = self.cache.get(&key).cloned() {
+            return finish_cached(self, &cached);
         }
-        if min_main_needed > 0
-            && self
+        if let Some(shared) = self.shared_cache.as_ref()
+            && let Some(cached) = shared.get_cache(&key)
+        {
+            self.cache.insert(key, cached.clone());
+            return finish_cached(self, &cached);
+        }
+        if min_main_needed > 0 {
+            if self
                 .failed_floor
                 .get(&key)
                 .is_some_and(|&f| min_main_needed >= f)
-        {
-            return None;
+            {
+                return None;
+            }
+            if let Some(shared) = self.shared_cache.as_ref()
+                && let Some(f) = shared.get_failed_floor(&key)
+            {
+                self.failed_floor
+                    .entry(key)
+                    .and_modify(|cur| *cur = (*cur).min(f))
+                    .or_insert(f);
+                if min_main_needed >= f {
+                    return None;
+                }
+            }
         }
+
+        let insert_cache = |this: &mut Self, val: Option<(i32, Vec<usize>)>| {
+            if let Some(shared) = this.shared_cache.as_ref() {
+                shared.insert_cache(key, val.clone());
+            }
+            this.cache.insert(key, val);
+        };
 
         if need_str > self.ub.str_bonus
             || need_dex > self.ub.dex_bonus
@@ -752,7 +778,7 @@ impl<'a> CharmSolver<'a> {
             || -delta_res[2] > self.ub.res[2]
             || -delta_res[3] > self.ub.res[3]
         {
-            self.cache.insert(key, None);
+            insert_cache(self, None);
             return None;
         }
 
@@ -768,15 +794,18 @@ impl<'a> CharmSolver<'a> {
             -need_mf,
         ];
         if !self.non_dps.joint_feasible(0, slot_budget, init_delta) {
-            self.cache.insert(key, None);
+            insert_cache(self, None);
             return None;
         }
 
-        let record_failed_floor = |failed_floor: &mut FastHashMap<CharmCacheKey, i32>| {
-            failed_floor
+        let record_failed_floor = |this: &mut Self| {
+            this.failed_floor
                 .entry(key)
                 .and_modify(|f| *f = (*f).min(min_main_needed))
                 .or_insert(min_main_needed);
+            if let Some(shared) = this.shared_cache.as_ref() {
+                shared.record_failed_floor(key, min_main_needed);
+            }
         };
 
         let ub_main = match self.mode {
@@ -791,7 +820,7 @@ impl<'a> CharmSolver<'a> {
                 .sum(),
         };
         if ub_main < min_main_needed {
-            record_failed_floor(&mut self.failed_floor);
+            record_failed_floor(self);
             return None;
         }
 
@@ -810,7 +839,7 @@ impl<'a> CharmSolver<'a> {
             if self.max_res_gain_ub(0, slot_budget, rem_room_init, min_main_needed, &mut scratch)
                 < min_main_needed
             {
-                record_failed_floor(&mut self.failed_floor);
+                record_failed_floor(self);
                 return None;
             }
         }
@@ -836,7 +865,7 @@ impl<'a> CharmSolver<'a> {
                 } else {
                     self.top_off_filler(g_idxs, leaf, caps, slot_budget, forbidden_uid)
                 };
-                self.cache.insert(key, Some((g_main, g_idxs.clone())));
+                insert_cache(self, Some((g_main, g_idxs.clone())));
                 return Some(filled);
             }
             Some((g_main, g_idxs.clone()))
@@ -880,14 +909,14 @@ impl<'a> CharmSolver<'a> {
                 } else {
                     win_idxs
                 };
-                self.cache.insert(key, Some((win_main, to_cache)));
+                insert_cache(self, Some((win_main, to_cache)));
                 Some(filled)
             }
             None => {
                 if min_main_needed <= 0 {
-                    self.cache.insert(key, None);
+                    insert_cache(self, None);
                 } else {
-                    record_failed_floor(&mut self.failed_floor);
+                    record_failed_floor(self);
                 }
                 None
             }
