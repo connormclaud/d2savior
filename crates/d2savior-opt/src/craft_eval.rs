@@ -407,6 +407,7 @@ fn result_meets_hard_constraints(res: &BuildResult, c: &BuildConstraints) -> boo
         && res.frw >= c.min_frw
         && res.ias >= c.min_ias
         && res.cb >= c.min_cb
+        && res.ow >= c.min_ow
         && res.life_leech >= c.min_ll
         && res.pdr_pct >= c.min_pdr
         && res.fire_abs_pct >= c.min_fire_abs

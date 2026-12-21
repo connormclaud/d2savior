@@ -243,7 +243,6 @@ impl Stats {
             self.flat_elem_2x = Half::ZERO;
             self.ds = 0;
             self.cs_oskill = 0;
-            self.ow = 0;
             self.ed_demon = 0;
             self.ed_undead = 0;
             self.psn_dps_2x = Half::ZERO;
@@ -311,6 +310,9 @@ impl Stats {
             || c.min_cb > 0)
         {
             self.cb = 0;
+        }
+        if !(need_melee_dps || c.min_ow > 0) {
+            self.ow = 0;
         }
         if !(is_leveling || is_survival || need_melee_dps || c.require_cbf) {
             self.cbf = 0;

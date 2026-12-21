@@ -1147,6 +1147,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             || (self.c.require_cbf && ub.cbf <= 0)
             || ub.ias < self.c.min_ias
             || ub.cb < self.c.min_cb
+            || ub.ow < self.c.min_ow
             || (ub.life_leech + ub.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
             || ub.pdr_pct.min(HARD_MAX_PDR_PCT) < self.c.min_pdr
             || ub.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT) < self.c.min_fire_abs
@@ -1501,6 +1502,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 || (self.c.require_cbf && !sum.cbf)
                 || sum.ias < self.c.min_ias
                 || sum.cb < self.c.min_cb
+                || sum.ow < self.c.min_ow
                 || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
                 || sum.pdr_pct < self.c.min_pdr
                 || sum.fire_abs_pct < self.c.min_fire_abs

@@ -1,4 +1,4 @@
-title = "Uber Tristram (Hell Boss, Max Block, CBF, CB>=50%, 75% Res)"
+title = "Uber Tristram (Hell Boss, Max Block, CBF, CB>=50%, OW>=10%, 75% Res)"
 class = "paladin"
 mode = "leveling"
 difficulty = "hell"
@@ -8,6 +8,7 @@ require_cbf = true
 min_block = 75
 min_fhr = 48
 min_cb = 50
+min_ow = 10
 min_fr = 75
 min_lr = 75
 min_cr = 75

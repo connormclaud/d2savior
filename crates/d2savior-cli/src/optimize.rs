@@ -205,6 +205,10 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "N")]
     min_cb: Option<i32>,
 
+    /// Minimum Open Wounds floor
+    #[arg(long, value_name = "N")]
+    min_ow: Option<i32>,
+
     /// Minimum Life Leech floor
     #[arg(long, value_name = "N")]
     min_ll: Option<i32>,
@@ -627,6 +631,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
         min_frw: shared.min_frw,
         min_ias: shared.min_ias,
         min_cb: shared.min_cb,
+        min_ow: shared.min_ow,
         min_ll: shared.min_ll,
         min_pdr: shared.min_pdr,
         min_fire_abs: shared.min_fire_abs,
@@ -1551,6 +1556,8 @@ mod tests {
             "-10",
             "--min-fire-abs",
             "15",
+            "--min-ow",
+            "10",
         ]);
         let ov = build_overrides(&parsed.args.shared)
             .expect("valid overrides")
@@ -1562,6 +1569,7 @@ mod tests {
         assert_eq!(ov.min_pr, None); // --ignore-pr clears --min-pr and disables PR floor in engine
         assert_eq!(ov.min_fr, Some(-10));
         assert_eq!(ov.min_fire_abs, Some(15));
+        assert_eq!(ov.min_ow, Some(10));
 
         let empty = TestOptimize::parse_from(["d2savior optimize"]);
         assert!(

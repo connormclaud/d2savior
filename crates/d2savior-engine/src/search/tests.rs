@@ -888,6 +888,7 @@ fn validate_and_score_result(
     assert!(sum.frw >= c.min_frw);
     assert!(sum.ias >= c.min_ias);
     assert!(sum.cb >= c.min_cb);
+    assert!(sum.ow >= c.min_ow);
     assert!(sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2 >= c.min_ll);
     assert!(sum.pdr_pct >= c.min_pdr);
     assert!(sum.fire_abs_pct >= c.min_fire_abs);
@@ -1111,6 +1112,7 @@ fn brute_force_top_scores(
                             || sum.frw < c.min_frw
                             || sum.ias < c.min_ias
                             || sum.cb < c.min_cb
+                            || sum.ow < c.min_ow
                             || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < c.min_ll
                             || sum.pdr_pct < c.min_pdr
                             || sum.fire_abs_pct < c.min_fire_abs
@@ -5105,6 +5107,52 @@ fn test_min_fire_abs_enforces_floor_preserves_dominance_and_caps_at_40() {
 
     c.min_fire_abs = 45;
     let res_over = optimize_builds_core(&[big_abs.clone(), big_abs], &[], &c).unwrap();
+    assert!(res_over.is_empty());
+}
+
+#[test]
+fn test_min_ow_enforces_floor_and_preserves_dominance() {
+    let gore = ItemSpec {
+        name: "Gore Rider".into(),
+        slot: Slot::Boots,
+        stats: Stats {
+            ow: 10,
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+    let war_trav = ItemSpec {
+        name: "War Traveler".into(),
+        slot: Slot::Boots,
+        stats: Stats {
+            life: 40,
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+    let mut c = BuildConstraints {
+        mode: SearchMode::Power,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        min_ow: 10,
+        max_charm_slots: 0,
+        limit: 1,
+        ..BuildConstraints::default()
+    };
+
+    // Even in Power/Caster mode where strip_irrelevant normally zeroes ow, min_ow preserves Gore Rider.
+    let res = optimize_builds_core(&[war_trav.clone(), gore.clone()], &[], &c).unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0].ow, 10);
+    assert!(res[0].items.iter().any(|it| it.name == "Gore Rider"));
+
+    // Higher floor excludes Gore Rider (10% OW < 25%).
+    c.min_ow = 25;
+    let res_over = optimize_builds_core(&[war_trav, gore], &[], &c).unwrap();
     assert!(res_over.is_empty());
 }
 

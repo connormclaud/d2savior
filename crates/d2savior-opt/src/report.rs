@@ -361,6 +361,9 @@ fn write_paladin_option(
         let _ = write!(out, "{}f", res.ias_frames);
     }
     let _ = write!(out, ") | CB: {}%", res.cb);
+    if res.ow > 0 {
+        let _ = write!(out, " | OW: {}%", res.ow);
+    }
     if res.pdr_pct != 0 || res.life_leech != 0 {
         let _ = write!(out, " | DR: {}% | LL: {}%", res.pdr_pct, res.life_leech);
     }

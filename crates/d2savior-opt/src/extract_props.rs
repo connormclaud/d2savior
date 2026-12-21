@@ -595,7 +595,6 @@ fn apply_paladin_melee_combat_prop(
         225 => Some(&mut acc.ar_pct),
         243 => Some(&mut acc.ed_demon),
         244 => Some(&mut acc.ed_undead),
-        248 => Some(&mut acc.ow),
         250 => Some(&mut acc.ds),
         218 if !is_weapon => Some(&mut acc.flat_phys_2x),
         219 if !is_weapon => Some(&mut acc.off_ed),
@@ -627,7 +626,6 @@ fn apply_paladin_melee_combat_prop(
             acc.psn_dps_2x += (f64::from(pval) * 25.0 / 256.0).round_ties_even() as i32;
         }
         StatId::IGNORE_TARGET_AC if pval > 0 => acc.itd = 1,
-        StatId::OPEN_WOUNDS => acc.ow += pval,
         _ => match stat_id.raw() {
             19 => acc.ar += pval,
             119 => acc.ar_pct += pval,
@@ -685,6 +683,16 @@ fn apply_paladin_prop(
         }
         return;
     }
+    if stat_id == StatId::OPEN_WOUNDS {
+        acc.ow += pval;
+        return;
+    }
+    if stat_id == StatId::OPEN_WOUNDS_PER_LEVEL {
+        if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
+            acc.ow += s;
+        }
+        return;
+    }
     if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
         apply_paladin_ctc_prop(acc, params, &ctx.pal_offense, formulas);
         return;
@@ -695,12 +703,6 @@ fn apply_paladin_prop(
             apply_paladin_melee_combat_prop(acc, prop, resolver, ctx.char_level, is_weapon);
         }
         "smite" => match stat_id {
-            StatId::OPEN_WOUNDS => acc.ow += pval,
-            StatId::OPEN_WOUNDS_PER_LEVEL => {
-                if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
-                    acc.ow += s;
-                }
-            }
             StatId::MAX_DAMAGE_PERCENT | StatId::DAMAGE_PERCENT if !is_weapon => {
                 acc.off_ed += pval;
             }
@@ -1305,5 +1307,39 @@ mod tests {
             engine::gear_flag::TELEPORT | engine::gear_flag::PMH
         );
         assert!(acc.has_useful_stats());
+    }
+
+    #[test]
+    fn paladin_open_wounds_extracts_for_non_melee_offenses() {
+        use d2savior_core::resolver::GameDataContext;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let resolver = ctx_data.resolver(SaveVersion::D2R);
+        let ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            pal_spec: "hammer".to_owned(),
+            pal_offense: "caster".to_owned(),
+            char_level: 80,
+            ..ExtractionContext::default()
+        };
+
+        // Flat OW (10%) + OW/lvl (param 4 = 4/8 = 0.5 per lvl -> 40% at clvl 80).
+        let ow_flat = prop(StatId::OPEN_WOUNDS, 10, vec![10]);
+        let ow_lvl = prop(StatId::OPEN_WOUNDS_PER_LEVEL, 4, vec![4]);
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc,
+            &[ow_flat, ow_lvl],
+            &resolver,
+            &formulas,
+            &ctx,
+            false,
+            true,
+        );
+        assert_eq!(acc.ow, 50);
     }
 }

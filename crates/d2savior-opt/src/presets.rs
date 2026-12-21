@@ -66,6 +66,7 @@ macro_rules! for_each_bc_constraint_field {
             min_frw: i32,
             min_ias: i32,
             min_cb: i32,
+            min_ow: i32,
             min_ll: i32,
             min_pdr: i32,
             min_fire_abs: i32,
@@ -96,6 +97,7 @@ macro_rules! for_each_constraint_field {
             min_frw: i32,
             min_ias: i32,
             min_cb: i32,
+            min_ow: i32,
             min_ll: i32,
             min_pdr: i32,
             min_fire_abs: i32,
@@ -174,7 +176,7 @@ impl ConstraintOverrides {
             Some(false) => tags.push("no-Fade".to_owned()),
             None => {}
         }
-        let int_fields: [(&str, Option<i32>); 15] = [
+        let int_fields: [(&str, Option<i32>); 16] = [
             ("FCR", self.min_fcr),
             ("FHR", self.min_fhr),
             ("FR", self.min_fr),
@@ -184,6 +186,7 @@ impl ConstraintOverrides {
             ("FRW", self.min_frw),
             ("IAS", self.min_ias),
             ("CB", self.min_cb),
+            ("OW", self.min_ow),
             ("LL", self.min_ll),
             ("PDR", self.min_pdr),
             ("FireAbs", self.min_fire_abs),
@@ -242,6 +245,7 @@ pub struct ResolvedPreset {
     pub min_frw: i32,
     pub min_ias: i32,
     pub min_cb: i32,
+    pub min_ow: i32,
     pub min_ll: i32,
     pub min_pdr: i32,
     pub min_fire_abs: i32,
@@ -394,6 +398,7 @@ struct RawPreset {
     min_frw: Option<i32>,
     min_ias: Option<i32>,
     min_cb: Option<i32>,
+    min_ow: Option<i32>,
     min_ll: Option<i32>,
     min_pdr: Option<i32>,
     min_fire_abs: Option<i32>,
@@ -692,6 +697,7 @@ fn partial_to_resolved(
         min_frw: 0,
         min_ias: 0,
         min_cb: 0,
+        min_ow: 0,
         min_ll: 0,
         min_pdr: 0,
         min_fire_abs: 0,
@@ -860,11 +866,13 @@ mod tests {
         let uber = resolve_build_expr("uber", CharClass::Paladin, None, None, None).unwrap();
         assert_eq!(uber.len(), 1);
         assert!(uber[0].no_life_tap_override);
+        assert_eq!(uber[0].min_ow, 10);
 
         let uber_meph =
             resolve_build_expr("uber-mephisto", CharClass::Paladin, None, None, None).unwrap();
         assert_eq!(uber_meph.len(), 1);
         assert!(uber_meph[0].no_life_tap_override);
+        assert_eq!(uber_meph[0].min_ow, 10);
 
         let pal_tz = resolve_build_expr("tz", CharClass::Paladin, None, None, None).unwrap();
         assert_eq!(pal_tz.len(), 1);

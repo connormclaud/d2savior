@@ -1,6 +1,6 @@
-=== Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%) [boss] ===
-Option #1 (evaluated 476 pruned sets):
-  DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 10% (BP 7%, 12f) | CB: 50% | DR: 23% | LL: 5%
+=== Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ===
+Option #1 (evaluated 662 pruned sets):
+  DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 10% (BP 7%, 12f) | CB: 50% | OW: 10% | DR: 23% | LL: 5%
   FHR: 85% (BP 48%, 5f) | FCR: 80% (BP 75%, 10f) | FRW: 75% | MF: 82%
   Hell (Conviction Lv20, Fade Lv15) Res: F:75%(301) L:75%(301) C:75%(300) P:75%(230)
   Def: 3408 (69% hit) | Block: 75% (FBR 0%, 2f w/ HS)
@@ -19,28 +19,8 @@ Option #1 (evaluated 476 pruned sets):
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
       - keep  : Lion Branded Grand Charm of Life
       - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash]
-Option #2 (evaluated 476 pruned sets):
-  DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 10% (BP 7%, 12f) | CB: 60% | DR: 23% | LL: 5%
-  FHR: 85% (BP 48%, 5f) | FCR: 80% (BP 75%, 10f) | FRW: 45% | MF: 82%
-  Hell (Conviction Lv20, Fade Lv15) Res: F:75%(301) L:75%(301) C:75%(300) P:75%(230)
-  Def: 3156 (70% hit) | Block: 75% (FBR 0%, 2f w/ HS)
-  Life: 1095 (BO lvl 8: 1624) | Mana (BO): 416 | Charm slots: 23
-    - weapon  : Heart of the Oak (Flail) (smite Equipped)
-    - shield  : Spirit (Sacred Targe) (smite Equipped)
-    - helm    : Guillaume's Face (Winged Helm) (mule_sets Stash)
-    - armor   : Enigma (Mage Plate) (smite Equipped)
-    - amulet  : Grim Collar (Crafted Amulet) (smite Equipped)
-    - belt    : Death's Guard (Demonhide Sash) (smite Equipped)
-    - gloves  : Corpse Hand (Rare Bramble Mitts) (mule_armor Stash)
-    - boots   : Goblin Toe (Light Plated Boots) (mule_armor Stash)
-    - ring    : Bul-Kathos' Wedding Band (Ring) (smite Equipped)
-    - ring    : Entropy Finger (Rare Ring) (smite Stash)
-    - Charms  :
-      - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
-      - keep  : Lion Branded Grand Charm of Life
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash]
-Option #3 (evaluated 476 pruned sets):
-  DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 20% (BP 18%, 11f) | CB: 50% | DR: 23% | LL: 5%
+Option #2 (evaluated 662 pruned sets):
+  DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 20% (BP 18%, 11f) | CB: 50% | OW: 10% | DR: 23% | LL: 5%
   FHR: 85% (BP 48%, 5f) | FCR: 80% (BP 75%, 10f) | FRW: 75% | MF: 82%
   Hell (Conviction Lv20, Fade Lv15) Res: F:75%(304) L:75%(306) C:75%(300) P:75%(230)
   Def: 3418 (69% hit) | Block: 75% (FBR 0%, 2f w/ HS)
@@ -59,4 +39,24 @@ Option #3 (evaluated 476 pruned sets):
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
       - keep  : Lion Branded Grand Charm of Life
       - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Amber Small Charm of Blight [Stash Tab 5], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash], Amber Small Charm of Flame [mule_charms Stash]
+Option #3 (evaluated 662 pruned sets):
+  DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 10% (BP 7%, 12f) | CB: 50% | OW: 10% | DR: 23% | LL: 8%
+  FHR: 85% (BP 48%, 5f) | FCR: 80% (BP 75%, 10f) | FRW: 75% | MF: 82%
+  Hell (Conviction Lv20, Fade Lv15) Res: F:75%(301) L:75%(301) C:75%(302) P:75%(230)
+  Def: 3340 (69% hit) | Block: 75% (FBR 0%, 2f w/ HS)
+  Life: 1084 (BO lvl 8: 1608) | Mana (BO): 416 | Charm slots: 23
+    - weapon  : Heart of the Oak (Flail) (smite Equipped)
+    - shield  : Spirit (Sacred Targe) (smite Equipped)
+    - helm    : Guillaume's Face (Winged Helm) (mule_sets Stash)
+    - armor   : Enigma (Mage Plate) (smite Equipped)
+    - amulet  : Grim Collar (Crafted Amulet) (smite Equipped)
+    - belt    : Death's Guard (Demonhide Sash) (smite Equipped)
+    - gloves  : Cruel Hold (Rare Chain Gloves) (mule_armor Stash)
+    - boots   : Gore Rider (War Boots) (mule_unique Stash)
+    - ring    : Bul-Kathos' Wedding Band (Ring) (smite Equipped)
+    - ring    : Entropy Finger (Rare Ring) (smite Stash)
+    - Charms  :
+      - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
+      - keep  : Lion Branded Grand Charm of Life
+      - add   : Ruby Small Charm [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Garnet Small Charm [Stash Tab 5], Garnet Small Charm of Sustenance [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Sapphire Grand Charm [mule_charms Stash]
 
