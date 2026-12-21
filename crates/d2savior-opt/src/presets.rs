@@ -112,6 +112,8 @@ macro_rules! define_constraint_overrides {
         #[derive(Debug, Clone, Default, PartialEq, Eq)]
         pub struct ConstraintOverrides {
             $(pub $field: Option<$ty>,)*
+            pub required_flags: u32,
+            pub cleared_flags: u32,
         }
 
         impl ConstraintOverrides {
@@ -121,6 +123,10 @@ macro_rules! define_constraint_overrides {
                         self.$field = other.$field;
                     }
                 )*
+                self.required_flags =
+                    (self.required_flags & !other.cleared_flags) | other.required_flags;
+                self.cleared_flags =
+                    (self.cleared_flags & !other.required_flags) | other.cleared_flags;
             }
         }
     };
@@ -143,6 +149,12 @@ impl ConstraintOverrides {
             Some(true) => tags.push("CBF".to_owned()),
             Some(false) => tags.push("no-CBF".to_owned()),
             None => {}
+        }
+        for name in engine::gear_flag::format_mask(self.required_flags) {
+            tags.push(name.to_owned());
+        }
+        for name in engine::gear_flag::format_mask(self.cleared_flags) {
+            tags.push(format!("no-{name}"));
         }
         if self.ignore_pr == Some(true) {
             tags.push("ignore-PR".to_owned());
@@ -203,6 +215,7 @@ impl ConstraintOverrides {
             };
         }
         for_each_bc_constraint_field!(apply_bc_fields);
+        bc.required_flags = (bc.required_flags & !self.cleared_flags) | self.required_flags;
     }
 }
 
@@ -235,6 +248,7 @@ pub struct ResolvedPreset {
     pub min_mf: i32,
     pub min_dps: i32,
     pub min_block: i32,
+    pub required_flags: u32,
     pub difficulty: Option<Difficulty>,
     pub target_type: Option<TargetType>,
     pub enemy_conviction: i32,
@@ -254,6 +268,8 @@ macro_rules! impl_resolved_preset_overrides {
                         self.$field = v;
                     }
                 )*
+                self.required_flags =
+                    (self.required_flags & !ov.cleared_flags) | ov.required_flags;
                 self
             }
 
@@ -262,6 +278,8 @@ macro_rules! impl_resolved_preset_overrides {
             pub fn to_overrides(&self) -> ConstraintOverrides {
                 ConstraintOverrides {
                     $($field: Some(self.$field),)*
+                    required_flags: self.required_flags,
+                    cleared_flags: 0,
                 }
             }
 
@@ -381,6 +399,8 @@ struct RawPreset {
     min_mf: Option<i32>,
     min_dps: Option<i32>,
     min_block: Option<i32>,
+    #[serde(default)]
+    require_flags: Vec<String>,
     sorceress: Option<Box<Self>>,
     paladin: Option<Box<Self>>,
 }
@@ -401,9 +421,11 @@ struct PartialPreset {
 macro_rules! extract_raw_constraints {
     ($($field:ident: $ty:ty,)*) => {
         impl RawPreset {
-            fn extract_constraints(&self) -> ConstraintOverrides {
+            fn extract_constraints(&self, required_flags: u32) -> ConstraintOverrides {
                 ConstraintOverrides {
                     $($field: self.$field,)*
+                    required_flags,
+                    cleared_flags: 0,
                 }
             }
         }
@@ -423,7 +445,12 @@ impl RawPreset {
                 "Nested class section is not allowed in preset '{source_label}'"
             )));
         }
-        let constraints = self.extract_constraints();
+        let required_flags = engine::gear_flag::parse_list(&self.require_flags).map_err(|msg| {
+            PresetError::Invalid(format!(
+                "Invalid 'require_flags' in preset '{source_label}': {msg}"
+            ))
+        })?;
+        let constraints = self.extract_constraints(required_flags);
         let classes = match self.classes {
             Some(raw) => {
                 let dedup = raw.into_dedup_vec();
@@ -670,6 +697,7 @@ fn partial_to_resolved(
         min_mf: 0,
         min_dps: 0,
         min_block: 0,
+        required_flags: 0,
         difficulty: doc.difficulty,
         target_type: doc.target_type,
         enemy_conviction: doc.enemy_conviction.unwrap_or(0),

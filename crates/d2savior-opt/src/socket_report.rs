@@ -149,6 +149,14 @@ fn format_delta_summary(cand: &SocketUpgradeResult, diff_name: &str, offense: &s
     if r.cbf != b.cbf {
         deltas.push(if r.cbf { "CBF gained" } else { "CBF lost" }.to_owned());
     }
+    let gained_flags = r.gear_flags & !b.gear_flags;
+    let lost_flags = b.gear_flags & !r.gear_flags;
+    for name in engine::gear_flag::format_mask(gained_flags) {
+        deltas.push(format!("{name} gained"));
+    }
+    for name in engine::gear_flag::format_mask(lost_flags) {
+        deltas.push(format!("{name} lost"));
+    }
     if r.mf != b.mf {
         deltas.push(format!("MF {}%->{}%", b.mf, r.mf));
     }

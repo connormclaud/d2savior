@@ -261,6 +261,12 @@ fn write_common_option_body(
     write_res_line(out, res, ctx);
     write_respec_stats_lines(out, res, ctx.char_class);
     write_def_line(out, res);
+    if res.gear_flags != 0 {
+        let names = engine::gear_flag::format_mask(res.gear_flags);
+        if !names.is_empty() {
+            let _ = writeln!(out, "  Flags: {}", names.join(", "));
+        }
+    }
     if res.bo_lvl > 0 {
         let _ = writeln!(
             out,

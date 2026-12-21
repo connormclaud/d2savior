@@ -72,6 +72,7 @@ macro_rules! with_stat_fields {
             fbr: i32 => add,
             def_skill: i32 => add,
             aura_mask: u32 => bitor,
+            gear_flags: u32 => bitor,
         );
     };
 }
@@ -341,6 +342,7 @@ impl Stats {
             keep_auras |= merc_aura::CLEANSING | merc_aura::MEDITATION;
         }
         self.aura_mask &= keep_auras;
+        self.gear_flags &= c.required_flags;
         if c.min_block <= 0 {
             self.block_pct = 0;
         }

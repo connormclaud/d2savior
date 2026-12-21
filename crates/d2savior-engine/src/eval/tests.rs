@@ -1649,3 +1649,60 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
             .any(|it| it.name == "Insight (Thresher)")
     );
 }
+
+#[test]
+fn required_gear_flags_enforces_selection_and_preserves_dominance() {
+    const FLAG_A: u32 = 1 << 0;
+    const FLAG_B: u32 = 1 << 1;
+
+    let mut ring_plain = ItemSpec::empty(Slot::Ring);
+    ring_plain.name = "SoJ".into();
+    ring_plain.is_empty = false;
+    ring_plain.stats.all_skills = 1;
+    ring_plain.stats.fr = 30;
+    ring_plain.stats.lr = 30;
+    ring_plain.stats.cr = 30;
+
+    let mut ring_flag = ItemSpec::empty(Slot::Ring);
+    ring_flag.name = "Flag Ring".into();
+    ring_flag.is_empty = false;
+    ring_flag.stats.gear_flags = FLAG_A;
+
+    let mut armor_flag = ItemSpec::empty(Slot::Armor);
+    armor_flag.name = "Flag Armor".into();
+    armor_flag.is_empty = false;
+    armor_flag.stats.gear_flags = FLAG_B;
+
+    let mut c = BuildConstraints {
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        required_flags: FLAG_A,
+        ..BuildConstraints::default()
+    };
+
+    // Without FLAG_A required, Flag Ring would be dominated by SoJ; with required_flags, it must win.
+    let pool = vec![ring_plain.clone(), ring_flag.clone(), armor_flag.clone()];
+    let res = crate::optimize_builds_core(&pool, &[], &c).unwrap();
+    assert!(!res.is_empty());
+    assert_eq!(res[0].gear_flags & FLAG_A, FLAG_A);
+    assert!(res[0].items.iter().any(|it| it.name == "Flag Ring"));
+
+    // Requiring both FLAG_A and FLAG_B selects both items across slots.
+    c.required_flags = FLAG_A | FLAG_B;
+    let res_both = crate::optimize_builds_core(&pool, &[], &c).unwrap();
+    assert!(!res_both.is_empty());
+    assert_eq!(res_both[0].gear_flags & (FLAG_A | FLAG_B), FLAG_A | FLAG_B);
+
+    // Requiring a flag absent from all items yields empty results via UB pruning.
+    c.required_flags = 1 << 5;
+    let res_none = crate::optimize_builds_core(&pool, &[], &c).unwrap();
+    assert!(res_none.is_empty());
+
+    // When not required, Stats::for_mode zeroes gear_flags so dominance pruning stays tight.
+    c.required_flags = 0;
+    assert_eq!(ring_flag.stats.for_mode(&c).gear_flags, 0);
+}

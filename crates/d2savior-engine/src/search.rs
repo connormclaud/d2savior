@@ -1045,6 +1045,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             || ub.pdr_pct.min(HARD_MAX_PDR_PCT) < self.c.min_pdr
             || ub.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT) < self.c.min_fire_abs
             || (ub.aura_mask & self.c.required_auras) != self.c.required_auras
+            || (ub.gear_flags & self.c.required_flags) != self.c.required_flags
         {
             return true;
         }
@@ -1397,6 +1398,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 || sum.pdr_pct < self.c.min_pdr
                 || sum.fire_abs_pct < self.c.min_fire_abs
                 || (sum.aura_mask & self.c.required_auras) != self.c.required_auras
+                || (sum.gear_flags & self.c.required_flags) != self.c.required_flags
                 || sum.frw < self.c.min_frw
                 || sum.mf < self.c.min_mf
             {

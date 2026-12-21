@@ -144,6 +144,7 @@ struct PreparedEntry<T> {
     variant: SocketCandidateVariant,
     cap: usize,
     exclusion_flags: u8,
+    gear_flags: u32,
     pvec: Vec<i32>,
     reqs: (i32, i32),
     vsum: i64,
@@ -158,7 +159,11 @@ impl<T> PreparedEntry<T> {
         if self.reqs.0 > other.reqs.0 || self.reqs.1 > other.reqs.1 {
             return false;
         }
-        if self.pvec == other.pvec && self.reqs == other.reqs {
+        if (self.gear_flags & other.gear_flags) != other.gear_flags {
+            return false;
+        }
+        if self.pvec == other.pvec && self.reqs == other.reqs && self.gear_flags == other.gear_flags
+        {
             return false;
         }
         self.pvec
@@ -216,12 +221,14 @@ fn pareto_prune_entries<T>(
                 }
             }
             let exclusion_flags = variant.spec.exclusion_flags();
+            let gear_flags = variant.spec.stats.gear_flags;
             let reqs = (variant.spec.req_str, variant.spec.req_dex);
             PreparedEntry {
                 payload,
                 variant,
                 cap,
                 exclusion_flags,
+                gear_flags,
                 pvec,
                 reqs,
                 vsum,
@@ -241,11 +248,12 @@ fn pareto_prune_entries<T>(
     });
 
     let mut buckets: BTreeMap<u8, Vec<PreparedEntry<T>>> = BTreeMap::new();
-    let mut seen_identical: HashSet<(u8, Vec<i32>, i32, i32, usize)> = HashSet::new();
+    let mut seen_identical: HashSet<(u8, u32, Vec<i32>, i32, i32, usize)> = HashSet::new();
 
     for entry in prepared {
         let sig = (
             entry.exclusion_flags,
+            entry.gear_flags,
             entry.pvec.clone(),
             entry.reqs.0,
             entry.reqs.1,
@@ -256,7 +264,10 @@ fn pareto_prune_entries<T>(
         }
         let bucket = buckets.entry(entry.exclusion_flags).or_default();
         let dominated = bucket.iter().any(|k| {
-            (k.dominates(&entry) || (k.pvec == entry.pvec && k.reqs == entry.reqs))
+            (k.dominates(&entry)
+                || (k.pvec == entry.pvec
+                    && k.reqs == entry.reqs
+                    && (k.gear_flags & entry.gear_flags) == entry.gear_flags))
                 && k.variant.availability_rank() >= entry.variant.availability_rank()
                 && k.cap >= entry.cap
         });

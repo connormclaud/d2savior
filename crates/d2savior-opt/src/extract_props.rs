@@ -148,6 +148,7 @@ pub struct PropAcc {
     pub def_skill: i32,
     pub cold_sunder: i32,
     pub aura_mask: u32,
+    pub gear_flags: u32,
 }
 
 impl PropAcc {
@@ -214,6 +215,7 @@ impl PropAcc {
             || self.str_bonus != 0
             || self.dex_bonus != 0
             || self.aura_mask != 0
+            || self.gear_flags != 0
     }
 
     /// Convert accumulated stats into an engine [`engine::Stats`].
@@ -286,6 +288,7 @@ impl PropAcc {
             fbr: self.fbr,
             def_skill: self.def_skill,
             aura_mask: self.aura_mask,
+            gear_flags: self.gear_flags,
         }
     }
 

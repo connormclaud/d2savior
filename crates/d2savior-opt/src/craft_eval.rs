@@ -401,6 +401,7 @@ fn result_meets_hard_constraints(res: &BuildResult, c: &BuildConstraints) -> boo
         .fold(0u32, |acc, it| acc | it.stats.aura_mask);
     reqs_ok
         && (aura_mask & c.required_auras) == c.required_auras
+        && (res.gear_flags & c.required_flags) == c.required_flags
         && res.fcr >= c.min_fcr
         && res.fhr >= c.min_fhr
         && res.frw >= c.min_frw

@@ -1,5 +1,7 @@
 //! Build optimizer orchestration, item extraction, presets, socket evaluation, and reporting.
 
+pub use engine::gear_flag;
+
 pub mod common;
 pub mod craft_affixes;
 pub mod craft_eval;

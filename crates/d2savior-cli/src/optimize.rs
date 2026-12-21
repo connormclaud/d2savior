@@ -208,6 +208,10 @@ struct SharedOptimizeArgs {
     /// Require maximum block chance (shorthand for --min-block 75)
     #[arg(long)]
     max_block: bool,
+
+    /// Require one or more boolean gear flags (comma- or `+`-separated)
+    #[arg(long, value_name = "FLAG")]
+    require_flag: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -518,7 +522,7 @@ fn load_optimize_pool(
     Ok((primary, extras, stashes))
 }
 
-fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
+fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverrides>, String> {
     let require_cbf = if shared.cbf {
         Some(true)
     } else if shared.no_cbf {
@@ -564,6 +568,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
     } else {
         None
     };
+    let required_flags = d2savior_opt::gear_flag::parse_list(&shared.require_flag)?;
     let overrides = ConstraintOverrides {
         mode: shared.mode,
         allow_mf,
@@ -587,8 +592,10 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Option<ConstraintOverrides> {
         min_mf: shared.min_mf,
         min_dps: shared.min_dps,
         min_block: eff_min_block,
+        required_flags,
+        cleared_flags: 0,
     };
-    (overrides != ConstraintOverrides::default()).then_some(overrides)
+    Ok((overrides != ConstraintOverrides::default()).then_some(overrides))
 }
 
 struct PreparedOptimize {
@@ -807,7 +814,13 @@ fn prepare_optimize(
         }
     };
 
-    let overrides = build_overrides(shared);
+    let overrides = match build_overrides(shared) {
+        Ok(ov) => ov,
+        Err(msg) => {
+            eprintln!("Error: {msg}");
+            return Ok(PrepareOutcome::Exit(ExitCode::FAILURE));
+        }
+    };
     Ok(PrepareOutcome::Ready(Box::new(PreparedOptimize {
         data_source,
         ctx,
@@ -1498,7 +1511,9 @@ mod tests {
             "--min-fire-abs",
             "15",
         ]);
-        let ov = build_overrides(&parsed.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&parsed.args.shared)
+            .expect("valid overrides")
+            .expect("non-empty overrides");
         assert_eq!(ov.require_cbf, Some(false));
         assert_eq!(ov.allow_mf, Some(true));
         assert_eq!(ov.min_block, Some(75)); // --max-block overrides --min-block
@@ -1508,33 +1523,47 @@ mod tests {
         assert_eq!(ov.min_fire_abs, Some(15));
 
         let empty = TestOptimize::parse_from(["d2savior optimize"]);
-        assert!(build_overrides(&empty.args.shared).is_none());
+        assert!(
+            build_overrides(&empty.args.shared)
+                .expect("valid")
+                .is_none()
+        );
     }
 
     #[test]
     fn build_overrides_handles_ctc_teleport_flags() {
         let disallowed = TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport"]);
-        let ov = build_overrides(&disallowed.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&disallowed.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.no_ctc_teleport, Some(true));
 
         let allowed = TestOptimize::parse_from(["d2savior optimize", "--ctc-teleport"]);
-        let ov = build_overrides(&allowed.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&allowed.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.no_ctc_teleport, Some(false));
 
         let last_wins =
             TestOptimize::parse_from(["d2savior optimize", "--no-ctc-teleport", "--ctc-teleport"]);
-        let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&last_wins.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.no_ctc_teleport, Some(false));
     }
 
     #[test]
     fn build_overrides_handles_life_tap_override_flags() {
         let disallowed = TestOptimize::parse_from(["d2savior optimize", "--no-life-tap-override"]);
-        let ov = build_overrides(&disallowed.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&disallowed.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.no_life_tap_override, Some(true));
 
         let allowed = TestOptimize::parse_from(["d2savior optimize", "--life-tap-override"]);
-        let ov = build_overrides(&allowed.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&allowed.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.no_life_tap_override, Some(false));
 
         let last_wins = TestOptimize::parse_from([
@@ -1542,23 +1571,31 @@ mod tests {
             "--no-life-tap-override",
             "--life-tap-override",
         ]);
-        let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&last_wins.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.no_life_tap_override, Some(false));
     }
 
     #[test]
     fn build_overrides_handles_fade_proc_flags() {
         let enabled = TestOptimize::parse_from(["d2savior optimize", "--with-fade-proc"]);
-        let ov = build_overrides(&enabled.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&enabled.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.fade_proc, Some(true));
 
         let disabled = TestOptimize::parse_from(["d2savior optimize", "--no-fade-proc"]);
-        let ov = build_overrides(&disabled.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&disabled.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.fade_proc, Some(false));
 
         let last_wins =
             TestOptimize::parse_from(["d2savior optimize", "--with-fade-proc", "--no-fade-proc"]);
-        let ov = build_overrides(&last_wins.args.shared).expect("non-empty overrides");
+        let ov = build_overrides(&last_wins.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
         assert_eq!(ov.fade_proc, Some(false));
     }
 

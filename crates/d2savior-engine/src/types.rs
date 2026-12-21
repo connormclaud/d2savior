@@ -135,6 +135,48 @@ pub mod merc_aura {
     }
 }
 
+/// Bitmask constants and helpers for boolean gear trait requirements (e.g. RIP, Teleport, PMH).
+pub mod gear_flag {
+    pub const ALL_NAMES: &[&str] = &[];
+
+    /// Parse a user-facing gear flag name or alias into its bitmask flag.
+    #[must_use]
+    pub fn parse_name(_raw: &str) -> Option<u32> {
+        None
+    }
+
+    /// Parse one or more comma- or `+`-separated gear flag names into a bitmask.
+    pub fn parse_list(raw_list: &[String]) -> Result<u32, String> {
+        let mut mask = 0u32;
+        for entry in raw_list {
+            for token in entry.split([',', '+']) {
+                let trimmed = token.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                let Some(bit) = parse_name(trimmed) else {
+                    let valid = if ALL_NAMES.is_empty() {
+                        "(none configured)".to_owned()
+                    } else {
+                        ALL_NAMES.join(", ")
+                    };
+                    return Err(format!(
+                        "Unknown gear flag '{trimmed}'. Valid flags: {valid}"
+                    ));
+                };
+                mask |= bit;
+            }
+        }
+        Ok(mask)
+    }
+
+    /// Format all set gear flag bits in `mask` as human-readable names.
+    #[must_use]
+    pub fn format_mask(_mask: u32) -> Vec<&'static str> {
+        Vec::new()
+    }
+}
+
 /// Error returned when parsing an engine enum from a string or numeric identifier fails.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseEnumError {
@@ -1438,6 +1480,8 @@ pub struct BuildConstraints {
     pub min_block: i32,
     /// Bitmask of `merc_aura::*` item auras that must be granted by equipped gear.
     pub required_auras: u32,
+    /// Bitmask of `gear_flag::*` boolean gear traits that must be granted by equipped gear.
+    pub required_flags: u32,
     pub character: CharacterStats,
     pub target: TargetProfile,
     pub skills: SkillModel,
@@ -1490,6 +1534,7 @@ impl Default for BuildConstraints {
             min_dps: 0,
             min_block: 0,
             required_auras: 0,
+            required_flags: 0,
             character: CharacterStats::default(),
             target: TargetProfile::default(),
             skills: SkillModel::default(),
@@ -1541,6 +1586,7 @@ pub struct BuildResult {
     pub ias_last_frames: i32,
     pub cb: i32,
     pub cbf: bool,
+    pub gear_flags: u32,
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
     pub fire_abs_pct: i32,
