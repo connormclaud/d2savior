@@ -117,6 +117,22 @@ struct SharedOptimizeArgs {
     #[arg(long, overrides_with = "rip")]
     no_rip: bool,
 
+    /// Require Teleport oskill on gear (e.g. Enigma)
+    #[arg(long, overrides_with = "no_teleport")]
+    teleport: bool,
+
+    /// Do not require Teleport oskill on gear
+    #[arg(long, overrides_with = "teleport")]
+    no_teleport: bool,
+
+    /// Require Prevent Monster Heal (e.g. for Uber Diablo / DClone)
+    #[arg(long, overrides_with = "no_pmh")]
+    pmh: bool,
+
+    /// Do not require Prevent Monster Heal
+    #[arg(long, overrides_with = "pmh")]
+    no_pmh: bool,
+
     /// Allow Magic Find gear
     #[arg(long, overrides_with = "no_mf")]
     mf: bool,
@@ -578,11 +594,21 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
     };
     let mut required_flags = d2savior_opt::gear_flag::parse_list(&shared.require_flag)?;
     let mut cleared_flags = 0u32;
-    if shared.rip {
-        required_flags |= d2savior_opt::gear_flag::RIP;
-    } else if shared.no_rip {
-        cleared_flags |= d2savior_opt::gear_flag::RIP;
-        required_flags &= !d2savior_opt::gear_flag::RIP;
+    for (enable, disable, bit) in [
+        (shared.rip, shared.no_rip, d2savior_opt::gear_flag::RIP),
+        (
+            shared.teleport,
+            shared.no_teleport,
+            d2savior_opt::gear_flag::TELEPORT,
+        ),
+        (shared.pmh, shared.no_pmh, d2savior_opt::gear_flag::PMH),
+    ] {
+        if enable {
+            required_flags |= bit;
+        } else if disable {
+            cleared_flags |= bit;
+            required_flags &= !bit;
+        }
     }
     let overrides = ConstraintOverrides {
         mode: shared.mode,
@@ -1638,6 +1664,26 @@ mod tests {
 
         let bad = TestOptimize::parse_from(["d2savior optimize", "--require-flag", "bogus"]);
         assert!(build_overrides(&bad.args.shared).is_err());
+
+        let multi =
+            TestOptimize::parse_from(["d2savior optimize", "--rip", "--teleport", "--no-pmh"]);
+        let ov = build_overrides(&multi.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(
+            ov.required_flags,
+            d2savior_opt::gear_flag::RIP | d2savior_opt::gear_flag::TELEPORT
+        );
+        assert_eq!(ov.cleared_flags, d2savior_opt::gear_flag::PMH);
+
+        let via_csv = TestOptimize::parse_from(["d2savior optimize", "--require-flag", "tele,pmh"]);
+        let ov = build_overrides(&via_csv.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(
+            ov.required_flags,
+            d2savior_opt::gear_flag::TELEPORT | d2savior_opt::gear_flag::PMH
+        );
     }
 
     #[derive(Parser)]

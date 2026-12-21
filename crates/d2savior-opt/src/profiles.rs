@@ -335,6 +335,7 @@ fn run_sorc_optimize(
             primary_inv_loc: opts.primary_inv_loc,
             filler_skill_name: filler_name,
             has_aura: None,
+            required_flags: constraints.required_flags,
         };
         if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
             let options = optimize_speed_fhr_probe(
@@ -433,6 +434,7 @@ fn run_paladin_optimize(
                 primary_inv_loc: opts.primary_inv_loc,
                 filler_skill_name: None,
                 has_aura: None,
+                required_flags: preset_overrides.required_flags,
             };
             format_paladin_leveling_report(
                 &leveling.title,
@@ -457,6 +459,7 @@ fn run_paladin_optimize(
                 primary_inv_loc: opts.primary_inv_loc,
                 filler_skill_name: None,
                 has_aura: None,
+                required_flags: preset_out.constraints.required_flags,
             };
             format_build_report(&preset_out.title, &results, charms, &report_ctx)
         };

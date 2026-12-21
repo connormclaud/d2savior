@@ -886,6 +886,13 @@ pub fn apply_props_to_acc(
             187 => acc.cold_sunder += pval,
             153 if pval > 0 => acc.cbf = 1,
             108 if pval > 0 => acc.gear_flags |= engine::gear_flag::RIP,
+            117 if pval > 0 => acc.gear_flags |= engine::gear_flag::PMH,
+            97 if prop.params.len() >= 2
+                && prop.params[0] == i64::from(SkillId::TELEPORT.raw())
+                && prop.params[1] > 0 =>
+            {
+                acc.gear_flags |= engine::gear_flag::TELEPORT;
+            }
             201 if prop.params.len() >= 3
                 && prop.params[1] == i64::from(SkillId::TELEPORT.raw())
                 && prop.params[2] > 0 =>
@@ -1255,6 +1262,47 @@ mod tests {
         assert_eq!(
             acc.gear_flags & engine::gear_flag::RIP,
             engine::gear_flag::RIP
+        );
+        assert!(acc.has_useful_stats());
+    }
+
+    #[test]
+    fn teleport_oskill_and_pmh_props_set_gear_flags() {
+        use d2savior_core::resolver::GameDataContext;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let resolver = ctx_data.resolver(SaveVersion::D2R);
+        let ctx = ExtractionContext::default();
+
+        let tele_prop = prop(
+            StatId::OSKILL,
+            1,
+            vec![i64::from(SkillId::TELEPORT.raw()), 1],
+        );
+        let pmh_prop = prop(StatId(117), 1, vec![1]);
+        let cs_oskill = prop(
+            StatId::OSKILL,
+            6,
+            vec![i64::from(SkillId::CRITICAL_STRIKE.raw()), 6],
+        );
+
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc,
+            &[tele_prop, pmh_prop, cs_oskill],
+            &resolver,
+            &formulas,
+            &ctx,
+            false,
+            false,
+        );
+        assert_eq!(
+            acc.gear_flags,
+            engine::gear_flag::TELEPORT | engine::gear_flag::PMH
         );
         assert!(acc.has_useful_stats());
     }
