@@ -286,6 +286,7 @@ macro_rules! impl_resolved_preset_overrides {
             /// Apply this preset's constraint fields directly onto a [`BuildConstraints`].
             pub fn apply_to_constraints(&self, bc: &mut BuildConstraints) {
                 self.to_overrides().apply_to(bc);
+                bc.required_flags = self.required_flags;
             }
         }
     };
@@ -993,6 +994,68 @@ mod tests {
             allowed_classes_for_expr("uber", None),
             vec![CharClass::Paladin]
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preset_require_flags_parse_merge_clear_and_summary_tags() {
+        use engine::gear_flag;
+
+        let dir =
+            std::env::temp_dir().join(format!("d2savior_preset_flags_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        std::fs::write(
+            dir.join("nihl.toml"),
+            "title = \"Nihlathak\"\nmode = \"power\"\nrequire_flags = [\"rip\", \"tele\"]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("bad-flag.toml"),
+            "title = \"Bad\"\nrequire_flags = [\"nonexistent\"]\n",
+        )
+        .unwrap();
+
+        // Valid preset parses require_flags bitmask.
+        let resolved =
+            resolve_build_expr("nihl", CharClass::Paladin, None, Some(&dir), None).unwrap();
+        assert_eq!(
+            resolved[0].required_flags,
+            gear_flag::RIP | gear_flag::TELEPORT
+        );
+
+        // CLI --no-rip clears RIP while preserving TELEPORT, and --pmh adds PMH.
+        let ov = ConstraintOverrides {
+            required_flags: gear_flag::PMH,
+            cleared_flags: gear_flag::RIP,
+            ..ConstraintOverrides::default()
+        };
+        let tags = ov.summary_tags();
+        assert!(tags.contains(&"PMH".to_owned()), "got: {tags:?}");
+        assert!(tags.contains(&"no-RIP".to_owned()), "got: {tags:?}");
+
+        let overridden =
+            resolve_build_expr("nihl", CharClass::Paladin, Some(&ov), Some(&dir), None).unwrap();
+        assert_eq!(
+            overridden[0].required_flags,
+            gear_flag::TELEPORT | gear_flag::PMH
+        );
+
+        // apply_to_constraints overwrites pre-existing required_flags on BuildConstraints.
+        let mut bc = BuildConstraints {
+            required_flags: gear_flag::RIP,
+            ..BuildConstraints::default()
+        };
+        overridden[0].apply_to_constraints(&mut bc);
+        assert_eq!(bc.required_flags, gear_flag::TELEPORT | gear_flag::PMH);
+
+        // Unknown flag in TOML errors cleanly.
+        let err = resolve_build_expr("bad-flag", CharClass::Paladin, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("Invalid 'require_flags'"), "got: {err}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

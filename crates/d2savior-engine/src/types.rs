@@ -159,11 +159,13 @@ pub mod gear_flag {
     pub fn parse_list(raw_list: &[String]) -> Result<u32, String> {
         let mut mask = 0u32;
         for entry in raw_list {
+            let mut saw_token = false;
             for token in entry.split([',', '+']) {
                 let trimmed = token.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
+                saw_token = true;
                 let Some(bit) = parse_name(trimmed) else {
                     let valid = if ALL_NAMES.is_empty() {
                         "(none configured)".to_owned()
@@ -175,6 +177,12 @@ pub mod gear_flag {
                     ));
                 };
                 mask |= bit;
+            }
+            if !saw_token {
+                return Err(format!(
+                    "Empty gear flag value '{entry}'. Valid flags: {}",
+                    ALL_NAMES.join(", ")
+                ));
             }
         }
         Ok(mask)

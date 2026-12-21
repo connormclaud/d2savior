@@ -1861,6 +1861,18 @@ mod tests {
         let res_no_aura =
             evaluate_build_core(std::slice::from_ref(&item), &[], &c).expect("eval build");
         assert!(!result_meets_hard_constraints(&res_no_aura, &c));
+
+        // Restore aura and require a gear flag -> must fail until flag is present.
+        item.stats.aura_mask = 0b10;
+        c.required_flags = engine::gear_flag::RIP;
+        let res_no_flag =
+            evaluate_build_core(std::slice::from_ref(&item), &[], &c).expect("eval build");
+        assert!(!result_meets_hard_constraints(&res_no_flag, &c));
+
+        item.stats.gear_flags = engine::gear_flag::RIP;
+        let res_with_flag =
+            evaluate_build_core(std::slice::from_ref(&item), &[], &c).expect("eval build");
+        assert!(result_meets_hard_constraints(&res_with_flag, &c));
     }
 
     #[test]

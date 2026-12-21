@@ -1107,6 +1107,7 @@ fn brute_force_top_scores(
                         if (!c.allow_mf && sum.mf > 0)
                             || sum.fhr < c.min_fhr
                             || (c.require_cbf && !sum.cbf)
+                            || (sum.gear_flags & c.required_flags) != c.required_flags
                             || sum.frw < c.min_frw
                             || sum.ias < c.min_ias
                             || sum.cb < c.min_cb

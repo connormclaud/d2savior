@@ -371,6 +371,22 @@ fn select_mixed_basis<'a>(
         }
     }
 
+    let all_flags = frontier_1
+        .iter()
+        .fold(0u32, |acc, (_, v)| acc | v.spec.stats.gear_flags);
+    let mut rem_flags = all_flags;
+    while rem_flags != 0 {
+        let bit = rem_flags.isolate_lowest_one();
+        rem_flags &= rem_flags - 1;
+        let vals: Vec<i32> = frontier_1
+            .iter()
+            .map(|(_, v)| i32::from((v.spec.stats.gear_flags & bit) != 0))
+            .collect();
+        for idx in pick_best_indices(frontier_1, &vals, 0) {
+            add(idx);
+        }
+    }
+
     if chosen.len() < limit {
         let mut order: Vec<usize> = (0..frontier_1.len()).collect();
         order.sort_by(|&a, &b| {
@@ -1035,6 +1051,90 @@ mod tests {
         assert!(
             names.contains(&"Topaz MF"),
             "MF>0 bucket is preserved separately"
+        );
+
+        // Flag-only variant (e.g. Mal rune granting PMH with 0 other stats) must not be pruned.
+        let mut pmh_var = make_var("Mal (PMH)", true, 0, 0, 50);
+        pmh_var.spec.stats.gear_flags = engine::gear_flag::PMH;
+        let pruned_with_pmh =
+            pareto_prune_variants(vec![make_var("Ral (owned)", true, 30, 0, 50), pmh_var]);
+        let names_pmh: Vec<&str> = pruned_with_pmh
+            .iter()
+            .map(|v| v.action_label.as_str())
+            .collect();
+        assert!(
+            names_pmh.contains(&"Mal (PMH)"),
+            "flag-only variant must survive pareto pruning"
+        );
+    }
+
+    #[test]
+    fn select_mixed_basis_retains_flag_only_socketable_past_limit() {
+        let mut opts: Vec<SocketableOption> = (0..30)
+            .map(|i| SocketableOption {
+                label: format!("Filler {i}"),
+                code: format!("r{i:02}"),
+                loc: "Stash".into(),
+                levelreq: 1,
+                owned: true,
+                is_jewel: false,
+                jewel_props: Vec::new(),
+                count: 1,
+            })
+            .collect();
+        opts.push(SocketableOption {
+            label: "Mal Rune".into(),
+            code: "r23".into(),
+            loc: "Stash".into(),
+            levelreq: 49,
+            owned: true,
+            is_jewel: false,
+            jewel_props: Vec::new(),
+            count: 1,
+        });
+
+        let mut frontier = Vec::new();
+        for (i, opt) in opts.iter().enumerate() {
+            let mut stats = engine::Stats::default();
+            if opt.label == "Mal Rune" {
+                stats.gear_flags = engine::gear_flag::PMH;
+            } else {
+                stats.fr = i as i32;
+                stats.lr = 30 - i as i32;
+            }
+            let var = SocketCandidateVariant {
+                item_name: "Phase Blade".to_owned(),
+                item_loc: "Stash".to_owned(),
+                slot: "weapon",
+                kind: SocketVariantKind::Socket,
+                action_label: opt.label.clone(),
+                sockets_range: (1, 1),
+                owned: true,
+                missing_runes: Vec::new(),
+                cube_note: None,
+                spec: ItemSpec {
+                    name: opt.label.clone(),
+                    slot: engine::Slot::Weapon,
+                    loc: "Stash".to_owned(),
+                    stats,
+                    ..ItemSpec::default()
+                },
+                total_sockets: 1,
+            };
+            frontier.push((
+                SocketBasis {
+                    option: opt,
+                    props: Vec::new(),
+                    usable: 1,
+                },
+                var,
+            ));
+        }
+
+        let selected = select_mixed_basis(&frontier, 10);
+        assert!(
+            selected.iter().any(|b| b.option.label == "Mal Rune"),
+            "flag-only socketable (Mal / PMH) must be retained in mixed basis"
         );
     }
 }

@@ -838,6 +838,7 @@ pub fn format_merc_build_report(
     native_aura_name: &str,
     native_aura_base: i32,
     target_type: TargetType,
+    required_flags: u32,
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "=== {title} ===");
@@ -923,6 +924,12 @@ pub fn format_merc_build_report(
             let names = merc_aura::format_mask(equipped_aura_mask);
             let _ = writeln!(out, "  Item Auras: {}", names.join(", "));
         }
+        if required_flags != 0 && res.gear_flags != 0 {
+            let names = engine::gear_flag::format_mask(res.gear_flags);
+            if !names.is_empty() {
+                let _ = writeln!(out, "  Flags: {}", names.join(", "));
+            }
+        }
 
         let _ = writeln!(out, "  Gear:");
         for slot in [Slot::Weapon2h, Slot::Helm, Slot::Armor] {
@@ -1001,6 +1008,7 @@ pub fn run_merc_optimize(
             &base.skill_2,
             base.skill_2_lvl,
             preset.constraints.target.target_type,
+            preset.constraints.required_flags,
         ));
     }
 
