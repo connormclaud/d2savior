@@ -304,7 +304,7 @@ fn eval_skill_dmg_table(
 impl SkillFormulas {
     /// Load skill formulas and name-to-ID map from `d2r/skills.txt`.
     pub fn load(source: &dyn DataSource) -> Result<Self, DataError> {
-        const WANTED: [SkillId; 21] = [
+        const WANTED: [SkillId; 22] = [
             SkillId::EXPLODING_ARROW,
             SkillId::ICE_BLAST,
             SkillId::GLACIAL_SPIKE,
@@ -312,6 +312,7 @@ impl SkillFormulas {
             SkillId::FROZEN_ORB,
             SkillId::SACRIFICE,
             SkillId::SMITE,
+            SkillId::MIGHT,
             SkillId::HOLY_BOLT,
             SkillId::HOLY_FIRE,
             SkillId::ZEAL,
@@ -714,23 +715,47 @@ impl SkillFormulas {
         support_aura_id: Option<SkillId>,
         max_bonus: usize,
     ) -> (Vec<i32>, Vec<i32>) {
-        if support_aura_id == Some(SkillId::FANATICISM)
-            && let Some(ff) = self.formulas.get(&SkillId::FANATICISM)
-        {
-            let base_f = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM);
-            let par3 = ff.param(3, 10);
-            let par4 = ff.param(4, 40);
-            let par5 = ff.param(5, 50);
-            let par6 = ff.param(6, 17);
-            let ed = (0..=max_bonus)
-                .map(|b| par5 + (base_f + b as i32 - 1) * par6)
-                .collect();
-            let ias = (0..=max_bonus)
-                .map(|b| diminishing_returns(par3, par4, base_f + b as i32))
-                .collect();
-            (ed, ias)
-        } else {
-            (vec![0], vec![0])
+        let Some(aura_id) = support_aura_id else {
+            return (vec![0], vec![0]);
+        };
+        let base_lvl = hard_pts(skill_levels, PAL_SKILL_BASE, aura_id);
+        if base_lvl <= 0 {
+            return (vec![0], vec![0]);
+        }
+        let Some(af) = self.formulas.get(&aura_id) else {
+            return (vec![0], vec![0]);
+        };
+        match aura_id {
+            SkillId::FANATICISM => {
+                let par3 = af.param(3, 10);
+                let par4 = af.param(4, 40);
+                let par5 = af.param(5, 50);
+                let par6 = af.param(6, 17);
+                let ed = (0..=max_bonus)
+                    .map(|b| par5 + (base_lvl + b as i32 - 1) * par6)
+                    .collect();
+                let ias = (0..=max_bonus)
+                    .map(|b| diminishing_returns(par3, par4, base_lvl + b as i32))
+                    .collect();
+                (ed, ias)
+            }
+            SkillId::CONCENTRATION => {
+                let par3 = af.param(3, 60);
+                let par4 = af.param(4, 15);
+                let ed = (0..=max_bonus)
+                    .map(|b| par3 + (base_lvl + b as i32 - 1) * par4)
+                    .collect();
+                (ed, vec![0])
+            }
+            SkillId::MIGHT => {
+                let par3 = af.param(3, 40);
+                let par4 = af.param(4, 10);
+                let ed = (0..=max_bonus)
+                    .map(|b| par3 + (base_lvl + b as i32 - 1) * par4)
+                    .collect();
+                (ed, vec![0])
+            }
+            _ => (vec![0], vec![0]),
         }
     }
 
@@ -898,7 +923,12 @@ impl SkillFormulas {
 fn is_paladin_support_aura(skill: SkillId) -> bool {
     matches!(
         skill,
-        SkillId::FANATICISM | SkillId::BLESSED_AIM | SkillId::CONVICTION | SkillId::SALVATION
+        SkillId::FANATICISM
+            | SkillId::CONCENTRATION
+            | SkillId::MIGHT
+            | SkillId::BLESSED_AIM
+            | SkillId::CONVICTION
+            | SkillId::SALVATION
     )
 }
 
@@ -1154,5 +1184,70 @@ mod tests {
         assert_eq!(salv_tbl[0], 60);
         assert_eq!(salv_tbl[4], 85);
         assert_eq!(salv_tbl[9], 97);
+    }
+
+    #[test]
+    fn smite_applies_concentration_and_might_aura_ed() {
+        use d2savior_core::d2s_struct::HeaderVariant;
+
+        let root = repo_root();
+        let source = FsDataSource::new(root.join("data"));
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let gd = GameData::load(&source).unwrap();
+        let (mut pal, _) =
+            load_d2s(root.join("tests/fixtures/paladin_snapshot/smite.d2s"), &gd).unwrap();
+
+        let conc_off = usize::from(SkillId::CONCENTRATION.raw() - PAL_SKILL_BASE);
+        let might_off = usize::from(SkillId::MIGHT.raw() - PAL_SKILL_BASE);
+        let fana_off = usize::from(SkillId::FANATICISM.raw() - PAL_SKILL_BASE);
+        pal.skills.skill_levels[fana_off] = 1;
+        pal.skills.skill_levels[conc_off] = 0;
+        pal.skills.skill_levels[might_off] = 0;
+
+        // Explicit --right-skill concentration / might without hard points yields None (no Fanat fallback).
+        let conc_ov = Some(SkillOverride::Skill(SkillId::CONCENTRATION));
+        let might_ov = Some(SkillOverride::Skill(SkillId::MIGHT));
+        assert_eq!(resolve_paladin_aura_id(&pal, "smite", conc_ov), None);
+        assert_eq!(resolve_paladin_aura_id(&pal, "smite", might_ov), None);
+
+        // Concentration: ln34(60, 15) -> slvl 20 = 345%, slvl 23 = 390%, no IAS.
+        pal.skills.skill_levels[conc_off] = 20;
+        assert_eq!(
+            resolve_paladin_aura_id(&pal, "smite", conc_ov),
+            Some(SkillId::CONCENTRATION)
+        );
+        let conc_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", conc_ov, 5);
+        assert_eq!(conc_tbl.aura_ed[0], 345);
+        assert_eq!(conc_tbl.aura_ed[3], 390);
+        assert_eq!(conc_tbl.aura_ias, vec![0]);
+
+        // Might: ln34(40, 10) -> slvl 1 = 40%, slvl 5 = 80%, no IAS.
+        pal.skills.skill_levels[might_off] = 1;
+        assert_eq!(
+            resolve_paladin_aura_id(&pal, "smite", might_ov),
+            Some(SkillId::MIGHT)
+        );
+        let might_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", might_ov, 5);
+        assert_eq!(might_tbl.aura_ed[0], 40);
+        assert_eq!(might_tbl.aura_ed[4], 80);
+        assert_eq!(might_tbl.aura_ias, vec![0]);
+
+        // Auto-detect (right_skill == None) picks bound Concentration instead of Fanaticism fallback.
+        pal.weapon_set = 0;
+        match &mut pal.header {
+            HeaderVariant::V69(h) => {
+                h.hotkeys.right_skill_1 = u32::from(SkillId::CONCENTRATION.raw());
+            }
+            HeaderVariant::Common(h) => {
+                h.hotkeys.right_skill_1 = u32::from(SkillId::CONCENTRATION.raw());
+            }
+        }
+        assert_eq!(
+            resolve_paladin_aura_id(&pal, "smite", None),
+            Some(SkillId::CONCENTRATION)
+        );
+        let auto_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", None, 5);
+        assert_eq!(auto_tbl.aura_ed[0], 345);
+        assert_eq!(auto_tbl.aura_ias, vec![0]);
     }
 }
