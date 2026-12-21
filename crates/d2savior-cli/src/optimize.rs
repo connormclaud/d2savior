@@ -795,6 +795,12 @@ fn prepare_optimize(
         eprintln!("Error: --min-fire-abs must be between 0 and 40");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
+    if let Some(ow) = shared.min_ow
+        && !(0..=100).contains(&ow)
+    {
+        eprintln!("Error: --min-ow must be between 0 and 100");
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
+    }
     let max_level = if merc_mode { 98 } else { 99 };
     if let Some(lvl) = level_opt
         && !(1..=max_level).contains(&lvl)

@@ -642,6 +642,28 @@ fn apply_paladin_melee_combat_prop(
     }
 }
 
+fn apply_open_wounds_prop(
+    acc: &mut PropAcc,
+    stat_id: StatId,
+    pval_i64: i64,
+    resolver: &GameDataResolver<'_>,
+    char_level: i32,
+) -> bool {
+    match stat_id {
+        StatId::OPEN_WOUNDS => {
+            acc.ow += pval_i64 as i32;
+            true
+        }
+        StatId::OPEN_WOUNDS_PER_LEVEL => {
+            if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, char_level) {
+                acc.ow += s;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
 fn apply_paladin_prop(
     acc: &mut PropAcc,
     prop: &ParsedProperty,
@@ -683,14 +705,7 @@ fn apply_paladin_prop(
         }
         return;
     }
-    if stat_id == StatId::OPEN_WOUNDS {
-        acc.ow += pval;
-        return;
-    }
-    if stat_id == StatId::OPEN_WOUNDS_PER_LEVEL {
-        if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
-            acc.ow += s;
-        }
+    if apply_open_wounds_prop(acc, stat_id, pval_i64, resolver, ctx.char_level) {
         return;
     }
     if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
@@ -769,6 +784,9 @@ fn apply_act2_merc_prop(
         if let Some(s) = scaled_int_value(stat_id, pval_i64, resolver, ctx.char_level) {
             acc.cb += s;
         }
+        return;
+    }
+    if apply_open_wounds_prop(acc, stat_id, pval_i64, resolver, ctx.char_level) {
         return;
     }
     if stat_id == StatId::SKILL_ON_GETHIT {
@@ -1310,7 +1328,7 @@ mod tests {
     }
 
     #[test]
-    fn paladin_open_wounds_extracts_for_non_melee_offenses() {
+    fn open_wounds_extracts_for_non_melee_paladin_and_act2_merc() {
         use d2savior_core::resolver::GameDataContext;
         use std::path::PathBuf;
 
@@ -1319,27 +1337,45 @@ mod tests {
         let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
         let formulas = SkillFormulas::load(&source).unwrap();
         let resolver = ctx_data.resolver(SaveVersion::D2R);
-        let ctx = ExtractionContext {
+
+        // Flat OW (10%) + OW/lvl (param 4 = 4/8 = 0.5 per lvl -> 40% at clvl 80).
+        let ow_flat = prop(StatId::OPEN_WOUNDS, 10, vec![10]);
+        let ow_lvl = prop(StatId::OPEN_WOUNDS_PER_LEVEL, 4, vec![4]);
+
+        let pal_ctx = ExtractionContext {
             char_class: CharClass::Paladin,
             pal_spec: "hammer".to_owned(),
             pal_offense: "caster".to_owned(),
             char_level: 80,
             ..ExtractionContext::default()
         };
-
-        // Flat OW (10%) + OW/lvl (param 4 = 4/8 = 0.5 per lvl -> 40% at clvl 80).
-        let ow_flat = prop(StatId::OPEN_WOUNDS, 10, vec![10]);
-        let ow_lvl = prop(StatId::OPEN_WOUNDS_PER_LEVEL, 4, vec![4]);
-        let mut acc = PropAcc::default();
+        let mut pal_acc = PropAcc::default();
         apply_props_to_acc(
-            &mut acc,
-            &[ow_flat, ow_lvl],
+            &mut pal_acc,
+            &[ow_flat.clone(), ow_lvl.clone()],
             &resolver,
             &formulas,
-            &ctx,
+            &pal_ctx,
             false,
             true,
         );
-        assert_eq!(acc.ow, 50);
+        assert_eq!(pal_acc.ow, 50);
+
+        let merc_ctx = ExtractionContext {
+            is_act2_merc: true,
+            char_level: 80,
+            ..ExtractionContext::default()
+        };
+        let mut merc_acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut merc_acc,
+            &[ow_flat, ow_lvl],
+            &resolver,
+            &formulas,
+            &merc_ctx,
+            false,
+            true,
+        );
+        assert_eq!(merc_acc.ow, 50);
     }
 }

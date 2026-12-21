@@ -43,6 +43,14 @@ fn optimize_flag_validation_rejects_out_of_range_and_invalid_values() {
             "--min-block must be between 0 and 75",
         ),
         (
+            &["optimize", "--no-config", "--min-ow=-1"],
+            "--min-ow must be between 0 and 100",
+        ),
+        (
+            &["optimize", "--no-config", "--min-ow", "101"],
+            "--min-ow must be between 0 and 100",
+        ),
+        (
             &["optimize", "respec", "--no-config", "--level", "0"],
             "--level must be between 1 and 99",
         ),
