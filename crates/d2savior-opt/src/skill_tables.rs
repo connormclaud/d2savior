@@ -694,6 +694,9 @@ impl SkillFormulas {
             (vec![0], vec![1], ar)
         };
 
+        let (aura_ed, aura_ias) =
+            self.build_support_aura_ed_ias(skill_levels, support_aura_id, max_bonus);
+
         PaladinDpsTables {
             aura_hit_dmg,
             aura_pulse_dps,
@@ -704,8 +707,8 @@ impl SkillFormulas {
             action_ar_pct,
             aura_ar_pct,
             aura_target_def_pct,
-            aura_ed: vec![0],
-            aura_ias: vec![0],
+            aura_ed,
+            aura_ias,
         }
     }
 
@@ -1249,5 +1252,42 @@ mod tests {
         let auto_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", None, 5);
         assert_eq!(auto_tbl.aura_ed[0], 345);
         assert_eq!(auto_tbl.aura_ias, vec![0]);
+    }
+
+    #[test]
+    fn non_smite_melee_applies_support_aura_ed_and_ias() {
+        let root = repo_root();
+        let source = FsDataSource::new(root.join("data"));
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let gd = GameData::load(&source).unwrap();
+        let (mut pal, _) =
+            load_d2s(root.join("tests/fixtures/paladin_snapshot/smite.d2s"), &gd).unwrap();
+
+        let zeal_off = usize::from(SkillId::ZEAL.raw() - PAL_SKILL_BASE);
+        let fana_off = usize::from(SkillId::FANATICISM.raw() - PAL_SKILL_BASE);
+        let conc_off = usize::from(SkillId::CONCENTRATION.raw() - PAL_SKILL_BASE);
+        pal.skills.skill_levels[zeal_off] = 4;
+        pal.skills.skill_levels[fana_off] = 20;
+        pal.skills.skill_levels[conc_off] = 20;
+
+        // Zeal + Fanaticism: ln56(50, 17) -> slvl 20 = 373%, dm34(10, 40) -> slvl 20 = 35%.
+        let fana_ov = Some(SkillOverride::Skill(SkillId::FANATICISM));
+        let zeal_fana = formulas.build_paladin_dps_tables(&pal, "zeal", "zeal", fana_ov, 3);
+        assert_eq!(zeal_fana.aura_ed[0], 373);
+        assert_eq!(zeal_fana.aura_ias[0], 35);
+
+        // Zeal + Concentration: ln34(60, 15) -> slvl 20 = 345%, no IAS.
+        let conc_ov = Some(SkillOverride::Skill(SkillId::CONCENTRATION));
+        let zeal_conc = formulas.build_paladin_dps_tables(&pal, "zeal", "zeal", conc_ov, 3);
+        assert_eq!(zeal_conc.aura_ed[0], 345);
+        assert_eq!(zeal_conc.aura_ias, vec![0]);
+
+        // Elemental aura spec (holy-fire) must NOT pull in Fanaticism/Concentration ED/IAS.
+        let hf_off = usize::from(SkillId::HOLY_FIRE.raw() - PAL_SKILL_BASE);
+        pal.skills.skill_levels[hf_off] = 20;
+        let hf_tbl = formulas.build_paladin_dps_tables(&pal, "holy-fire", "zeal", fana_ov, 3);
+        assert!(hf_tbl.has_aura);
+        assert_eq!(hf_tbl.aura_ed, vec![0]);
+        assert_eq!(hf_tbl.aura_ias, vec![0]);
     }
 }

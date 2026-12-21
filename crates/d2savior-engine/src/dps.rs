@@ -597,7 +597,7 @@ impl OffenseProfile {
         } else {
             action_hits[eff_action.min(action_hits.len() - 1)].max(1)
         };
-        let skill_eias = if is_smite && !aura_ias_tbl.is_empty() {
+        let skill_eias = if !aura_ias_tbl.is_empty() {
             aura_ias_tbl[eff_aura.min(aura_ias_tbl.len() - 1)]
         } else {
             0
@@ -609,7 +609,7 @@ impl OffenseProfile {
         } else {
             0
         };
-        let aura_ed = if (is_smite || is_jab) && !aura_ed_tbl.is_empty() {
+        let aura_ed = if !aura_ed_tbl.is_empty() {
             aura_ed_tbl[eff_aura.min(aura_ed_tbl.len() - 1)]
         } else {
             0

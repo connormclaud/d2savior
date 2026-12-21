@@ -1706,3 +1706,83 @@ fn required_gear_flags_enforces_selection_and_preserves_dominance() {
     c.required_flags = 0;
     assert_eq!(ring_flag.stats.for_mode(&c).gear_flags, 0);
 }
+
+#[test]
+fn non_smite_melee_applies_aura_ed_and_ias() {
+    let wep = ItemSpec {
+        name: "Test Sword".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wsm: 0,
+        can_zeal: true,
+        wep_phys_2x: Half::from_raw(200), // 100 avg phys
+        stats: Stats {
+            cbf: 1,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let base_constraints = |offense, aura_ed, aura_ias| BuildConstraints {
+        offense,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 80,
+            base_str: 100,
+            base_dex: 100,
+            use_bo: false,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            target_type: TargetType::Champion,
+            target_hp: 10_000,
+            target_def: 1000,
+            targets: 1,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![5],
+            action_ed: vec![0],
+            aura_ed,
+            aura_ias,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    for offense in [OffenseProfile::Zeal, OffenseProfile::Melee] {
+        let no_aura = eval_build_core(
+            &[&wep],
+            &[],
+            &base_constraints(offense, vec![0], vec![0]),
+            1,
+        );
+        let ed_only = eval_build_core(
+            &[&wep],
+            &[],
+            &base_constraints(offense, vec![200], vec![0]),
+            1,
+        );
+        // Base ED = 0% (1.0x); with +200% aura_ed -> 3.0x (exact 3x phys DPS).
+        assert!(
+            (ed_only.dps / no_aura.dps - 3.0).abs() < 1e-6,
+            "expected 3x DPS from +200% aura_ed for {offense:?}: no_aura={}, ed_only={}",
+            no_aura.dps,
+            ed_only.dps
+        );
+        assert_eq!(ed_only.ias_frames, no_aura.ias_frames);
+
+        let with_ias = eval_build_core(
+            &[&wep],
+            &[],
+            &base_constraints(offense, vec![200], vec![35]),
+            1,
+        );
+        assert!(
+            with_ias.ias_frames < ed_only.ias_frames,
+            "expected faster frames from aura_ias for {offense:?}: with_ias={}, ed_only={}",
+            with_ias.ias_frames,
+            ed_only.ias_frames
+        );
+        assert!(with_ias.dps > ed_only.dps);
+    }
+}
