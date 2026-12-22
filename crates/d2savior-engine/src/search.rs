@@ -379,6 +379,13 @@ fn item_sort_key(
             s.fr + s.lr,
             s.belt_slots,
         ),
+        SearchMode::MfSpeed => (
+            s.primary_power_skills() * 6 + s.cold_dmg_pct / 3 + s.mf / 10,
+            s.mf,
+            eff_fcr,
+            s.fr + s.lr,
+            s.belt_slots,
+        ),
         SearchMode::Power => (
             s.primary_power_skills() * 10 + s.cold_dmg_pct / 5,
             s.total_skills(),
@@ -435,7 +442,10 @@ fn respec_req_eq_flags(c: &BuildConstraints) -> (bool, bool) {
     if c.character.is_respec()
         && (matches!(
             c.mode,
-            SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival
+            SearchMode::Leveling
+                | SearchMode::LevelingRes
+                | SearchMode::Survival
+                | SearchMode::MfSpeed
         ) || c.min_dps > 0)
         && c.offense.uses_dps_tables(c)
     {
@@ -672,7 +682,7 @@ fn build_hands(
         OffenseProfile::Melee | OffenseProfile::Zeal | OffenseProfile::Jab
     ) && (matches!(
         mode,
-        SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival
+        SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival | SearchMode::MfSpeed
     ) || c.min_dps > 0);
     let wep_prune_stats = |it: &ItemSpec| {
         let mut s = it.stats().for_mode(c);
@@ -1529,12 +1539,17 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 .sum();
             let min_dps_f = f64::from(self.c.min_dps);
             let need_dps_refine = if offense.uses_dps_tables(self.c) {
-                matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
-                    || (self.c.min_dps > 0 && sum.dps < min_dps_f)
+                matches!(
+                    mode,
+                    SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::MfSpeed
+                ) || (self.c.min_dps > 0 && sum.dps < min_dps_f)
             } else if offense.uses_caster_dps(self.c) {
                 matches!(
                     mode,
-                    SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Power
+                    SearchMode::Leveling
+                        | SearchMode::LevelingRes
+                        | SearchMode::Power
+                        | SearchMode::MfSpeed
                 ) || (self.c.min_dps > 0 && sum.dps < min_dps_f)
             } else {
                 false

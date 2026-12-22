@@ -7,7 +7,7 @@ use crate::eval::{
     EvalSummary, base_res_caps, compute_holy_shield, eval_build_summary_with_reqs,
     min_dex_for_block, res_caps,
 };
-use crate::objective::{BuildScore, score_eval_summary};
+use crate::objective::{BuildScore, mf_speed_score_ub, score_eval_summary};
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
 
@@ -47,6 +47,7 @@ impl<'a> CharmSolver<'a> {
         }
         let offense = self.c.offense;
         let is_leveling = matches!(self.c.mode, SearchMode::Leveling | SearchMode::LevelingRes);
+        let is_mf_speed = self.c.mode == SearchMode::MfSpeed;
         let caster_mode = offense.uses_caster_dps(self.c);
         let min_dps_f = f64::from(self.c.min_dps);
         let min_dps_ub_f = min_dps_f - 1e-6;
@@ -147,6 +148,13 @@ impl<'a> CharmSolver<'a> {
                 return;
             }
         }
+        if is_mf_speed && let Some(cut) = cutoff {
+            let global_ub_score =
+                mf_speed_score_ub(ub_leaf.mf, global_ub_dps, self.c.target.target_type);
+            if global_ub_score < cut.0 {
+                return;
+            }
+        }
         let Some(dps_refiner) = self.dps.as_deref_mut() else {
             return;
         };
@@ -175,6 +183,7 @@ impl<'a> CharmSolver<'a> {
             pool: &'b [&'a CharmSpec],
             c: &'a BuildConstraints,
             is_leveling: bool,
+            is_mf_speed: bool,
             caster_mode: bool,
             min_dps_f: f64,
             min_dps_ub_f: f64,
@@ -749,6 +758,15 @@ impl<'a> CharmSolver<'a> {
                     if st.c.min_dps > 0 && cand_dps < st.min_dps_ub_f {
                         continue;
                     }
+                    if st.is_mf_speed {
+                        let max_mf = leaf_d.mf + dps.nd_mf_at[nd_idx];
+                        let ub_score = mf_speed_score_ub(max_mf, cand_dps, st.c.target.target_type);
+                        if ub_score < mut_ctx.best_score.primary
+                            || st.cutoff.is_some_and(|cut| ub_score < cut.0)
+                        {
+                            continue;
+                        }
+                    }
                     if st.is_leveling {
                         let cand_res_ub: i32 = (0..st.res_axes)
                             .map(|r| {
@@ -858,7 +876,7 @@ impl<'a> CharmSolver<'a> {
                         *mut_ctx.best_sum = cand_sum;
                         *mut_ctx.best_score = cand_score;
                     }
-                    if !st.is_leveling {
+                    if !st.is_leveling && !st.is_mf_speed {
                         break;
                     }
                 }
@@ -958,6 +976,23 @@ impl<'a> CharmSolver<'a> {
             };
             if st.c.min_dps > 0 && ub_dps < st.min_dps_ub_f {
                 return;
+            }
+            if st.is_mf_speed {
+                let rs = rem_slots.max(0);
+                let max_s = (rs as usize).min(dps.nd_mf_at.len() - 1);
+                let mut add_mf = 0i32;
+                for s in 0..=max_s {
+                    let dps_rem = rs - s as i32;
+                    add_mf =
+                        add_mf.max(dps.nd_mf_at[s] + eval_sorted_ub(&dps.order_mf, g_idx, dps_rem));
+                }
+                let ub_score =
+                    mf_speed_score_ub(leaf.mf + cur.mf + add_mf, ub_dps, st.c.target.target_type);
+                if ub_score < mut_ctx.best_score.primary
+                    || st.cutoff.is_some_and(|cut| ub_score < cut.0)
+                {
+                    return;
+                }
             }
             if st.is_leveling {
                 let best_top2 = (mut_ctx.best_score.primary, mut_ctx.best_score.secondary);
@@ -1115,6 +1150,7 @@ impl<'a> CharmSolver<'a> {
                 pool: &self.pool,
                 c: self.c,
                 is_leveling,
+                is_mf_speed,
                 caster_mode,
                 min_dps_f,
                 min_dps_ub_f,
@@ -1166,6 +1202,7 @@ impl<'a> CharmSolver<'a> {
                     pool: &self.pool,
                     c: self.c,
                     is_leveling,
+                    is_mf_speed,
                     caster_mode,
                     min_dps_f,
                     min_dps_ub_f,

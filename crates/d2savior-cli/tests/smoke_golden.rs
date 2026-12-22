@@ -189,6 +189,21 @@ fn cli_sork_optimize_and_socket_goldens() {
         "sork_optimize_lk.golden.txt",
         "sork_optimize_lk",
     );
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "mf-speed",
+            &sork,
+            &pal_stash,
+            &pal_charms,
+            &pal_unique,
+            &pal_sets,
+        ]),
+        "sork_optimize_mf_speed.golden.txt",
+        "sork_optimize_mf_speed",
+    );
 }
 
 #[test]
@@ -298,6 +313,32 @@ fn cli_smite_optimize_socket_and_respec_goldens() {
     );
 
     let uber_dir = fixture("uber_snapshot");
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "mf-speed",
+            "smite",
+            &uber_dir,
+        ]),
+        "smite_optimize_mf_speed.golden.txt",
+        "smite_optimize_mf_speed",
+    );
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "mf-speed",
+            "--target-type",
+            "trash",
+            "smite",
+            &uber_dir,
+        ]),
+        "smite_optimize_mf_speed_trash.golden.txt",
+        "smite_optimize_mf_speed_trash",
+    );
     let fade_out = Command::new(env!("CARGO_BIN_EXE_d2savior"))
         .args([
             "optimize",

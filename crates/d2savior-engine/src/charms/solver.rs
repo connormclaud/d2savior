@@ -214,12 +214,17 @@ impl<'a> CharmSolver<'a> {
         let ub = StatTotals::from_pool_ub(&pool, max_slots);
 
         let non_dps = build_non_dps_index(&pool, c, mode, max_slots);
-        let need_dps_refiner = ((matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes)
-            || c.min_dps > 0)
+        let need_dps_refiner = ((matches!(
+            mode,
+            SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::MfSpeed
+        ) || c.min_dps > 0)
             && c.offense.uses_dps_tables(c))
             || ((matches!(
                 mode,
-                SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Power
+                SearchMode::Leveling
+                    | SearchMode::LevelingRes
+                    | SearchMode::Power
+                    | SearchMode::MfSpeed
             ) || c.min_dps > 0)
                 && c.offense.uses_caster_dps(c));
         let dps = if build_dps_refiner_flag && need_dps_refiner {
@@ -361,7 +366,7 @@ fn build_salv_skill_split<'a>(
 fn main_val_for_mode(ch: &CharmSpec, mode: SearchMode) -> i32 {
     match mode {
         SearchMode::Power | SearchMode::Leveling => ch.skills_total().max(0),
-        SearchMode::Mf => ch.mf.max(0),
+        SearchMode::Mf | SearchMode::MfSpeed => ch.mf.max(0),
         SearchMode::Speed => ch.frw.max(0),
         SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
             ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + ch.pr.max(0)
@@ -517,7 +522,7 @@ fn build_non_dps_index(
     let class = c.character.char_class;
     let main_val_of = |ch: &CharmSpec| main_val_for_mode(ch, mode);
     let active_frw = c.min_frw > 0 || mode == SearchMode::Speed;
-    let active_mf = c.min_mf > 0 || mode == SearchMode::Mf;
+    let active_mf = c.min_mf > 0 || matches!(mode, SearchMode::Mf | SearchMode::MfSpeed);
     let active_pr = !c.ignore_pr;
     let is_relevant = |ch: &CharmSpec| {
         let helps_feas = ch.str_bonus > 0
@@ -531,7 +536,7 @@ fn build_non_dps_index(
             || (active_pr && ch.pr > 0);
         let helps_main = match mode {
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() > 0,
-            SearchMode::Mf => ch.mf > 0,
+            SearchMode::Mf | SearchMode::MfSpeed => ch.mf > 0,
             SearchMode::Speed => ch.frw > 0,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || (active_pr && ch.pr > 0)
@@ -552,7 +557,7 @@ fn build_non_dps_index(
         }
         let zero_main = match mode {
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() == 0,
-            SearchMode::Mf => ch.mf == 0 && ch.skills_total() == 0,
+            SearchMode::Mf | SearchMode::MfSpeed => ch.mf == 0 && ch.skills_total() == 0,
             SearchMode::Speed => ch.frw == 0,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr == 0 && ch.lr == 0 && ch.cr == 0 && (!active_pr || ch.pr == 0)
@@ -1241,6 +1246,7 @@ fn build_dps_refiner<'a>(
         SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival => {
             SearchMode::LevelingRes
         }
+        SearchMode::MfSpeed => SearchMode::Mf,
         other => other,
     };
     let non_dps_solver = CharmSolver::new_inner(&non_dps_pool, c, non_dps_mode, false);

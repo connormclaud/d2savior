@@ -16,19 +16,21 @@ Baseline: No loadout found matching all constraints.
 
 --- 2A. Max MF & Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C) ---
 Baseline: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 77% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
-  #1 Suicide Branch (Burnt Wand) [Stash Tab 3] (weapon, 1 socket) + Ist Rune [Theoretical] [theoretical]
-     Gain  : MF 77%->107%
-     Result: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 107% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
-  #2 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Ist Rune [Theoretical] [theoretical]
-     Gain  : MF 77%->102%
-     Result: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 102% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
-  #3 Wall of the Eyeless (Bone Shield) [mule_unique Stash] (shield, 1 socket) + Ist Rune [Theoretical] [theoretical]
-     Gain  : MF 77%->102%
-     Result: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 102% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
-  #4 The Oculus (Swirling Crystal) [mule_unique Stash] (weapon, 1 socket) + Shimmering Jewel of Thunder (All Resistances +8, Adds 1-92 lightning damage) [Stash Tab 4]
+  #1 Wall of the Eyeless (Bone Shield) [mule_unique Stash] (shield, 1 socket) + Um Rune [Theoretical] [theoretical]
+     Gain  : Skills +1->+3, DPS 3725->4271, MF 77%->93%, Nightmare Res P:63->75, Life 967->977
+     Result: DPS: 4271 | Skills: +3 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 93% | Nightmare Res: F:75 L:75 C:75 P:75 | Life: 977
+     Gear changes: weapon: Suicide Branch (Burnt Wand) -> The Oculus (Swirling Crystal); amulet: Beryl Amulet of Luck -> Amulet of the Apprentice; boots: Rune Nails (Rare Chain Boots) -> Treads of Cthon (Chain Boots)
+  #2 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Um Rune [Theoretical] [theoretical]
+     Gain  : Skills +1->+3, DPS 3725->4271, MF 77%->93%, Nightmare Res P:63->73
+     Result: DPS: 4271 | Skills: +3 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 93% | Nightmare Res: F:75 L:75 C:75 P:73 | Life: 967
+     Gear changes: weapon: Suicide Branch (Burnt Wand) -> The Oculus (Swirling Crystal); amulet: Beryl Amulet of Luck -> Amulet of the Apprentice
+  #3 The Oculus (Swirling Crystal) [mule_unique Stash] (weapon, 1 socket) + Shimmering Jewel of Thunder (All Resistances +8, Adds 1-92 lightning damage) [Stash Tab 4]
      Gain  : Skills +1->+3, DPS 3725->4271, MF 77%->93%, Nightmare Res P:63->66
      Result: DPS: 4271 | Skills: +3 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 93% | Nightmare Res: F:75 L:75 C:75 P:66 | Life: 967
      Gear changes: weapon: replaces Suicide Branch (Burnt Wand); amulet: Beryl Amulet of Luck -> Amulet of the Apprentice
+  #4 Suicide Branch (Burnt Wand) [Stash Tab 3] (weapon, 1 socket) + Ist Rune [Theoretical] [theoretical]
+     Gain  : MF 77%->107%
+     Result: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 107% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
 
 --- 2B. Max MF & Boss Farm — Pure MF (63% FCR, 60% FHR, 75% F/L/C) ---
 Baseline: DPS: 4028 | Skills: +3 | FCR: 65% (BP 63%) | FHR: 65% (BP 60%) | MF: 158% | Nightmare Res: F:75 L:75 C:75 P:75 | Life: 958

@@ -88,6 +88,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
     let modes = [
         SearchMode::Power,
         SearchMode::Mf,
+        SearchMode::MfSpeed,
         SearchMode::MaxRes,
         SearchMode::Speed,
         SearchMode::Leveling,
@@ -184,6 +185,21 @@ fn min_charm_main_needed_matches_each_mode() {
     assert_eq!(
         SearchMode::Mf.min_charm_main_needed(leaf, ch, 155, 0, &with_mode(SearchMode::Mf)),
         35
+    );
+    // MfSpeed: negative leaf.mf must still return 0 when needed_emf <= 0
+    let mut c_mfs = with_mode(SearchMode::MfSpeed);
+    c_mfs.skills = crate::types::SkillModel::Caster(crate::types::CasterSkillModel {
+        spell_dmg: vec![10_000.0; 15],
+        ..Default::default()
+    });
+    let neg_mf_leaf = Stats { mf: -20, ..leaf };
+    assert_eq!(
+        SearchMode::MfSpeed.min_charm_main_needed(neg_mf_leaf, ch, 5_000, 0, &c_mfs),
+        0
+    );
+    assert!(
+        SearchMode::MfSpeed.min_charm_main_needed(leaf, ch, 32_000, 0, &c_mfs) > 0,
+        "high cutoff should require positive charm MF"
     );
     // Speed: Paladin fcr=75 -> fcr_bp=75, frw=40 (effective_frw(40) = 31).
     let c_speed = with_mode(SearchMode::Speed);
@@ -423,6 +439,7 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
 
     for mode in [
         SearchMode::Power,
+        SearchMode::MfSpeed,
         SearchMode::Survival,
         SearchMode::Leveling,
         SearchMode::LevelingRes,
@@ -577,6 +594,7 @@ fn broad_skills_wins_tiebreaker_over_skill_tab() {
     for mode in [
         SearchMode::Power,
         SearchMode::Mf,
+        SearchMode::MfSpeed,
         SearchMode::MaxRes,
         SearchMode::Speed,
         SearchMode::Leveling,
@@ -614,4 +632,36 @@ fn broad_skills_wins_tiebreaker_over_skill_tab() {
         SearchMode::Leveling.score(&full_class, &c_smite)
             > SearchMode::Leveling.score(&tab_only, &c_smite)
     );
+}
+
+#[test]
+fn mf_speed_effective_mf_and_target_exponent() {
+    assert_eq!(effective_unique_mf(0), 0);
+    assert_eq!(effective_unique_mf(-50), 0);
+    assert_eq!(effective_unique_mf(250), 125);
+    assert_eq!(effective_unique_mf(367), 148);
+    assert_eq!(effective_unique_mf(385), 151);
+
+    // At 367% vs 385% MF (+1.2% effective unique MF), a +25% DPS upgrade wins on Champion and Boss.
+    for tt in [TargetType::Trash, TargetType::Champion, TargetType::Boss] {
+        let low_dps_hi_mf = mf_speed_score(385, 16_000.0, tt);
+        let hi_dps_lo_mf = mf_speed_score(367, 20_000.0, tt);
+        assert!(
+            hi_dps_lo_mf > low_dps_hi_mf,
+            "target {tt:?}: +25% DPS should beat +18 raw MF deep in DR ({hi_dps_lo_mf} vs {low_dps_hi_mf})"
+        );
+        // Upper bound must never be below exact score.
+        assert!(mf_speed_score_ub(385, 20_000.0, tt) >= hi_dps_lo_mf);
+        assert!(mf_speed_score_ub(385, 20_000.0, tt) >= low_dps_hi_mf);
+    }
+
+    // TargetType shifts the MF-vs-DPS tradeoff: a pure-MF-leaning build vs a higher-DPS build
+    // favors MF more on Trash (exp 0.35) than on Boss (exp 0.65).
+    let mf_heavy_trash = mf_speed_score(300, 10_000.0, TargetType::Trash);
+    let dps_heavy_trash = mf_speed_score(180, 13_500.0, TargetType::Trash);
+    assert!(mf_heavy_trash > dps_heavy_trash);
+
+    let mf_heavy_boss = mf_speed_score(300, 10_000.0, TargetType::Boss);
+    let dps_heavy_boss = mf_speed_score(180, 13_500.0, TargetType::Boss);
+    assert!(dps_heavy_boss > mf_heavy_boss);
 }

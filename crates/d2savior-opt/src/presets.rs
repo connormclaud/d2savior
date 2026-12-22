@@ -890,7 +890,8 @@ mod tests {
         let pal_mf_speed =
             resolve_build_expr("mf-speed", CharClass::Paladin, None, None, None).unwrap();
         assert_eq!(pal_mf_speed.len(), 1);
-        assert_eq!(pal_mf_speed[0].mode, SearchMode::Mf);
+        assert_eq!(pal_mf_speed[0].mode, SearchMode::MfSpeed);
+        assert_eq!(pal_mf_speed[0].target_type, Some(TargetType::Champion));
         assert_eq!(pal_mf_speed[0].min_fcr, 125);
         assert_eq!(pal_mf_speed[0].min_fhr, 48);
         assert_eq!(pal_mf_speed[0].min_fr, 75);

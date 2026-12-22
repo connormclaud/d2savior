@@ -1,4 +1,5 @@
-mode = "mf"
+mode = "mf-speed"
+target_type = "champion"
 allow_mf = true
 min_fr = 75
 min_lr = 75

@@ -6949,3 +6949,243 @@ fn test_parallel_vs_sequential_parity_limits_and_ties() {
         }
     }
 }
+
+#[test]
+fn test_mf_speed_brute_force_parity_and_target_sensitivity() {
+    use crate::types::{CasterSkillModel, CharacterStats, SkillModel, TargetProfile};
+
+    let mut shako = mk_item("Shako", "helm", 0, 0, 2, 0, 50);
+    shako.stats.pdr_pct = 10;
+    shako.stats.life = 130;
+    let coven = mk_item("Coven", "helm", 20, 0, 1, 10, 33);
+    let hoto = mk_item("Hoto", "weapon", 40, 0, 3, 35, 0);
+    let branch = mk_item("Suicide Branch", "weapon", 50, 0, 1, 10, 0);
+    let spirit = mk_item("Spirit ST", "shield", 35, 55, 2, 70, 0);
+    let enigma = mk_item("Enigma", "armor", 0, 0, 2, 0, 88);
+    let trang = mk_item("Trang Claws", "gloves", 20, 0, 0, 10, 0);
+    let chancies = mk_item("Chance Guards", "gloves", 0, 0, 0, 0, 35);
+    let fcr_belt = mk_item("FCR Belt", "belt", 10, 0, 0, 10, 0);
+    let fcr_ring = mk_item("FCR Ring", "ring", 10, 0, 0, 10, 0);
+    let amu_fcr = mk_item("FCR Amu", "amulet", 10, 0, 1, 15, 15);
+
+    let items = vec![
+        shako, coven, hoto, branch, spirit, enigma, trang, chancies, fcr_belt, fcr_ring, amu_fcr,
+    ];
+
+    let skiller = CharmSpec {
+        name: "Combat GC".into(),
+        size: 3,
+        action_skills: 1,
+        ..Default::default()
+    };
+    let mf_sc1 = CharmSpec {
+        name: "7MF SC 1".into(),
+        size: 1,
+        mf: 7,
+        ..Default::default()
+    };
+    let mf_sc2 = CharmSpec {
+        name: "7MF SC 2".into(),
+        size: 1,
+        mf: 7,
+        ..Default::default()
+    };
+    let charms = vec![skiller, mf_sc1, mf_sc2];
+
+    let spell_dmg: Vec<f64> = (0..=20).map(|b| 8000.0 + f64::from(b) * 1200.0).collect();
+
+    for target_type in [TargetType::Trash, TargetType::Champion, TargetType::Boss] {
+        let c = BuildConstraints {
+            mode: SearchMode::MfSpeed,
+            offense: OffenseProfile::Caster,
+            character: CharacterStats {
+                char_class: CharClass::Paladin,
+                char_level: 88,
+                base_str: 150,
+                base_dex: 150,
+                base_life: 1000,
+                base_mana: 300,
+                base_hell_res: -70,
+                ..Default::default()
+            },
+            target: TargetProfile {
+                target_type,
+                ..Default::default()
+            },
+            skills: SkillModel::Caster(CasterSkillModel {
+                spell_dmg: spell_dmg.clone(),
+                ..Default::default()
+            }),
+            min_fcr: 125,
+            min_fhr: 48,
+            min_fr: 75,
+            min_lr: 75,
+            min_cr: 75,
+            min_pr: 0,
+            max_charm_slots: 4,
+            limit: 3,
+            ..Default::default()
+        };
+
+        let opt = optimize_builds_core(&items, &charms, &c).expect("mf-speed search ok");
+        let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::MfSpeed);
+        assert!(!opt.is_empty(), "target {target_type:?} should find builds");
+        assert_eq!(opt.len(), bf.len().min(c.limit));
+        for (o, &bf_sc) in opt.iter().zip(bf.iter()) {
+            assert_eq!(
+                score_of_result_core(o, &c).unwrap(),
+                bf_sc.without_locality_tuple(),
+                "mf-speed parity mismatch for target {target_type:?}"
+            );
+        }
+        // Under MfSpeed, Hoto (+3 skills) should beat Suicide Branch (+1 skill) across targets.
+        let names: Vec<&str> = opt[0].items.iter().map(|i| i.name.as_str()).collect();
+        assert!(
+            names.contains(&"Hoto"),
+            "target {target_type:?}: expected Hoto in #1 mf-speed loadout, got {names:?}"
+        );
+    }
+}
+
+#[test]
+fn test_mf_speed_melee_and_smite_dominance_respec_and_charms_parity() {
+    use crate::dps::WeaponClass;
+    use crate::types::{CharacterStats, Half, MeleeSkillModel, SkillModel};
+
+    // 1. Zeal/Melee MfSpeed (with respec): tests weapon_anim_key (WSM), fold_wep_phys (base dmg),
+    //    respec_req_eq_flags (higher req_str -> higher Str -> higher ED), and pure-DPS vs MF charms.
+    let mut fast_wep = mk_item("Fast Blade", "weapon", 0, 0, 0, 0, 0);
+    fast_wep.wsm = -30;
+    fast_wep.wclass = Some(WeaponClass::OneHandSwing);
+    fast_wep.wep_phys_2x = Half::from_whole(120);
+    fast_wep.wep_str_pct = 100;
+    fast_wep.can_zeal = true;
+
+    let mut slow_heavy_wep = mk_item("Heavy Hammer", "weapon", 0, 0, 0, 0, 0);
+    slow_heavy_wep.wsm = 20;
+    slow_heavy_wep.wclass = Some(WeaponClass::OneHandSwing);
+    slow_heavy_wep.wep_phys_2x = Half::from_whole(220);
+    slow_heavy_wep.wep_str_pct = 100;
+    slow_heavy_wep.can_zeal = true;
+    slow_heavy_wep.req_str = 160;
+
+    let mut mf_armor = mk_item("MF Armor", "armor", 0, 0, 0, 20, 90);
+    mf_armor.req_str = 80;
+    let mut heavy_armor = mk_item("Heavy Armor", "armor", 0, 0, 0, 20, 90);
+    heavy_armor.req_str = 180;
+
+    let items_melee = vec![fast_wep, slow_heavy_wep, mf_armor, heavy_armor];
+    let pure_dmg_sc = CharmSpec {
+        name: "Fine SC".into(),
+        size: 1,
+        ar: 20,
+        flat_phys_2x: Half::from_whole(6),
+        ..Default::default()
+    };
+    let mf_sc = CharmSpec {
+        name: "7MF SC".into(),
+        size: 1,
+        mf: 7,
+        ..Default::default()
+    };
+    let charms_melee = vec![pure_dmg_sc.clone(), pure_dmg_sc, mf_sc.clone(), mf_sc];
+
+    let c_melee = BuildConstraints {
+        mode: SearchMode::MfSpeed,
+        offense: OffenseProfile::Zeal,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 85,
+            base_str: 100,
+            base_dex: 100,
+            base_life: 900,
+            base_hell_res: 0,
+            respec_stat_budget: 200,
+            zero_vit_life: 500,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: (0..=15).map(|b| 100 + b * 12).collect(),
+            action_hits: vec![5; 16],
+            action_ar_pct: (0..=15).map(|b| 100 + b * 10).collect(),
+            has_aura: true,
+            aura_ed: (0..=15).map(|b| 200 + b * 17).collect(),
+            aura_ias: vec![35; 16],
+            aura_ar_pct: vec![100; 16],
+            ..Default::default()
+        }),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        max_charm_slots: 2,
+        limit: 3,
+        ..Default::default()
+    };
+
+    let opt_m = optimize_builds_core(&items_melee, &charms_melee, &c_melee).expect("melee ok");
+    let bf_m = brute_force_top_scores(&items_melee, &charms_melee, &c_melee, SearchMode::MfSpeed);
+    assert!(!opt_m.is_empty());
+    assert_eq!(opt_m.len(), bf_m.len().min(c_melee.limit));
+    for (o, &bf_sc) in opt_m.iter().zip(bf_m.iter()) {
+        assert_eq!(
+            score_of_result_core(o, &c_melee).unwrap(),
+            bf_sc.without_locality_tuple(),
+            "melee respec mf-speed parity mismatch"
+        );
+    }
+
+    // 2. Smite MfSpeed: tests def_skill (Holy Shield flat Smite damage) preservation when min_block == 0.
+    let mut hs_scepter = mk_item("HS Scepter", "weapon", 0, 0, 0, 0, 0);
+    hs_scepter.wsm = -10;
+    hs_scepter.stats.def_skill = 3;
+    let mut plain_scepter = mk_item("Plain Scepter", "weapon", 0, 0, 0, 0, 0);
+    plain_scepter.wsm = -10;
+    let mut shield = mk_item("Sacred Targe", "shield", 0, 0, 0, 45, 0);
+    shield.stats.flat_phys_2x = Half::from_raw(92);
+
+    let items_smite = vec![hs_scepter, plain_scepter, shield];
+    let c_smite = BuildConstraints {
+        mode: SearchMode::MfSpeed,
+        offense: OffenseProfile::Smite,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 85,
+            base_str: 120,
+            base_dex: 120,
+            base_life: 1000,
+            base_hell_res: 0,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: (0..=15).map(|b| 150 + b * 15).collect(),
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        min_block: 0,
+        max_charm_slots: 0,
+        limit: 2,
+        ..Default::default()
+    };
+
+    let opt_s = optimize_builds_core(&items_smite, &[], &c_smite).expect("smite ok");
+    let bf_s = brute_force_top_scores(&items_smite, &[], &c_smite, SearchMode::MfSpeed);
+    assert!(!opt_s.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt_s[0], &c_smite).unwrap(),
+        bf_s[0].without_locality_tuple(),
+        "smite def_skill mf-speed parity mismatch"
+    );
+    assert!(
+        opt_s[0].items.iter().any(|it| it.name == "HS Scepter"),
+        "expected HS Scepter (+def_skill) to win Smite MfSpeed"
+    );
+}

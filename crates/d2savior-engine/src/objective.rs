@@ -100,6 +100,55 @@ pub(crate) fn effective_frw(frw: i32) -> i32 {
     }
 }
 
+/// D2R unique-item MF diminishing-returns effective MF: `floor(250 * mf / (250 + mf))`.
+#[inline]
+pub(crate) fn effective_unique_mf(mf: i32) -> i32 {
+    if mf <= 0 {
+        0
+    } else {
+        (250 * i64::from(mf) / (250 + i64::from(mf))) as i32
+    }
+}
+
+/// Exact smallest non-negative sheet `mf` whose `effective_unique_mf(mf) >= target_emf`,
+/// or `i32::MAX` if `target_emf >= 250`.
+#[inline]
+pub(crate) fn min_mf_for_effective_mf(target_emf: i32) -> i32 {
+    if target_emf <= 0 {
+        return 0;
+    }
+    if target_emf >= 250 {
+        return i32::MAX;
+    }
+    let denom = 250 - target_emf;
+    (250 * target_emf + denom - 1) / denom
+}
+
+/// Uniques-per-hour proxy for `SearchMode::MfSpeed`:
+/// `(1 + effective_unique_mf(mf) / 100) * dps^alpha(target_type)`, scaled by 100.
+#[inline]
+pub(crate) fn mf_speed_score(mf: i32, dps: f64, target_type: TargetType) -> i32 {
+    let mf_mult = 1.0 + f64::from(effective_unique_mf(mf)) / 100.0;
+    let raw = mf_mult * dps.max(0.0).powf(target_type.mf_speed_dps_exp()) * 100.0;
+    if raw.is_finite() {
+        raw.clamp(0.0, f64::from(i32::MAX)).floor() as i32
+    } else {
+        i32::MAX
+    }
+}
+
+/// Sound upper bound on [`mf_speed_score`] for branch-and-bound pruning.
+#[inline]
+pub(crate) fn mf_speed_score_ub(mf_ub: i32, dps_ub: f64, target_type: TargetType) -> i32 {
+    let mf_mult = 1.0 + f64::from(effective_unique_mf(mf_ub)) / 100.0;
+    let raw = mf_mult * dps_ub.max(0.0).powf(target_type.mf_speed_dps_exp()) * 100.0;
+    if raw.is_finite() {
+        raw.clamp(0.0, f64::from(i32::MAX)).ceil() as i32
+    } else {
+        i32::MAX
+    }
+}
+
 /// Exact smallest non-negative sheet `frw` whose `effective_frw(frw) >= target_efrw`,
 /// or `i32::MAX` if `target_efrw >= 150`.
 #[inline]
@@ -228,6 +277,43 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
+            Self::MfSpeed => {
+                if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
+                    BuildScore {
+                        primary: mf_speed_score(sum.mf, sum.dps, c.target.target_type),
+                        secondary: sum.mf,
+                        tertiary: sum.dps.floor() as i32,
+                        tiebreakers: [
+                            sum.life_bo,
+                            eff_fcr_bp,
+                            sum.fhr_bp,
+                            pr_score,
+                            sum.belt_slots,
+                            sum.broad_skills,
+                            sum.gear_defense,
+                            0,
+                        ],
+                        locality: 0,
+                    }
+                } else {
+                    BuildScore {
+                        primary: effective_unique_mf(sum.mf),
+                        secondary: eff_primary,
+                        tertiary: eff_fcr_bp,
+                        tiebreakers: [
+                            sum.life_bo,
+                            sum.fhr_bp,
+                            pr_score,
+                            sum.belt_slots,
+                            sum.broad_skills,
+                            sum.gear_defense,
+                            0,
+                            0,
+                        ],
+                        locality: 0,
+                    }
+                }
+            }
             Self::Power => {
                 let pr_target = base_res_caps(c).3;
                 let enforce_pr_cap = !c.ignore_pr && c.min_pr >= pr_target;
@@ -422,6 +508,30 @@ impl SearchMode {
                 BuildScore::ub_prefix1(power_ub)
             }
             Self::Mf => BuildScore::ub_prefix1(ub_ch.mf),
+            Self::MfSpeed => {
+                if offense.uses_dps_tables(c) {
+                    hand.map_or_else(
+                        || BuildScore::ub_prefix1(i32::MAX),
+                        |hw| {
+                            let ub_dps = offense.compute_dps(hw, ub_ch, c).0;
+                            BuildScore::ub_prefix1(mf_speed_score_ub(
+                                ub_ch.mf,
+                                ub_dps,
+                                c.target.target_type,
+                            ))
+                        },
+                    )
+                } else if offense.uses_caster_dps(c) {
+                    let ub_dps = offense.compute_caster_dps(ub_ch, c);
+                    BuildScore::ub_prefix1(mf_speed_score_ub(
+                        ub_ch.mf,
+                        ub_dps,
+                        c.target.target_type,
+                    ))
+                } else {
+                    BuildScore::ub_prefix1(effective_unique_mf(ub_ch.mf))
+                }
+            }
             Self::MaxRes => BuildScore::ub_prefix2(
                 capped_res_sum(ub_ch.fr, ub_ch.lr, ub_ch.cr, ub_ch.pr, caps, c),
                 ub_ch.primary_power_skills_for(offense, has_aura),
@@ -505,6 +615,28 @@ impl SearchMode {
                 (cut_primary - cur_sum - 3 * extra_salv).max(0)
             }
             Self::Mf => (cut_primary - leaf.mf).max(0),
+            Self::MfSpeed => {
+                if offense.uses_caster_dps(c) && cut_primary > 0 {
+                    let ub_dps = offense.compute_caster_dps(leaf.add(ch), c);
+                    if ub_dps <= 0.0 {
+                        return i32::MAX;
+                    }
+                    let denom = 100.0 * ub_dps.powf(c.target.target_type.mf_speed_dps_exp());
+                    let needed_mult = f64::from(cut_primary) / denom;
+                    let needed_emf = ((needed_mult - 1.0) * 100.0).floor() as i32 - 1;
+                    if needed_emf <= 0 {
+                        return 0;
+                    }
+                    let req_mf = min_mf_for_effective_mf(needed_emf);
+                    if req_mf == i32::MAX {
+                        i32::MAX
+                    } else {
+                        (req_mf - leaf.mf).max(0)
+                    }
+                } else {
+                    0
+                }
+            }
             Self::Speed => {
                 let leaf_fcr_bp = if offense.uses_fcr() {
                     bp_tier(leaf.fcr, c.character.char_class.fcr_bps())

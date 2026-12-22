@@ -387,7 +387,10 @@ impl OffenseProfile {
     ) -> WeaponAnimKey {
         if !(matches!(
             mode,
-            SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival
+            SearchMode::Leveling
+                | SearchMode::LevelingRes
+                | SearchMode::Survival
+                | SearchMode::MfSpeed
         ) || min_dps > 0)
             || self == Self::Caster
         {

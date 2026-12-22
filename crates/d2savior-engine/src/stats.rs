@@ -198,12 +198,16 @@ impl Stats {
         let offense = c.offense;
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);
         let is_survival = mode == SearchMode::Survival;
+        let is_mf_speed = mode == SearchMode::MfSpeed;
         let caster_dps = offense.uses_caster_dps(c);
-        let need_caster_dps =
-            (mode == SearchMode::Power || is_leveling || is_survival || c.min_dps > 0)
-                && caster_dps;
-        let need_melee_dps =
-            (is_leveling || is_survival || c.min_dps > 0) && offense.uses_dps_tables(c);
+        let need_caster_dps = (mode == SearchMode::Power
+            || is_mf_speed
+            || is_leveling
+            || is_survival
+            || c.min_dps > 0)
+            && caster_dps;
+        let need_melee_dps = (is_mf_speed || is_leveling || is_survival || c.min_dps > 0)
+            && offense.uses_dps_tables(c);
         if !(c.min_fcr > 0 || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps))) {
             self.fcr = 0;
         }
@@ -216,7 +220,9 @@ impl Stats {
         if !(need_caster_dps && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())) {
             self.cold_dmg_pct = 0;
         }
-        if !(mode == SearchMode::Power && offense == OffenseProfile::Caster) {
+        if !(matches!(mode, SearchMode::Power | SearchMode::MfSpeed)
+            && offense == OffenseProfile::Caster)
+        {
             self.cm_skills = 0;
         }
         let need_hs_block = c.min_block > 0
@@ -288,7 +294,7 @@ impl Stats {
             self.blizz_skills = 0;
             self.primary_skill = 0;
         }
-        if !(mode == SearchMode::Mf || c.min_mf > 0 || !c.allow_mf) {
+        if !(matches!(mode, SearchMode::Mf | SearchMode::MfSpeed) || c.min_mf > 0 || !c.allow_mf) {
             self.mf = 0;
         }
         if !matches!(mode, SearchMode::Power | SearchMode::Speed) {
@@ -304,7 +310,7 @@ impl Stats {
         {
             self.ias = 0;
         }
-        if !(((is_leveling || is_survival || c.min_dps > 0)
+        if !(((is_leveling || is_survival || is_mf_speed || c.min_dps > 0)
             && (offense == OffenseProfile::Smite
                 || (offense.uses_dps_tables(c) && c.target.target_hp > 0)))
             || c.min_cb > 0)
@@ -349,7 +355,7 @@ impl Stats {
             self.block_pct = 0;
         }
         self.fbr = 0;
-        if !((is_leveling || is_survival || c.min_dps > 0)
+        if !((is_leveling || is_survival || is_mf_speed || c.min_dps > 0)
             && offense == OffenseProfile::Smite
             && c.skills.holy_shield_base_lvl() > 0)
             && !need_hs_block

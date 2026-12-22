@@ -13,12 +13,13 @@ Baseline: No loadout found matching all constraints.
 
 --- 2A. Max MF & Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C) ---
 Baseline: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 77% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
-  #1 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Flawless Topaz [Stash Tab 6]
-     Gain  : MF 77%->97%
-     Result: DPS: 3725 | Skills: +1 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 97% | Nightmare Res: F:75 L:75 C:75 P:63 | Life: 967
-  #2 Wall of the Eyeless (Bone Shield) [mule_unique Stash] (shield, 1 socket) + Flawless Diamond [Stash Tab 6]
+  #1 Wall of the Eyeless (Bone Shield) [mule_unique Stash] (shield, 1 socket) + Flawless Diamond [Stash Tab 6]
      Gain  : Skills +1->+3, DPS 3725->4271, MF 77%->93%, Nightmare Res P:63->72
      Result: DPS: 4271 | Skills: +3 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 93% | Nightmare Res: F:75 L:75 C:75 P:72 | Life: 967
+     Gear changes: weapon: Suicide Branch (Burnt Wand) -> The Oculus (Swirling Crystal); amulet: Beryl Amulet of Luck -> Amulet of the Apprentice
+  #2 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Shimmering Jewel of Thunder (All Resistances +8, Adds 1-92 lightning damage) [Stash Tab 4]
+     Gain  : Skills +1->+3, DPS 3725->4271, MF 77%->93%, Nightmare Res P:63->66
+     Result: DPS: 4271 | Skills: +3 | FCR: 105% (BP 105%) | FHR: 60% (BP 60%) | MF: 93% | Nightmare Res: F:75 L:75 C:75 P:66 | Life: 967
      Gear changes: weapon: Suicide Branch (Burnt Wand) -> The Oculus (Swirling Crystal); amulet: Beryl Amulet of Luck -> Amulet of the Apprentice
   #3 The Oculus (Swirling Crystal) [mule_unique Stash] (weapon, 1 socket) + Shimmering Jewel of Thunder (All Resistances +8, Adds 1-92 lightning damage) [Stash Tab 4]
      Gain  : Skills +1->+3, DPS 3725->4271, MF 77%->93%, Nightmare Res P:63->66
@@ -68,7 +69,7 @@ Baseline: DPS: 4028 | Skills: +3 | FCR: 70% (BP 63%) | FHR: 60% (BP 60%) | MF: 5
      Result: DPS: 4028 | Skills: +3 | FCR: 70% (BP 63%) | FHR: 60% (BP 60%) | MF: 50% | Nightmare Res: F:75 L:75 C:90 P:75 | Life: 1043
 
 === Overall Best Socket Quest Targets ===
-  - Rockstopper (Sallet) [mule_unique Stash] (helm): top-4 in 5/5 presets (best #1 with Flawless Topaz [Stash Tab 6])
+  - Rockstopper (Sallet) [mule_unique Stash] (helm): top-4 in 5/5 presets (best #2 with Shimmering Jewel of Thunder (All Resistances +8, Adds 1-92 lightning damage) [Stash Tab 4])
   - Wall of the Eyeless (Bone Shield) [mule_unique Stash] (shield): top-4 in 4/5 presets (best #1 with Flawless Diamond [Stash Tab 6])
   - The Oculus (Swirling Crystal) [mule_unique Stash] (weapon): top-4 in 3/5 presets (best #3 with Shimmering Jewel of Thunder (All Resistances +8, Adds 1-92 lightning damage) [Stash Tab 4])
   - Hawkmail (Scale Mail) [mule_unique Stash] (armor): top-4 in 1/5 presets (best #1 with Flawless Ruby [Stash Tab 6])

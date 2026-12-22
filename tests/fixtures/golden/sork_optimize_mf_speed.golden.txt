@@ -1,0 +1,62 @@
+=== 2A. Max MF & Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C) ===
+Option #1 (evaluated 246 pruned sets):
+  DPS: 4862 (Blizz + Glacial Spike) | Skills: +5 | Blizz Avg: 2343 | CM: -140%
+  FCR: 105% (BP 105%, 8f) | FHR: 69% (BP 60%, 8f) | FRW: 35% | MF: 122%
+  Nightmare Res: F:75%(120) L:75%(120) C:75%(133) P:75%(159)
+  Def: 801 (82% hit) | Block: 4% (FBR 0%, 9f)
+  Life: 1046 | Mana: 277 | Charm slots: 23
+    - weapon  : The Oculus (Swirling Crystal) (mule_unique Stash)
+    - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
+    - helm    : Tarnhelm (Skull Cap) (Stash Tab 1)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Beryl Amulet of Luck (sork Stash)
+    - belt    : Beast Buckle (Rare Sharkskin Belt) (Stash Tab 2)
+    - gloves  : Trang-Oul's Claws (Heavy Bracers) (mule_sets Stash)
+    - boots   : Loath Stalker (Rare Chain Boots) (Stash Tab 4)
+    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
+    - ring    : Entropy Finger (Rare Ring) (sork Equipped)
+    - Charms  :
+      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
+      - keep  : Ocher Small Charm of Sustenance
+      - add   : Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
+Option #2 (evaluated 246 pruned sets):
+  DPS: 4862 (Blizz + Glacial Spike) | Skills: +5 | Blizz Avg: 2343 | CM: -140%
+  FCR: 105% (BP 105%, 8f) | FHR: 69% (BP 60%, 8f) | FRW: 45% | MF: 122%
+  Nightmare Res: F:75%(137) L:75%(120) C:75%(115) P:75%(127)
+  Def: 798 (82% hit) | Block: 5% (FBR 0%, 9f)
+  Life: 1046 | Mana: 277 | Charm slots: 23
+    - weapon  : The Oculus (Swirling Crystal) (mule_unique Stash)
+    - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
+    - helm    : Tarnhelm (Skull Cap) (Stash Tab 1)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Beryl Amulet of Luck (sork Stash)
+    - belt    : Beast Buckle (Rare Sharkskin Belt) (Stash Tab 2)
+    - gloves  : Trang-Oul's Claws (Heavy Bracers) (mule_sets Stash)
+    - boots   : Rune Nails (Rare Chain Boots) (sork Equipped)
+    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
+    - ring    : Entropy Finger (Rare Ring) (sork Equipped)
+    - Charms  :
+      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
+      - keep  : Ocher Small Charm of Sustenance
+      - add   : Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
+Option #3 (evaluated 246 pruned sets):
+  DPS: 4862 (Blizz + Glacial Spike) | Skills: +5 | Blizz Avg: 2343 | CM: -140%
+  FCR: 105% (BP 105%, 8f) | FHR: 69% (BP 60%, 8f) | FRW: 25% | MF: 122%
+  Nightmare Res: F:75%(120) L:75%(120) C:75%(131) P:75%(127)
+  Def: 795 (82% hit) | Block: 4% (FBR 0%, 9f)
+  Life: 1046 | Mana: 277 | Charm slots: 23
+    - weapon  : The Oculus (Swirling Crystal) (mule_unique Stash)
+    - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
+    - helm    : Tarnhelm (Skull Cap) (Stash Tab 1)
+    - armor   : Stealth (Studded Leather) (sork Equipped)
+    - amulet  : Beryl Amulet of Luck (sork Stash)
+    - belt    : Beast Buckle (Rare Sharkskin Belt) (Stash Tab 2)
+    - gloves  : Trang-Oul's Claws (Heavy Bracers) (mule_sets Stash)
+    - boots   : Sapphire Chain Boots of Thawing (sork Stash)
+    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
+    - ring    : Entropy Finger (Rare Ring) (sork Equipped)
+    - Charms  :
+      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
+      - keep  : Ocher Small Charm of Sustenance
+      - add   : Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
+

@@ -319,7 +319,7 @@ pub(super) fn greedy_fill_remaining(
         }
     };
 
-    if mode == SearchMode::Mf {
+    if matches!(mode, SearchMode::Mf | SearchMode::MfSpeed) {
         pick_ordered(state, mf_indices);
         pick_ordered(state, sk_indices);
     } else if mode == SearchMode::Speed {
@@ -479,6 +479,7 @@ fn greedy_charms_pass_indices(
 
     let (mf_w, sk_w) = match mode {
         SearchMode::Mf => (0.05, 0.02),
+        SearchMode::MfSpeed => (0.05, 0.15),
         SearchMode::Speed => (0.0, 0.0),
         _ => (if c.min_mf > 0 { 0.05 } else { 0.0 }, 0.2),
     };

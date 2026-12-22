@@ -708,6 +708,20 @@ impl TargetType {
         }
     }
 
+    /// DPS exponent `alpha` for `SearchMode::MfSpeed` (`M(mf) * dps^alpha`), modeling the
+    /// fraction of an MF run spent killing vs. traveling/looting:
+    /// - `Trash` (0.35): low-HP mobs die quickly; travel dominates so MF weighs more.
+    /// - `Champion` (0.50, default for Champions/Uniques): balanced travel and kill time.
+    /// - `Boss` (0.65): high-HP Act Bosses; kill time dominates so DPS weighs more.
+    #[must_use]
+    pub const fn mf_speed_dps_exp(self) -> f64 {
+        match self {
+            Self::Trash => 0.35,
+            Self::Champion => 0.50,
+            Self::Boss => 0.65,
+        }
+    }
+
     /// Maximum effective Slows Target % against this target class:
     /// 90% on regular monsters (`Trash`), 50% on Champions, Uniques, and Bosses.
     #[must_use]
@@ -765,6 +779,7 @@ pub enum SearchMode {
     #[default]
     Power,
     Mf,
+    MfSpeed,
     MaxRes,
     Speed,
     Leveling,
@@ -778,6 +793,7 @@ impl SearchMode {
         match self {
             Self::Power => "power",
             Self::Mf => "mf",
+            Self::MfSpeed => "mf-speed",
             Self::MaxRes => "max-res",
             Self::Speed => "speed",
             Self::Leveling => "leveling",
@@ -789,6 +805,7 @@ impl SearchMode {
     pub const ALL_NAMES: &'static [&'static str] = &[
         "power",
         "mf",
+        "mf-speed",
         "max-res",
         "speed",
         "leveling",
@@ -804,6 +821,7 @@ impl FromStr for SearchMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "power" => Ok(Self::Power),
             "mf" => Ok(Self::Mf),
+            "mf-speed" => Ok(Self::MfSpeed),
             "max-res" => Ok(Self::MaxRes),
             "speed" => Ok(Self::Speed),
             "leveling" => Ok(Self::Leveling),
