@@ -276,7 +276,7 @@ impl<'a> CharmSolver<'a> {
             best_main: Option<i32>,
             best_indices: Option<Vec<usize>>,
             cur_indices: Vec<usize>,
-            scratch: ResUbScratch,
+            scratch: Option<ResUbScratch>,
         }
 
         fn dfs_charms(
@@ -407,13 +407,16 @@ impl<'a> CharmSolver<'a> {
                                     0
                                 },
                             ];
+                            let scratch = ctx
+                                .scratch
+                                .get_or_insert_with(|| ResUbScratch::new(nd.groups.len()));
                             cur_gain
                                 + s.max_res_gain_ub(
                                     g_idx,
                                     rem_dfs_slots,
                                     rem_room,
                                     min_needed,
-                                    &mut ctx.scratch,
+                                    scratch,
                                 )
                                 > best
                         }
@@ -620,7 +623,7 @@ impl<'a> CharmSolver<'a> {
             best_main,
             best_indices,
             cur_indices: Vec::new(),
-            scratch: ResUbScratch::new(self.non_dps.groups.len()),
+            scratch: is_res_mode(self.mode).then(|| ResUbScratch::new(self.non_dps.groups.len())),
         };
         dfs_charms(&mut ctx, 0, slot_budget.max(0), init_delta, [0; 4], 0);
         ctx.best_indices

@@ -603,9 +603,7 @@ fn build_non_dps_index(
 ) -> NonDpsIndex {
     let class = c.character.char_class;
     let main_val_of = |ch: &CharmSpec| main_val_for_mode(ch, mode);
-    let active_frw = c.min_frw > 0
-        || matches!(mode, SearchMode::Speed | SearchMode::MfSpeed)
-        || c.mode == SearchMode::MfSpeed;
+    let active_frw = c.min_frw > 0 || mode == SearchMode::Speed;
     let active_mf = c.min_mf > 0 || matches!(mode, SearchMode::Mf | SearchMode::MfSpeed);
     let active_pr = !c.ignore_pr;
     let is_relevant = |ch: &CharmSpec| {
@@ -620,9 +618,7 @@ fn build_non_dps_index(
             || (active_pr && ch.pr > 0);
         let helps_main = match mode {
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() > 0,
-            SearchMode::Mf | SearchMode::MfSpeed => {
-                ch.mf > 0 || (c.mode == SearchMode::MfSpeed && ch.frw > 0)
-            }
+            SearchMode::Mf | SearchMode::MfSpeed => ch.mf > 0,
             SearchMode::Speed => ch.frw > 0,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || (active_pr && ch.pr > 0)
@@ -1413,7 +1409,7 @@ fn build_dps_refiner<'a>(
         .map(|s| eval_sorted_ub(&non_dps_solver.non_dps.order_fhr, 0, s as i32))
         .collect();
     let nd_frw_at: Vec<i32> = (0..slots_len)
-        .map(|s| eval_sorted_ub(&non_dps_solver.non_dps.order_frw, 0, s as i32))
+        .map(|s| super::greedy::charm_stat_ub(&non_dps_pool, s as i32, |ch| ch.frw.max(0)))
         .collect();
     let nd_mf_at: Vec<i32> = (0..slots_len)
         .map(|s| eval_sorted_ub(&non_dps_solver.non_dps.order_mf, 0, s as i32))

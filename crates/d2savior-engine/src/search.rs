@@ -1,8 +1,8 @@
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 
 thread_local! {
     static SEQUENTIAL_SEARCH_DEPTH: Cell<usize> = const { Cell::new(0) };
@@ -144,31 +144,34 @@ fn build_sig(res: &BuildResult, offense: OffenseProfile) -> BuildSig {
     )
 }
 
+type LeafOrder = [usize; 2 + SINGLE_SLOTS.len()];
+
 /// Deduplicating result collector bounded to `limit` distinct signatures when `limit > 0`.
 struct TopResults {
     limit: usize,
-    seq: usize,
     score_floor: Option<BuildScore>,
-    entries: Vec<(BuildScore, usize, BuildSig, BuildResult)>,
+    entries: Vec<(BuildScore, LeafOrder, BuildSig, BuildResult)>,
 }
 
 impl TopResults {
     fn with_floor(limit: usize, score_floor: Option<BuildScore>) -> Self {
         Self {
             limit,
-            seq: 0,
             score_floor,
             entries: Vec::new(),
         }
     }
 
-    fn would_accept(&self, score: BuildScore) -> bool {
+    fn would_accept(&self, score: BuildScore, order: LeafOrder) -> bool {
         if self.score_floor.is_some_and(|floor| score < floor) {
             return false;
         }
         self.limit == 0
             || self.entries.len() < self.limit
-            || self.entries.last().is_some_and(|worst| score > worst.0)
+            || self
+                .entries
+                .last()
+                .is_some_and(|worst| (Reverse(score), order) < (Reverse(worst.0), worst.1))
     }
 
     fn kth_cutoff(&self) -> Option<BuildScore> {
@@ -180,31 +183,40 @@ impl TopResults {
         entry_cut.max(self.score_floor)
     }
 
-    fn push(&mut self, score: BuildScore, res: BuildResult, offense: OffenseProfile) {
-        if !self.would_accept(score) {
+    fn push(
+        &mut self,
+        score: BuildScore,
+        order: LeafOrder,
+        res: BuildResult,
+        offense: OffenseProfile,
+    ) {
+        if !self.would_accept(score, order) {
             return;
         }
         let sig = build_sig(&res, offense);
-        self.push_with_sig(score, sig, res);
+        self.push_with_sig(score, order, sig, res);
     }
 
-    fn push_with_sig(&mut self, score: BuildScore, sig: BuildSig, res: BuildResult) {
-        if !self.would_accept(score) {
+    fn push_with_sig(
+        &mut self,
+        score: BuildScore,
+        order: LeafOrder,
+        sig: BuildSig,
+        res: BuildResult,
+    ) {
+        if !self.would_accept(score, order) {
             return;
         }
 
-        let seq = self.seq;
-        self.seq += 1;
-
         if let Some(pos) = self.entries.iter().position(|e| e.2 == sig) {
-            if score > self.entries[pos].0 {
-                self.entries[pos] = (score, seq, sig, res);
+            if (Reverse(score), order) < (Reverse(self.entries[pos].0), self.entries[pos].1) {
+                self.entries[pos] = (score, order, sig, res);
                 self.entries.sort_by_key(|e| (Reverse(e.0), e.1));
             }
             return;
         }
 
-        self.entries.push((score, seq, sig, res));
+        self.entries.push((score, order, sig, res));
         self.entries.sort_by_key(|e| (Reverse(e.0), e.1));
         if self.limit > 0 {
             self.entries.truncate(self.limit);
@@ -1084,6 +1096,7 @@ struct SearchState<'a, 'b, 's> {
     charm_solver: CharmSolver<'a>,
     c: &'a BuildConstraints,
     chosen_hand: usize,
+    chosen_hand_pos: usize,
     chosen_slots: Vec<usize>,
     evals: usize,
     visits: u64,
@@ -1095,10 +1108,21 @@ struct SearchState<'a, 'b, 's> {
     shared_top: Option<&'b Mutex<SharedCutoff>>,
     shared_cut_ver: Option<&'b AtomicU64>,
     local_cut_ver: u64,
+    work_queue: Option<&'b WorkQueue>,
     top_results: TopResults,
 }
 
 impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
+    #[inline]
+    fn cur_leaf_order(&self, rp_idx: usize) -> LeafOrder {
+        let mut order = [0usize; 2 + SINGLE_SLOTS.len()];
+        order[0] = self.chosen_hand_pos;
+        let n = self.chosen_slots.len().min(SINGLE_SLOTS.len());
+        order[1..1 + n].copy_from_slice(&self.chosen_slots[..n]);
+        order[1 + SINGLE_SLOTS.len()] = rp_idx;
+        order
+    }
+
     #[inline]
     fn poll_interrupt(&mut self) -> bool {
         if self.interrupted {
@@ -1615,7 +1639,8 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             {
                 continue;
             }
-            if !self.top_results.would_accept(score) {
+            let leaf_order = self.cur_leaf_order(rp_idx);
+            if !self.top_results.would_accept(score, leaf_order) {
                 continue;
             }
             let res = sum.into_result(&items_ref, &charms_sel, 0);
@@ -1627,9 +1652,9 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 {
                     ver_atom.fetch_add(1, Ordering::Release);
                 }
-                self.top_results.push_with_sig(score, sig, res);
+                self.top_results.push_with_sig(score, leaf_order, sig, res);
             } else {
-                self.top_results.push(score, res, offense);
+                self.top_results.push(score, leaf_order, res, offense);
             }
             if self.stop_on_first_hit
                 && self
@@ -1679,6 +1704,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 let h = &self.hands[i];
                 let (h_one, h_two) = self.global_sets.hand_masks[i];
                 self.chosen_hand = i;
+                self.chosen_hand_pos = pos;
                 self.dfs(
                     1,
                     DfsNode {
@@ -1696,10 +1722,47 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         }
 
         let g = idx - 1;
-        for i in 0..self.groups[g].len() {
+        let grp_len = self.groups[g].len();
+        let can_split =
+            self.work_queue.is_some() && (g + 1 < self.groups.len() || self.ring_pairs.len() >= 16);
+        for i in 0..grp_len {
             if self.interrupted {
                 return;
             }
+            let did_split = if can_split
+                && i + 1 < grp_len
+                && let Some(wq) = self.work_queue
+                && wq.wants_work()
+            {
+                wq.try_push_front_with(|| {
+                    let mut batch = Vec::with_capacity(grp_len - (i + 1));
+                    for j in (i + 1)..grp_len {
+                        let sib = &self.groups[g][j];
+                        let sib_bit = self.global_sets.group_masks[g][j];
+                        let mut prefix_slots = [0usize; SINGLE_SLOTS.len()];
+                        prefix_slots[..g].copy_from_slice(&self.chosen_slots[..g]);
+                        prefix_slots[g] = j;
+                        batch.push(SearchTask {
+                            hand_idx: self.chosen_hand,
+                            hand_pos: self.chosen_hand_pos,
+                            prefix_len: g + 1,
+                            prefix_slots,
+                            node: DfsNode {
+                                acc: cur.acc.add(sib.max_total_stats()),
+                                reqs: merge_reqs(cur.reqs, item_eff_reqs(sib)),
+                                max_reqs: merge_reqs(cur.max_reqs, item_max_eff_reqs(sib)),
+                                g_one: cur.g_one | sib_bit,
+                                g_two: cur.g_two | (cur.g_one & sib_bit),
+                                non_wep_all_sk: cur.non_wep_all_sk + sib.stats.all_skills,
+                                has_set: cur.has_set || sib.set_group.is_some(),
+                            },
+                        });
+                    }
+                    batch
+                })
+            } else {
+                false
+            };
             let it = &self.groups[g][i];
             let bit = self.global_sets.group_masks[g][i];
             self.chosen_slots.push(i);
@@ -1716,6 +1779,9 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 },
             );
             self.chosen_slots.pop();
+            if did_split {
+                return;
+            }
         }
     }
 }
@@ -1865,6 +1931,7 @@ fn run_search_pass<'b, 's>(
         charm_solver,
         c,
         chosen_hand: 0,
+        chosen_hand_pos: 0,
         chosen_slots: Vec::with_capacity(pool.groups.len()),
         evals: 0,
         visits: 0,
@@ -1876,6 +1943,7 @@ fn run_search_pass<'b, 's>(
         shared_top: None,
         shared_cut_ver: None,
         local_cut_ver: 0,
+        work_queue: None,
         top_results: TopResults::with_floor(c.limit, score_floor),
     };
 
@@ -1901,9 +1969,117 @@ fn run_search_pass<'b, 's>(
 
 struct SearchTask {
     hand_idx: usize,
+    hand_pos: usize,
     prefix_len: usize,
-    prefix_slots: [usize; 2],
+    prefix_slots: [usize; SINGLE_SLOTS.len()],
     node: DfsNode,
+}
+
+struct WorkQueueInner {
+    tasks: VecDeque<SearchTask>,
+    idle_workers: usize,
+    done: bool,
+}
+
+struct WorkQueue {
+    inner: Mutex<WorkQueueInner>,
+    cvar: Condvar,
+    queued_count: AtomicUsize,
+    low_watermark: usize,
+    workers: usize,
+}
+
+impl WorkQueue {
+    fn new(tasks: Vec<SearchTask>, workers: usize) -> Self {
+        let len = tasks.len();
+        Self {
+            inner: Mutex::new(WorkQueueInner {
+                tasks: VecDeque::from(tasks),
+                idle_workers: 0,
+                done: false,
+            }),
+            cvar: Condvar::new(),
+            queued_count: AtomicUsize::new(len),
+            low_watermark: workers.saturating_mul(2).max(1),
+            workers,
+        }
+    }
+
+    #[inline]
+    fn wants_work(&self) -> bool {
+        self.queued_count.load(Ordering::Relaxed) < self.low_watermark
+    }
+
+    fn try_push_front_with(&self, build: impl FnOnce() -> Vec<SearchTask>) -> bool {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.done || inner.tasks.len() >= self.low_watermark {
+            return false;
+        }
+        let batch = build();
+        if batch.is_empty() {
+            return false;
+        }
+        let added = batch.len();
+        for task in batch.into_iter().rev() {
+            inner.tasks.push_front(task);
+        }
+        self.queued_count
+            .store(inner.tasks.len(), Ordering::Relaxed);
+        let idle = inner.idle_workers;
+        drop(inner);
+        if idle > 0 {
+            if added >= idle {
+                self.cvar.notify_all();
+            } else {
+                for _ in 0..added {
+                    self.cvar.notify_one();
+                }
+            }
+        }
+        true
+    }
+
+    fn pop(&self) -> Option<SearchTask> {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if inner.done {
+                return None;
+            }
+            if let Some(task) = inner.tasks.pop_front() {
+                self.queued_count
+                    .store(inner.tasks.len(), Ordering::Relaxed);
+                return Some(task);
+            }
+            inner.idle_workers += 1;
+            if inner.idle_workers >= self.workers {
+                inner.done = true;
+                self.cvar.notify_all();
+                return None;
+            }
+            inner = self.cvar.wait(inner).unwrap_or_else(|e| e.into_inner());
+            inner.idle_workers -= 1;
+        }
+    }
+
+    fn abort(&self) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.done = true;
+        drop(inner);
+        self.cvar.notify_all();
+    }
+}
+
+struct AbortQueueGuard<'a> {
+    wq: &'a WorkQueue,
+    active: bool,
+}
+
+impl Drop for AbortQueueGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.wq.abort();
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1920,9 +2096,10 @@ fn run_parallel_search_pass(
     score_floor: Option<BuildScore>,
     max_workers: usize,
 ) -> Option<Vec<BuildResult>> {
+    debug_assert!(pool.groups.len() <= SINGLE_SLOTS.len());
     let mut tasks = Vec::new();
     let split_depth = pool.groups.len().min(2);
-    for &h_idx in hand_order {
+    for (h_pos, &h_idx) in hand_order.iter().enumerate() {
         let h = &pool.hands[h_idx];
         let (h_one, h_two) = pool.global_sets.hand_masks[h_idx];
         let n1 = DfsNode {
@@ -1937,8 +2114,9 @@ fn run_parallel_search_pass(
         if split_depth == 0 {
             tasks.push(SearchTask {
                 hand_idx: h_idx,
+                hand_pos: h_pos,
                 prefix_len: 0,
-                prefix_slots: [0; 2],
+                prefix_slots: [0; SINGLE_SLOTS.len()],
                 node: n1,
             });
             continue;
@@ -1955,10 +2133,13 @@ fn run_parallel_search_pass(
                 has_set: n1.has_set || it0.set_group.is_some(),
             };
             if split_depth == 1 {
+                let mut prefix_slots = [0usize; SINGLE_SLOTS.len()];
+                prefix_slots[0] = i0;
                 tasks.push(SearchTask {
                     hand_idx: h_idx,
+                    hand_pos: h_pos,
                     prefix_len: 1,
-                    prefix_slots: [i0, 0],
+                    prefix_slots,
                     node: n2,
                 });
                 continue;
@@ -1974,10 +2155,14 @@ fn run_parallel_search_pass(
                     non_wep_all_sk: n2.non_wep_all_sk + it1.stats.all_skills,
                     has_set: n2.has_set || it1.set_group.is_some(),
                 };
+                let mut prefix_slots = [0usize; SINGLE_SLOTS.len()];
+                prefix_slots[0] = i0;
+                prefix_slots[1] = i1;
                 tasks.push(SearchTask {
                     hand_idx: h_idx,
+                    hand_pos: h_pos,
                     prefix_len: 2,
-                    prefix_slots: [i0, i1],
+                    prefix_slots,
                     node: n3,
                 });
             }
@@ -1989,23 +2174,29 @@ fn run_parallel_search_pass(
     }
 
     let workers = max_workers.min(tasks.len());
-    let next_idx = AtomicUsize::new(0);
+    let work_queue = WorkQueue::new(tasks, workers);
     let shared_cutoff = (c.limit > 0).then(|| Mutex::new(SharedCutoff::new(c.limit, score_floor)));
     let shared_cut_ver = (c.limit > 0).then(|| AtomicU64::new(0));
     let shared_caches = SharedCharmCaches::for_solver(template_solver);
-    let mut results_by_task: Vec<Option<(usize, TopResults)>> =
-        (0..tasks.len()).map(|_| None).collect();
+    let mut worker_results: Vec<(usize, TopResults)> = Vec::with_capacity(workers);
     let mut panic_payload: Option<Box<dyn std::any::Any + Send>> = None;
 
     std::thread::scope(|scope| {
+        let mut spawn_guard = AbortQueueGuard {
+            wq: &work_queue,
+            active: true,
+        };
         let mut handles = Vec::with_capacity(workers);
         for _ in 0..workers {
-            let next_ref = &next_idx;
-            let tasks_ref = &tasks;
+            let wq_ref = &work_queue;
             let shared_ref = shared_cutoff.as_ref();
             let ver_ref = shared_cut_ver.as_ref();
             let caches_ref = &shared_caches;
             handles.push(scope.spawn(move || {
+                let mut abort_guard = AbortQueueGuard {
+                    wq: wq_ref,
+                    active: true,
+                };
                 let mut state = SearchState {
                     hands: pool.hands,
                     hand_order: Vec::new(),
@@ -2022,6 +2213,7 @@ fn run_parallel_search_pass(
                     charm_solver: template_solver.fork(caches_ref),
                     c,
                     chosen_hand: 0,
+                    chosen_hand_pos: 0,
                     chosen_slots: Vec::with_capacity(pool.groups.len()),
                     evals: 0,
                     visits: 0,
@@ -2033,46 +2225,45 @@ fn run_parallel_search_pass(
                     shared_top: shared_ref,
                     shared_cut_ver: ver_ref,
                     local_cut_ver: 0,
+                    work_queue: Some(wq_ref),
                     top_results: TopResults::with_floor(c.limit, score_floor),
                 };
-                let mut local = Vec::new();
-                loop {
-                    let t_idx = next_ref.fetch_add(1, Ordering::Relaxed);
-                    if t_idx >= tasks_ref.len() {
-                        break;
-                    }
-                    let task = &tasks_ref[t_idx];
+                let mut worker_evals = 0usize;
+                let mut worker_top = TopResults::with_floor(c.limit, score_floor);
+                while let Some(task) = wq_ref.pop() {
                     let global_cut = if let (Some(sr), Some(vr)) = (shared_ref, ver_ref) {
                         state.local_cut_ver = vr.load(Ordering::Acquire);
                         sr.lock().ok().and_then(|g| g.kth_cutoff())
                     } else {
                         None
                     };
-                    state.top_results =
-                        TopResults::with_floor(c.limit, score_floor.max(global_cut));
+                    let task_floor = score_floor.max(global_cut).max(worker_top.kth_cutoff());
+                    state.top_results = TopResults::with_floor(c.limit, task_floor);
                     state.chosen_hand = task.hand_idx;
+                    state.chosen_hand_pos = task.hand_pos;
                     state.chosen_slots.clear();
                     state
                         .chosen_slots
                         .extend_from_slice(&task.prefix_slots[..task.prefix_len]);
                     state.evals = 0;
                     state.dfs(1 + task.prefix_len, task.node);
+                    worker_evals += state.evals;
                     let top = std::mem::replace(
                         &mut state.top_results,
                         TopResults::with_floor(c.limit, score_floor),
                     );
-                    local.push((t_idx, state.evals, top));
-                }
-                local
-            }));
-        }
-        for handle in handles {
-            match handle.join() {
-                Ok(local) => {
-                    for (t_idx, evals, top) in local {
-                        results_by_task[t_idx] = Some((evals, top));
+                    for (score, order, sig, res) in top.entries {
+                        worker_top.push_with_sig(score, order, sig, res);
                     }
                 }
+                abort_guard.active = false;
+                (worker_evals, worker_top)
+            }));
+        }
+        spawn_guard.active = false;
+        for handle in handles {
+            match handle.join() {
+                Ok(res) => worker_results.push(res),
                 Err(payload) => {
                     if panic_payload.is_none() {
                         panic_payload = Some(payload);
@@ -2088,10 +2279,10 @@ fn run_parallel_search_pass(
 
     let mut total_evals = 0usize;
     let mut merged = TopResults::with_floor(c.limit, score_floor);
-    for (evals, top) in results_by_task.into_iter().flatten() {
+    for (evals, top) in worker_results {
         total_evals += evals;
-        for (score, _, _, res) in top.entries {
-            merged.push(score, res, c.offense);
+        for (score, order, sig, res) in top.entries {
+            merged.push_with_sig(score, order, sig, res);
         }
     }
     Some(merged.finish(total_evals))

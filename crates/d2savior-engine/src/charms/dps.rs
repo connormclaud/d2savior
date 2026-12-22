@@ -995,10 +995,17 @@ impl<'a> CharmSolver<'a> {
                 let rs = rem_slots.max(0);
                 let max_s = (rs as usize).min(dps.nd_mf_at.len() - 1);
                 let mut best_ub = 0i32;
+                let mut prev_mf = -1;
+                let mut prev_frw = -1;
                 for s in 0..=max_s {
                     let dps_rem = rs - s as i32;
                     let add_mf = dps.nd_mf_at[s] + eval_sorted_ub(&dps.order_mf, g_idx, dps_rem);
                     let add_frw = dps.nd_frw_at[s] + eval_sorted_ub(&dps.order_frw, g_idx, dps_rem);
+                    if add_mf <= prev_mf && add_frw <= prev_frw {
+                        continue;
+                    }
+                    prev_mf = add_mf;
+                    prev_frw = add_frw;
                     let ub_s = mf_speed_score_ub(
                         leaf.mf + cur.mf + add_mf,
                         ub_dps,
