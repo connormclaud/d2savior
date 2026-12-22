@@ -155,6 +155,7 @@ dependencies = [
 name = "d2savior-opt"
 version = "0.1.0"
 dependencies = [
+ "anstyle",
  "d2savior-core",
  "d2savior-engine",
  "serde",

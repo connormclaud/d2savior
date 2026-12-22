@@ -13,6 +13,7 @@ pub mod extract_props;
 pub mod leveling_probe;
 pub mod merc;
 pub mod paladin;
+pub mod palette;
 pub mod presets;
 pub mod profiles;
 pub mod report;

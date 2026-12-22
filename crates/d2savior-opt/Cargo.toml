@@ -6,6 +6,7 @@ license.workspace = true
 description = "Build optimizer orchestration, item extraction, presets, and reporting for d2savior"
 
 [dependencies]
+anstyle = "1"
 d2savior-core = { path = "../d2savior-core" }
 engine = { package = "d2savior-engine", path = "../d2savior-engine", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
