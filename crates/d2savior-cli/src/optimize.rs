@@ -1,11 +1,13 @@
 //! `d2savior optimize` (`optimize`, `optimize merc`, `optimize socket`, `optimize craft`, `optimize respec`) subcommand.
 
+use std::env;
 use std::ffi::OsStr;
+use std::io::{self, IsTerminal as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 use d2savior_core::constants::CLASS_SKILL_BASES;
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::{CharClass, SkillId};
@@ -41,8 +43,66 @@ use d2savior_opt::socket_eval::{SocketQuestOptions, optimize_socket_quests};
 use d2savior_opt::socket_report::format_socket_report_styled;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
-use crate::config::{get_craft_config_path, get_presets_dir};
-use crate::{CommonArgs, open_data_source, resolve_use_color, writeln_stdout};
+use crate::config::{
+    ColorPreference, get_craft_config_path, get_presets_dir, load_color_preference,
+};
+use crate::{CommonArgs, open_data_source, writeln_stdout};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
+
+fn is_no_color_env_set(val: Option<&OsStr>) -> bool {
+    val.is_some_and(|v| !v.is_empty())
+}
+
+/// Resolve whether ANSI colors should be emitted using precedence:
+/// `--no-color` / `--color` (last flag wins) > `NO_COLOR` (for auto) > `config.toml` (`color`) > stdout TTY.
+fn resolve_use_color_with(
+    no_color: bool,
+    color_arg: Option<ColorArg>,
+    no_color_env: bool,
+    cfg_pref: ColorPreference,
+    is_tty: bool,
+) -> bool {
+    if no_color {
+        return false;
+    }
+    if let Some(arg) = color_arg {
+        return match arg {
+            ColorArg::Always => true,
+            ColorArg::Never => false,
+            ColorArg::Auto => !no_color_env && is_tty,
+        };
+    }
+    if no_color_env {
+        return false;
+    }
+    match cfg_pref {
+        ColorPreference::Always => true,
+        ColorPreference::Never => false,
+        ColorPreference::Auto => is_tty,
+    }
+}
+
+fn resolve_use_color(shared: &SharedOptimizeArgs) -> bool {
+    let no_color_env = is_no_color_env_set(env::var_os("NO_COLOR").as_deref());
+    let cfg_pref = if shared.common.no_config {
+        ColorPreference::Auto
+    } else {
+        load_color_preference(None)
+    };
+    resolve_use_color_with(
+        shared.no_color,
+        shared.color,
+        no_color_env,
+        cfg_pref,
+        io::stdout().is_terminal(),
+    )
+}
 
 fn parse_keep_gear_arg(raw: &str) -> std::result::Result<KeepGearSpec, String> {
     let spec = KeepGearSpec::Expr(raw.to_owned());
@@ -54,6 +114,14 @@ fn parse_keep_gear_arg(raw: &str) -> std::result::Result<KeepGearSpec, String> {
 struct SharedOptimizeArgs {
     #[command(flatten)]
     common: CommonArgs,
+
+    /// Disable ANSI color output (mutually overrides --color, last flag wins)
+    #[arg(long, overrides_with = "color")]
+    no_color: bool,
+
+    /// Control 256-color ANSI output (dark-bg default); mutually overrides --no-color
+    #[arg(long, value_enum, value_name = "WHEN", overrides_with = "no_color")]
+    color: Option<ColorArg>,
 
     /// Target character name (Sorceress or Paladin; can also be passed positionally)
     #[arg(long)]
@@ -1021,7 +1089,7 @@ fn run_profile_optimize(
             respec,
             user_presets_dir: prep.user_presets_dir.as_deref(),
             primary_inv_loc: Some(&primary_inv_loc),
-            palette: Palette::for_color(resolve_use_color(&shared.common)),
+            palette: Palette::for_color(resolve_use_color(shared)),
         },
     ) {
         Ok(r) => r,
@@ -1103,7 +1171,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             overrides: prep.overrides.as_ref(),
             level_override: args.level,
             include_procs,
-            palette: Palette::for_color(resolve_use_color(&args.shared.common)),
+            palette: Palette::for_color(resolve_use_color(&args.shared)),
         },
     ) {
         Ok(r) => r,
@@ -1223,6 +1291,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         eprintln!("Error: --respec cannot be combined with --merc");
         return Ok(ExitCode::from(2));
     }
+    let palette = Palette::for_color(resolve_use_color(&args.shared));
     let respec = if args.respec {
         let respec_level = resolve_socket_respec_level(args.level, args.theoretical);
         let budget = match compute_respec_budget(&prep.primary, respec_level) {
@@ -1232,7 +1301,6 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         };
-        let palette = Palette::for_color(resolve_use_color(&args.shared.common));
         if let Some(code) = apply_respec_skill_plan(&mut prep, budget.char_level, &palette)? {
             return Ok(code);
         }
@@ -1284,7 +1352,6 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         }
     };
 
-    let palette = Palette::for_color(resolve_use_color(&args.shared.common));
     let _ = writeln_stdout(format_args!(
         "{}",
         format_socket_report_styled(&report, &palette)
@@ -1441,7 +1508,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
         }
     };
 
-    let palette = Palette::for_color(resolve_use_color(&args.shared.common));
+    let palette = Palette::for_color(resolve_use_color(&args.shared));
     let output = if args.recommend {
         format_craft_recommendations_styled(&report, &palette)
     } else {
@@ -1465,7 +1532,7 @@ fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
         }
     };
 
-    let palette = Palette::for_color(resolve_use_color(&args.shared.common));
+    let palette = Palette::for_color(resolve_use_color(&args.shared));
     if let Some(code) = apply_respec_skill_plan(&mut prep, respec.char_level, &palette)? {
         return Ok(code);
     }
@@ -1770,5 +1837,106 @@ mod tests {
         );
         assert_eq!(resolve_socket_respec_level(Some(85), false), Some(85));
         assert_eq!(resolve_socket_respec_level(Some(85), true), Some(85));
+    }
+
+    #[test]
+    fn color_flags_and_no_color_env_follow_precedence() {
+        // Mutual overrides_with: last flag wins.
+        let no_then_always =
+            TestOptimize::parse_from(["d2savior optimize", "--no-color", "--color=always"]);
+        assert!(!no_then_always.args.shared.no_color);
+        assert_eq!(no_then_always.args.shared.color, Some(ColorArg::Always));
+
+        let always_then_no =
+            TestOptimize::parse_from(["d2savior optimize", "--color=always", "--no-color"]);
+        assert!(always_then_no.args.shared.no_color);
+        assert_eq!(always_then_no.args.shared.color, None);
+
+        // NO_COLOR="" is ignored per no-color.org; non-empty disables color.
+        assert!(!is_no_color_env_set(None));
+        assert!(!is_no_color_env_set(Some(OsStr::new(""))));
+        assert!(is_no_color_env_set(Some(OsStr::new("1"))));
+
+        // Non-UTF-8 non-empty NO_COLOR is still treated as set.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            assert!(is_no_color_env_set(Some(OsStr::from_bytes(&[0xFF]))));
+        }
+
+        // --color=always ignores NO_COLOR and config.
+        assert!(resolve_use_color_with(
+            false,
+            Some(ColorArg::Always),
+            true,
+            ColorPreference::Never,
+            false
+        ));
+        // --color=auto defers to NO_COLOR, overrides config when NO_COLOR unset.
+        assert!(!resolve_use_color_with(
+            false,
+            Some(ColorArg::Auto),
+            true,
+            ColorPreference::Always,
+            true
+        ));
+        assert!(resolve_use_color_with(
+            false,
+            Some(ColorArg::Auto),
+            false,
+            ColorPreference::Never,
+            true
+        ));
+        assert!(!resolve_use_color_with(
+            false,
+            Some(ColorArg::Auto),
+            false,
+            ColorPreference::Always,
+            false
+        ));
+        // --color=never and --no-color disable color.
+        assert!(!resolve_use_color_with(
+            true,
+            Some(ColorArg::Always),
+            false,
+            ColorPreference::Always,
+            true
+        ));
+        assert!(!resolve_use_color_with(
+            false,
+            Some(ColorArg::Never),
+            false,
+            ColorPreference::Always,
+            true
+        ));
+        // Fallback: NO_COLOR > config.toml > TTY.
+        assert!(!resolve_use_color_with(
+            false,
+            None,
+            true,
+            ColorPreference::Always,
+            true
+        ));
+        assert!(resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Always,
+            false
+        ));
+        assert!(!resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Never,
+            true
+        ));
+        assert!(resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Auto,
+            true
+        ));
     }
 }

@@ -48,7 +48,14 @@ pub fn load_color_preference(config_path: Option<&Path>) -> ColorPreference {
     {
         Some("always" | "true") => ColorPreference::Always,
         Some("never" | "false" | "none") => ColorPreference::Never,
-        _ => ColorPreference::Auto,
+        Some("auto") => ColorPreference::Auto,
+        _ => {
+            eprintln!(
+                "Warning: Invalid 'color' setting in {}; expected \"auto\", \"always\", \"never\", or bool. Using \"auto\".",
+                path.display()
+            );
+            ColorPreference::Auto
+        }
     }
 }
 
@@ -329,6 +336,18 @@ mod tests {
         assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Always);
 
         fs::write(&cfg, "color = \"bogus\"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
+
+        fs::write(&cfg, "color = \"  ALWAYS  \"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Always);
+
+        fs::write(&cfg, "color = \"None\"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Never);
+
+        fs::write(&cfg, "color = 1\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
+
+        fs::write(&cfg, "color = []\n").unwrap();
         assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
 
         fs::write(&cfg, "invalid toml [[[]").unwrap();
