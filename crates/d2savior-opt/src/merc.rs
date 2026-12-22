@@ -20,7 +20,9 @@ use engine::{
 use thiserror::Error;
 
 use crate::common::{KeepGearSpec, resolve_fixed_gear, synthesize_monster_stats};
+use crate::extract::map_item_rarity;
 use crate::extract_props::ExtractionContext;
+use crate::palette::Palette;
 use crate::presets::ConstraintOverrides;
 use crate::profiles::{OptimizeInputs, ProfileError, SocketPreset};
 
@@ -453,6 +455,7 @@ pub struct MercOptimizeOptions<'a> {
     pub overrides: Option<&'a ConstraintOverrides>,
     pub level_override: Option<i32>,
     pub include_procs: bool,
+    pub palette: Palette,
 }
 
 impl Default for MercOptimizeOptions<'_> {
@@ -468,6 +471,7 @@ impl Default for MercOptimizeOptions<'_> {
             overrides: None,
             level_override: None,
             include_procs: true,
+            palette: Palette::plain(),
         }
     }
 }
@@ -771,6 +775,7 @@ fn format_merc_header(
     resolver: &GameDataResolver<'_>,
     base: &MercenaryBaseStats,
     include_procs: bool,
+    palette: &Palette,
 ) -> String {
     let ver = char_data.version.or_default_d2r();
     let ver_res = resolver.for_version(ver);
@@ -789,15 +794,16 @@ fn format_merc_header(
     };
 
     let mut out = String::new();
-    let _ = writeln!(
-        out,
+    let head = format!(
         "Mercenary: {merc_name} ({details}) | Owner: {}",
         char_data.char_name()
     );
+    let _ = writeln!(out, "{}", palette.paint(palette.option_header, &head));
     let _ = writeln!(
         out,
-        "  Base Stats (Lv{}): HP {} | Str {} | Dex {} | AR {} | Def {} | Base {} Res {}% | Jab Lv{} | Aura: {}",
+        "  Base Stats (Lv{}): {} {} | Str {} | Dex {} | AR {} | Def {} | Base {} Res {}% | Jab Lv{} | Aura: {}",
         base.level,
+        palette.paint(palette.life, "HP"),
         base.hp,
         base.strength,
         base.dexterity,
@@ -814,17 +820,36 @@ fn format_merc_header(
         let names: Vec<String> = merc_items
             .items
             .iter()
-            .map(|it| get_item_display_name(it, &ver_res))
+            .map(|it| {
+                let mut name = get_item_display_name(it, &ver_res);
+                if it.is_ethereal() && !name.ends_with(" (eth)") {
+                    name.push_str(" (eth)");
+                }
+                palette.item_name(
+                    &name,
+                    map_item_rarity(it.quality(None)),
+                    it.is_runeword(),
+                    it.is_ethereal(),
+                )
+            })
             .collect();
         let _ = writeln!(out, "  Equipped: {}", names.join(" | "));
     }
     if include_procs {
         let _ = writeln!(
             out,
-            "  Procs: Fade (Treachery) & Chilling Armor (Fortitude) assumed active (--no-procs to disable)"
+            "  {}",
+            palette.paint(
+                palette.muted,
+                "Procs: Fade (Treachery) & Chilling Armor (Fortitude) assumed active (--no-procs to disable)"
+            )
         );
     } else {
-        let _ = writeln!(out, "  Procs: disabled (--no-procs)");
+        let _ = writeln!(
+            out,
+            "  {}",
+            palette.paint(palette.muted, "Procs: disabled (--no-procs)")
+        );
     }
     out
 }
@@ -840,8 +865,34 @@ pub fn format_merc_build_report(
     target_type: TargetType,
     required_flags: u32,
 ) -> String {
+    format_merc_build_report_styled(
+        title,
+        results,
+        diff_name,
+        native_aura_name,
+        native_aura_base,
+        target_type,
+        required_flags,
+        &Palette::plain(),
+    )
+}
+
+/// Format a single preset's Act 2 mercenary optimization results with ANSI styling.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn format_merc_build_report_styled(
+    title: &str,
+    results: &[BuildResult],
+    diff_name: &str,
+    native_aura_name: &str,
+    native_aura_base: i32,
+    target_type: TargetType,
+    required_flags: u32,
+    palette: &Palette,
+) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "=== {title} ===");
+    let banner = format!("=== {title} ===");
+    let _ = writeln!(out, "{}", palette.paint(palette.header, &banner));
     if results.is_empty() {
         let _ = writeln!(
             out,
@@ -863,11 +914,13 @@ pub fn format_merc_build_report(
             String::new()
         };
 
+        let opt_head = format!("Option {}:", idx + 1);
         let _ = writeln!(
             out,
-            "\nOption {}: +{} All Skills{aura_str} | HP {} | Jab DPS {:.0} (raw {:.0}, AR {}, CTH {}%)",
-            idx + 1,
-            res.skills,
+            "\n{} {} All Skills{aura_str} | {} {} | Jab DPS {:.0} (raw {:.0}, AR {}, CTH {}%)",
+            palette.paint(palette.option_header, &opt_head),
+            palette.paint(palette.skill, &format!("+{}", res.skills)),
+            palette.paint(palette.life, "HP"),
             res.life_no_bo,
             res.dps,
             res.raw_dps,
@@ -876,16 +929,12 @@ pub fn format_merc_build_report(
         );
         let _ = writeln!(
             out,
-            "  {} Res: F:{}%({}) L:{}%({}) C:{}%({}) P:{}%({})",
+            "  {} Res: {} {} {} {}",
             diff_name,
-            res.fr,
-            res.fr_raw,
-            res.lr,
-            res.lr_raw,
-            res.cr,
-            res.cr_raw,
-            res.pr,
-            res.pr_raw,
+            palette.res_token('F', palette.res_fire, res.fr, res.fr_raw),
+            palette.res_token('L', palette.res_light, res.lr, res.lr_raw),
+            palette.res_token('C', palette.res_cold, res.cr, res.cr_raw),
+            palette.res_token('P', palette.res_poison, res.pr, res.pr_raw),
         );
         let slow_cap = target_type.slow_target_cap();
         let slow_str = if res.slow_target_pct > slow_cap {
@@ -940,7 +989,13 @@ pub fn format_merc_build_report(
                     Slot::Armor => "armor",
                     other => other.as_str(),
                 };
-                let _ = writeln!(out, "    {slot_label:8}: {} [{}]", item.name, item.loc);
+                let styled_name =
+                    palette.item_name(&item.name, item.rarity, item.is_runeword, item.is_ethereal);
+                let _ = writeln!(
+                    out,
+                    "    {slot_label:8}: {styled_name} {}",
+                    palette.loc_brackets(&item.loc)
+                );
             }
         }
     }
@@ -986,6 +1041,7 @@ pub fn run_merc_optimize(
         &inputs.resolver,
         &base,
         opts.include_procs,
+        &opts.palette,
     ));
 
     let explicit_min_ll = opts.overrides.and_then(|ov| ov.min_ll).is_some();
@@ -1001,7 +1057,7 @@ pub fn run_merc_optimize(
                 preset.title = format!("{} [fallback: LL>=0%]", preset.title);
             }
         }
-        reports.push(format_merc_build_report(
+        reports.push(format_merc_build_report_styled(
             &preset.title,
             &res,
             &preset.diff_name,
@@ -1009,6 +1065,7 @@ pub fn run_merc_optimize(
             base.skill_2_lvl,
             preset.constraints.target.target_type,
             preset.constraints.required_flags,
+            &opts.palette,
         ));
     }
 

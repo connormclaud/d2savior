@@ -426,6 +426,7 @@ pub fn optimize_socket_quests(
                 overrides: opts.overrides,
                 level_override: opts.level.or_else(|| opts.theoretical.then_some(98)),
                 include_procs: opts.include_merc_procs,
+                palette: crate::palette::Palette::plain(),
             },
         )?
     } else {

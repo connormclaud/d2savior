@@ -17,7 +17,7 @@ use d2savior_core::stats::{
 use d2savior_core::versions::SaveVersion;
 use engine::{CharmSpec, ItemRarity, ItemSpec};
 
-const fn map_item_rarity(quality: ItemQuality) -> ItemRarity {
+pub(crate) const fn map_item_rarity(quality: ItemQuality) -> ItemRarity {
     match quality {
         ItemQuality::Low => ItemRarity::Low,
         ItemQuality::Normal | ItemQuality::Unknown(_) => ItemRarity::Normal,

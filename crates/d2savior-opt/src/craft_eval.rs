@@ -1598,6 +1598,7 @@ pub fn optimize_crafts(
                 overrides: opts.overrides,
                 level_override: opts.level,
                 include_procs: opts.include_merc_procs,
+                palette: crate::palette::Palette::plain(),
             },
         )?
     } else {

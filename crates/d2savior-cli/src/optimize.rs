@@ -1103,6 +1103,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             overrides: prep.overrides.as_ref(),
             level_override: args.level,
             include_procs,
+            palette: Palette::for_color(resolve_use_color(&args.shared.common)),
         },
     ) {
         Ok(r) => r,
