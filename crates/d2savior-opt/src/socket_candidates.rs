@@ -14,12 +14,12 @@ use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stash::SharedStash;
 use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
-use engine::ItemSpec;
+use engine::{ItemRarity, ItemSpec};
 
 use crate::common::{ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, item_levelreq};
 use crate::extract::{
     ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_act2_merc_slot,
-    classify_slot, item_to_spec,
+    classify_slot, item_to_spec, map_item_rarity,
 };
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
@@ -147,6 +147,14 @@ pub fn get_open_socket_info(item: &D2Item) -> (u8, u8) {
     (open, total)
 }
 
+/// Category of socket filler used for semantic display coloring.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SocketableKind {
+    Rune,
+    Gem,
+    Jewel(ItemRarity),
+}
+
 /// A gem, rune, or jewel candidate that can be placed into a single socket.
 #[derive(Debug, Clone)]
 pub struct SocketableOption {
@@ -156,6 +164,7 @@ pub struct SocketableOption {
     pub levelreq: i32,
     pub owned: bool,
     pub is_jewel: bool,
+    pub kind: SocketableKind,
     pub jewel_props: Vec<ParsedProperty>,
     pub count: usize,
 }
@@ -292,6 +301,7 @@ pub fn extract_socketables(
                             levelreq: lvlreq,
                             owned: true,
                             is_jewel: true,
+                            kind: SocketableKind::Jewel(map_item_rarity(entry.item.quality(None))),
                             jewel_props: raw_props,
                             count: new_count,
                         };
@@ -299,6 +309,7 @@ pub fn extract_socketables(
                 }
                 None => {
                     let label = format_jewel_label(entry.item, &entry.resolver, entry.version);
+                    let kind = SocketableKind::Jewel(map_item_rarity(entry.item.quality(None)));
                     jewel_map.insert(
                         dedup_key,
                         (
@@ -310,6 +321,7 @@ pub fn extract_socketables(
                                 levelreq: lvlreq,
                                 owned: true,
                                 is_jewel: true,
+                                kind,
                                 jewel_props: raw_props,
                                 count: 1,
                             },
@@ -343,6 +355,11 @@ pub fn extract_socketables(
         let fallback = info.map_or(code, |i| i.name.as_str());
         let label = resolver.get_localized_item_name(code, fallback).to_owned();
         let loc = code_locs.remove(code).map(|(_, l)| l).unwrap_or_default();
+        let kind = if rune_counts.contains_key(code) {
+            SocketableKind::Rune
+        } else {
+            SocketableKind::Gem
+        };
         options.push(SocketableOption {
             label,
             code: code.to_owned(),
@@ -350,6 +367,7 @@ pub fn extract_socketables(
             levelreq: info.map_or(0, |i| i.levelreq),
             owned: true,
             is_jewel: false,
+            kind,
             jewel_props: Vec::new(),
             count,
         });
@@ -370,6 +388,11 @@ pub fn extract_socketables(
             let label = resolver
                 .get_localized_item_name(code, &info.name)
                 .to_owned();
+            let kind = if RUNE_CODES_STR.contains(&code) {
+                SocketableKind::Rune
+            } else {
+                SocketableKind::Gem
+            };
             options.push(SocketableOption {
                 label,
                 code: code.to_owned(),
@@ -377,6 +400,7 @@ pub fn extract_socketables(
                 levelreq: info.levelreq,
                 owned: false,
                 is_jewel: false,
+                kind,
                 jewel_props: Vec::new(),
                 count: 0,
             });

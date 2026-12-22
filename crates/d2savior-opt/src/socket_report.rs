@@ -6,8 +6,8 @@ use d2savior_core::constants::Difficulty;
 use engine::{BuildResult, TargetType};
 
 use crate::palette::Palette;
-use crate::socket_candidates::{SocketQuestStatus, THEORETICAL_CHAR_LEVEL};
-use crate::socket_variants::{SocketCandidateVariant, SocketVariantKind};
+use crate::socket_candidates::{SocketQuestStatus, SocketableKind, THEORETICAL_CHAR_LEVEL};
+use crate::socket_variants::{SocketActionPart, SocketCandidateVariant, SocketVariantKind};
 
 /// Evaluated socket-quest candidate for one preset.
 #[derive(Debug, Clone)]
@@ -301,6 +301,70 @@ fn format_socket_tag(v: &SocketCandidateVariant, no_quest: bool) -> String {
     format!("{max_s} sockets")
 }
 
+fn format_socket_action(v: &SocketCandidateVariant, palette: &Palette) -> String {
+    if !palette.enabled || v.action_parts.is_empty() {
+        return v.action_label.clone();
+    }
+    let parts: Vec<String> = v
+        .action_parts
+        .iter()
+        .map(|part| match part {
+            SocketActionPart::Runeword { name, runes } => {
+                format!(
+                    "{} {}",
+                    palette.paint(palette.runeword, name),
+                    palette.paint(palette.muted, &format!("({runes})"))
+                )
+            }
+            SocketActionPart::Socketable {
+                qty,
+                label,
+                loc,
+                kind,
+            } => {
+                let prefix = if *qty > 1 {
+                    format!("{qty}x ")
+                } else {
+                    String::new()
+                };
+                let styled_lbl = match kind {
+                    SocketableKind::Rune => format!("{}", palette.paint(palette.rune, label)),
+                    SocketableKind::Gem => label.clone(),
+                    SocketableKind::Jewel(rarity) => {
+                        let style = palette.rarity_style(*rarity, false);
+                        label.find(" (").map_or_else(
+                            || format!("{}", palette.paint(style, label)),
+                            |idx| {
+                                format!(
+                                    "{}{}",
+                                    palette.paint(style, &label[..idx]),
+                                    palette.paint(palette.muted, &label[idx..])
+                                )
+                            },
+                        )
+                    }
+                };
+                if loc.is_empty() {
+                    format!("{prefix}{styled_lbl}")
+                } else {
+                    format!("{prefix}{styled_lbl} {}", palette.loc_brackets(loc))
+                }
+            }
+        })
+        .collect();
+    parts.join(" + ")
+}
+
+fn format_target_item_name(v: &SocketCandidateVariant, palette: &Palette) -> String {
+    let rarity = if v.kind == SocketVariantKind::Runeword {
+        engine::ItemRarity::Normal
+    } else {
+        v.spec.rarity
+    };
+    let is_runeword = v.kind != SocketVariantKind::Runeword && v.spec.is_runeword;
+    palette.item_name(&v.item_name, rarity, is_runeword, v.spec.is_ethereal)
+}
+
 /// Format a [`SocketQuestReport`] into a concise, actionable human-readable report.
 #[must_use]
 pub fn format_socket_report(report: &SocketQuestReport) -> String {
@@ -327,10 +391,9 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
             .iter()
             .map(|(d, s)| {
                 let s_txt = s.to_string();
-                let st = if s_txt.eq_ignore_ascii_case("unclaimed") {
-                    palette.good
-                } else {
-                    palette.muted
+                let st = match s {
+                    SocketQuestStatus::Unclaimed => palette.good,
+                    SocketQuestStatus::Locked | SocketQuestStatus::Used => palette.muted,
                 };
                 format!("{d}: {}", palette.paint(st, &s_txt))
             })
@@ -402,10 +465,6 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
                 SocketVariantKind::Runeword => "->",
                 SocketVariantKind::Socket => "+",
             };
-            let action_style = match v.kind {
-                SocketVariantKind::Runeword => palette.runeword,
-                SocketVariantKind::Socket => palette.skill,
-            };
             let missing_note = if let Some(cube_note) = &v.cube_note
                 && !cube_note.is_empty()
             {
@@ -423,10 +482,10 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
             lines.push(format!(
                 "  {} {} {} {} {arrow} {}{missing_note}",
                 palette.paint(palette.option_header, &rank),
-                v.item_name,
+                format_target_item_name(v, palette),
                 palette.loc_brackets(&v.item_loc),
                 palette.paint(palette.muted, &format!("({}, {sock_tag})", v.slot)),
-                palette.paint(action_style, &v.action_label)
+                format_socket_action(v, palette)
             ));
             let delta_str = format_delta_summary(cand, &p.diff_name, &p.offense);
             let delta_styled = if cand.unlocked_feasibility || cand.baseline.is_none() {
@@ -455,7 +514,8 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
     }
 
     if report.presets.len() > 1 {
-        let mut target_stats: HashMap<(&str, &str, &str), (usize, usize, &str)> = HashMap::new();
+        let mut target_stats: HashMap<(&str, &str, &str), (usize, usize, &SocketCandidateVariant)> =
+            HashMap::new();
         for p in &report.presets {
             for (idx, cand) in p.candidates.iter().enumerate() {
                 let rank = idx + 1;
@@ -463,14 +523,14 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
                 let key = (v.item_name.as_str(), v.item_loc.as_str(), v.slot);
                 target_stats
                     .entry(key)
-                    .and_modify(|(count, best_rank, best_lbl)| {
+                    .and_modify(|(count, best_rank, best_var)| {
                         *count += 1;
                         if rank < *best_rank {
                             *best_rank = rank;
-                            *best_lbl = v.action_label.as_str();
+                            *best_var = v;
                         }
                     })
-                    .or_insert((1, rank, v.action_label.as_str()));
+                    .or_insert((1, rank, v));
             }
         }
         if !target_stats.is_empty() {
@@ -482,7 +542,7 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
             };
             lines.push(format!("{}", palette.paint(palette.header, summary_title)));
             type TargetKey<'a> = (&'a str, &'a str, &'a str);
-            type TargetStats<'a> = (usize, usize, &'a str);
+            type TargetStats<'a> = (usize, usize, &'a SocketCandidateVariant);
             let mut ranked_targets: Vec<(TargetKey<'_>, TargetStats<'_>)> =
                 target_stats.into_iter().collect();
             ranked_targets.sort_by(|a, b| {
@@ -497,13 +557,15 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
                 .map(|p| p.candidates.len())
                 .max()
                 .unwrap_or(0);
-            for ((item_name, item_loc, slot), (count, best_rank, action_lbl)) in
+            for ((_item_name, item_loc, slot), (count, best_rank, best_var)) in
                 ranked_targets.into_iter().take(5)
             {
                 lines.push(format!(
-                    "  - {item_name} {} ({slot}): top-{top_k} in {count}/{} presets (best #{best_rank} with {action_lbl})",
+                    "  - {} {} ({slot}): top-{top_k} in {count}/{} presets (best #{best_rank} with {})",
+                    format_target_item_name(best_var, palette),
                     palette.loc_brackets(item_loc),
-                    report.presets.len()
+                    report.presets.len(),
+                    format_socket_action(best_var, palette)
                 ));
             }
         }

@@ -12,7 +12,7 @@ use crate::cube::plan_runeword_cube_up;
 use crate::extract::{ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, item_to_spec};
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
-use crate::socket_candidates::{CandidateItem, SocketableOption};
+use crate::socket_candidates::{CandidateItem, SocketableKind, SocketableOption};
 
 const MAX_MIXED_SOCKETS: usize = 3;
 const MAX_MIXED_BASIS: usize = 24;
@@ -26,6 +26,21 @@ pub enum SocketVariantKind {
     Runeword,
 }
 
+/// Structured segment of a socket variant action label for semantic coloring.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SocketActionPart {
+    Runeword {
+        name: String,
+        runes: String,
+    },
+    Socketable {
+        qty: usize,
+        label: String,
+        loc: String,
+        kind: SocketableKind,
+    },
+}
+
 /// A concrete post-Larzuk or filled-socket item + socket filler or runeword [`ItemSpec`].
 #[derive(Debug, Clone)]
 pub struct SocketCandidateVariant {
@@ -34,6 +49,7 @@ pub struct SocketCandidateVariant {
     pub slot: &'static str,
     pub kind: SocketVariantKind,
     pub action_label: String,
+    pub action_parts: Vec<SocketActionPart>,
     pub sockets_range: (u8, u8),
     pub owned: bool,
     pub missing_runes: Vec<String>,
@@ -568,6 +584,10 @@ pub fn build_runeword_variants(
             slot: cand.slot,
             kind: SocketVariantKind::Runeword,
             action_label: format!("{rw_name} ({rune_short})"),
+            action_parts: vec![SocketActionPart::Runeword {
+                name: rw_name.to_owned(),
+                runes: rune_short,
+            }],
             sockets_range: cand.sockets_range,
             owned,
             missing_runes,
@@ -657,12 +677,22 @@ fn synthesize_combo_variant(
     let owned = combo_parts
         .iter()
         .all(|&(basis, qty)| qty <= basis.option.count);
+    let action_parts = label_parts
+        .iter()
+        .map(|&(opt, qty)| SocketActionPart::Socketable {
+            qty,
+            label: opt.label.clone(),
+            loc: opt.loc.clone(),
+            kind: opt.kind,
+        })
+        .collect();
     Some(SocketCandidateVariant {
         item_name: cand.base_name.clone(),
         item_loc: cand.loc.clone(),
         slot: cand.slot,
         kind: SocketVariantKind::Socket,
         action_label: action_lbl,
+        action_parts,
         sockets_range: cand.sockets_range,
         owned,
         missing_runes: Vec::new(),
@@ -993,6 +1023,7 @@ mod tests {
                 slot: "helm",
                 kind: SocketVariantKind::Socket,
                 action_label: name.to_owned(),
+                action_parts: Vec::new(),
                 sockets_range: (1, 1),
                 owned,
                 missing_runes: Vec::new(),
@@ -1078,6 +1109,7 @@ mod tests {
                 levelreq: 1,
                 owned: true,
                 is_jewel: false,
+                kind: SocketableKind::Rune,
                 jewel_props: Vec::new(),
                 count: 1,
             })
@@ -1089,6 +1121,7 @@ mod tests {
             levelreq: 49,
             owned: true,
             is_jewel: false,
+            kind: SocketableKind::Rune,
             jewel_props: Vec::new(),
             count: 1,
         });
@@ -1108,6 +1141,7 @@ mod tests {
                 slot: "weapon",
                 kind: SocketVariantKind::Socket,
                 action_label: opt.label.clone(),
+                action_parts: Vec::new(),
                 sockets_range: (1, 1),
                 owned: true,
                 missing_runes: Vec::new(),
