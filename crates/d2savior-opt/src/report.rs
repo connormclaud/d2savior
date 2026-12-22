@@ -371,6 +371,51 @@ fn write_charm_diff_lines(
     }
 }
 
+fn write_gear_lines(
+    out: &mut String,
+    items: &[engine::ItemSpec],
+    primary_inv_loc: Option<&str>,
+    palette: &Palette,
+) {
+    let primary_eq_loc = primary_inv_loc
+        .and_then(|s| s.strip_suffix(" Inv"))
+        .map(|name| format!("{name} Equipped"));
+    for it in items {
+        let styled_name = palette.item_name(&it.name, it.rarity, it.is_runeword, it.is_ethereal);
+        if it.loc.is_empty() {
+            let _ = writeln!(out, "    - {:<8}: {styled_name}", it.slot);
+        } else if palette.enabled
+            && let Some(eq_loc) = primary_eq_loc.as_deref()
+        {
+            if it.loc == eq_loc {
+                let prefix = format!("= {:<8}:", it.slot);
+                let _ = writeln!(
+                    out,
+                    "    {} {styled_name} {}",
+                    palette.paint(palette.muted, &prefix),
+                    palette.loc_parens(&it.loc)
+                );
+            } else {
+                let prefix = format!("+ {:<8}:", it.slot);
+                let loc_tag = format!("({})", it.loc);
+                let _ = writeln!(
+                    out,
+                    "    {} {styled_name} {}",
+                    palette.paint(palette.good, &prefix),
+                    palette.paint(palette.good, &loc_tag)
+                );
+            }
+        } else {
+            let _ = writeln!(
+                out,
+                "    - {:<8}: {styled_name} {}",
+                it.slot,
+                palette.loc_parens(&it.loc)
+            );
+        }
+    }
+}
+
 fn write_common_option_body(
     out: &mut String,
     res: &BuildResult,
@@ -410,19 +455,7 @@ fn write_common_option_body(
             res.charm_slots
         );
     }
-    for it in &res.items {
-        let styled_name = p.item_name(&it.name, it.rarity, it.is_runeword, it.is_ethereal);
-        if it.loc.is_empty() {
-            let _ = writeln!(out, "    - {:<8}: {styled_name}", it.slot);
-        } else {
-            let _ = writeln!(
-                out,
-                "    - {:<8}: {styled_name} {}",
-                it.slot,
-                p.loc_parens(&it.loc)
-            );
-        }
-    }
+    write_gear_lines(out, &res.items, ctx.primary_inv_loc, p);
     write_charm_diff_lines(out, &res.charms, charms, ctx.primary_inv_loc, p);
 }
 
@@ -784,5 +817,48 @@ mod tests {
         assert!(styled.contains(&pal.loc_brackets("Stash Tab 5")));
         assert!(styled.contains(&pal.loc_brackets("smite Inv")));
         assert!(styled.contains(&format!("{}Gheed's Fortune{:#}", pal.unique, pal.unique)));
+    }
+
+    #[test]
+    fn gear_list_styles_kept_and_swapped_items_distinctly() {
+        let items = vec![
+            engine::ItemSpec {
+                slot: engine::Slot::Helm,
+                name: "Coven (Tiara)".to_owned(),
+                loc: "smite Equipped".to_owned(),
+                rarity: ItemRarity::Normal,
+                is_runeword: true,
+                ..engine::ItemSpec::default()
+            },
+            engine::ItemSpec {
+                slot: engine::Slot::Belt,
+                name: "Goldwrap (Battle Belt)".to_owned(),
+                loc: "mule_armor Stash".to_owned(),
+                rarity: ItemRarity::Unique,
+                ..engine::ItemSpec::default()
+            },
+        ];
+
+        let mut plain = String::new();
+        write_gear_lines(&mut plain, &items, Some("smite Inv"), &Palette::plain());
+        assert!(!plain.contains('\x1b'));
+        assert!(plain.contains("    - helm    : Coven (Tiara) (smite Equipped)\n"));
+        assert!(plain.contains("    - belt    : Goldwrap (Battle Belt) (mule_armor Stash)\n"));
+
+        let pal = Palette::d2();
+        let mut styled = String::new();
+        write_gear_lines(&mut styled, &items, Some("smite Inv"), &pal);
+        assert!(styled.contains(&format!("{}", pal.paint(pal.muted, "= helm    :"))));
+        assert!(styled.contains(&format!("{} (Tiara){:#}", pal.muted, pal.muted)));
+        assert!(styled.contains(&pal.loc_parens("smite Equipped")));
+        assert!(styled.contains(&format!("{}", pal.paint(pal.good, "+ belt    :"))));
+        assert!(styled.contains(&format!("{}", pal.paint(pal.good, "(mule_armor Stash)"))));
+
+        let mut no_primary = String::new();
+        write_gear_lines(&mut no_primary, &items, None, &pal);
+        assert!(no_primary.contains("    - helm    : "));
+        assert!(no_primary.contains("    - belt    : "));
+        assert!(no_primary.contains(&pal.loc_parens("smite Equipped")));
+        assert!(no_primary.contains(&pal.loc_parens("mule_armor Stash")));
     }
 }

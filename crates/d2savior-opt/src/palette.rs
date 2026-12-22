@@ -34,6 +34,7 @@ pub struct Palette {
     pub header: Style,
     pub option_header: Style,
     pub muted: Style,
+    pub location: Style,
     pub unique: Style,
     pub runeword: Style,
     pub set: Style,
@@ -72,6 +73,7 @@ impl Palette {
             header: s,
             option_header: s,
             muted: s,
+            location: s,
             unique: s,
             runeword: s,
             set: s,
@@ -103,6 +105,7 @@ impl Palette {
             header: fg256_bold(223),
             option_header: Style::new().effects(Effects::BOLD),
             muted: fg256(245),
+            location: fg256(103),
             unique: fg256(180),
             runeword: fg256_bold(180),
             set: fg256(76),
@@ -222,22 +225,22 @@ impl Palette {
         format!("{style}{label}:{style:#}{val_style}{pct}{val_style:#}")
     }
 
-    /// Format a location tag like `(Stash Tab 3)` in muted style.
+    /// Format a location tag like `(Stash Tab 3)` in location style.
     #[must_use]
     pub fn loc_parens(&self, loc: &str) -> String {
         if !self.enabled {
             return format!("({loc})");
         }
-        format!("{}({loc}){:#}", self.muted, self.muted)
+        format!("{}({loc}){:#}", self.location, self.location)
     }
 
-    /// Format a bracketed location tag like `[Stash Tab 5]` in muted style.
+    /// Format a bracketed location tag like `[Stash Tab 5]` in location style.
     #[must_use]
     pub fn loc_brackets(&self, loc: &str) -> String {
         if !self.enabled {
             return format!("[{loc}]");
         }
-        format!("{}[{loc}]{:#}", self.muted, self.muted)
+        format!("{}[{loc}]{:#}", self.location, self.location)
     }
 
     /// Format a delta segment according to [`DeltaSign`].
@@ -333,6 +336,9 @@ mod tests {
         assert_ne!(p.header, p.runeword);
         assert_ne!(p.ethereal, p.low);
         assert_ne!(p.ethereal, p.muted);
+        assert_ne!(p.location, p.muted);
+        assert_ne!(p.location, p.ethereal);
+        assert_ne!(p.location, p.magic);
     }
 
     #[test]
