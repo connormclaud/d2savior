@@ -20,7 +20,7 @@ use d2savior_opt::common::{
 };
 use d2savior_opt::craft_eval::{CraftOptimizeOptions, DEFAULT_CRAFT_ROLLS, optimize_crafts};
 use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
-use d2savior_opt::craft_report::{format_craft_recommendations, format_craft_report};
+use d2savior_opt::craft_report::{format_craft_recommendations_styled, format_craft_report_styled};
 use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_context};
 use d2savior_opt::merc::{
     MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
@@ -38,7 +38,7 @@ use d2savior_opt::respec::{
 use d2savior_opt::skill_tables::{SkillFormulas, SkillOverride};
 use d2savior_opt::socket_candidates::THEORETICAL_CHAR_LEVEL;
 use d2savior_opt::socket_eval::{SocketQuestOptions, optimize_socket_quests};
-use d2savior_opt::socket_report::format_socket_report;
+use d2savior_opt::socket_report::format_socket_report_styled;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
 use crate::config::{get_craft_config_path, get_presets_dir};
@@ -1284,7 +1284,11 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         }
     };
 
-    let _ = writeln_stdout(format_args!("{}", format_socket_report(&report)))?;
+    let palette = Palette::for_color(resolve_use_color(&args.shared.common));
+    let _ = writeln_stdout(format_args!(
+        "{}",
+        format_socket_report_styled(&report, &palette)
+    ))?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1437,10 +1441,11 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
         }
     };
 
+    let palette = Palette::for_color(resolve_use_color(&args.shared.common));
     let output = if args.recommend {
-        format_craft_recommendations(&report)
+        format_craft_recommendations_styled(&report, &palette)
     } else {
-        format_craft_report(&report)
+        format_craft_report_styled(&report, &palette)
     };
     let _ = writeln_stdout(format_args!("{output}"))?;
     Ok(ExitCode::SUCCESS)

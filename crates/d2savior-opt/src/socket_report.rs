@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use d2savior_core::constants::Difficulty;
 use engine::{BuildResult, TargetType};
 
+use crate::palette::Palette;
 use crate::socket_candidates::{SocketQuestStatus, THEORETICAL_CHAR_LEVEL};
 use crate::socket_variants::{SocketCandidateVariant, SocketVariantKind};
 
@@ -55,12 +56,17 @@ fn format_build_brief(
     diff_name: &str,
     offense: &str,
     target_type: TargetType,
+    palette: &Palette,
 ) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(8);
     if res.dps > 0.0 {
         parts.push(format!("DPS: {:.0}", res.dps));
     }
-    parts.push(format!("Skills: +{}", res.skills));
+    parts.push(format!(
+        "{} +{}",
+        palette.paint(palette.skill, "Skills:"),
+        res.skills
+    ));
     if offense == "caster" {
         parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
     }
@@ -95,11 +101,29 @@ fn format_build_brief(
     if res.mf != 0 {
         parts.push(format!("MF: {}%", res.mf));
     }
+    if palette.enabled {
+        parts.push(format!(
+            "{diff_name} Res: {}:{} {}:{} {}:{} {}:{}",
+            palette.paint(palette.res_fire, "F"),
+            res.fr,
+            palette.paint(palette.res_light, "L"),
+            res.lr,
+            palette.paint(palette.res_cold, "C"),
+            res.cr,
+            palette.paint(palette.res_poison, "P"),
+            res.pr
+        ));
+    } else {
+        parts.push(format!(
+            "{diff_name} Res: F:{} L:{} C:{} P:{}",
+            res.fr, res.lr, res.cr, res.pr
+        ));
+    }
     parts.push(format!(
-        "{diff_name} Res: F:{} L:{} C:{} P:{}",
-        res.fr, res.lr, res.cr, res.pr
+        "{} {}",
+        palette.paint(palette.life, "Life:"),
+        res.life_bo
     ));
-    parts.push(format!("Life: {}", res.life_bo));
     parts.join(" | ")
 }
 
@@ -280,21 +304,36 @@ fn format_socket_tag(v: &SocketCandidateVariant, no_quest: bool) -> String {
 /// Format a [`SocketQuestReport`] into a concise, actionable human-readable report.
 #[must_use]
 pub fn format_socket_report(report: &SocketQuestReport) -> String {
+    format_socket_report_styled(report, &Palette::plain())
+}
+
+/// Format a [`SocketQuestReport`] with optional ANSI styling from `palette`.
+#[must_use]
+pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette) -> String {
     let header_title = if report.no_quest {
         "Socket Filler Optimizer"
     } else {
         "Socket Quest Optimizer"
     };
-    let mut lines: Vec<String> = vec![format!(
+    let banner = format!(
         "=== {header_title}: {} ({} lvl {}, {}) ===",
         report.char_name, report.char_class_name, report.char_level, report.diff_name
-    )];
+    );
+    let mut lines: Vec<String> = vec![format!("{}", palette.paint(palette.header, &banner))];
 
     if !report.no_quest {
         let quest_parts: Vec<String> = report
             .quest_status
             .iter()
-            .map(|(d, s)| format!("{d}: {s}"))
+            .map(|(d, s)| {
+                let s_txt = s.to_string();
+                let st = if s_txt.eq_ignore_ascii_case("unclaimed") {
+                    palette.good
+                } else {
+                    palette.muted
+                };
+                format!("{d}: {}", palette.paint(st, &s_txt))
+            })
             .collect();
         lines.push(format!(
             "Socket Quests ({}): {}",
@@ -334,12 +373,16 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
 
     for p in &report.presets {
         lines.push(String::new());
-        lines.push(format!("--- {} ---", p.title));
+        let preset_head = format!("--- {} ---", p.title);
+        lines.push(format!(
+            "{}",
+            palette.paint(palette.option_header, &preset_head)
+        ));
         match &p.baseline {
             None => lines.push("Baseline: No loadout found matching all constraints.".to_owned()),
             Some(base) => lines.push(format!(
                 "Baseline: {}",
-                format_build_brief(base, &p.diff_name, &p.offense, p.target_type)
+                format_build_brief(base, &p.diff_name, &p.offense, p.target_type, palette)
             )),
         }
         if p.candidates.is_empty() {
@@ -348,7 +391,7 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
             } else {
                 "  No socket quest candidate improves this build."
             };
-            lines.push(empty_msg.to_owned());
+            lines.push(format!("{}", palette.paint(palette.muted, empty_msg)));
             continue;
         }
 
@@ -359,33 +402,54 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
                 SocketVariantKind::Runeword => "->",
                 SocketVariantKind::Socket => "+",
             };
+            let action_style = match v.kind {
+                SocketVariantKind::Runeword => palette.runeword,
+                SocketVariantKind::Socket => palette.skill,
+            };
             let missing_note = if let Some(cube_note) = &v.cube_note
                 && !cube_note.is_empty()
             {
-                format!(" [cube: {cube_note}]")
+                let txt = format!("[cube: {cube_note}]");
+                format!(" {}", palette.paint(palette.muted, &txt))
             } else if !v.missing_runes.is_empty() {
-                format!(" [need: {}]", v.missing_runes.join(", "))
+                let txt = format!("[need: {}]", v.missing_runes.join(", "));
+                format!(" {}", palette.paint(palette.warn, &txt))
             } else if !v.owned {
-                " [theoretical]".to_owned()
+                format!(" {}", palette.paint(palette.warn, "[theoretical]"))
             } else {
                 String::new()
             };
+            let rank = format!("#{}", idx + 1);
             lines.push(format!(
-                "  #{} {} [{}] ({}, {sock_tag}) {arrow} {}{missing_note}",
-                idx + 1,
+                "  {} {} {} {} {arrow} {}{missing_note}",
+                palette.paint(palette.option_header, &rank),
                 v.item_name,
-                v.item_loc,
-                v.slot,
-                v.action_label
+                palette.loc_brackets(&v.item_loc),
+                palette.paint(palette.muted, &format!("({}, {sock_tag})", v.slot)),
+                palette.paint(action_style, &v.action_label)
             ));
             let delta_str = format_delta_summary(cand, &p.diff_name, &p.offense);
-            lines.push(format!("     Gain  : {delta_str}"));
+            let delta_styled = if cand.unlocked_feasibility || cand.baseline.is_none() {
+                format!("{}", palette.paint(palette.good, &delta_str))
+            } else {
+                delta_str
+            };
+            lines.push(format!(
+                "     {}  : {delta_styled}",
+                palette.paint(palette.good, "Gain")
+            ));
             lines.push(format!(
                 "     Result: {}",
-                format_build_brief(&cand.result, &p.diff_name, &p.offense, p.target_type)
+                format_build_brief(
+                    &cand.result,
+                    &p.diff_name,
+                    &p.offense,
+                    p.target_type,
+                    palette
+                )
             ));
             if let Some(diff_note) = format_gear_diff_note(cand) {
-                lines.push(format!("     {diff_note}"));
+                lines.push(format!("     {}", palette.paint(palette.muted, &diff_note)));
             }
         }
     }
@@ -416,7 +480,7 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
             } else {
                 "=== Overall Best Socket Quest Targets ==="
             };
-            lines.push(summary_title.to_owned());
+            lines.push(format!("{}", palette.paint(palette.header, summary_title)));
             type TargetKey<'a> = (&'a str, &'a str, &'a str);
             type TargetStats<'a> = (usize, usize, &'a str);
             let mut ranked_targets: Vec<(TargetKey<'_>, TargetStats<'_>)> =
@@ -437,7 +501,8 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
                 ranked_targets.into_iter().take(5)
             {
                 lines.push(format!(
-                    "  - {item_name} [{item_loc}] ({slot}): top-{top_k} in {count}/{} presets (best #{best_rank} with {action_lbl})",
+                    "  - {item_name} {} ({slot}): top-{top_k} in {count}/{} presets (best #{best_rank} with {action_lbl})",
+                    palette.loc_brackets(item_loc),
                     report.presets.len()
                 ));
             }

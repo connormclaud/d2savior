@@ -6,6 +6,7 @@ use engine::{BuildResult, TargetType};
 
 use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
 use crate::craft_recipes::{CraftFamily, CraftRecipe, CraftSlot, OwnedCraftMats};
+use crate::palette::Palette;
 
 /// One evaluated craft target (either the easiest upgrade or the best realistic upgrade).
 #[derive(Debug, Clone)]
@@ -71,12 +72,17 @@ fn format_build_brief(
     diff_name: &str,
     offense: &str,
     target_type: TargetType,
+    palette: &Palette,
 ) -> String {
     let mut parts: Vec<String> = Vec::with_capacity(8);
     if res.dps > 0.0 {
         parts.push(format!("DPS: {:.0}", res.dps));
     }
-    parts.push(format!("Skills: +{}", res.skills));
+    parts.push(format!(
+        "{} +{}",
+        palette.paint(palette.skill, "Skills:"),
+        res.skills
+    ));
     if offense == "caster" {
         parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
     }
@@ -108,11 +114,29 @@ fn format_build_brief(
     if res.mf != 0 {
         parts.push(format!("MF: {}%", res.mf));
     }
+    if palette.enabled {
+        parts.push(format!(
+            "{diff_name} Res: {}:{} {}:{} {}:{} {}:{}",
+            palette.paint(palette.res_fire, "F"),
+            res.fr,
+            palette.paint(palette.res_light, "L"),
+            res.lr,
+            palette.paint(palette.res_cold, "C"),
+            res.cr,
+            palette.paint(palette.res_poison, "P"),
+            res.pr
+        ));
+    } else {
+        parts.push(format!(
+            "{diff_name} Res: F:{} L:{} C:{} P:{}",
+            res.fr, res.lr, res.cr, res.pr
+        ));
+    }
     parts.push(format!(
-        "{diff_name} Res: F:{} L:{} C:{} P:{}",
-        res.fr, res.lr, res.cr, res.pr
+        "{} {}",
+        palette.paint(palette.life, "Life:"),
+        res.life_bo
     ));
-    parts.push(format!("Life: {}", res.life_bo));
     parts.join(" | ")
 }
 
@@ -256,6 +280,12 @@ fn format_confidence_pct(pct: f64) -> String {
 /// Format a [`CraftReport`] into a human-readable CLI report.
 #[must_use]
 pub fn format_craft_report(report: &CraftReport) -> String {
+    format_craft_report_styled(report, &Palette::plain())
+}
+
+/// Format a [`CraftReport`] with optional ANSI styling from `palette`.
+#[must_use]
+pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> String {
     let mut lines: Vec<String> = Vec::new();
     let mode_tag = if report.theoretical {
         if report.crafter_level != report.char_level {
@@ -277,10 +307,11 @@ pub fn format_craft_report(report: &CraftReport) -> String {
     };
     let target_label = format!("{} ({})", report.char_name, report.char_class_name);
     let conf_str = format_confidence_pct(report.confidence_pct);
-    lines.push(format!(
+    let banner = format!(
         "=== Craft Optimization: {target_label} | Lv {} | {} ===",
         report.char_level, report.diff_name
-    ));
+    );
+    lines.push(format!("{}", palette.paint(palette.header, &banner)));
     lines.push(format!(
         "Budget: {} rolls @ {conf_str} confidence (min {:.2}% / roll) | Mode: {mode_tag} | Recipes evaluated: {}",
         report.rolls,
@@ -297,20 +328,28 @@ pub fn format_craft_report(report: &CraftReport) -> String {
 
     for preset in &report.presets {
         lines.push(String::new());
-        lines.push(format!("--- {} [{}] ---", preset.title, preset.mode));
+        let phead = format!("--- {} [{}] ---", preset.title, preset.mode);
+        lines.push(format!("{}", palette.paint(palette.option_header, &phead)));
         match &preset.baseline {
             Some(base) => lines.push(format!(
                 "Baseline: {}",
-                format_build_brief(base, &preset.diff_name, &preset.offense, preset.target_type)
+                format_build_brief(
+                    base,
+                    &preset.diff_name,
+                    &preset.offense,
+                    preset.target_type,
+                    palette
+                )
             )),
             None => lines.push("Baseline: No feasible build found".to_owned()),
         }
 
         if preset.upgrades.is_empty() {
-            lines.push(format!(
+            let msg = format!(
                 "No crafted upgrades achievable within {} rolls @ {conf_str} confidence.",
                 report.rolls
-            ));
+            );
+            lines.push(format!("{}", palette.paint(palette.muted, &msg)));
             continue;
         }
 
@@ -318,13 +357,13 @@ pub fn format_craft_report(report: &CraftReport) -> String {
             let owned_suffix = up
                 .owned_status
                 .as_deref()
-                .map(|s| format!(" | {s}"))
+                .map(|s| format!(" | {}", palette.paint(palette.muted, s)))
                 .unwrap_or_default();
             lines.push(format!(
-                "  {}. {} [{}] — {}{owned_suffix}",
+                "  {}. {} {} — {}{owned_suffix}",
                 idx + 1,
-                up.recipe.name,
-                up.recipe.slot,
+                palette.paint(palette.crafted, up.recipe.name),
+                palette.paint(palette.muted, &format!("[{}]", up.recipe.slot)),
                 up.recipe.formula_label()
             ));
             if up.upgrade_path_count > 1
@@ -350,19 +389,23 @@ pub fn format_craft_report(report: &CraftReport) -> String {
                     c.mods_label,
                     format_odds(c.prob_per_roll, report.rolls)
                 ));
+                let delta = format_delta_summary(
+                    up.baseline.as_ref(),
+                    &up.min_upgrade,
+                    &preset.diff_name,
+                    &preset.offense,
+                );
                 lines.push(format!(
-                    "     Delta: {}",
-                    format_delta_summary(
-                        up.baseline.as_ref(),
-                        &up.min_upgrade,
-                        &preset.diff_name,
-                        &preset.offense,
-                    )
+                    "     {}: {delta}",
+                    palette.paint(palette.good, "Delta")
                 ));
                 if let Some(base) = &up.baseline
                     && let Some(diff) = format_gear_diff(base, &up.min_upgrade.result)
                 {
-                    lines.push(format!("     Swaps: {diff}"));
+                    lines.push(format!(
+                        "     Swaps: {}",
+                        palette.paint(palette.muted, &diff)
+                    ));
                 }
             } else {
                 let c_min = &up.min_upgrade.candidate;
@@ -373,14 +416,15 @@ pub fn format_craft_report(report: &CraftReport) -> String {
                     c_min.mods_label,
                     format_odds(c_min.prob_per_roll, report.rolls)
                 ));
+                let d_min = format_delta_summary(
+                    up.baseline.as_ref(),
+                    &up.min_upgrade,
+                    &preset.diff_name,
+                    &preset.offense,
+                );
                 lines.push(format!(
-                    "       Delta: {}",
-                    format_delta_summary(
-                        up.baseline.as_ref(),
-                        &up.min_upgrade,
-                        &preset.diff_name,
-                        &preset.offense,
-                    )
+                    "       {}: {d_min}",
+                    palette.paint(palette.good, "Delta")
                 ));
 
                 let c_best = &up.realistic_target.candidate;
@@ -391,19 +435,23 @@ pub fn format_craft_report(report: &CraftReport) -> String {
                     c_best.mods_label,
                     format_odds(c_best.prob_per_roll, report.rolls)
                 ));
+                let d_best = format_delta_summary(
+                    up.baseline.as_ref(),
+                    &up.realistic_target,
+                    &preset.diff_name,
+                    &preset.offense,
+                );
                 lines.push(format!(
-                    "       Delta: {}",
-                    format_delta_summary(
-                        up.baseline.as_ref(),
-                        &up.realistic_target,
-                        &preset.diff_name,
-                        &preset.offense,
-                    )
+                    "       {}: {d_best}",
+                    palette.paint(palette.good, "Delta")
                 ));
                 if let Some(base) = &up.baseline
                     && let Some(diff) = format_gear_diff(base, &up.realistic_target.result)
                 {
-                    lines.push(format!("       Swaps: {diff}"));
+                    lines.push(format!(
+                        "       Swaps: {}",
+                        palette.paint(palette.muted, &diff)
+                    ));
                 }
             }
         }
@@ -439,13 +487,20 @@ fn is_tiebreaker_only(baseline: Option<&BuildResult>, eval: &CraftTargetEval) ->
 /// Format a concise crafting recommendation summary grouped by gem type / craft family.
 #[must_use]
 pub fn format_craft_recommendations(report: &CraftReport) -> String {
+    format_craft_recommendations_styled(report, &Palette::plain())
+}
+
+/// Format a concise crafting recommendation summary with optional ANSI styling from `palette`.
+#[must_use]
+pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palette) -> String {
     let mut lines: Vec<String> = Vec::new();
     let target_label = format!("{} ({})", report.char_name, report.char_class_name);
     let conf_str = format_confidence_pct(report.confidence_pct);
-    lines.push(format!(
+    let banner = format!(
         "=== Craft Recommendations: {target_label} | Lv {} | {} ===",
         report.char_level, report.diff_name
-    ));
+    );
+    lines.push(format!("{}", palette.paint(palette.header, &banner)));
     let mut header_meta = format!(
         "Budget: {} rolls @ {conf_str} confidence (min {:.2}% / roll)",
         report.rolls,
@@ -554,18 +609,25 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
         });
 
         lines.push(String::new());
-        if report.owned_mats.is_some() {
-            lines.push(format!(
+        let fam_head = if report.owned_mats.is_some() {
+            format!(
                 "{} ({owned_gems} owned) — {}:",
                 family.gem_name(),
                 family.as_str()
-            ));
+            )
         } else {
-            lines.push(format!("{} ({}):", family.as_str(), family.gem_name()));
-        }
+            format!("{} ({}):", family.as_str(), family.gem_name())
+        };
+        lines.push(format!(
+            "{}",
+            palette.paint(palette.option_header, &fam_head)
+        ));
 
         if recs.is_empty() {
-            lines.push("  No upgrades within budget — save gems.".to_owned());
+            lines.push(format!(
+                "{}",
+                palette.paint(palette.muted, "  No upgrades within budget — save gems.")
+            ));
             continue;
         }
 
@@ -603,10 +665,16 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
             };
             let mut tags = Vec::new();
             if rec.tiebreaker_only {
-                tags.push("[tiebreaker only]");
+                tags.push(format!(
+                    "{}",
+                    palette.paint(palette.muted, "[tiebreaker only]")
+                ));
             }
             if rec.recipe.slot == CraftSlot::Amulet && amulet_needs_ilvl_tip {
-                tags.push("(TZ amulets or wait Lv 93)");
+                tags.push(format!(
+                    "{}",
+                    palette.paint(palette.warn, "(TZ amulets or wait Lv 93)")
+                ));
             }
             let tag_str = if tags.is_empty() {
                 String::new()
@@ -615,7 +683,7 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
             };
             lines.push(format!(
                 "  - {} ({owned_part}{pct_roll} / roll any upgrade, ~{exp_rolls} rolls){tag_str}",
-                rec.recipe.name
+                palette.paint(palette.crafted, rec.recipe.name)
             ));
 
             let best_mods = &up.realistic_target.candidate.mods_label;
