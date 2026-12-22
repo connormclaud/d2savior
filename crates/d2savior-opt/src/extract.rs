@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use d2savior_core::d2s_struct::D2SStruct;
-use d2savior_core::enums::{CharClass, ItemLocation, StatId};
+use d2savior_core::enums::{CharClass, ItemLocation, ItemQuality, StatId};
 use d2savior_core::item::D2Item;
 use d2savior_core::item_formatter::{get_item_canonical_name, get_item_display_name};
 use d2savior_core::models::ItemTypeInfo;
@@ -15,7 +15,20 @@ use d2savior_core::stats::{
     calculate_effective_defence, collect_item_properties, resolve_set_group_key,
 };
 use d2savior_core::versions::SaveVersion;
-use engine::{CharmSpec, ItemSpec};
+use engine::{CharmSpec, ItemRarity, ItemSpec};
+
+const fn map_item_rarity(quality: ItemQuality) -> ItemRarity {
+    match quality {
+        ItemQuality::Low => ItemRarity::Low,
+        ItemQuality::Normal | ItemQuality::Unknown(_) => ItemRarity::Normal,
+        ItemQuality::High => ItemRarity::High,
+        ItemQuality::Magic => ItemRarity::Magic,
+        ItemQuality::Set => ItemRarity::Set,
+        ItemQuality::Rare => ItemRarity::Rare,
+        ItemQuality::Unique => ItemRarity::Unique,
+        ItemQuality::Crafted => ItemRarity::Crafted,
+    }
+}
 
 use crate::common::{
     ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_merc_pool_items, collect_pool_items,
@@ -636,6 +649,7 @@ pub fn item_to_spec(
             size,
             loc.to_owned(),
             unique_id,
+            map_item_rarity(item.quality(None)),
             ctx.char_class,
         )));
     }
@@ -782,6 +796,9 @@ pub fn item_to_spec(
             loc: loc.to_owned(),
             req_str: eff_req_str,
             req_dex: eff_req_dex,
+            rarity: map_item_rarity(item.quality(None)),
+            is_runeword: item.is_runeword(),
+            is_ethereal: item.is_ethereal(),
             belt_slots,
             set_group: set_res.group_id,
             set_item_id: set_res.set_item_id,
@@ -1043,7 +1060,16 @@ mod tests {
         );
         for s in &stealths {
             assert_eq!(s.canonical_key(), "Stealth");
+            assert!(s.is_runeword, "expected Stealth to be flagged as runeword");
         }
+        assert!(
+            items.iter().any(|i| i.rarity == ItemRarity::Unique),
+            "expected at least one Unique item in fixture pool"
+        );
+        assert!(
+            charms.iter().any(|c| c.rarity == ItemRarity::Magic),
+            "expected at least one Magic charm in fixture pool"
+        );
     }
 
     #[test]

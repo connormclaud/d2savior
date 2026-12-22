@@ -1830,6 +1830,7 @@ mod tests {
             set_bonuses: Vec::new(),
             global_set_bonuses: Vec::new(),
             belt_slots: 0,
+            ..Default::default()
         })
     }
 

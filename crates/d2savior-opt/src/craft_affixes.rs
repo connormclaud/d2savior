@@ -665,6 +665,7 @@ pub fn build_crafted_item_spec(
         loc: "Crafted".to_owned(),
         req_str,
         req_dex,
+        rarity: engine::ItemRarity::Crafted,
         belt_slots,
         wsm,
         wclass,

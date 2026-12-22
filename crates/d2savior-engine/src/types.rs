@@ -838,6 +838,20 @@ impl fmt::Display for SearchMode {
     }
 }
 
+/// Diablo II item quality tier retained on engine specs for display formatting.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ItemRarity {
+    Low,
+    #[default]
+    Normal,
+    High,
+    Magic,
+    Set,
+    Rare,
+    Unique,
+    Crafted,
+}
+
 /// Equipment item specification evaluated by the optimizer engine.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ItemSpec {
@@ -848,6 +862,9 @@ pub struct ItemSpec {
     pub stats: Stats,
     pub req_str: i32,
     pub req_dex: i32,
+    pub rarity: ItemRarity,
+    pub is_runeword: bool,
+    pub is_ethereal: bool,
     pub set_group: Option<SetId>,
     pub set_item_id: i32,
     pub set_bonuses: Vec<(i32, Stats)>,
@@ -1059,6 +1076,7 @@ macro_rules! define_charm_spec {
             pub aura_skills: i32,
             pub unique_id: Option<i32>,
             pub cold_sunder: bool,
+            pub rarity: ItemRarity,
         }
 
         impl CharmSpec {
