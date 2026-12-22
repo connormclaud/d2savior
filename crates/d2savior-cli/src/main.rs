@@ -7,13 +7,13 @@ mod optimize;
 use std::env;
 use std::fmt;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io::{self, IsTerminal as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use d2savior_core::bitstream_debug::{search_bits, search_bytes};
 use d2savior_core::char_formatter::{
     CharListRow, format_char_find, format_char_info, format_char_list, format_char_summary,
@@ -39,6 +39,14 @@ use d2savior_core::stash_formatter::{
 use d2savior_core::versions::SaveVersion;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
+use crate::config::{ColorPreference, load_color_preference};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub(crate) enum ColorArg {
+    Auto,
+    Always,
+    Never,
+}
 
 #[derive(Debug, Args)]
 pub(crate) struct CommonArgs {
@@ -56,6 +64,59 @@ pub(crate) struct CommonArgs {
     /// Path to Diablo II game data directory (overrides default discovery / embedded data)
     #[arg(long, value_name = "DIR")]
     pub(crate) data_dir: Option<PathBuf>,
+
+    /// Disable ANSI color output (overrides --color, NO_COLOR, and config.toml)
+    #[arg(long, overrides_with = "color")]
+    pub(crate) no_color: bool,
+
+    /// Control ANSI color output: auto (TTY only), always, or never
+    #[arg(long, value_enum, value_name = "WHEN", overrides_with = "no_color")]
+    pub(crate) color: Option<ColorArg>,
+}
+
+/// Resolve whether ANSI colors should be emitted using precedence:
+/// `--no-color` / `--color` > `NO_COLOR` > `config.toml` (`color`) > stdout TTY.
+fn resolve_use_color_with(
+    no_color: bool,
+    color_arg: Option<ColorArg>,
+    no_color_env: bool,
+    cfg_pref: ColorPreference,
+    is_tty: bool,
+) -> bool {
+    if no_color {
+        return false;
+    }
+    if let Some(arg) = color_arg {
+        return match arg {
+            ColorArg::Always => true,
+            ColorArg::Never => false,
+            ColorArg::Auto => is_tty,
+        };
+    }
+    if no_color_env {
+        return false;
+    }
+    match cfg_pref {
+        ColorPreference::Always => true,
+        ColorPreference::Never => false,
+        ColorPreference::Auto => is_tty,
+    }
+}
+
+pub(crate) fn resolve_use_color(common: &CommonArgs) -> bool {
+    let no_color_env = env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
+    let cfg_pref = if common.no_config {
+        ColorPreference::Auto
+    } else {
+        load_color_preference(None)
+    };
+    resolve_use_color_with(
+        common.no_color,
+        common.color,
+        no_color_env,
+        cfg_pref,
+        io::stdout().is_terminal(),
+    )
 }
 
 #[derive(Debug, Parser)]
@@ -796,5 +857,86 @@ mod tests {
         assert_eq!(decode_hex("4a+d"), None);
         assert_eq!(decode_hex("abc"), None);
         assert_eq!(decode_hex(""), None);
+    }
+
+    #[test]
+    fn resolve_use_color_follows_precedence() {
+        // Explicit --no-color always wins.
+        assert!(!resolve_use_color_with(
+            true,
+            Some(ColorArg::Always),
+            false,
+            ColorPreference::Always,
+            true
+        ));
+        // --color=always overrides NO_COLOR, config, and non-TTY.
+        assert!(resolve_use_color_with(
+            false,
+            Some(ColorArg::Always),
+            true,
+            ColorPreference::Never,
+            false
+        ));
+        // --color=never overrides config and TTY.
+        assert!(!resolve_use_color_with(
+            false,
+            Some(ColorArg::Never),
+            false,
+            ColorPreference::Always,
+            true
+        ));
+        // Explicit --color=auto overrides NO_COLOR and config, following TTY.
+        assert!(resolve_use_color_with(
+            false,
+            Some(ColorArg::Auto),
+            true,
+            ColorPreference::Never,
+            true
+        ));
+        assert!(!resolve_use_color_with(
+            false,
+            Some(ColorArg::Auto),
+            false,
+            ColorPreference::Always,
+            false
+        ));
+        // NO_COLOR overrides config and TTY when no CLI flag is passed.
+        assert!(!resolve_use_color_with(
+            false,
+            None,
+            true,
+            ColorPreference::Always,
+            true
+        ));
+        // config.toml overrides TTY when no CLI flag or NO_COLOR is set.
+        assert!(resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Always,
+            false
+        ));
+        assert!(!resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Never,
+            true
+        ));
+        // Default Auto falls back to TTY.
+        assert!(resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Auto,
+            true
+        ));
+        assert!(!resolve_use_color_with(
+            false,
+            None,
+            false,
+            ColorPreference::Auto,
+            false
+        ));
     }
 }

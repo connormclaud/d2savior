@@ -7,6 +7,51 @@ use std::path::{Path, PathBuf};
 use directories::{BaseDirs, UserDirs};
 use toml_edit::{DocumentMut, value};
 
+/// User preference for ANSI color output loaded from `config.toml`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ColorPreference {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+/// Load `color` preference (`"auto"`, `"always"`, `"never"`, or bool) from `config.toml`.
+#[must_use]
+pub fn load_color_preference(config_path: Option<&Path>) -> ColorPreference {
+    let path: Cow<'_, Path> =
+        config_path.map_or_else(|| Cow::Owned(get_config_path()), Cow::Borrowed);
+    if !path.is_file() {
+        return ColorPreference::Auto;
+    }
+
+    let Ok(content) = fs::read_to_string(path.as_ref()) else {
+        return ColorPreference::Auto;
+    };
+    let Ok(doc) = content.parse::<DocumentMut>() else {
+        return ColorPreference::Auto;
+    };
+    let Some(item) = doc.get("color") else {
+        return ColorPreference::Auto;
+    };
+    if let Some(b) = item.as_bool() {
+        return if b {
+            ColorPreference::Always
+        } else {
+            ColorPreference::Never
+        };
+    }
+    match item
+        .as_str()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("always" | "true") => ColorPreference::Always,
+        Some("never" | "false" | "none") => ColorPreference::Never,
+        _ => ColorPreference::Auto,
+    }
+}
+
 /// Return the platform-specific path to `config.toml`.
 #[must_use]
 pub fn get_config_path() -> PathBuf {
@@ -259,5 +304,34 @@ mod tests {
             load_save_dir(Some(&cfg4)),
             Some(PathBuf::from("/first/path"))
         );
+    }
+
+    #[test]
+    fn load_color_preference_handles_strings_bools_and_defaults() {
+        let tmp = TempDir::new("color");
+        let cfg = tmp.path().join("config.toml");
+
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
+
+        fs::write(&cfg, "color = \"always\"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Always);
+
+        fs::write(&cfg, "color = \"never\"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Never);
+
+        fs::write(&cfg, "color = \"auto\"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
+
+        fs::write(&cfg, "color = false\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Never);
+
+        fs::write(&cfg, "color = true\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Always);
+
+        fs::write(&cfg, "color = \"bogus\"\n").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
+
+        fs::write(&cfg, "invalid toml [[[]").unwrap();
+        assert_eq!(load_color_preference(Some(&cfg)), ColorPreference::Auto);
     }
 }

@@ -26,12 +26,13 @@ use d2savior_opt::merc::{
     MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
     parse_required_auras, run_merc_optimize, validate_act2_merc,
 };
+use d2savior_opt::palette::Palette;
 use d2savior_opt::presets::{
     ConstraintOverrides, SearchMode, allowed_classes_for_expr, list_presets, resolve_build_expr,
 };
 use d2savior_opt::profiles::{self, OptimizeInputs, OptimizeRunOptions, engine_class};
 use d2savior_opt::respec::{
-    RespecBudget, SkillTree, apply_skill_plan, compute_respec_budget, format_skill_plan,
+    RespecBudget, SkillTree, apply_skill_plan, compute_respec_budget, format_skill_plan_styled,
     plan_respec_skills_with_utilities, resolve_respec_skill_spec,
 };
 use d2savior_opt::skill_tables::{SkillFormulas, SkillOverride};
@@ -41,7 +42,7 @@ use d2savior_opt::socket_report::format_socket_report;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
 use crate::config::{get_craft_config_path, get_presets_dir};
-use crate::{CommonArgs, open_data_source, writeln_stdout};
+use crate::{CommonArgs, open_data_source, resolve_use_color, writeln_stdout};
 
 fn parse_keep_gear_arg(raw: &str) -> std::result::Result<KeepGearSpec, String> {
     let spec = KeepGearSpec::Expr(raw.to_owned());
@@ -1020,6 +1021,7 @@ fn run_profile_optimize(
             respec,
             user_presets_dir: prep.user_presets_dir.as_deref(),
             primary_inv_loc: Some(&primary_inv_loc),
+            palette: Palette::for_color(resolve_use_color(&shared.common)),
         },
     ) {
         Ok(r) => r,
@@ -1149,6 +1151,7 @@ fn resolve_socket_respec_level(level: Option<i32>, theoretical: bool) -> Option<
 fn apply_respec_skill_plan(
     prep: &mut PreparedOptimize,
     target_level: i32,
+    palette: &Palette,
 ) -> Result<Option<ExitCode>> {
     if prep.left_skill.is_none() && prep.right_skill.is_none() {
         return Ok(None);
@@ -1179,7 +1182,10 @@ fn apply_respec_skill_plan(
         }
     };
     prep.primary = apply_skill_plan(&prep.primary, &plan);
-    if !writeln_stdout(format_args!("{}\n", format_skill_plan(&plan)))? {
+    if !writeln_stdout(format_args!(
+        "{}\n",
+        format_skill_plan_styled(&plan, palette)
+    ))? {
         return Ok(Some(ExitCode::SUCCESS));
     }
     Ok(None)
@@ -1225,7 +1231,8 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         };
-        if let Some(code) = apply_respec_skill_plan(&mut prep, budget.char_level)? {
+        let palette = Palette::for_color(resolve_use_color(&args.shared.common));
+        if let Some(code) = apply_respec_skill_plan(&mut prep, budget.char_level, &palette)? {
             return Ok(code);
         }
         Some(budget)
@@ -1452,7 +1459,8 @@ fn run_optimize_respec(args: &OptimizeRespecArgs) -> Result<ExitCode> {
         }
     };
 
-    if let Some(code) = apply_respec_skill_plan(&mut prep, respec.char_level)? {
+    let palette = Palette::for_color(resolve_use_color(&args.shared.common));
+    if let Some(code) = apply_respec_skill_plan(&mut prep, respec.char_level, &palette)? {
         return Ok(code);
     }
 

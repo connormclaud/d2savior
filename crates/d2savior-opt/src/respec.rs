@@ -536,13 +536,20 @@ pub fn apply_skill_plan(char_data: &D2SStruct, plan: &SkillPlan) -> D2SStruct {
 /// Format a pre-respec [`SkillPlan`] as a concise multi-line report block.
 #[must_use]
 pub fn format_skill_plan(plan: &SkillPlan) -> String {
+    format_skill_plan_styled(plan, &crate::palette::Palette::plain())
+}
+
+/// Format a pre-respec [`SkillPlan`] with optional ANSI styling from `palette`.
+#[must_use]
+pub fn format_skill_plan_styled(plan: &SkillPlan, palette: &crate::palette::Palette) -> String {
     let spec_label = title_case_dashed(&plan.spec);
-    let mut out = format!(
+    let banner = format!(
         "=== Respec Skill Plan — {spec_label} ({} pts) ===",
         plan.total_points
     );
+    let mut out = format!("{}", palette.paint(palette.header, &banner));
     if !plan.core_allocations.is_empty() {
-        out.push_str("\n  Core   : ");
+        let _ = write!(out, "\n  {}: ", palette.paint(palette.skill, "Core   "));
         for (i, (name, pts)) in plan.core_allocations.iter().enumerate() {
             if i > 0 {
                 out.push_str(", ");
@@ -556,17 +563,24 @@ pub fn format_skill_plan(plan: &SkillPlan) -> String {
             .iter()
             .map(|(_, pts)| usize::from(*pts))
             .sum();
-        out.push_str("\n  Prereqs: ");
+        let _ = write!(out, "\n  {}: ", palette.paint(palette.muted, "Prereqs"));
         for (i, (name, pts)) in plan.prereq_allocations.iter().enumerate() {
             if i > 0 {
                 out.push_str(", ");
             }
             let _ = write!(out, "{name} {pts}");
         }
-        let _ = write!(out, " ({prereq_pts} pts)");
+        let pts_tag = format!("({prereq_pts} pts)");
+        let _ = write!(out, " {}", palette.paint(palette.muted, &pts_tag));
     }
     if plan.unspent_points > 0 {
-        let _ = write!(out, "\n  Unspent: {} pts", plan.unspent_points);
+        let unspent = format!("{} pts", plan.unspent_points);
+        let _ = write!(
+            out,
+            "\n  {}: {}",
+            palette.paint(palette.warn, "Unspent"),
+            palette.paint(palette.warn, &unspent)
+        );
     }
     out
 }

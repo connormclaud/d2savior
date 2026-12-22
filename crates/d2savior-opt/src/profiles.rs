@@ -89,6 +89,7 @@ pub struct OptimizeRunOptions<'a> {
     pub respec: Option<&'a RespecBudget>,
     pub user_presets_dir: Option<&'a Path>,
     pub primary_inv_loc: Option<&'a str>,
+    pub palette: crate::palette::Palette,
 }
 
 impl Default for OptimizeRunOptions<'_> {
@@ -106,6 +107,7 @@ impl Default for OptimizeRunOptions<'_> {
             respec: None,
             user_presets_dir: None,
             primary_inv_loc: None,
+            palette: crate::palette::Palette::plain(),
         }
     }
 }
@@ -336,6 +338,7 @@ fn run_sorc_optimize(
             filler_skill_name: filler_name,
             has_aura: None,
             required_flags: constraints.required_flags,
+            palette: opts.palette,
         };
         if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
             let options = optimize_speed_fhr_probe(
@@ -435,6 +438,7 @@ fn run_paladin_optimize(
                 filler_skill_name: None,
                 has_aura: None,
                 required_flags: preset_overrides.required_flags,
+                palette: opts.palette,
             };
             format_paladin_leveling_report(
                 &leveling.title,
@@ -460,6 +464,7 @@ fn run_paladin_optimize(
                 filler_skill_name: None,
                 has_aura: None,
                 required_flags: preset_out.constraints.required_flags,
+                palette: opts.palette,
             };
             format_build_report(&preset_out.title, &results, charms, &report_ctx)
         };
