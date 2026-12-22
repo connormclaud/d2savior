@@ -2717,3 +2717,52 @@ fn test_joint_surplus_suf_max_boundaries_and_empty_pool() {
     // At g_idx == groups.len(), no surplus remains.
     assert!(!solver.non_dps.joint_feasible(g_len, 1, neg_delta));
 }
+
+#[test]
+fn test_mf_speed_keeps_pure_and_hybrid_frw_charms_in_non_dps_ub() {
+    use crate::types::{CasterSkillModel, SkillModel};
+    let c = BuildConstraints {
+        mode: SearchMode::MfSpeed,
+        offense: OffenseProfile::Caster,
+        min_frw: 0,
+        max_charm_slots: 1,
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_dmg: vec![1000.0],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let pure_frw = CharmSpec {
+        name: "Inertia SC".into(),
+        size: 1,
+        frw: 3,
+        ..Default::default()
+    };
+    let mf_life = CharmSpec {
+        name: "7MF Vita SC".into(),
+        size: 1,
+        mf: 7,
+        life: 20,
+        ..Default::default()
+    };
+    let mf_frw = CharmSpec {
+        name: "7MF Inertia SC".into(),
+        size: 1,
+        mf: 7,
+        frw: 3,
+        ..Default::default()
+    };
+
+    // Pure FRW charm must remain visible in non_dps nd_frw_at even when min_frw == 0.
+    let pool_pure = [&pure_frw];
+    let solver_pure = CharmSolver::new(&pool_pure, &c);
+    let dps_pure = solver_pure.dps.as_ref().expect("dps refiner built");
+    assert_eq!(dps_pure.index.nd_frw_at[1], 3);
+
+    // Hybrid 7MF+3FRW must not be collapsed/truncated away behind 7MF+20life when max_slots == 1.
+    let pool_hybrid = [&mf_life, &mf_frw];
+    let solver_hybrid = CharmSolver::new(&pool_hybrid, &c);
+    let dps_hybrid = solver_hybrid.dps.as_ref().expect("dps refiner built");
+    assert_eq!(dps_hybrid.index.nd_frw_at[1], 3);
+    assert_eq!(dps_hybrid.index.nd_mf_at[1], 7);
+}

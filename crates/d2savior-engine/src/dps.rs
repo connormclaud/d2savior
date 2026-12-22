@@ -346,7 +346,30 @@ impl OffenseProfile {
         if caster.blizz_dmg.is_empty() {
             return 0.0;
         }
-        let cold_mult = 1.0 + f64::from(s.cold_dmg_pct.max(0)) / 100.0;
+        let cm_pierce = if caster.cm_base_lvl > 0 || s.cm_skills > 0 {
+            let cm_lvl = caster.cm_base_lvl + s.all_skills + s.class_skills + s.cm_skills;
+            if cm_lvl >= 1 {
+                -(20 + 5 * (cm_lvl - 1))
+            } else {
+                0
+            }
+        } else {
+            0
+        };
+        let target_cr = c.target.target_cold_res;
+        let cold_res_mult = if target_cr >= 100 {
+            if s.cold_sunder > 0 {
+                // D2R Patch 2.6+: Cold Break sets immune res to 95%, CM works at 1/5 effectiveness.
+                let eff_cr = (95 + cm_pierce / 5).clamp(-100, 100);
+                f64::from(100 - eff_cr) / 100.0
+            } else {
+                0.0
+            }
+        } else {
+            let eff_cr = (target_cr + cm_pierce).clamp(-100, 100);
+            f64::from(100 - eff_cr) / 100.0
+        };
+        let cold_mult = (1.0 + f64::from(s.cold_dmg_pct.max(0)) / 100.0) * cold_res_mult;
         let eff_blizz = (s.all_skills + s.class_skills + s.blizz_skills).max(0) as usize;
         let blizz_per_cast =
             caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)] * cold_mult * 3.0 * targets;

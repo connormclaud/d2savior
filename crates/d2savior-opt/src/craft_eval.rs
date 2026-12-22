@@ -1620,6 +1620,8 @@ pub fn optimize_crafts(
                 keep_equipped: opts.keep_equipped.clone(),
                 targets: opts.targets.unwrap_or(1),
                 target_type: opts.target_type.unwrap_or(TargetType::Champion),
+                route: None,
+                monsters: None,
                 left_skill: opts.left_skill,
                 right_skill: opts.right_skill,
                 overrides: opts.overrides,

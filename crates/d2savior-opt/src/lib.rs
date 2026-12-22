@@ -12,6 +12,7 @@ pub mod extract;
 pub mod extract_props;
 pub mod leveling_probe;
 pub mod merc;
+pub mod monsters;
 pub mod paladin;
 pub mod palette;
 pub mod presets;

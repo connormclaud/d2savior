@@ -18,6 +18,7 @@ use crate::common::{
     detect_cta_bo_bonus, effective_char_level, resolve_fixed_gear, synthesize_monster_stats,
     validate_sorceress,
 };
+use crate::monsters::{MfRoutePreset, MonsterTable};
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
 use crate::respec::RespecBudget;
 use crate::skill_tables::{
@@ -80,6 +81,8 @@ pub struct SorcPresetOptions<'a> {
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
     pub target_type: TargetType,
+    pub route: Option<MfRoutePreset>,
+    pub monsters: Option<&'a MonsterTable>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
@@ -98,6 +101,8 @@ impl Default for SorcPresetOptions<'_> {
             keep_equipped: KeepGearSpec::None,
             targets: 1,
             target_type: TargetType::Champion,
+            route: None,
+            monsters: None,
             left_skill: None,
             right_skill: None,
             overrides: None,
@@ -169,6 +174,9 @@ pub fn select_sorc_presets(
     });
 
     let eff_targets = opts.targets.max(1);
+    let eff_target_type = opts
+        .route
+        .map_or(opts.target_type, MfRoutePreset::target_type);
     let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl) = extract_blizz_base_skills(char_data);
     let sorc_dps = formulas.build_sorc_dps_tables(
         char_data,
@@ -178,7 +186,31 @@ pub fn select_sorc_presets(
         DEFAULT_MAX_SKILL_BONUS,
     );
     let cold_armor = resolve_sorc_cold_armor(char_data);
-    let monster = synthesize_monster_stats(diff, opts.target_type, char_level);
+    let monster = synthesize_monster_stats(diff, eff_target_type, char_level);
+    let default_monsters = MonsterTable::default();
+    let monsters_ref = opts.monsters.unwrap_or(&default_monsters);
+    let (mf_route, target_hp, target_cold_res, target_phys_res, target_block_pct, mlvl_ov) =
+        opts.route.map_or_else(
+            || {
+                let rp = match eff_target_type {
+                    TargetType::Boss => MfRoutePreset::Boss,
+                    TargetType::Champion => MfRoutePreset::Champion,
+                    TargetType::Trash => MfRoutePreset::Trash,
+                };
+                (
+                    None,
+                    monster.target_hp,
+                    rp.default_cold_res(diff),
+                    0,
+                    0,
+                    None,
+                )
+            },
+            |rp| {
+                let (r, hp, cr, pr, blk, mlvl) = rp.resolve(diff, monsters_ref, monster.target_hp);
+                (Some(r), hp, cr, pr, blk, mlvl)
+            },
+        );
     let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
 
     let ps = &char_data.player_stats;
@@ -209,12 +241,15 @@ pub fn select_sorc_presets(
         character,
         target: TargetProfile {
             targets: eff_targets,
-            target_type: opts.target_type,
+            target_type: eff_target_type,
             target_def: monster.target_def,
             target_ar: monster.target_ar,
-            target_lvl: monster.target_lvl,
-            target_hp: monster.target_hp,
+            target_lvl: mlvl_ov.unwrap_or(monster.target_lvl),
+            target_hp,
             leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
+            target_phys_res,
+            target_cold_res,
+            target_block_pct,
             ..TargetProfile::default()
         },
         skills: SkillModel::Caster(CasterSkillModel {
@@ -241,7 +276,14 @@ pub fn select_sorc_presets(
             c.character.base_pdr_pct += FADE_PROC_PDR_PCT;
         }
         preset.apply_to_constraints(&mut c);
+        if let Some(r) = mf_route {
+            c.mf_route = Some(r);
+            c.target.target_type = eff_target_type;
+        }
         let mut title = preset.title.unwrap_or(preset.name);
+        if let Some(rp) = opts.route {
+            title = format!("{title} [route: {}]", rp.as_str());
+        }
         if eff_targets > 1 {
             title = format!("{title} [{eff_targets} targets]");
         }

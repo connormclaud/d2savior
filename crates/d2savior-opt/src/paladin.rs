@@ -24,6 +24,7 @@ use crate::common::{
 use crate::leveling_probe::{
     LevelingProbeConfig, collect_leveling_alternatives, format_opt1_label, probe_leveling_opt1,
 };
+use crate::monsters::{MfRoutePreset, MonsterTable};
 use crate::presets::{ConstraintOverrides, ResolvedPreset};
 use crate::respec::RespecBudget;
 use crate::skill_tables::{DEFAULT_MAX_SKILL_BONUS, SkillFormulas, SkillOverride};
@@ -411,6 +412,8 @@ pub struct PaladinOptions<'a> {
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
     pub target_type: TargetType,
+    pub route: Option<MfRoutePreset>,
+    pub monsters: Option<&'a MonsterTable>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub char_level_override: Option<i32>,
@@ -430,6 +433,8 @@ impl Default for PaladinOptions<'_> {
             keep_equipped: KeepGearSpec::None,
             targets: 1,
             target_type: TargetType::Champion,
+            route: None,
+            monsters: None,
             left_skill: None,
             right_skill: None,
             char_level_override: None,
@@ -448,6 +453,7 @@ pub struct PaladinBaseline {
     pub char_level: i32,
     pub diff_name: String,
     pub resolved_spec: &'static str,
+    pub mf_route: Option<engine::MfSpeedRoute>,
 }
 
 /// Construct a [`PaladinBaseline`] from save data, pool, and options.
@@ -573,7 +579,34 @@ pub fn build_paladin_baseline(
         })
     };
 
-    let monster = synthesize_monster_stats(diff, opts.target_type, char_level);
+    let eff_target_type = opts
+        .route
+        .map_or(opts.target_type, MfRoutePreset::target_type);
+    let monster = synthesize_monster_stats(diff, eff_target_type, char_level);
+    let default_monsters = MonsterTable::default();
+    let monsters_ref = opts.monsters.unwrap_or(&default_monsters);
+    let (mf_route, target_hp, target_cold_res, target_phys_res, target_block_pct, mlvl_ov) =
+        opts.route.map_or_else(
+            || {
+                let rp = match eff_target_type {
+                    TargetType::Boss => MfRoutePreset::Boss,
+                    TargetType::Champion => MfRoutePreset::Champion,
+                    TargetType::Trash => MfRoutePreset::Trash,
+                };
+                (
+                    None,
+                    monster.target_hp,
+                    rp.default_cold_res(diff),
+                    0,
+                    0,
+                    None,
+                )
+            },
+            |rp| {
+                let (r, hp, cr, pr, blk, mlvl) = rp.resolve(diff, monsters_ref, monster.target_hp);
+                (Some(r), hp, cr, pr, blk, mlvl)
+            },
+        );
     let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
     let ps = &char_data.player_stats;
 
@@ -611,12 +644,15 @@ pub fn build_paladin_baseline(
         },
         target: TargetProfile {
             targets: opts.targets.max(1),
-            target_type: opts.target_type,
+            target_type: eff_target_type,
             target_def: monster.target_def,
             target_ar: monster.target_ar,
-            target_lvl: monster.target_lvl,
-            target_hp: monster.target_hp,
+            target_lvl: mlvl_ov.unwrap_or(monster.target_lvl),
+            target_hp,
             leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
+            target_phys_res,
+            target_cold_res,
+            target_block_pct,
             ..TargetProfile::default()
         },
         skills: skill_model,
@@ -629,6 +665,7 @@ pub fn build_paladin_baseline(
         char_level,
         diff_name,
         resolved_spec,
+        mf_route,
     })
 }
 
@@ -676,21 +713,33 @@ pub fn build_paladin_preset_constraints(
     let mode = preset.mode;
     let mut constraints = pb.baseline.build_constraints(mode, opts.limit);
     preset.apply_to_constraints(&mut constraints);
+    if let Some(r) = pb.mf_route {
+        constraints.mf_route = Some(r);
+    }
     constraints.offense = offense.parse().unwrap_or(engine::OffenseProfile::Caster);
 
-    let target_type_str = opts.target_type.as_str();
-    let target_type_part = if opts.target_type != TargetType::Champion {
-        format!(", {target_type_str}")
-    } else {
-        String::new()
-    };
+    let eff_target_type = constraints.target.target_type;
+    let target_type_str = eff_target_type.as_str();
+    let target_type_part = opts.route.map_or_else(
+        || {
+            if eff_target_type != TargetType::Champion {
+                format!(", {target_type_str}")
+            } else {
+                String::new()
+            }
+        },
+        |rp| format!(", route: {}", rp.as_str()),
+    );
 
     let title = if let Some(preset_title) = &preset.title {
         let mut extra = Vec::new();
+        if let Some(rp) = opts.route {
+            extra.push(format!("route: {}", rp.as_str()));
+        }
         if eff_targets > 1 {
             extra.push(format!("{eff_targets} targets"));
         }
-        if opts.target_type != TargetType::Champion {
+        if opts.route.is_none() && eff_target_type != TargetType::Champion {
             extra.push(target_type_str.to_owned());
         }
         if extra.is_empty() {

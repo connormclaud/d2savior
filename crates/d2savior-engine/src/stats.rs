@@ -19,6 +19,7 @@ macro_rules! with_stat_fields {
             flat_fire_2x: Half => add,
             flat_elem_2x: Half => add,
             cold_dmg_pct: i32 => add,
+            cold_sunder: i32 => max,
             ds: i32 => add,
             cs_oskill: i32 => add,
             ow: i32 => add,
@@ -225,7 +226,11 @@ impl Stats {
             && caster_dps;
         let need_melee_dps = (is_mf_speed || is_leveling || is_survival || c.min_dps > 0)
             && offense.uses_dps_tables(c);
-        if !(c.min_fcr > 0 || (offense.uses_fcr() && (mode != SearchMode::Power || caster_dps))) {
+        if !(c.min_fcr > 0
+            || (is_mf_speed && c.character.char_class != CharClass::Act2Merc)
+            || (offense.uses_fcr() && mode != SearchMode::Power)
+            || (offense.uses_fcr() && caster_dps))
+        {
             self.fcr = 0;
         }
         if mode == SearchMode::Power
@@ -236,6 +241,9 @@ impl Stats {
         }
         if !(need_caster_dps && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())) {
             self.cold_dmg_pct = 0;
+        }
+        if !(need_caster_dps && c.target.target_cold_res >= 100) {
+            self.cold_sunder = 0;
         }
         if !(matches!(mode, SearchMode::Power | SearchMode::MfSpeed)
             && offense == OffenseProfile::Caster)
@@ -320,7 +328,7 @@ impl Stats {
             self.ene = 0;
             self.pct_mana = 0;
         }
-        if !(is_leveling || mode == SearchMode::Speed || c.min_frw > 0) {
+        if !(is_leveling || mode == SearchMode::Speed || is_mf_speed || c.min_frw > 0) {
             self.frw = 0;
         }
         if !((is_leveling && offense != OffenseProfile::Caster) || need_melee_dps || c.min_ias > 0)
@@ -367,7 +375,16 @@ impl Stats {
             keep_auras |= merc_aura::CLEANSING | merc_aura::MEDITATION;
         }
         self.aura_mask &= keep_auras;
-        self.gear_flags &= c.required_flags;
+        let mut keep_flags = c.required_flags;
+        if is_mf_speed
+            && !matches!(
+                c.character.char_class,
+                CharClass::Sorceress | CharClass::Act2Merc
+            )
+        {
+            keep_flags |= crate::types::gear_flag::TELEPORT;
+        }
+        self.gear_flags &= keep_flags;
         if c.min_block <= 0 {
             self.block_pct = 0;
         }

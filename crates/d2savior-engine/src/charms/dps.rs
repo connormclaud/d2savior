@@ -149,8 +149,14 @@ impl<'a> CharmSolver<'a> {
             }
         }
         if is_mf_speed && let Some(cut) = cutoff {
-            let global_ub_score =
-                mf_speed_score_ub(ub_leaf.mf, global_ub_dps, self.c.target.target_type);
+            let global_ub_score = mf_speed_score_ub(
+                ub_leaf.mf,
+                global_ub_dps,
+                ub_leaf.fcr,
+                ub_leaf.frw,
+                ub_leaf.gear_flags,
+                self.c,
+            );
             if global_ub_score < cut.0 {
                 return;
             }
@@ -760,7 +766,15 @@ impl<'a> CharmSolver<'a> {
                     }
                     if st.is_mf_speed {
                         let max_mf = leaf_d.mf + dps.nd_mf_at[nd_idx];
-                        let ub_score = mf_speed_score_ub(max_mf, cand_dps, st.c.target.target_type);
+                        let max_frw = leaf_d.frw + dps.nd_frw_at[nd_idx];
+                        let ub_score = mf_speed_score_ub(
+                            max_mf,
+                            cand_dps,
+                            leaf_d.fcr,
+                            max_frw,
+                            leaf_d.gear_flags,
+                            st.c,
+                        );
                         if ub_score < mut_ctx.best_score.primary
                             || st.cutoff.is_some_and(|cut| ub_score < cut.0)
                         {
@@ -980,16 +994,23 @@ impl<'a> CharmSolver<'a> {
             if st.is_mf_speed {
                 let rs = rem_slots.max(0);
                 let max_s = (rs as usize).min(dps.nd_mf_at.len() - 1);
-                let mut add_mf = 0i32;
+                let mut best_ub = 0i32;
                 for s in 0..=max_s {
                     let dps_rem = rs - s as i32;
-                    add_mf =
-                        add_mf.max(dps.nd_mf_at[s] + eval_sorted_ub(&dps.order_mf, g_idx, dps_rem));
+                    let add_mf = dps.nd_mf_at[s] + eval_sorted_ub(&dps.order_mf, g_idx, dps_rem);
+                    let add_frw = dps.nd_frw_at[s] + eval_sorted_ub(&dps.order_frw, g_idx, dps_rem);
+                    let ub_s = mf_speed_score_ub(
+                        leaf.mf + cur.mf + add_mf,
+                        ub_dps,
+                        leaf.fcr,
+                        leaf.frw + cur.frw + add_frw,
+                        leaf.gear_flags,
+                        st.c,
+                    );
+                    best_ub = best_ub.max(ub_s);
                 }
-                let ub_score =
-                    mf_speed_score_ub(leaf.mf + cur.mf + add_mf, ub_dps, st.c.target.target_type);
-                if ub_score < mut_ctx.best_score.primary
-                    || st.cutoff.is_some_and(|cut| ub_score < cut.0)
+                if best_ub < mut_ctx.best_score.primary
+                    || st.cutoff.is_some_and(|cut| best_ub < cut.0)
                 {
                     return;
                 }

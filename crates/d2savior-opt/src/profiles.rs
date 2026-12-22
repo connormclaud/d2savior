@@ -15,6 +15,7 @@ use crate::common::{
 };
 use crate::leveling_probe::{LevelingProbeConfig, probe_leveling_opt1, uses_leveling_probe};
 use crate::merc::MercError;
+use crate::monsters::{MfRoutePreset, MonsterTable};
 use crate::paladin::{
     PALADIN_FCR_BPS, PALADIN_FCR_FRAMES, PALADIN_FHR_BPS, PALADIN_FHR_FRAMES, PaladinError,
     PaladinOptions, build_paladin_baseline, build_paladin_preset_constraints,
@@ -83,6 +84,8 @@ pub struct OptimizeRunOptions<'a> {
     pub keep_gear: KeepGearSpec,
     pub targets: i32,
     pub target_type: Option<TargetType>,
+    pub route: Option<MfRoutePreset>,
+    pub monsters: Option<&'a MonsterTable>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
@@ -101,6 +104,8 @@ impl Default for OptimizeRunOptions<'_> {
             keep_gear: KeepGearSpec::None,
             targets: 1,
             target_type: None,
+            route: None,
+            monsters: None,
             left_skill: None,
             right_skill: None,
             overrides: None,
@@ -120,6 +125,8 @@ pub struct SocketPresetOptions<'a> {
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
     pub target_type: TargetType,
+    pub route: Option<MfRoutePreset>,
+    pub monsters: Option<&'a MonsterTable>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
@@ -136,6 +143,8 @@ impl Default for SocketPresetOptions<'_> {
             keep_equipped: KeepGearSpec::None,
             targets: 1,
             target_type: TargetType::Champion,
+            route: None,
+            monsters: None,
             left_skill: None,
             right_skill: None,
             overrides: None,
@@ -310,6 +319,8 @@ fn run_sorc_optimize(
         keep_equipped: opts.keep_gear.clone(),
         targets: opts.targets,
         target_type: opts.target_type.unwrap_or(TargetType::Champion),
+        route: opts.route,
+        monsters: opts.monsters,
         left_skill: opts.left_skill,
         right_skill: opts.right_skill,
         overrides: opts.overrides,
@@ -387,7 +398,9 @@ fn run_paladin_optimize(
     let mut reports = Vec::with_capacity(resolved_presets.len());
     for preset in &resolved_presets {
         let eff_target_type = opts
-            .target_type
+            .route
+            .map(MfRoutePreset::target_type)
+            .or(opts.target_type)
             .or(preset.target_type)
             .unwrap_or(TargetType::Champion);
         let eff_diff = preset
@@ -406,6 +419,8 @@ fn run_paladin_optimize(
             keep_equipped: opts.keep_gear.clone(),
             targets: opts.targets,
             target_type: eff_target_type,
+            route: opts.route,
+            monsters: opts.monsters,
             left_skill: opts.left_skill,
             right_skill: opts.right_skill,
             respec: opts.respec.copied(),
@@ -494,6 +509,8 @@ fn resolve_sorc_socket_presets(
         keep_equipped: opts.keep_equipped.clone(),
         targets: opts.targets,
         target_type: opts.target_type,
+        route: opts.route,
+        monsters: opts.monsters,
         left_skill: opts.left_skill,
         right_skill: opts.right_skill,
         overrides: opts.overrides,
@@ -559,6 +576,8 @@ fn resolve_paladin_socket_presets(
             keep_equipped: opts.keep_equipped.clone(),
             targets: opts.targets.max(1),
             target_type: opts.target_type,
+            route: opts.route,
+            monsters: opts.monsters,
             left_skill: opts.left_skill,
             right_skill: opts.right_skill,
             respec: opts.respec.copied(),

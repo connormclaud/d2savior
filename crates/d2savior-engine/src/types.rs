@@ -708,20 +708,6 @@ impl TargetType {
         }
     }
 
-    /// DPS exponent `alpha` for `SearchMode::MfSpeed` (`M(mf) * dps^alpha`), modeling the
-    /// fraction of an MF run spent killing vs. traveling/looting:
-    /// - `Trash` (0.35): low-HP mobs die quickly; travel dominates so MF weighs more.
-    /// - `Champion` (0.50, default for Champions/Uniques): balanced travel and kill time.
-    /// - `Boss` (0.65): high-HP Act Bosses; kill time dominates so DPS weighs more.
-    #[must_use]
-    pub const fn mf_speed_dps_exp(self) -> f64 {
-        match self {
-            Self::Trash => 0.35,
-            Self::Champion => 0.50,
-            Self::Boss => 0.65,
-        }
-    }
-
     /// Maximum effective Slows Target % against this target class:
     /// 90% on regular monsters (`Trash`), 50% on Champions, Uniques, and Bosses.
     #[must_use]
@@ -1095,6 +1081,7 @@ macro_rules! define_charm_spec {
                     action_skill_bonus: self.action_skills,
                     aura_skill_bonus: self.aura_skills,
                     def_skill: self.action_skills,
+                    cold_sunder: i32::from(self.cold_sunder),
                     ..Default::default()
                 }
             }
@@ -1263,6 +1250,9 @@ pub struct TargetProfile {
     /// Target physical resistance % (e.g. Hell Baal 50%, Diablo 45%, Mephisto 20%, Andariel 66%).
     /// Reduces physical damage and positive values reduce Crushing Blow. Default 0.
     pub target_phys_res: i32,
+    /// Target cold resistance % (e.g. Hell Mephisto 75%, Andariel 66%, Diablo/Baal 50%).
+    /// Pierced by Cold Mastery when `< 100`. Default 0.
+    pub target_cold_res: i32,
     /// Target chance to block melee/missile attacks % (e.g. Hell Baal 55%, Diablo/Mephisto 50%,
     /// Andariel 40%). Smite bypasses block. Default 0.
     pub target_block_pct: i32,
@@ -1282,8 +1272,70 @@ impl Default for TargetProfile {
             target_hp: 0,
             leech_eff_pct: 17,
             target_phys_res: 0,
+            target_cold_res: 0,
             target_block_pct: 0,
             boss_dmg_mult_pct: 100,
+        }
+    }
+}
+
+/// Physical run-time model parameters for `SearchMode::MfSpeed`.
+///
+/// Models expected unique-find rate per hour:
+/// `M(mf) * 3600 / (t_fixed + t_tele(cast_f) + t_walk(eFRW) + total_hp / dps)`
+/// where:
+/// - `t_walk(eFRW) = t_walk_ms / (1 + (2/3) * eFRW / 100)` (exact D2R run speed scaling),
+/// - `t_tele(cast_f) = t_tele_ms * cast_f / tele_ref_frames` when the build has Teleport
+///   (native Sorceress or `gear_flag::TELEPORT`); otherwise falls back to walking (`3 * t_tele_ms`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MfSpeedRoute {
+    /// Fixed per-run overhead in milliseconds (loading, save/exit, looting, stash).
+    pub t_fixed_ms: i32,
+    /// Baseline Teleport travel time in milliseconds at `tele_ref_frames`.
+    pub t_tele_ms: i32,
+    /// Cast frame count corresponding to `t_tele_ms` (e.g. 8 for Sorc 105% FCR).
+    pub tele_ref_frames: i32,
+    /// Baseline town/walk travel time in milliseconds at 0% FRW.
+    pub t_walk_ms: i32,
+    /// Total effective HP killed per run (when `<= 0`, falls back to `target_hp * targets`).
+    pub total_hp: i32,
+}
+
+impl MfSpeedRoute {
+    /// Sane non-specific route defaults for a single `target_type` (no mixed targets).
+    ///
+    /// `Boss` uses `target_hp * targets` when `target_hp > 0`; `Champion` and `Trash` use
+    /// pack-level HP defaults (`150_000` / `100_000`) regardless of single-mob `target_hp`.
+    /// Pass an explicit `Some(MfSpeedRoute { total_hp, .. })` to override pack HP.
+    #[must_use]
+    pub const fn default_for(target_type: TargetType, target_hp: i32, targets: i32) -> Self {
+        let boss_hp = if target_hp > 0 {
+            target_hp.saturating_mul(if targets > 0 { targets } else { 1 })
+        } else {
+            94_320
+        };
+        match target_type {
+            TargetType::Trash => Self {
+                t_fixed_ms: 8_000,
+                t_tele_ms: 8_000,
+                tele_ref_frames: 8,
+                t_walk_ms: 4_000,
+                total_hp: 100_000,
+            },
+            TargetType::Champion => Self {
+                t_fixed_ms: 10_000,
+                t_tele_ms: 10_000,
+                tele_ref_frames: 8,
+                t_walk_ms: 5_000,
+                total_hp: 150_000,
+            },
+            TargetType::Boss => Self {
+                t_fixed_ms: 10_000,
+                t_tele_ms: 12_000,
+                tele_ref_frames: 8,
+                t_walk_ms: 6_000,
+                total_hp: boss_hp,
+            },
         }
     }
 }
@@ -1544,9 +1596,40 @@ pub struct BuildConstraints {
     pub character: CharacterStats,
     pub target: TargetProfile,
     pub skills: SkillModel,
+    /// Optional physical run-time route profile for `SearchMode::MfSpeed`.
+    /// When `None`, defaults are derived from `target.target_type`, `target.target_hp`, and `target.targets`.
+    pub mf_route: Option<MfSpeedRoute>,
 }
 
 impl BuildConstraints {
+    /// Resolve the active [`MfSpeedRoute`], falling back to sane defaults for `target.target_type`.
+    #[inline]
+    #[must_use]
+    pub const fn effective_mf_route(&self) -> MfSpeedRoute {
+        match self.mf_route {
+            Some(r) => {
+                if r.total_hp > 0 {
+                    r
+                } else {
+                    let def = MfSpeedRoute::default_for(
+                        self.target.target_type,
+                        self.target.target_hp,
+                        self.target.targets,
+                    );
+                    MfSpeedRoute {
+                        total_hp: def.total_hp,
+                        ..r
+                    }
+                }
+            }
+            None => MfSpeedRoute::default_for(
+                self.target.target_type,
+                self.target.target_hp,
+                self.target.targets,
+            ),
+        }
+    }
+
     /// Effective poison resist floor: disables the floor completely when `ignore_pr` is set.
     #[inline]
     #[must_use]
@@ -1598,6 +1681,7 @@ impl Default for BuildConstraints {
             character: CharacterStats::default(),
             target: TargetProfile::default(),
             skills: SkillModel::default(),
+            mf_route: None,
         }
     }
 }

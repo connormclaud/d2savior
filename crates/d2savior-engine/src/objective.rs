@@ -1,7 +1,9 @@
 use crate::dps::{HandWeapon, OffenseProfile};
 use crate::eval::{EvalSummary, base_res_caps, bp_tier, res_caps};
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, HARD_MAX_PDR_PCT, SearchMode, TargetType};
+use crate::types::{
+    BuildConstraints, CharClass, HARD_MAX_PDR_PCT, MfSpeedRoute, SearchMode, TargetType, gear_flag,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct BuildScore {
@@ -124,12 +126,82 @@ pub(crate) fn min_mf_for_effective_mf(target_emf: i32) -> i32 {
     (250 * target_emf + denom - 1) / denom
 }
 
-/// Uniques-per-hour proxy for `SearchMode::MfSpeed`:
-/// `(1 + effective_unique_mf(mf) / 100) * dps^alpha(target_type)`, scaled by 100.
 #[inline]
-pub(crate) fn mf_speed_score(mf: i32, dps: f64, target_type: TargetType) -> i32 {
+pub(crate) fn has_teleport(gear_flags: u32, char_class: CharClass) -> bool {
+    char_class == CharClass::Sorceress
+        || (char_class != CharClass::Act2Merc && (gear_flags & gear_flag::TELEPORT) != 0)
+}
+
+#[inline]
+pub(crate) fn cast_frames_for(fcr: i32, char_class: CharClass) -> i32 {
+    match char_class {
+        CharClass::Paladin => OffenseProfile::paladin_cast_and_action_frames(fcr).0,
+        _ => OffenseProfile::sorc_cast_and_action_frames(fcr).0,
+    }
+}
+
+/// Expected per-run time in seconds for `route`, incorporating FRW walk speed, Teleport FCR,
+/// and kill time (`total_hp / dps`).
+///
+/// Strictly non-increasing in `dps`, `fcr`, `frw`, and `has_tele`.
+#[inline]
+pub(crate) fn mf_speed_run_time_secs(
+    route: MfSpeedRoute,
+    dps: f64,
+    fcr: i32,
+    frw: i32,
+    has_tele: bool,
+    char_class: CharClass,
+) -> f64 {
+    let t_fixed = f64::from(route.t_fixed_ms.max(0)) / 1000.0;
+    let t_walk_ref = f64::from(route.t_walk_ms.max(0)) / 1000.0;
+    let t_tele_ref = f64::from(route.t_tele_ms.max(0)) / 1000.0;
+    let walk_speed_mult = 1.0 + (2.0 / 3.0) * f64::from(effective_frw(frw)) / 100.0;
+    let t_walk = t_walk_ref / walk_speed_mult;
+    let walk_tele_t = (t_tele_ref * 3.0) / walk_speed_mult;
+    let t_tele = if has_tele {
+        let ref_f = f64::from(route.tele_ref_frames.max(1));
+        let cast_f = f64::from(cast_frames_for(fcr, char_class));
+        (t_tele_ref * (cast_f / ref_f)).min(walk_tele_t)
+    } else {
+        walk_tele_t
+    };
+    let hp = f64::from(route.total_hp.max(0));
+    let t_kill = if hp <= 0.0 {
+        0.0
+    } else if dps <= 0.0 {
+        f64::INFINITY
+    } else {
+        hp / dps
+    };
+    (t_fixed + t_walk + t_tele + t_kill).max(0.001)
+}
+
+/// Unique-find proxy for `SearchMode::MfSpeed`:
+/// `(1 + effective_unique_mf(mf) / 100) * (3600 / run_time_secs)`, scaled by 100.
+#[inline]
+pub(crate) fn mf_speed_score(
+    mf: i32,
+    dps: f64,
+    fcr: i32,
+    frw: i32,
+    gear_flags: u32,
+    c: &BuildConstraints,
+) -> i32 {
+    let route = c.effective_mf_route();
+    let t = mf_speed_run_time_secs(
+        route,
+        dps.max(0.0),
+        fcr,
+        frw,
+        has_teleport(gear_flags, c.character.char_class),
+        c.character.char_class,
+    );
+    if !t.is_finite() {
+        return 0;
+    }
     let mf_mult = 1.0 + f64::from(effective_unique_mf(mf)) / 100.0;
-    let raw = mf_mult * dps.max(0.0).powf(target_type.mf_speed_dps_exp()) * 100.0;
+    let raw = mf_mult * (3600.0 / t) * 100.0;
     if raw.is_finite() {
         raw.clamp(0.0, f64::from(i32::MAX)).floor() as i32
     } else {
@@ -139,9 +211,28 @@ pub(crate) fn mf_speed_score(mf: i32, dps: f64, target_type: TargetType) -> i32 
 
 /// Sound upper bound on [`mf_speed_score`] for branch-and-bound pruning.
 #[inline]
-pub(crate) fn mf_speed_score_ub(mf_ub: i32, dps_ub: f64, target_type: TargetType) -> i32 {
+pub(crate) fn mf_speed_score_ub(
+    mf_ub: i32,
+    dps_ub: f64,
+    fcr_ub: i32,
+    frw_ub: i32,
+    gear_flags_ub: u32,
+    c: &BuildConstraints,
+) -> i32 {
+    let route = c.effective_mf_route();
+    let t = mf_speed_run_time_secs(
+        route,
+        dps_ub.max(0.0),
+        fcr_ub,
+        frw_ub,
+        has_teleport(gear_flags_ub, c.character.char_class),
+        c.character.char_class,
+    );
+    if !t.is_finite() {
+        return 0;
+    }
     let mf_mult = 1.0 + f64::from(effective_unique_mf(mf_ub)) / 100.0;
-    let raw = mf_mult * dps_ub.max(0.0).powf(target_type.mf_speed_dps_exp()) * 100.0;
+    let raw = mf_mult * (3600.0 / t) * 100.0;
     if raw.is_finite() {
         raw.clamp(0.0, f64::from(i32::MAX)).ceil() as i32
     } else {
@@ -280,7 +371,14 @@ impl SearchMode {
             Self::MfSpeed => {
                 if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
                     BuildScore {
-                        primary: mf_speed_score(sum.mf, sum.dps, c.target.target_type),
+                        primary: mf_speed_score(
+                            sum.mf,
+                            sum.dps,
+                            sum.fcr,
+                            sum.frw,
+                            sum.gear_flags,
+                            c,
+                        ),
                         secondary: sum.mf,
                         tertiary: sum.dps.floor() as i32,
                         tiebreakers: [
@@ -517,7 +615,10 @@ impl SearchMode {
                             BuildScore::ub_prefix1(mf_speed_score_ub(
                                 ub_ch.mf,
                                 ub_dps,
-                                c.target.target_type,
+                                ub_ch.fcr,
+                                ub_ch.frw,
+                                ub_ch.gear_flags,
+                                c,
                             ))
                         },
                     )
@@ -526,7 +627,10 @@ impl SearchMode {
                     BuildScore::ub_prefix1(mf_speed_score_ub(
                         ub_ch.mf,
                         ub_dps,
-                        c.target.target_type,
+                        ub_ch.fcr,
+                        ub_ch.frw,
+                        ub_ch.gear_flags,
+                        c,
                     ))
                 } else {
                     BuildScore::ub_prefix1(effective_unique_mf(ub_ch.mf))
@@ -618,11 +722,19 @@ impl SearchMode {
             Self::MfSpeed => {
                 if offense.uses_caster_dps(c) && cut_primary > 0 {
                     let ub_dps = offense.compute_caster_dps(leaf.add(ch), c);
-                    if ub_dps <= 0.0 {
+                    let route = c.effective_mf_route();
+                    let t_min = mf_speed_run_time_secs(
+                        route,
+                        ub_dps,
+                        leaf.fcr + ch.fcr,
+                        leaf.frw + ch.frw,
+                        has_teleport(leaf.gear_flags | ch.gear_flags, c.character.char_class),
+                        c.character.char_class,
+                    );
+                    if !t_min.is_finite() {
                         return i32::MAX;
                     }
-                    let denom = 100.0 * ub_dps.powf(c.target.target_type.mf_speed_dps_exp());
-                    let needed_mult = f64::from(cut_primary) / denom;
+                    let needed_mult = (f64::from(cut_primary) / 100.0) * (t_min / 3600.0);
                     let needed_emf = ((needed_mult - 1.0) * 100.0).floor() as i32 - 1;
                     if needed_emf <= 0 {
                         return 0;

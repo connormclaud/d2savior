@@ -386,6 +386,7 @@ pub(crate) fn eval_build_summary_with_reqs(
     let mut charm_flat_fire_2x = Half::ZERO;
     let mut charm_flat_elem_2x = Half::ZERO;
     let mut charm_psn_dps_2x = Half::ZERO;
+    let mut charm_cold_sunder = false;
     for ch in charms {
         charm_all_skills += ch.all_skills;
         charm_skills += ch.general_skills();
@@ -409,6 +410,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         charm_flat_fire_2x += ch.flat_fire_2x;
         charm_flat_elem_2x += ch.flat_elem_2x;
         charm_psn_dps_2x += ch.psn_dps_2x;
+        charm_cold_sunder |= ch.cold_sunder;
     }
     let charm_class_skills = charm_skills - charm_all_skills;
 
@@ -584,6 +586,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         flat_fire_2x: gear.flat_fire_2x + charm_flat_fire_2x,
         flat_elem_2x: gear.flat_elem_2x + charm_flat_elem_2x,
         psn_dps_2x: gear.psn_dps_2x + charm_psn_dps_2x,
+        cold_sunder: gear.cold_sunder.max(i32::from(charm_cold_sunder)),
         ..gear
     };
     let DpsBreakdown {

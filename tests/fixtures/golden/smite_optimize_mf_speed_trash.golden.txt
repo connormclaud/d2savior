@@ -1,5 +1,5 @@
 === Max MF & Boss Farm — Speed (125% FCR, 48% FHR, 75% F/L/C) [trash] ===
-Option #1 (evaluated 77 pruned sets):
+Option #1 (evaluated 129 pruned sets):
   DPS: 19961 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 31) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
   FHR: 55% (BP 48%, 5f) | FCR: 130% (BP 125%, 9f) | FRW: 70% | MF: 310%
   Hell Res: F:75%(185) L:75%(182) C:75%(188) P:74%(174)
@@ -19,44 +19,44 @@ Option #1 (evaluated 77 pruned sets):
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Fine Small Charm of Balance
       - keep  : Lion Branded Grand Charm, Lion Branded Grand Charm of Life
       - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Cobalt Small Charm of Fortune [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
-Option #2 (evaluated 77 pruned sets):
-  DPS: 21206 (Blessed Hammer) | Skills: +10 (Blessed Hammer lvl 32) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 5%
-  FHR: 55% (BP 48%, 5f) | FCR: 130% (BP 125%, 9f) | FRW: 70% | MF: 281%
-  Hell Res: F:75%(185) L:75%(182) C:75%(188) P:74%(174)
-  Def: 4953 (44% hit) | Block: 75% (FBR 0%, 2f w/ HS)
-  Life: 1073 (BO lvl 9: 1584) | Mana (BO): 417 | Charm slots: 23
+Option #2 (evaluated 129 pruned sets):
+  DPS: 19144 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
+  FHR: 55% (BP 48%, 5f) | FCR: 130% (BP 125%, 9f) | FRW: 73% | MF: 310%
+  Hell Res: F:75%(188) L:75%(185) C:75%(183) P:75%(177)
+  Def: 4350 (47% hit) | Block: 75% (FBR 0%, 2f w/ HS)
+  Life: 1047 (BO lvl 8: 1539) | Mana (BO): 410 | Charm slots: 23
     - weapon  : Heart of the Oak (Flail) (smite Equipped)
     - shield  : Spirit (Sacred Targe) (smite Equipped)
     - helm    : Coven (Tiara) (smite Equipped)
     - armor   : Enigma (Mage Plate) (smite Equipped)
     - amulet  : Grim Collar (Crafted Amulet) (smite Equipped)
     - belt    : Goldwrap (Battle Belt) (mule_armor Stash)
-    - gloves  : Trang-Oul's Claws (Heavy Bracers) (smite Equipped)
+    - gloves  : Magefist (Light Gauntlets) (mule_armor Stash)
     - boots   : War Traveler (Battle Boots) (mule_armor Stash)
-    - ring    : Bul-Kathos' Wedding Band (Ring) (smite Equipped)
-    - ring    : Blood Coil (Rare Ring) (smite Equipped)
-    - Charms  :
-      - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Fine Small Charm of Balance
-      - keep  : Lion Branded Grand Charm, Lion Branded Grand Charm of Life
-      - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Cobalt Small Charm of Fortune [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
-Option #3 (evaluated 77 pruned sets):
-  DPS: 19961 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 31) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
-  FHR: 55% (BP 48%, 5f) | FCR: 130% (BP 125%, 9f) | FRW: 45% | MF: 303%
-  Hell Res: F:75%(193) L:75%(194) C:75%(210) P:74%(174)
-  Def: 4477 (47% hit) | Block: 75% (FBR 0%, 2f w/ HS)
-  Life: 1044 (BO lvl 8: 1549) | Mana (BO): 410 | Charm slots: 23
-    - weapon  : Heart of the Oak (Flail) (smite Equipped)
-    - shield  : Spirit (Sacred Targe) (smite Equipped)
-    - helm    : Coven (Tiara) (smite Equipped)
-    - armor   : Enigma (Mage Plate) (smite Equipped)
-    - amulet  : Grim Collar (Crafted Amulet) (smite Equipped)
-    - belt    : Goldwrap (Battle Belt) (mule_armor Stash)
-    - gloves  : Trang-Oul's Claws (Heavy Bracers) (smite Equipped)
-    - boots   : Brimstone Stalker (Rare Mesh Boots) (mule_armor Stash)
     - ring    : Nagelring (Ring) (smite Stash)
     - ring    : Blood Coil (Rare Ring) (smite Equipped)
     - Charms  :
-      - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Fine Small Charm of Balance
-      - keep  : Lion Branded Grand Charm, Lion Branded Grand Charm of Life
-      - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Lucky Grand Charm of Vita [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
+      - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
+      - keep  : Lion Branded Grand Charm of Life
+      - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Shimmering Small Charm of Inertia [Stash Tab 5], Cobalt Small Charm of Fortune [Stash Tab 5], Amber Small Charm [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
+Option #3 (evaluated 129 pruned sets):
+  DPS: 19144 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
+  FHR: 55% (BP 48%, 5f) | FCR: 125% (BP 125%, 9f) | FRW: 70% | MF: 310%
+  Hell Res: F:75%(176) L:75%(182) C:75%(214) P:74%(174)
+  Def: 4503 (46% hit) | Block: 75% (FBR 0%, 2f w/ HS)
+  Life: 1096 (BO lvl 8: 1613) | Mana (BO): 390 | Charm slots: 23
+    - weapon  : Heart of the Oak (Flail) (smite Equipped)
+    - shield  : Spirit (Sacred Targe) (smite Equipped)
+    - helm    : Coven (Tiara) (smite Equipped)
+    - armor   : Enigma (Mage Plate) (smite Equipped)
+    - amulet  : Storm Collar (Rare Amulet) (Stash Tab 2)
+    - belt    : Goldwrap (Battle Belt) (mule_armor Stash)
+    - gloves  : Trang-Oul's Claws (Heavy Bracers) (smite Equipped)
+    - boots   : War Traveler (Battle Boots) (mule_armor Stash)
+    - ring    : Nagelring (Ring) (smite Stash)
+    - ring    : Blood Coil (Rare Ring) (smite Equipped)
+    - Charms  :
+      - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
+      - keep  : Lion Branded Grand Charm of Life
+      - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Ruby Small Charm [Stash Tab 5], Cobalt Small Charm of Fortune [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
 

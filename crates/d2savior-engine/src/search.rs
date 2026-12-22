@@ -379,13 +379,24 @@ fn item_sort_key(
             s.fr + s.lr,
             s.belt_slots,
         ),
-        SearchMode::MfSpeed => (
-            s.primary_power_skills() * 6 + s.cold_dmg_pct / 3 + s.mf / 10,
-            s.mf,
-            eff_fcr,
-            s.fr + s.lr,
-            s.belt_slots,
-        ),
+        SearchMode::MfSpeed => {
+            let tele_bonus = if (s.gear_flags & crate::types::gear_flag::TELEPORT) != 0 {
+                20
+            } else {
+                0
+            };
+            (
+                s.primary_power_skills() * 6
+                    + s.cold_dmg_pct / 3
+                    + s.mf / 10
+                    + s.frw / 10
+                    + tele_bonus,
+                s.mf,
+                eff_fcr,
+                s.fr + s.lr,
+                s.belt_slots,
+            )
+        }
         SearchMode::Power => (
             s.primary_power_skills() * 10 + s.cold_dmg_pct / 5,
             s.total_skills(),

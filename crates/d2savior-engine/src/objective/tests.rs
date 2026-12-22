@@ -635,33 +635,126 @@ fn broad_skills_wins_tiebreaker_over_skill_tab() {
 }
 
 #[test]
-fn mf_speed_effective_mf_and_target_exponent() {
+fn mf_speed_route_model_and_upper_bound() {
     assert_eq!(effective_unique_mf(0), 0);
     assert_eq!(effective_unique_mf(-50), 0);
     assert_eq!(effective_unique_mf(250), 125);
     assert_eq!(effective_unique_mf(367), 148);
     assert_eq!(effective_unique_mf(385), 151);
 
-    // At 367% vs 385% MF (+1.2% effective unique MF), a +25% DPS upgrade wins on Champion and Boss.
+    let mut c = BuildConstraints {
+        mode: SearchMode::MfSpeed,
+        ..BuildConstraints::default()
+    };
+    c.character.char_class = crate::types::CharClass::Sorceress;
+
+    // Trash / Champion / Boss defaults produce sane positive scores and sound upper bounds.
     for tt in [TargetType::Trash, TargetType::Champion, TargetType::Boss] {
-        let low_dps_hi_mf = mf_speed_score(385, 16_000.0, tt);
-        let hi_dps_lo_mf = mf_speed_score(367, 20_000.0, tt);
-        assert!(
-            hi_dps_lo_mf > low_dps_hi_mf,
-            "target {tt:?}: +25% DPS should beat +18 raw MF deep in DR ({hi_dps_lo_mf} vs {low_dps_hi_mf})"
-        );
-        // Upper bound must never be below exact score.
-        assert!(mf_speed_score_ub(385, 20_000.0, tt) >= hi_dps_lo_mf);
-        assert!(mf_speed_score_ub(385, 20_000.0, tt) >= low_dps_hi_mf);
+        c.target.target_type = tt;
+        c.mf_route = None;
+        let low = mf_speed_score(200, 12_000.0, 63, 0, 0, &c);
+        let hi = mf_speed_score(300, 20_000.0, 105, 45, 0, &c);
+        assert!(hi > low, "target {tt:?}: expected hi > low ({hi} vs {low})");
+        assert!(mf_speed_score_ub(300, 20_000.0, 105, 45, 0, &c) >= hi);
+        assert!(mf_speed_score_ub(300, 20_000.0, 105, 45, 0, &c) >= low);
     }
 
-    // TargetType shifts the MF-vs-DPS tradeoff: a pure-MF-leaning build vs a higher-DPS build
-    // favors MF more on Trash (exp 0.35) than on Boss (exp 0.65).
-    let mf_heavy_trash = mf_speed_score(300, 10_000.0, TargetType::Trash);
-    let dps_heavy_trash = mf_speed_score(180, 13_500.0, TargetType::Trash);
-    assert!(mf_heavy_trash > dps_heavy_trash);
+    // FCR speeds up Teleport travel (105% FCR = 8f beats 63% FCR = 9f).
+    c.target.target_type = TargetType::Boss;
+    c.mf_route = None;
+    let tele_9f = mf_speed_score(250, 20_000.0, 63, 0, 0, &c);
+    let tele_8f = mf_speed_score(250, 20_000.0, 105, 0, 0, &c);
+    let tele_7f = mf_speed_score(250, 20_000.0, 200, 0, 0, &c);
+    assert!(tele_8f > tele_9f);
+    assert!(tele_7f > tele_8f);
 
-    let mf_heavy_boss = mf_speed_score(300, 10_000.0, TargetType::Boss);
-    let dps_heavy_boss = mf_speed_score(180, 13_500.0, TargetType::Boss);
-    assert!(dps_heavy_boss > mf_heavy_boss);
+    // FRW speeds up town/walk travel.
+    let frw_0 = mf_speed_score(250, 20_000.0, 105, 0, 0, &c);
+    let frw_45 = mf_speed_score(250, 20_000.0, 105, 45, 0, &c);
+    assert!(frw_45 > frw_0);
+
+    // Teleport gear flag on non-Sorceress must always be >= walking (even at 0 FCR / high FRW).
+    c.character.char_class = crate::types::CharClass::Paladin;
+    let no_tele = mf_speed_score(250, 20_000.0, 0, 100, 0, &c);
+    let with_tele = mf_speed_score(250, 20_000.0, 0, 100, crate::types::gear_flag::TELEPORT, &c);
+    assert!(with_tele >= no_tele);
+    assert!(
+        mf_speed_score_ub(250, 20_000.0, 0, 100, crate::types::gear_flag::TELEPORT, &c) >= no_tele
+    );
+    // And with real FCR, Teleport vastly beats walking.
+    let tele_125 = mf_speed_score(
+        250,
+        20_000.0,
+        125,
+        45,
+        crate::types::gear_flag::TELEPORT,
+        &c,
+    );
+    let walk_45 = mf_speed_score(250, 20_000.0, 125, 45, 0, &c);
+    assert!(tele_125 > walk_45);
+
+    // Act2Merc never Teleports even if gear carries TELEPORT.
+    assert!(!has_teleport(
+        crate::types::gear_flag::TELEPORT,
+        crate::types::CharClass::Act2Merc
+    ));
+    c.character.char_class = crate::types::CharClass::Act2Merc;
+    assert_eq!(
+        mf_speed_score(
+            250,
+            20_000.0,
+            125,
+            45,
+            crate::types::gear_flag::TELEPORT,
+            &c
+        ),
+        mf_speed_score(250, 20_000.0, 125, 45, 0, &c)
+    );
+
+    // Default Trash/Champion routes keep pack-level HP even if single-mob target_hp > 0.
+    let ch_def = crate::types::MfSpeedRoute::default_for(TargetType::Champion, 26_400, 1);
+    let tr_def = crate::types::MfSpeedRoute::default_for(TargetType::Trash, 8_800, 1);
+    let bo_def = crate::types::MfSpeedRoute::default_for(TargetType::Boss, 94_320, 1);
+    assert_eq!(ch_def.total_hp, 150_000);
+    assert_eq!(tr_def.total_hp, 100_000);
+    assert_eq!(bo_def.total_hp, 94_320);
+}
+
+#[test]
+fn cold_sunder_breaks_immune_with_one_fifth_cm() {
+    use crate::types::{CasterSkillModel, SkillModel};
+    let c = BuildConstraints {
+        offense: OffenseProfile::Caster,
+        target: crate::types::TargetProfile {
+            target_cold_res: 130,
+            ..Default::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_dmg: vec![1000.0],
+            cm_base_lvl: 20, // cm_pierce = -115, 1/5 = -23 -> eff_cr = 95 - 23 = 72 -> mult 0.28
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let no_sunder = Stats::default();
+    assert_eq!(
+        OffenseProfile::Caster.compute_caster_dps(no_sunder, &c),
+        0.0
+    );
+
+    let with_sunder = Stats {
+        cold_sunder: 1,
+        ..Stats::default()
+    };
+    let dps = OffenseProfile::Caster.compute_caster_dps(with_sunder, &c);
+    assert!(dps > 0.0);
+    // Exact ratio vs 0% cold res (eff_cr = -100 -> mult = 2.0): 0.28 / 2.0 = 0.14.
+    let mut c_zero = c.clone();
+    c_zero.target.target_cold_res = 0;
+    let dps_zero = OffenseProfile::Caster.compute_caster_dps(with_sunder, &c_zero);
+    assert!(
+        (dps / dps_zero - 0.14).abs() < 1e-9,
+        "got ratio {}",
+        dps / dps_zero
+    );
 }

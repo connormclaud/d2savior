@@ -28,6 +28,7 @@ use d2savior_opt::merc::{
     MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
     parse_required_auras, run_merc_optimize, validate_act2_merc,
 };
+use d2savior_opt::monsters::{MfRoutePreset, MonsterTable};
 use d2savior_opt::palette::Palette;
 use d2savior_opt::presets::{
     ConstraintOverrides, SearchMode, allowed_classes_for_expr, list_presets, resolve_build_expr,
@@ -157,6 +158,10 @@ struct SharedOptimizeArgs {
     /// Target monster class for AR/CTH: champion (default), boss, or trash
     #[arg(long)]
     target_type: Option<TargetType>,
+
+    /// Farming route preset for mf-speed (andariel, mephisto, diablo, baal, pindle, boss, champion, trash)
+    #[arg(long, value_name = "ROUTE")]
+    route: Option<MfRoutePreset>,
 
     /// Override left-click active skill (e.g. ice-blast, glacial-spike, zeal, attack, none)
     #[arg(long)]
@@ -717,6 +722,7 @@ struct PreparedOptimize {
     data_source: crate::CliDataSource,
     ctx: GameDataContext,
     formulas: SkillFormulas,
+    monsters: MonsterTable,
     primary: D2SStruct,
     extras: Vec<D2SStruct>,
     stashes: Vec<SharedStash>,
@@ -883,6 +889,8 @@ fn prepare_optimize(
 
     let data_source = open_data_source(shared.common.data_dir.as_deref())?;
     let formulas = SkillFormulas::load(&data_source).context("failed to load skill formulas")?;
+    let monsters =
+        MonsterTable::load(&data_source).context("failed to load monstats.txt / monlvl.txt")?;
 
     let left_skill = match shared.left_skill.as_deref() {
         Some(raw) => match formulas.resolve_skill_override(raw) {
@@ -946,6 +954,7 @@ fn prepare_optimize(
         data_source,
         ctx,
         formulas,
+        monsters,
         primary,
         extras,
         stashes,
@@ -1083,6 +1092,8 @@ fn run_profile_optimize(
             keep_gear: prep.keep_gear,
             targets: shared.targets.unwrap_or(1),
             target_type: prep.target_type,
+            route: shared.route,
+            monsters: Some(&prep.monsters),
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,
             overrides: prep.overrides.as_ref(),
@@ -1108,6 +1119,10 @@ fn run_profile_optimize(
 }
 
 fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
+    if args.shared.route.is_some() {
+        eprintln!("Error: --route is not supported on `optimize merc` (use --target)");
+        return Ok(ExitCode::from(2));
+    }
     let required_auras = match parse_required_auras(&args.require_aura) {
         Ok(mask) => mask,
         Err(err) => {
@@ -1261,6 +1276,10 @@ fn apply_respec_skill_plan(
 }
 
 fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
+    if args.merc && args.shared.route.is_some() {
+        eprintln!("Error: --route is not supported on `optimize socket --merc` (use --target)");
+        return Ok(ExitCode::from(2));
+    }
     if !args.merc
         && (!args.require_aura.is_empty()
             || args.no_procs
@@ -1330,6 +1349,8 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             keep_equipped: prep.keep_gear,
             targets: args.shared.targets,
             target_type: prep.target_type,
+            route: args.shared.route,
+            monsters: Some(&prep.monsters),
             merc_target: args.target,
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,
@@ -1393,6 +1414,10 @@ fn resolve_craft_actor_level(
 }
 
 fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
+    if args.shared.route.is_some() {
+        eprintln!("Error: --route is not supported on `optimize craft`");
+        return Ok(ExitCode::from(2));
+    }
     if !args.merc
         && (!args.require_aura.is_empty()
             || args.no_procs

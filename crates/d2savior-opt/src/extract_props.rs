@@ -238,6 +238,7 @@ impl PropAcc {
             flat_fire_2x: engine::Half::from_raw(self.flat_fire_2x),
             flat_elem_2x: engine::Half::from_raw(self.flat_elem_2x),
             cold_dmg_pct: self.cold_dmg_pct,
+            cold_sunder: 0,
             ds: self.ds,
             cs_oskill: self.cs_oskill,
             ow: self.ow,

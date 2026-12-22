@@ -541,6 +541,7 @@ pub fn build_act2_merc_baseline(
             target_hp: monster.target_hp,
             leech_eff_pct: difficulty_leech_eff_pct(diff),
             target_phys_res: 0,
+            target_cold_res: 0,
             target_block_pct: 0,
             boss_dmg_mult_pct: if target_type == TargetType::Boss {
                 hireling_boss_dmg_mult_pct(diff)
