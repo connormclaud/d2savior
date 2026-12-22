@@ -1002,14 +1002,15 @@ impl GlobalSetBounds {
     }
 
     #[inline]
-    fn ub_for_mask(&self, mut mask: u64) -> Stats {
-        let mut acc = self.overflow_ub;
+    fn add_ub_for_mask(&self, acc: &mut Stats, mut mask: u64, has_overflow: bool) {
+        if has_overflow {
+            acc.add_assign(&self.overflow_ub);
+        }
         while mask != 0 {
             let b = mask.trailing_zeros() as usize;
-            acc = acc.add(self.bonuses[b]);
+            acc.add_assign(&self.bonuses[b]);
             mask &= mask - 1;
         }
-        acc
     }
 }
 
@@ -1148,7 +1149,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
     #[inline]
     fn can_prune_ub(
         &self,
-        ub: Stats,
+        ub: &Stats,
         reqs: (i32, i32),
         max_reqs: (i32, i32),
         hand: Option<(HandWeapon, i32, bool)>,
@@ -1166,7 +1167,8 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         {
             return true;
         }
-        let ub_ch = ub.add(self.ch);
+        let mut ub_ch = *ub;
+        ub_ch.add_assign(&self.ch);
         let ub_res = ub_ch.with_aura_ele_res(&self.c.skills);
         let min_pr = self.c.effective_min_pr();
         if ub_ch.fhr < self.c.min_fhr
@@ -1179,7 +1181,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         {
             return true;
         }
-        let caps_ub = res_caps(ub, self.c);
+        let caps_ub = res_caps(*ub, self.c);
         if caps_ub.0 < self.c.min_fr
             || caps_ub.1 < self.c.min_lr
             || caps_ub.2 < self.c.min_cr
@@ -1343,13 +1345,19 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             let rp = &self.ring_pairs[rp_idx];
             let (rp_one, rp_two) = self.global_sets.ring_pair_masks[rp_idx];
             let leaf_possible_g = cur.g_two | rp_two | (cur.g_one & rp_one);
-            let leaf_ub = cur
-                .acc
-                .add(rp.max_stats)
-                .add(self.global_sets.ub_for_mask(leaf_possible_g));
+            let mut leaf_ub = cur.acc;
+            leaf_ub.add_assign(&rp.max_stats);
+            let ub_has_set = leaf_possible_g != 0 || self.has_overflow_set_ub;
+            if ub_has_set {
+                self.global_sets.add_ub_for_mask(
+                    &mut leaf_ub,
+                    leaf_possible_g,
+                    self.has_overflow_set_ub,
+                );
+            }
             let ub_reqs = merge_reqs(cur.reqs, rp.reqs);
             let ub_max_reqs = merge_reqs(cur.max_reqs, rp.max_reqs);
-            if self.can_prune_ub(leaf_ub, ub_reqs, ub_max_reqs, hand_ctx) {
+            if self.can_prune_ub(&leaf_ub, ub_reqs, ub_max_reqs, hand_ctx) {
                 continue;
             }
 
@@ -1365,7 +1373,13 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     (Some(items_ref), gear, leaf, all_sk_non_wep, reqs_exact)
                 } else {
                     // With no set pieces anywhere on the leaf, `cur.acc.add(rp.max_stats)` is exact.
-                    let leaf = cur.acc.add(rp_max_stats);
+                    let leaf = if ub_has_set {
+                        let mut l = cur.acc;
+                        l.add_assign(&rp_max_stats);
+                        l
+                    } else {
+                        leaf_ub
+                    };
                     let gear = self.c.character.sub_baseline(leaf);
                     (
                         None,
@@ -1380,7 +1394,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     continue;
                 }
                 if self.can_prune_ub(
-                    leaf,
+                    &leaf,
                     (final_req_str, final_req_dex),
                     (final_req_str, final_req_dex),
                     hand_ctx,
@@ -1624,17 +1638,19 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         self.refresh_shared_cutoff();
         let possible_g =
             cur.g_two | (cur.g_one & self.global_sets.suf_one[idx]) | self.global_sets.suf_two[idx];
-        let ub = cur
-            .acc
-            .add(self.suf[idx])
-            .add(self.global_sets.ub_for_mask(possible_g));
+        let mut ub = cur.acc;
+        ub.add_assign(&self.suf[idx]);
+        if possible_g != 0 || self.has_overflow_set_ub {
+            self.global_sets
+                .add_ub_for_mask(&mut ub, possible_g, self.has_overflow_set_ub);
+        }
         let hand_opt = (idx > 0).then(|| {
             let h = &self.hands[self.chosen_hand];
             let has_shield = h.second.slot == Slot::Shield && !h.second.is_empty();
             (h.first.hand_weapon(), h.second.stats.block_pct, has_shield)
         });
         let ub_max_reqs = merge_reqs(cur.max_reqs, self.suf_max_reqs[idx]);
-        if self.can_prune_ub(ub, cur.reqs, ub_max_reqs, hand_opt) {
+        if self.can_prune_ub(&ub, cur.reqs, ub_max_reqs, hand_opt) {
             return;
         }
 
@@ -1744,9 +1760,10 @@ fn run_search_pass<'b, 's>(
                 let (h_one, h_two) = pool.global_sets.hand_masks[h_idx];
                 let possible_h =
                     h_two | (h_one & pool.global_sets.suf_one[1]) | pool.global_sets.suf_two[1];
-                let mut ub_h = tail_ub
-                    .add(h.max_stats)
-                    .add(pool.global_sets.ub_for_mask(possible_h));
+                let mut ub_h = tail_ub;
+                ub_h.add_assign(&h.max_stats);
+                pool.global_sets
+                    .add_ub_for_mask(&mut ub_h, possible_h, true);
                 if c.character.is_respec() {
                     let budget = c.character.respec_stat_budget;
                     let max_reqs = merge_reqs(h.max_reqs, pool.suf_max_reqs[1]);

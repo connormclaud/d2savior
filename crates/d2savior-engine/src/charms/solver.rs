@@ -4,8 +4,8 @@ use std::sync::{Arc, RwLock};
 
 use super::dp::{
     CharmCacheKey, CharmGroup, FastHashMap, FxHasher, GroupJointUb, JOINT_W, PureAxisDp,
-    PureDpsSolver, ResUbGroup, StatTotals, UbGroupEntry, eval_sorted_ub, res_density_mul,
-    sorted_ub_entries,
+    PureDpsSolver, ResUbGroup, StatTotals, UbGroupEntry, div_floor_charm_size, eval_sorted_ub,
+    res_density_mul, sorted_ub_entries,
 };
 use super::greedy::{
     charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
@@ -451,6 +451,7 @@ pub(super) struct NonDpsIndex {
     pub(super) joint_surplus_groups: Vec<GroupJointUb>,
     pub(super) joint_surplus_start: Vec<usize>,
     pub(super) joint_surplus_suf_max: Vec<i64>,
+    pub(super) joint_w_overflow: bool,
     pub(super) res_ub_groups: Vec<ResUbGroup>,
     pub(super) res_ub_start: Vec<usize>,
     pub(super) suf_pos: Vec<StatTotals>,
@@ -474,18 +475,25 @@ impl NonDpsIndex {
     /// can exceed `JOINT_W * rem_slots` only via positive surplus from remaining groups.
     #[inline]
     pub(super) fn joint_feasible(&self, g_idx: usize, rem_slots: i32, delta: [i32; 9]) -> bool {
+        if self.joint_w_overflow {
+            return true;
+        }
         let mut req_w: i64 = 0;
         let mut unmet_mask: u16 = 0;
-        let mut deficits = [0i32; 9];
+        let mut def_w = [0u32; 9];
+        let mut active_d = [0usize; 9];
+        let mut n_active = 0usize;
         for d in 0..9 {
             if delta[d] < 0 {
-                let def = -delta[d];
-                deficits[d] = def;
+                let w = self.axis_w[d] * i64::from(-delta[d]);
+                def_w[d] = w.min(i64::from(u32::MAX)) as u32;
                 unmet_mask |= 1 << d;
-                req_w += self.axis_w[d] * i64::from(def);
+                active_d[n_active] = d;
+                n_active += 1;
+                req_w += w;
             }
         }
-        if unmet_mask.count_ones() < 2 {
+        if n_active < 2 {
             return true;
         }
         let base_cap = JOINT_W * i64::from(rem_slots.max(0));
@@ -497,25 +505,89 @@ impl NonDpsIndex {
         if self.joint_surplus_suf_max[start] < needed_surplus {
             return false;
         }
+        let groups = &self.joint_surplus_groups[start..];
         let mut surplus_sum: i64 = 0;
-        for gu in &self.joint_surplus_groups[start..] {
-            let overlap = gu.axis_mask & unmet_mask;
-            if overlap == 0 || gu.size > rem_slots {
-                continue;
+        match n_active {
+            2 => {
+                let (d0, d1) = (active_d[0], active_d[1]);
+                let (dw0, dw1) = (def_w[d0], def_w[d1]);
+                for gu in groups {
+                    if (gu.axis_mask & unmet_mask) == 0 || gu.size > rem_slots {
+                        continue;
+                    }
+                    let v = i64::from(gu.w_gains[d0].min(dw0)) + i64::from(gu.w_gains[d1].min(dw1));
+                    let base = JOINT_W * i64::from(gu.size);
+                    if v > base {
+                        let max_take = div_floor_charm_size(rem_slots, gu.size).min(gu.count);
+                        surplus_sum += (v - base) * i64::from(max_take);
+                        if surplus_sum >= needed_surplus {
+                            return true;
+                        }
+                    }
+                }
             }
-            let mut v: i64 = 0;
-            let mut m = overlap;
-            while m != 0 {
-                let d = m.trailing_zeros() as usize;
-                m &= m - 1;
-                v += self.axis_w[d] * i64::from(gu.gains[d].min(deficits[d]));
+            3 => {
+                let (d0, d1, d2) = (active_d[0], active_d[1], active_d[2]);
+                let (dw0, dw1, dw2) = (def_w[d0], def_w[d1], def_w[d2]);
+                for gu in groups {
+                    if (gu.axis_mask & unmet_mask) == 0 || gu.size > rem_slots {
+                        continue;
+                    }
+                    let v = i64::from(gu.w_gains[d0].min(dw0))
+                        + i64::from(gu.w_gains[d1].min(dw1))
+                        + i64::from(gu.w_gains[d2].min(dw2));
+                    let base = JOINT_W * i64::from(gu.size);
+                    if v > base {
+                        let max_take = div_floor_charm_size(rem_slots, gu.size).min(gu.count);
+                        surplus_sum += (v - base) * i64::from(max_take);
+                        if surplus_sum >= needed_surplus {
+                            return true;
+                        }
+                    }
+                }
             }
-            let base = JOINT_W * i64::from(gu.size);
-            if v > base {
-                let max_take = (rem_slots / gu.size).min(gu.count);
-                surplus_sum += (v - base) * i64::from(max_take);
-                if surplus_sum >= needed_surplus {
-                    return true;
+            4 => {
+                let (d0, d1, d2, d3) = (active_d[0], active_d[1], active_d[2], active_d[3]);
+                let (dw0, dw1, dw2, dw3) = (def_w[d0], def_w[d1], def_w[d2], def_w[d3]);
+                for gu in groups {
+                    if (gu.axis_mask & unmet_mask) == 0 || gu.size > rem_slots {
+                        continue;
+                    }
+                    let v = i64::from(gu.w_gains[d0].min(dw0))
+                        + i64::from(gu.w_gains[d1].min(dw1))
+                        + i64::from(gu.w_gains[d2].min(dw2))
+                        + i64::from(gu.w_gains[d3].min(dw3));
+                    let base = JOINT_W * i64::from(gu.size);
+                    if v > base {
+                        let max_take = div_floor_charm_size(rem_slots, gu.size).min(gu.count);
+                        surplus_sum += (v - base) * i64::from(max_take);
+                        if surplus_sum >= needed_surplus {
+                            return true;
+                        }
+                    }
+                }
+            }
+            _ => {
+                for gu in groups {
+                    let overlap = gu.axis_mask & unmet_mask;
+                    if overlap == 0 || gu.size > rem_slots {
+                        continue;
+                    }
+                    let mut v: i64 = 0;
+                    let mut m = overlap;
+                    while m != 0 {
+                        let d = m.trailing_zeros() as usize;
+                        m &= m - 1;
+                        v += i64::from(gu.w_gains[d].min(def_w[d]));
+                    }
+                    let base = JOINT_W * i64::from(gu.size);
+                    if v > base {
+                        let max_take = div_floor_charm_size(rem_slots, gu.size).min(gu.count);
+                        surplus_sum += (v - base) * i64::from(max_take);
+                        if surplus_sum >= needed_surplus {
+                            return true;
+                        }
+                    }
                 }
             }
         }
@@ -868,6 +940,7 @@ fn build_non_dps_index(
     let mut joint_surplus_groups: Vec<GroupJointUb> = Vec::new();
     let mut joint_surplus_start: Vec<usize> = Vec::with_capacity(groups.len() + 1);
     let mut joint_surplus_max_each: Vec<i64> = Vec::new();
+    let mut joint_w_overflow = false;
     let mut res_ub_groups: Vec<ResUbGroup> = Vec::new();
     let mut res_ub_start: Vec<usize> = Vec::with_capacity(groups.len() + 1);
     for g in &groups {
@@ -905,16 +978,23 @@ fn build_non_dps_index(
         ];
         let mut axis_mask = 0u16;
         let mut v_max: i64 = 0;
+        let mut w_gains = [0u32; 9];
         for (d, &val) in gains.iter().enumerate() {
             if val > 0 {
                 axis_mask |= 1 << d;
-                v_max += axis_w[d] * i64::from(val);
+                let wv = axis_w[d] * i64::from(val);
+                if let Ok(wv_u32) = u32::try_from(wv) {
+                    w_gains[d] = wv_u32;
+                } else {
+                    joint_w_overflow = true;
+                }
+                v_max += wv;
             }
         }
         let base = JOINT_W * i64::from(size);
         if v_max > base && count > 0 {
             joint_surplus_groups.push(GroupJointUb {
-                gains,
+                w_gains,
                 axis_mask,
                 size,
                 count,
@@ -936,6 +1016,7 @@ fn build_non_dps_index(
         joint_surplus_groups,
         joint_surplus_start,
         joint_surplus_suf_max,
+        joint_w_overflow,
         res_ub_groups,
         res_ub_start,
         suf_pos,

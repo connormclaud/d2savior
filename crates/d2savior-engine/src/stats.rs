@@ -89,6 +89,18 @@ macro_rules! stat_combine {
     };
 }
 
+macro_rules! stat_combine_assign {
+    (add, $a:expr, $b:expr) => {
+        $a += $b
+    };
+    (max, $a:expr, $b:expr) => {
+        $a = $a.max($b)
+    };
+    (bitor, $a:expr, $b:expr) => {
+        $a |= $b
+    };
+}
+
 macro_rules! stat_max_each {
     (bitor, $a:expr, $b:expr) => {
         $a | $b
@@ -125,6 +137,11 @@ macro_rules! define_stats {
                 Stats {
                     $( $field: stat_combine!($combine, self.$field, o.$field), )*
                 }
+            }
+
+            #[inline]
+            pub(crate) fn add_assign(&mut self, o: &Stats) {
+                $( stat_combine_assign!($combine, self.$field, o.$field); )*
             }
 
             /// Component-wise maximum of every stat field (exact upper bound over a set of items).

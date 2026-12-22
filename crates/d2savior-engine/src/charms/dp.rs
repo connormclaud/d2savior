@@ -389,20 +389,43 @@ impl PureAxisDp {
 
 #[derive(Clone, Copy)]
 pub(super) struct UbGroupEntry {
-    pub(super) g_idx: usize,
+    pub(super) g_idx: u32,
     pub(super) val: i32,
     pub(super) size: i32,
     pub(super) count: i32,
+}
+
+#[inline(always)]
+pub(super) fn div_floor_charm_size(rem: i32, size: i32) -> i32 {
+    debug_assert!(rem >= 0 && size > 0);
+    match size {
+        1 => rem,
+        2 => rem >> 1,
+        3 => ((rem as u32) / 3) as i32,
+        s => rem / s,
+    }
+}
+
+#[inline(always)]
+pub(super) fn div_ceil_charm_size(num: i32, size: i32) -> i32 {
+    debug_assert!(num >= 0 && size > 0);
+    match size {
+        1 => num,
+        2 => ((num as u32 + 1) >> 1) as i32,
+        3 => (num as u32).div_ceil(3) as i32,
+        s => (num + s - 1) / s,
+    }
 }
 
 /// Scale factor for joint multi-axis feasibility pruning (`axis_w[d] * pure_val <= JOINT_W * pure_size`).
 pub(super) const JOINT_W: i64 = 65_536;
 
 /// Precomputed per-group upper-bound gains across the 9 feasibility axes
-/// (`[str, dex, fhr, fr, lr, cr, pr, frw, mf]`) for fast joint slot pruning in `dfs_charms`.
+/// (`[str, dex, fhr, fr, lr, cr, pr, frw, mf]`) scaled by `axis_w[d]` for fast
+/// multiply-free joint slot pruning in `dfs_charms`.
 #[derive(Clone, Copy)]
 pub(super) struct GroupJointUb {
-    pub(super) gains: [i32; 9],
+    pub(super) w_gains: [u32; 9],
     pub(super) axis_mask: u16,
     pub(super) size: i32,
     pub(super) count: i32,
@@ -437,6 +460,7 @@ pub(super) fn sorted_ub_entries(
     let mut out = Vec::new();
     for (g_idx, g) in groups.iter().enumerate() {
         if let Some((val, size, count)) = g.ub_entry_with_pool(pool, &extract) {
+            let g_idx = u32::try_from(g_idx).expect("group index fits in u32");
             out.push(UbGroupEntry {
                 g_idx,
                 val,
@@ -456,7 +480,7 @@ pub(super) fn sorted_ub_entries(
         }
         for ((val, size), count) in by_val_size {
             out.push(UbGroupEntry {
-                g_idx: usize::MAX,
+                g_idx: u32::MAX,
                 val,
                 size,
                 count,
@@ -830,9 +854,10 @@ pub(super) fn eval_sorted_ub_capped(
     if rem_slots <= 0 || cap <= 0 {
         return 0;
     }
+    let min_g = min_g_idx.min(u32::MAX as usize) as u32;
     let mut ub = 0;
     for e in entries {
-        if e.g_idx < min_g_idx {
+        if e.g_idx < min_g {
             continue;
         }
         if e.size <= 0 {
@@ -842,12 +867,7 @@ pub(super) fn eval_sorted_ub_capped(
             }
             continue;
         }
-        let max_take = if e.size == 1 {
-            rem_slots
-        } else {
-            rem_slots / e.size
-        }
-        .min(e.count);
+        let max_take = div_floor_charm_size(rem_slots, e.size).min(e.count);
         if max_take > 0 {
             ub += e.val * max_take;
             if ub >= cap {
@@ -856,7 +876,7 @@ pub(super) fn eval_sorted_ub_capped(
             rem_slots -= max_take * e.size;
         }
         if rem_slots > 0 && max_take < e.count {
-            ub += (e.val * rem_slots + e.size - 1) / e.size;
+            ub += div_ceil_charm_size(e.val * rem_slots, e.size);
             return ub.min(cap);
         }
         if rem_slots == 0 {
