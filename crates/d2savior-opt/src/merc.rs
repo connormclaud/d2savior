@@ -854,6 +854,17 @@ fn format_merc_header(
     out
 }
 
+/// Formatting context for mercenary optimization reports.
+#[derive(Clone, Copy, Debug)]
+pub struct MercReportContext<'a> {
+    pub diff_name: &'a str,
+    pub native_aura_name: &'a str,
+    pub native_aura_base: i32,
+    pub target_type: TargetType,
+    pub required_flags: u32,
+    pub palette: Palette,
+}
+
 /// Format a single preset's Act 2 mercenary optimization results.
 #[must_use]
 pub fn format_merc_build_report(
@@ -868,35 +879,43 @@ pub fn format_merc_build_report(
     format_merc_build_report_styled(
         title,
         results,
-        diff_name,
-        native_aura_name,
-        native_aura_base,
-        target_type,
-        required_flags,
-        &Palette::plain(),
+        &MercReportContext {
+            diff_name,
+            native_aura_name,
+            native_aura_base,
+            target_type,
+            required_flags,
+            palette: Palette::plain(),
+        },
     )
 }
 
 /// Format a single preset's Act 2 mercenary optimization results with ANSI styling.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
 pub fn format_merc_build_report_styled(
     title: &str,
     results: &[BuildResult],
-    diff_name: &str,
-    native_aura_name: &str,
-    native_aura_base: i32,
-    target_type: TargetType,
-    required_flags: u32,
-    palette: &Palette,
+    ctx: &MercReportContext<'_>,
 ) -> String {
+    let &MercReportContext {
+        diff_name,
+        native_aura_name,
+        native_aura_base,
+        target_type,
+        required_flags,
+        palette,
+    } = ctx;
     let mut out = String::new();
     let banner = format!("=== {title} ===");
     let _ = writeln!(out, "{}", palette.paint(palette.header, &banner));
     if results.is_empty() {
         let _ = writeln!(
             out,
-            "  No feasible mercenary build found with current gear and constraints."
+            "  {}",
+            palette.paint(
+                palette.warn,
+                "No feasible mercenary build found with current gear and constraints."
+            )
         );
         return out;
     }
@@ -949,9 +968,14 @@ pub fn format_merc_build_report_styled(
         } else {
             String::new()
         };
+        let cbf_styled = if res.cbf {
+            palette.paint(palette.good, "Yes")
+        } else {
+            palette.paint(palette.warn, "No")
+        };
         let _ = writeln!(
             out,
-            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s){regen_str} | PDR {}% | CBF {}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
+            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s){regen_str} | PDR {}% | CBF {cbf_styled}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
             res.ias,
             res.ias_bp,
             jab_fpa,
@@ -960,7 +984,6 @@ pub fn format_merc_build_report_styled(
             res.life_leech,
             res.leech_hps,
             res.pdr_pct,
-            if res.cbf { "Yes" } else { "No" },
             res.fhr,
             res.fhr_bp,
             fhr_frames,
@@ -1060,12 +1083,14 @@ pub fn run_merc_optimize(
         reports.push(format_merc_build_report_styled(
             &preset.title,
             &res,
-            &preset.diff_name,
-            &base.skill_2,
-            base.skill_2_lvl,
-            preset.constraints.target.target_type,
-            preset.constraints.required_flags,
-            &opts.palette,
+            &MercReportContext {
+                diff_name: &preset.diff_name,
+                native_aura_name: &base.skill_2,
+                native_aura_base: base.skill_2_lvl,
+                target_type: preset.constraints.target.target_type,
+                required_flags: preset.constraints.required_flags,
+                palette: opts.palette,
+            },
         ));
     }
 

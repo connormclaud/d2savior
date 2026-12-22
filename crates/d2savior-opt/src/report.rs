@@ -644,6 +644,74 @@ pub fn format_labeled_build_report(
     out
 }
 
+/// Compact one-line build summary shared by socket and craft reports.
+#[must_use]
+pub(crate) fn format_build_brief(
+    res: &BuildResult,
+    diff_name: &str,
+    offense: &str,
+    target_type: engine::TargetType,
+    show_regen: bool,
+    palette: &Palette,
+) -> String {
+    let mut parts: Vec<String> = Vec::with_capacity(8);
+    if res.dps > 0.0 {
+        parts.push(format!("DPS: {:.0}", res.dps));
+    }
+    parts.push(format!(
+        "{} +{}",
+        palette.paint(palette.skill, "Skills:"),
+        res.skills
+    ));
+    if offense == "caster" {
+        parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
+    }
+    if offense != "caster" && (res.ias != 0 || res.cb != 0) {
+        parts.push(format!(
+            "IAS: {}% (BP {}%) | CB: {}%",
+            res.ias, res.ias_bp, res.cb
+        ));
+    }
+    if offense == "jab" && (res.life_leech != 0 || res.pdr_pct != 0) {
+        if res.leech_hps >= 1.0 {
+            parts.push(format!(
+                "LL: {}% (~{:.0} HP/s) | PDR: {}%",
+                res.life_leech, res.leech_hps, res.pdr_pct
+            ));
+        } else {
+            parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
+        }
+    }
+    if show_regen && offense == "jab" && res.regen_hps > 0.0 {
+        parts.push(format!("Regen: {:.0} HP/s", res.regen_hps));
+    }
+    if offense == "jab" && res.slow_target_pct > 0 {
+        let slow_cap = target_type.slow_target_cap();
+        if res.slow_target_pct > slow_cap {
+            parts.push(format!("Slow: {}%({}%)", slow_cap, res.slow_target_pct));
+        } else {
+            parts.push(format!("Slow: {}%", res.slow_target_pct));
+        }
+    }
+    parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
+    if res.mf != 0 {
+        parts.push(format!("MF: {}%", res.mf));
+    }
+    parts.push(format!(
+        "{diff_name} Res: {} {} {} {}",
+        palette.res_token_short('F', palette.res_fire, res.fr),
+        palette.res_token_short('L', palette.res_light, res.lr),
+        palette.res_token_short('C', palette.res_cold, res.cr),
+        palette.res_token_short('P', palette.res_poison, res.pr),
+    ));
+    parts.push(format!(
+        "{} {}",
+        palette.paint(palette.life, "Life:"),
+        res.life_bo
+    ));
+    parts.join(" | ")
+}
+
 /// Format Paladin leveling trade-off options into a human-readable report.
 #[must_use]
 pub fn format_paladin_leveling_report(

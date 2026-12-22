@@ -6,7 +6,8 @@ use engine::{BuildResult, TargetType};
 
 use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
 use crate::craft_recipes::{CraftFamily, CraftRecipe, CraftSlot, OwnedCraftMats};
-use crate::palette::Palette;
+use crate::palette::{DeltaSign, Palette};
+use crate::report::format_build_brief;
 
 /// One evaluated craft target (either the easiest upgrade or the best realistic upgrade).
 #[derive(Debug, Clone)]
@@ -67,77 +68,24 @@ pub struct CraftReport {
     pub presets: Vec<PresetCraftReport>,
 }
 
-fn format_build_brief(
-    res: &BuildResult,
-    diff_name: &str,
-    offense: &str,
-    target_type: TargetType,
-    palette: &Palette,
-) -> String {
-    let mut parts: Vec<String> = Vec::with_capacity(8);
-    if res.dps > 0.0 {
-        parts.push(format!("DPS: {:.0}", res.dps));
-    }
-    parts.push(format!(
-        "{} +{}",
-        palette.paint(palette.skill, "Skills:"),
-        res.skills
-    ));
-    if offense == "caster" {
-        parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
-    }
-    if offense != "caster" && (res.ias != 0 || res.cb != 0) {
-        parts.push(format!(
-            "IAS: {}% (BP {}%) | CB: {}%",
-            res.ias, res.ias_bp, res.cb
-        ));
-    }
-    if offense == "jab" && (res.life_leech != 0 || res.pdr_pct != 0) {
-        if res.leech_hps >= 1.0 {
-            parts.push(format!(
-                "LL: {}% (~{:.0} HP/s) | PDR: {}%",
-                res.life_leech, res.leech_hps, res.pdr_pct
-            ));
-        } else {
-            parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
-        }
-    }
-    if offense == "jab" && res.slow_target_pct > 0 {
-        let slow_cap = target_type.slow_target_cap();
-        if res.slow_target_pct > slow_cap {
-            parts.push(format!("Slow: {}%({}%)", slow_cap, res.slow_target_pct));
-        } else {
-            parts.push(format!("Slow: {}%", res.slow_target_pct));
-        }
-    }
-    parts.push(format!("FHR: {}% (BP {}%)", res.fhr, res.fhr_bp));
-    if res.mf != 0 {
-        parts.push(format!("MF: {}%", res.mf));
-    }
-    if palette.enabled {
-        parts.push(format!(
-            "{diff_name} Res: {}:{} {}:{} {}:{} {}:{}",
-            palette.paint(palette.res_fire, "F"),
-            res.fr,
-            palette.paint(palette.res_light, "L"),
-            res.lr,
-            palette.paint(palette.res_cold, "C"),
-            res.cr,
-            palette.paint(palette.res_poison, "P"),
-            res.pr
-        ));
+const fn sign_cmp(before: i32, after: i32) -> DeltaSign {
+    if after > before {
+        DeltaSign::Positive
+    } else if after < before {
+        DeltaSign::Negative
     } else {
-        parts.push(format!(
-            "{diff_name} Res: F:{} L:{} C:{} P:{}",
-            res.fr, res.lr, res.cr, res.pr
-        ));
+        DeltaSign::Neutral
     }
-    parts.push(format!(
-        "{} {}",
-        palette.paint(palette.life, "Life:"),
-        res.life_bo
-    ));
-    parts.join(" | ")
+}
+
+fn sign_cmp_f64(before: f64, after: f64) -> DeltaSign {
+    if after > before {
+        DeltaSign::Positive
+    } else if after < before {
+        DeltaSign::Negative
+    } else {
+        DeltaSign::Neutral
+    }
 }
 
 fn format_delta_summary(
@@ -145,61 +93,106 @@ fn format_delta_summary(
     eval: &CraftTargetEval,
     diff_name: &str,
     offense: &str,
+    palette: &Palette,
 ) -> String {
     let Some(b) = baseline else {
-        return "Unlocks feasible build!".to_owned();
+        return format!("{}", palette.paint(palette.good, "Unlocks feasible build!"));
     };
     if eval.unlocked_feasibility {
-        return "Unlocks feasible build!".to_owned();
+        return format!("{}", palette.paint(palette.good, "Unlocks feasible build!"));
     }
     let r = &eval.result;
     let mut deltas: Vec<String> = Vec::new();
+    let mut push = |text: String, sign: DeltaSign| {
+        deltas.push(format!("{}", palette.signed_delta(&text, sign)));
+    };
     if r.skills != b.skills {
-        deltas.push(format!("Skills {:+}->{:+}", b.skills, r.skills));
+        push(
+            format!("Skills {:+}->{:+}", b.skills, r.skills),
+            sign_cmp(b.skills, r.skills),
+        );
     }
     if r.dps > 0.0 && (r.dps - b.dps).abs() >= 1.0 {
-        deltas.push(format!("DPS {:.0}->{:.0}", b.dps, r.dps));
+        push(
+            format!("DPS {:.0}->{:.0}", b.dps, r.dps),
+            sign_cmp_f64(b.dps, r.dps),
+        );
     }
     if r.mf != b.mf {
-        deltas.push(format!("MF {}%->{}%", b.mf, r.mf));
+        push(format!("MF {}%->{}%", b.mf, r.mf), sign_cmp(b.mf, r.mf));
     }
     if offense == "caster" && r.fcr_bp != b.fcr_bp {
-        deltas.push(format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp));
+        push(
+            format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp),
+            sign_cmp(b.fcr_bp, r.fcr_bp),
+        );
     } else if offense == "caster" && r.fcr != b.fcr {
-        deltas.push(format!("FCR {}%->{}%", b.fcr, r.fcr));
+        push(
+            format!("FCR {}%->{}%", b.fcr, r.fcr),
+            sign_cmp(b.fcr, r.fcr),
+        );
     }
     if offense != "caster" && r.ias_bp != b.ias_bp {
-        deltas.push(format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp));
+        push(
+            format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp),
+            sign_cmp(b.ias_bp, r.ias_bp),
+        );
     }
     if offense != "caster" && r.cb != b.cb {
-        deltas.push(format!("CB {}%->{}%", b.cb, r.cb));
+        push(format!("CB {}%->{}%", b.cb, r.cb), sign_cmp(b.cb, r.cb));
     }
     if r.life_leech != b.life_leech {
-        deltas.push(format!("LL {}%->{}%", b.life_leech, r.life_leech));
+        push(
+            format!("LL {}%->{}%", b.life_leech, r.life_leech),
+            sign_cmp(b.life_leech, r.life_leech),
+        );
     }
     if r.pdr_pct != b.pdr_pct {
-        deltas.push(format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct));
+        push(
+            format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct),
+            sign_cmp(b.pdr_pct, r.pdr_pct),
+        );
     }
     if r.fhr_bp != b.fhr_bp {
-        deltas.push(format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp));
+        push(
+            format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp),
+            sign_cmp(b.fhr_bp, r.fhr_bp),
+        );
     }
     if r.frw != b.frw {
-        deltas.push(format!("FRW {}%->{}%", b.frw, r.frw));
+        push(
+            format!("FRW {}%->{}%", b.frw, r.frw),
+            sign_cmp(b.frw, r.frw),
+        );
     }
     if (r.fr, r.lr, r.cr, r.pr) != (b.fr, b.lr, b.cr, b.pr) {
-        deltas.push(format!(
-            "{diff_name} Res F:{}/L:{}/C:{}/P:{} -> F:{}/L:{}/C:{}/P:{}",
-            b.fr, b.lr, b.cr, b.pr, r.fr, r.lr, r.cr, r.pr
-        ));
+        let sum_b = b.fr + b.lr + b.cr + b.pr;
+        let sum_r = r.fr + r.lr + r.cr + r.pr;
+        push(
+            format!(
+                "{diff_name} Res F:{}/L:{}/C:{}/P:{} -> F:{}/L:{}/C:{}/P:{}",
+                b.fr, b.lr, b.cr, b.pr, r.fr, r.lr, r.cr, r.pr
+            ),
+            sign_cmp(sum_b, sum_r),
+        );
     }
     if (r.life_bo - b.life_bo).abs() >= 5 {
-        deltas.push(format!("Life {}->{}", b.life_bo, r.life_bo));
+        push(
+            format!("Life {}->{}", b.life_bo, r.life_bo),
+            sign_cmp(b.life_bo, r.life_bo),
+        );
     }
     if (r.mana_bo - b.mana_bo).abs() >= 10 {
-        deltas.push(format!("Mana {}->{}", b.mana_bo, r.mana_bo));
+        push(
+            format!("Mana {}->{}", b.mana_bo, r.mana_bo),
+            sign_cmp(b.mana_bo, r.mana_bo),
+        );
     }
     if deltas.is_empty() {
-        deltas.push("Tiebreaker improvement".to_owned());
+        deltas.push(format!(
+            "{}",
+            palette.paint(palette.muted, "Tiebreaker improvement")
+        ));
     }
     deltas.join(" | ")
 }
@@ -338,6 +331,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     &preset.diff_name,
                     &preset.offense,
                     preset.target_type,
+                    false,
                     palette
                 )
             )),
@@ -394,6 +388,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     &up.min_upgrade,
                     &preset.diff_name,
                     &preset.offense,
+                    palette,
                 );
                 lines.push(format!(
                     "     {}: {delta}",
@@ -421,6 +416,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     &up.min_upgrade,
                     &preset.diff_name,
                     &preset.offense,
+                    palette,
                 );
                 lines.push(format!(
                     "       {}: {d_min}",
@@ -440,6 +436,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     &up.realistic_target,
                     &preset.diff_name,
                     &preset.offense,
+                    palette,
                 );
                 lines.push(format!(
                     "       {}: {d_best}",
@@ -698,6 +695,7 @@ pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palet
                 &up.realistic_target,
                 rec.preset_diff,
                 rec.preset_offense,
+                palette,
             );
             lines.push(format!(
                 "    Target: {target_str} | {}: {delta}",
@@ -728,8 +726,9 @@ fn format_pgem_summary(mats: &OwnedCraftMats) -> String {
             format!("{label}:{direct}")
         }
     };
+    let pgem_noun = if total_pgems == 1 { "PGem" } else { "PGems" };
     format!(
-        "{total_pgems} PGems ({} {} {} {})",
+        "{total_pgems} {pgem_noun} ({} {} {} {})",
         fmt_one("Ruby", "gpr"),
         fmt_one("Amethyst", "gpv"),
         fmt_one("Sapphire", "gpb"),
