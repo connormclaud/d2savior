@@ -1,4 +1,4 @@
-use super::dp::{CharmCacheKey, CharmGroup, eval_sorted_ub};
+use super::dp::{CharmCacheKey, CharmGroup, eval_sorted_ub, eval_sorted_ub_capped};
 use super::greedy::{
     CharmState, GreedyCharmOpts, charm_eff_life, charm_eff_mana, greedy_charms_indices,
     greedy_fill_remaining, is_res_mode, res_opt_caps,
@@ -9,6 +9,38 @@ use crate::stats::Stats;
 #[cfg(test)]
 use crate::types::ItemSpec;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, SearchMode};
+
+const RES_DENSITY_BUCKETS: usize = 512;
+const RES_MASK_WORDS: usize = RES_DENSITY_BUCKETS / 64;
+
+pub(super) struct ResUbScratch {
+    buckets: [i32; RES_DENSITY_BUCKETS],
+    mask: [u64; RES_MASK_WORDS],
+    fallback: Vec<(i32, i32, i32)>,
+}
+
+impl ResUbScratch {
+    pub(super) fn new(fallback_cap: usize) -> Self {
+        Self {
+            buckets: [0; RES_DENSITY_BUCKETS],
+            mask: [0; RES_MASK_WORDS],
+            fallback: Vec::with_capacity(fallback_cap),
+        }
+    }
+
+    #[inline]
+    fn clear_buckets(&mut self) {
+        for w in 0..RES_MASK_WORDS {
+            let mut bits = self.mask[w];
+            while bits != 0 {
+                let bit = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                self.buckets[(w << 6) | bit] = 0;
+            }
+            self.mask[w] = 0;
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 struct SunderSolveReq<'a> {
@@ -77,120 +109,135 @@ impl<'a> CharmSolver<'a> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn max_res_gain_ub(
+    pub(super) fn max_res_gain_ub(
         &self,
         min_g_idx: usize,
         rem_slots: i32,
         rem_room: [i32; 4],
         min_needed: i32,
-        scratch: &mut Vec<(i32, i32, i32)>,
-        include_pure: bool,
-        precomputed_per_res_ub: Option<i32>,
+        scratch: &mut ResUbScratch,
     ) -> i32 {
+        debug_assert!(rem_room.iter().all(|&r| r >= 0));
+        debug_assert!(min_needed >= 1);
         if rem_slots <= 0 {
             return 0;
         }
-        if precomputed_per_res_ub.is_none() {
-            let room_sum: i32 = rem_room.iter().sum();
-            if room_sum < min_needed || room_sum == 0 {
-                return room_sum;
-            }
+        let room_sum: i32 = rem_room.iter().sum();
+        if room_sum < min_needed || room_sum == 0 {
+            return room_sum;
         }
-        let total_tbl = if include_pure {
-            &self.non_dps.order_res_total_all
-        } else {
-            &self.non_dps.order_res_total
-        };
-        let total_ub = eval_sorted_ub(total_tbl, min_g_idx, rem_slots);
+        let total_ub = eval_sorted_ub_capped(
+            &self.non_dps.order_res_total,
+            min_g_idx,
+            rem_slots,
+            min_needed,
+        );
         if total_ub < min_needed || total_ub == 0 {
             return total_ub;
         }
-        let per_res_ub = if let Some(p) = precomputed_per_res_ub {
-            if p < min_needed || p == 0 {
-                return p;
-            }
-            p
-        } else {
-            let mut active_axes = 0usize;
-            let mut sum = 0i32;
-            for (r, &room) in rem_room.iter().enumerate() {
-                if room > 0 {
-                    active_axes += 1;
-                    sum += room.min(eval_sorted_ub(
-                        &self.non_dps.order_res[r],
-                        min_g_idx,
-                        rem_slots,
-                    ));
-                }
-            }
-            if sum < min_needed || sum == 0 || active_axes <= 1 {
-                return sum;
-            }
-            sum
-        };
-        scratch.clear();
-        for g in &self.non_dps.groups[min_g_idx..] {
-            match g {
-                CharmGroup::Unique {
-                    options, min_size, ..
-                } => {
-                    let val = options
-                        .iter()
-                        .map(|&i| {
-                            let ch = self.pool[i];
-                            ch.fr.max(0).min(rem_room[0])
-                                + ch.lr.max(0).min(rem_room[1])
-                                + ch.cr.max(0).min(rem_room[2])
-                                + ch.pr.max(0).min(rem_room[3])
-                        })
-                        .max()
-                        .unwrap_or(0);
-                    if val > 0 {
-                        scratch.push((val, *min_size, 1));
-                    }
-                }
-                CharmGroup::Multi {
-                    members,
-                    size,
-                    stats,
-                } => {
-                    let val = stats.res[0].max(0).min(rem_room[0])
-                        + stats.res[1].max(0).min(rem_room[1])
-                        + stats.res[2].max(0).min(rem_room[2])
-                        + stats.res[3].max(0).min(rem_room[3]);
-                    if val > 0 {
-                        scratch.push((val, *size, members.len() as i32));
-                    }
-                }
+        let mut active_axes = 0usize;
+        let mut per_res_ub = 0i32;
+        for (r, &room) in rem_room.iter().enumerate() {
+            if room > 0 {
+                active_axes += 1;
+                per_res_ub +=
+                    eval_sorted_ub_capped(&self.non_dps.order_res[r], min_g_idx, rem_slots, room);
             }
         }
-        if include_pure {
-            for (r, &room) in rem_room.iter().enumerate() {
-                if room > 0 {
-                    for &(val, sz, cnt) in &self.non_dps.pure_res_ub_items[r] {
-                        let capped = val.min(room);
-                        if capped > 0 {
-                            scratch.push((capped, sz, cnt));
+        if per_res_ub < min_needed || per_res_ub == 0 || active_axes <= 1 {
+            return per_res_ub;
+        }
+
+        // Fast exact integer-density bucketed fractional knapsack for D2 charm sizes {1, 2, 3}.
+        // Density d = val * (6 / sz) avoids sorting and preserves exact value/slot ordering.
+        // Uses compact `res_ub_groups` (only groups with res > 0, `mul`/`cap` precomputed)
+        // and tracks `max_w` to touch only populated 64-bit mask words.
+        let mut max_w: usize = 0;
+        let buckets = &mut scratch.buckets;
+        let mask = &mut scratch.mask;
+        let res_start = self.non_dps.res_ub_start[min_g_idx];
+        let res_groups = &self.non_dps.res_ub_groups[res_start..];
+        let overflow = 'bucket: {
+            for rg in res_groups {
+                let val = rg.res[0].min(rem_room[0])
+                    + rg.res[1].min(rem_room[1])
+                    + rg.res[2].min(rem_room[2])
+                    + rg.res[3].min(rem_room[3]);
+                if val > 0 {
+                    if rg.mul == 0 || (val as usize) > (RES_DENSITY_BUCKETS - 1) / rg.mul {
+                        break 'bucket true;
+                    }
+                    let d = (val as usize) * rg.mul;
+                    let w = d >> 6;
+                    if w > max_w {
+                        max_w = w;
+                    }
+                    buckets[d] += rg.cap;
+                    mask[w] |= 1u64 << (d & 63);
+                }
+            }
+            false
+        };
+
+        if !overflow {
+            let mut rem = rem_slots;
+            let mut acc6: i64 = 0;
+            let mut joint_ub = 0i32;
+            let mut done = false;
+            for w in (0..=max_w).rev() {
+                let mut bits = mask[w];
+                if bits == 0 {
+                    continue;
+                }
+                mask[w] = 0;
+                while bits != 0 {
+                    let bit = 63 - bits.leading_zeros() as usize;
+                    bits &= !(1u64 << bit);
+                    let d = (w << 6) | bit;
+                    let cap = buckets[d];
+                    buckets[d] = 0;
+                    if !done && cap > 0 {
+                        let take = rem.min(cap);
+                        acc6 += i64::from(take) * d as i64;
+                        rem -= take;
+                        if rem == 0 {
+                            joint_ub = (acc6 / 6) as i32;
+                            done = true;
                         }
                     }
                 }
             }
+            if !done {
+                joint_ub = (acc6 / 6) as i32;
+            }
+            return per_res_ub.min(joint_ub);
         }
-        scratch.sort_unstable_by(|a, b| {
+
+        scratch.clear_buckets();
+        let fb = &mut scratch.fallback;
+        fb.clear();
+        for rg in res_groups {
+            let val = rg.res[0].min(rem_room[0])
+                + rg.res[1].min(rem_room[1])
+                + rg.res[2].min(rem_room[2])
+                + rg.res[3].min(rem_room[3]);
+            if val > 0 {
+                fb.push((val, rg.size, rg.count));
+            }
+        }
+        fb.sort_unstable_by(|a, b| {
             (i64::from(b.0) * i64::from(a.1)).cmp(&(i64::from(a.0) * i64::from(b.1)))
         });
         let mut rem = rem_slots;
         let mut joint_ub = 0;
-        for &(val, sz, cnt) in scratch.iter() {
+        for &(val, sz, cnt) in fb.iter() {
             let take = (rem / sz).min(cnt);
             if take > 0 {
                 joint_ub += val * take;
                 rem -= take * sz;
             }
             if rem > 0 && take < cnt {
-                joint_ub +=
-                    ((i64::from(val) * i64::from(rem) + i64::from(sz) - 1) / i64::from(sz)) as i32;
+                joint_ub += ((i64::from(val) * i64::from(rem)) / i64::from(sz)) as i32;
                 break;
             }
             if rem == 0 {
@@ -229,7 +276,7 @@ impl<'a> CharmSolver<'a> {
             best_main: Option<i32>,
             best_indices: Option<Vec<usize>>,
             cur_indices: Vec<usize>,
-            scratch: Vec<(i32, i32, i32)>,
+            scratch: ResUbScratch,
         }
 
         fn dfs_charms(
@@ -327,13 +374,22 @@ impl<'a> CharmSolver<'a> {
             if let Some(best) = ctx.best_main {
                 let can_beat = match s.mode {
                     SearchMode::Power | SearchMode::Leveling => {
-                        cur_scalar + eval_sorted_ub(&nd.order_skills, g_idx, rem_dfs_slots) > best
+                        let need = best - cur_scalar + 1;
+                        need <= 0
+                            || eval_sorted_ub_capped(&nd.order_skills, g_idx, rem_dfs_slots, need)
+                                >= need
                     }
                     SearchMode::Mf | SearchMode::MfSpeed => {
-                        cur_scalar + eval_sorted_ub(&nd.order_mf, g_idx, rem_dfs_slots) > best
+                        let need = best - cur_scalar + 1;
+                        need <= 0
+                            || eval_sorted_ub_capped(&nd.order_mf, g_idx, rem_dfs_slots, need)
+                                >= need
                     }
                     SearchMode::Speed => {
-                        cur_scalar + eval_sorted_ub(&nd.order_frw, g_idx, rem_dfs_slots) > best
+                        let need = best - cur_scalar + 1;
+                        need <= 0
+                            || eval_sorted_ub_capped(&nd.order_frw, g_idx, rem_dfs_slots, need)
+                                >= need
                     }
                     SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                         let cur_gain = cur_main;
@@ -358,8 +414,6 @@ impl<'a> CharmSolver<'a> {
                                     rem_room,
                                     min_needed,
                                     &mut ctx.scratch,
-                                    false,
-                                    None,
                                 )
                                 > best
                         }
@@ -378,53 +432,40 @@ impl<'a> CharmSolver<'a> {
             }
 
             // Slot-constrained feasibility upper bounds for any currently unmet shortfalls.
-            if delta[0] < 0 && delta[0] + eval_sorted_ub(&nd.order_str, g_idx, rem_slots) < 0 {
+            if delta[0] < 0
+                && eval_sorted_ub_capped(&nd.order_str, g_idx, rem_slots, -delta[0]) < -delta[0]
+            {
                 return;
             }
-            if delta[1] < 0 && delta[1] + eval_sorted_ub(&nd.order_dex, g_idx, rem_slots) < 0 {
+            if delta[1] < 0
+                && eval_sorted_ub_capped(&nd.order_dex, g_idx, rem_slots, -delta[1]) < -delta[1]
+            {
                 return;
             }
-            if delta[2] < 0 && delta[2] + eval_sorted_ub(&nd.order_fhr, g_idx, rem_slots) < 0 {
+            if delta[2] < 0
+                && eval_sorted_ub_capped(&nd.order_fhr, g_idx, rem_slots, -delta[2]) < -delta[2]
+            {
                 return;
             }
-            let mut res_def = [0i32; 4];
-            let mut res_def_sum = 0i32;
-            let mut res_def_axes = 0usize;
-            let mut per_res_ub = 0i32;
             for r in 0..4 {
                 if r == 3 && s.c.ignore_pr {
                     continue;
                 }
                 if delta[3 + r] < 0 {
                     let d = -delta[3 + r];
-                    let ub_r = eval_sorted_ub(&nd.order_res[r], g_idx, rem_slots);
-                    if ub_r < d {
+                    if eval_sorted_ub_capped(&nd.order_res[r], g_idx, rem_slots, d) < d {
                         return;
                     }
-                    res_def[r] = d;
-                    res_def_sum += d;
-                    res_def_axes += 1;
-                    per_res_ub += d.min(ub_r);
                 }
             }
-            if res_def_axes >= 2
-                && (per_res_ub < res_def_sum
-                    || s.max_res_gain_ub(
-                        g_idx,
-                        rem_slots,
-                        res_def,
-                        res_def_sum,
-                        &mut ctx.scratch,
-                        true,
-                        Some(per_res_ub),
-                    ) < res_def_sum)
+            if delta[7] < 0
+                && eval_sorted_ub_capped(&nd.order_frw, g_idx, rem_slots, -delta[7]) < -delta[7]
             {
                 return;
             }
-            if delta[7] < 0 && delta[7] + eval_sorted_ub(&nd.order_frw, g_idx, rem_slots) < 0 {
-                return;
-            }
-            if delta[8] < 0 && delta[8] + eval_sorted_ub(&nd.order_mf, g_idx, rem_slots) < 0 {
+            if delta[8] < 0
+                && eval_sorted_ub_capped(&nd.order_mf, g_idx, rem_slots, -delta[8]) < -delta[8]
+            {
                 return;
             }
 
@@ -579,7 +620,7 @@ impl<'a> CharmSolver<'a> {
             best_main,
             best_indices,
             cur_indices: Vec::new(),
-            scratch: Vec::with_capacity(self.non_dps.groups.len()),
+            scratch: ResUbScratch::new(self.non_dps.groups.len()),
         };
         dfs_charms(&mut ctx, 0, slot_budget.max(0), init_delta, [0; 4], 0);
         ctx.best_indices
@@ -943,16 +984,9 @@ impl<'a> CharmSolver<'a> {
                     0
                 },
             ];
-            let mut scratch = Vec::new();
-            if self.max_res_gain_ub(
-                0,
-                slot_budget,
-                rem_room_init,
-                min_main_needed,
-                &mut scratch,
-                false,
-                None,
-            ) < min_main_needed
+            let mut scratch = ResUbScratch::new(self.non_dps.groups.len());
+            if self.max_res_gain_ub(0, slot_budget, rem_room_init, min_main_needed, &mut scratch)
+                < min_main_needed
             {
                 record_failed_floor(self);
                 return None;

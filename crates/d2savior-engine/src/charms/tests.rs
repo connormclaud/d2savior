@@ -2519,3 +2519,201 @@ fn test_charm_stat_ub_and_multi_life_vit_ub_soundness() {
         Some((21, 1, 2))
     );
 }
+
+#[test]
+fn test_pure_axis_dp_min_slots_lut_boundaries_and_fallback() {
+    let empty = super::dp::PureAxisDp::build(&[], 10, CharClass::Sorceress, false);
+    assert_eq!(empty.min_slots_for(0), Some(0));
+    assert_eq!(empty.min_slots_for(-5), Some(0));
+    assert_eq!(empty.min_slots_for(1), None);
+
+    let sc = CharmSpec {
+        name: "SC".into(),
+        size: 1,
+        fr: 10,
+        ..Default::default()
+    };
+    let gc = CharmSpec {
+        name: "GC".into(),
+        size: 3,
+        fr: 30,
+        ..Default::default()
+    };
+    let dp = super::dp::PureAxisDp::build(
+        &[(0, &sc, 10), (1, &gc, 30)],
+        6,
+        CharClass::Sorceress,
+        false,
+    );
+    assert!(!dp.min_slots_lut.is_empty());
+    assert_eq!(dp.min_slots_for(0), Some(0));
+    assert_eq!(dp.min_slots_for(1), Some(1));
+    assert_eq!(dp.min_slots_for(10), Some(1));
+    assert_eq!(dp.min_slots_for(11), Some(3));
+    assert_eq!(dp.min_slots_for(30), Some(3));
+    assert_eq!(dp.min_slots_for(31), Some(4));
+    assert_eq!(dp.min_slots_for(40), Some(4));
+    assert_eq!(dp.min_slots_for(41), None);
+
+    // Above MAX_PURE_LUT (1024), falls back to partition_point without building a LUT.
+    let big = CharmSpec {
+        name: "Big".into(),
+        size: 1,
+        fr: 1025,
+        ..Default::default()
+    };
+    let dp_big = super::dp::PureAxisDp::build(&[(0, &big, 1025)], 2, CharClass::Sorceress, false);
+    assert!(dp_big.min_slots_lut.is_empty());
+    assert_eq!(dp_big.min_slots_for(1024), Some(1));
+    assert_eq!(dp_big.min_slots_for(1025), Some(1));
+    assert_eq!(dp_big.min_slots_for(1026), None);
+}
+
+#[test]
+fn test_eval_sorted_ub_capped_edge_cases() {
+    use super::dp::{UbGroupEntry, eval_sorted_ub, eval_sorted_ub_capped};
+    let entries = [
+        UbGroupEntry {
+            g_idx: 0,
+            val: 10,
+            size: 0,
+            count: 1,
+        },
+        UbGroupEntry {
+            g_idx: 1,
+            val: 11,
+            size: 1,
+            count: 2,
+        },
+        UbGroupEntry {
+            g_idx: 2,
+            val: 25,
+            size: 3,
+            count: 2,
+        },
+    ];
+    assert_eq!(eval_sorted_ub_capped(&entries, 0, 0, 100), 0);
+    assert_eq!(eval_sorted_ub_capped(&entries, 0, 5, 0), 0);
+    assert_eq!(eval_sorted_ub_capped(&entries, 0, 5, -3), 0);
+    assert_eq!(eval_sorted_ub_capped(&entries, 0, 1, 5), 5);
+    assert_eq!(eval_sorted_ub_capped(&entries, 1, 3, 100), 31); // 2*11 + ceil(25*1/3)=9
+    assert_eq!(eval_sorted_ub_capped(&entries, 1, 3, 20), 20);
+    assert_eq!(
+        eval_sorted_ub_capped(&entries, 1, 3, i32::MAX),
+        eval_sorted_ub(&entries, 1, 3)
+    );
+}
+
+#[test]
+fn test_max_res_gain_ub_floor_overflow_and_scratch_reuse() {
+    use super::exact::ResUbScratch;
+    let c = BuildConstraints {
+        mode: SearchMode::MaxRes,
+        max_charm_slots: 10,
+        ..BuildConstraints::default()
+    };
+    let gc_odd = CharmSpec {
+        name: "AllRes GC".into(),
+        size: 3,
+        fr: 14,
+        lr: 14,
+        cr: 0,
+        pr: 0,
+        ..Default::default()
+    };
+    let sc_big = CharmSpec {
+        name: "Overflow SC".into(),
+        size: 1,
+        fr: 45,
+        lr: 45, // d = 90 * 6 = 540 >= RES_DENSITY_BUCKETS (512)
+        ..Default::default()
+    };
+    let lc_huge = CharmSpec {
+        name: "Size4".into(),
+        size: 4, // mul == 0 -> fallback
+        fr: 10,
+        lr: 10,
+        ..Default::default()
+    };
+
+    // Fast path: 28 res in size 3 (d = 56), rem_slots = 2 -> floor(2*56/6) = 18.
+    let pool_fast = [&gc_odd];
+    let solver_fast = CharmSolver::new(&pool_fast, &c);
+    let mut scratch = ResUbScratch::new(16);
+    assert_eq!(
+        solver_fast.max_res_gain_ub(0, 2, [14, 14, 0, 0], 1, &mut scratch),
+        18
+    );
+    // Reuse after `!done` (rem_slots > total cap).
+    assert_eq!(
+        solver_fast.max_res_gain_ub(0, 10, [14, 14, 0, 0], 1, &mut scratch),
+        28
+    );
+
+    // Overflow path (d >= 512): 90 (sz 1) + floor(28*1/3) = 99.
+    let pool_ovf = [&gc_odd, &sc_big];
+    let solver_ovf = CharmSolver::new(&pool_ovf, &c);
+    assert_eq!(
+        solver_ovf.max_res_gain_ub(0, 2, [50, 50, 0, 0], 1, &mut scratch),
+        99
+    );
+    let pool_sz4 = [&gc_odd, &lc_huge];
+    let solver_sz4 = CharmSolver::new(&pool_sz4, &c);
+    assert_eq!(
+        solver_sz4.max_res_gain_ub(0, 2, [20, 20, 0, 0], 1, &mut scratch),
+        18
+    );
+    // Verify scratch stays clean for a subsequent fast-path call.
+    assert_eq!(
+        solver_fast.max_res_gain_ub(0, 2, [14, 14, 0, 0], 1, &mut scratch),
+        18
+    );
+}
+
+#[test]
+fn test_joint_surplus_suf_max_boundaries_and_empty_pool() {
+    let c = BuildConstraints {
+        mode: SearchMode::Mf,
+        max_charm_slots: 10,
+        ..BuildConstraints::default()
+    };
+    let empty_solver = CharmSolver::new(&[], &c);
+    assert_eq!(empty_solver.non_dps.joint_surplus_start.len(), 1);
+    assert_eq!(empty_solver.non_dps.joint_surplus_suf_max, vec![0]);
+    assert!(empty_solver.non_dps.joint_feasible(0, 5, [0; 9]));
+    let mut neg_delta = [0; 9];
+    neg_delta[3] = -10;
+    neg_delta[4] = -10;
+    assert!(!empty_solver.non_dps.joint_feasible(0, 1, neg_delta));
+
+    let pure_fr = CharmSpec {
+        name: "Pure FR".into(),
+        size: 1,
+        fr: 10,
+        ..Default::default()
+    };
+    let pure_lr = CharmSpec {
+        name: "Pure LR".into(),
+        size: 1,
+        lr: 10,
+        ..Default::default()
+    };
+    let dual = CharmSpec {
+        name: "Dual".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        mf: 7,
+        ..Default::default()
+    };
+    let pool = [&pure_fr, &pure_lr, &dual];
+    let solver = CharmSolver::new(&pool, &c);
+    let g_len = solver.non_dps.groups.len();
+    assert_eq!(solver.non_dps.joint_surplus_start.len(), g_len + 1);
+    assert_eq!(
+        solver.non_dps.joint_surplus_start[g_len],
+        solver.non_dps.joint_surplus_groups.len()
+    );
+    // At g_idx == groups.len(), no surplus remains.
+    assert!(!solver.non_dps.joint_feasible(g_len, 1, neg_delta));
+}

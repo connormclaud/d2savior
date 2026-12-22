@@ -4,7 +4,8 @@ use std::sync::{Arc, RwLock};
 
 use super::dp::{
     CharmCacheKey, CharmGroup, FastHashMap, FxHasher, GroupJointUb, JOINT_W, PureAxisDp,
-    PureDpsSolver, StatTotals, UbGroupEntry, eval_sorted_ub, sorted_ub_entries,
+    PureDpsSolver, ResUbGroup, StatTotals, UbGroupEntry, eval_sorted_ub, res_density_mul,
+    sorted_ub_entries,
 };
 use super::greedy::{
     charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
@@ -447,7 +448,11 @@ pub(super) struct NonDpsIndex {
     pub(super) groups: Vec<CharmGroup>,
     pub(super) pure_axes: [PureAxisDp; 9],
     pub(super) axis_w: [i64; 9],
-    pub(super) group_joint_ub: Vec<GroupJointUb>,
+    pub(super) joint_surplus_groups: Vec<GroupJointUb>,
+    pub(super) joint_surplus_start: Vec<usize>,
+    pub(super) joint_surplus_suf_max: Vec<i64>,
+    pub(super) res_ub_groups: Vec<ResUbGroup>,
+    pub(super) res_ub_start: Vec<usize>,
     pub(super) suf_pos: Vec<StatTotals>,
     pub(super) suf_neg_res: Vec<[i32; 4]>,
     pub(super) order_str: Vec<UbGroupEntry>,
@@ -457,6 +462,7 @@ pub(super) struct NonDpsIndex {
     pub(super) order_res: [Vec<UbGroupEntry>; 4],
     pub(super) order_res_total: Vec<UbGroupEntry>,
     pub(super) order_res_total_all: Vec<UbGroupEntry>,
+    #[cfg(test)]
     pub(super) pure_res_ub_items: [Vec<(i32, i32, i32)>; 4],
     pub(super) order_skills: Vec<UbGroupEntry>,
     pub(super) order_mf: Vec<UbGroupEntry>,
@@ -487,8 +493,12 @@ impl NonDpsIndex {
             return true;
         }
         let needed_surplus = req_w - base_cap;
+        let start = self.joint_surplus_start[g_idx];
+        if self.joint_surplus_suf_max[start] < needed_surplus {
+            return false;
+        }
         let mut surplus_sum: i64 = 0;
-        for gu in &self.group_joint_ub[g_idx..] {
+        for gu in &self.joint_surplus_groups[start..] {
             let overlap = gu.axis_mask & unmet_mask;
             if overlap == 0 || gu.size > rem_slots {
                 continue;
@@ -783,20 +793,29 @@ fn build_non_dps_index(
         ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
     });
     let mut pure_res_all: Vec<(usize, &CharmSpec, i32)> = Vec::new();
-    let pure_res_ub_items: [Vec<(i32, i32, i32)>; 4] = std::array::from_fn(|r| {
+    #[cfg(test)]
+    let mut pure_res_ub_items: [Vec<(i32, i32, i32)>; 4] = Default::default();
+    for r in 0..4 {
         if r == 3 && !active_pr {
-            return Vec::new();
+            continue;
         }
+        #[cfg(test)]
         let mut by_val_size: BTreeMap<(i32, i32), i32> = BTreeMap::new();
         for &(idx, ch, val) in &pure_items[3 + r] {
             pure_res_all.push((idx, ch, val));
-            *by_val_size.entry((val, ch.size.max(1))).or_insert(0) += 1;
+            #[cfg(test)]
+            {
+                *by_val_size.entry((val, ch.size.max(1))).or_insert(0) += 1;
+            }
         }
-        by_val_size
-            .into_iter()
-            .map(|((val, sz), cnt)| (val, sz, cnt))
-            .collect()
-    });
+        #[cfg(test)]
+        {
+            pure_res_ub_items[r] = by_val_size
+                .into_iter()
+                .map(|((val, sz), cnt)| (val, sz, cnt))
+                .collect();
+        }
+    }
     let order_res_total_all = if pure_res_all.is_empty() {
         order_res_total.clone()
     } else {
@@ -846,50 +865,79 @@ fn build_non_dps_index(
         }
     });
 
-    let group_joint_ub: Vec<GroupJointUb> = groups
-        .iter()
-        .map(|g| {
-            let (raw, size, count) = match g {
-                CharmGroup::Unique {
-                    max_pos, min_size, ..
-                } => (*max_pos, (*min_size).max(1), 1),
-                CharmGroup::Multi {
-                    members,
-                    size,
-                    stats,
-                } => (stats.clamp_non_neg(), (*size).max(1), members.len() as i32),
-            };
-            let gains = [
-                raw.str_bonus,
-                raw.dex_bonus,
-                raw.fhr,
-                raw.res[0],
-                raw.res[1],
-                raw.res[2],
-                raw.res[3],
-                raw.frw,
-                raw.mf,
-            ];
-            let mut axis_mask = 0u16;
-            for (d, &val) in gains.iter().enumerate() {
-                if val > 0 {
-                    axis_mask |= 1 << d;
-                }
+    let mut joint_surplus_groups: Vec<GroupJointUb> = Vec::new();
+    let mut joint_surplus_start: Vec<usize> = Vec::with_capacity(groups.len() + 1);
+    let mut joint_surplus_max_each: Vec<i64> = Vec::new();
+    let mut res_ub_groups: Vec<ResUbGroup> = Vec::new();
+    let mut res_ub_start: Vec<usize> = Vec::with_capacity(groups.len() + 1);
+    for g in &groups {
+        joint_surplus_start.push(joint_surplus_groups.len());
+        res_ub_start.push(res_ub_groups.len());
+        let (raw, size, count) = match g {
+            CharmGroup::Unique {
+                max_pos, min_size, ..
+            } => (*max_pos, (*min_size).max(1), 1),
+            CharmGroup::Multi {
+                members,
+                size,
+                stats,
+            } => (stats.clamp_non_neg(), (*size).max(1), members.len() as i32),
+        };
+        if raw.res[0] > 0 || raw.res[1] > 0 || raw.res[2] > 0 || raw.res[3] > 0 {
+            res_ub_groups.push(ResUbGroup {
+                res: raw.res,
+                size,
+                count,
+                cap: size * count,
+                mul: res_density_mul(size),
+            });
+        }
+        let gains = [
+            raw.str_bonus,
+            raw.dex_bonus,
+            raw.fhr,
+            raw.res[0],
+            raw.res[1],
+            raw.res[2],
+            raw.res[3],
+            raw.frw,
+            raw.mf,
+        ];
+        let mut axis_mask = 0u16;
+        let mut v_max: i64 = 0;
+        for (d, &val) in gains.iter().enumerate() {
+            if val > 0 {
+                axis_mask |= 1 << d;
+                v_max += axis_w[d] * i64::from(val);
             }
-            GroupJointUb {
+        }
+        let base = JOINT_W * i64::from(size);
+        if v_max > base && count > 0 {
+            joint_surplus_groups.push(GroupJointUb {
                 gains,
                 axis_mask,
                 size,
                 count,
-            }
-        })
-        .collect();
+            });
+            joint_surplus_max_each.push((v_max - base) * i64::from(count));
+        }
+    }
+    joint_surplus_start.push(joint_surplus_groups.len());
+    res_ub_start.push(res_ub_groups.len());
+    let mut joint_surplus_suf_max = vec![0i64; joint_surplus_groups.len() + 1];
+    for i in (0..joint_surplus_groups.len()).rev() {
+        joint_surplus_suf_max[i] = joint_surplus_suf_max[i + 1] + joint_surplus_max_each[i];
+    }
 
     NonDpsIndex {
         groups,
         pure_axes,
         axis_w,
-        group_joint_ub,
+        joint_surplus_groups,
+        joint_surplus_start,
+        joint_surplus_suf_max,
+        res_ub_groups,
+        res_ub_start,
         suf_pos,
         suf_neg_res,
         order_str,
@@ -899,6 +947,7 @@ fn build_non_dps_index(
         order_res,
         order_res_total,
         order_res_total_all,
+        #[cfg(test)]
         pure_res_ub_items,
         order_skills,
         order_mf,

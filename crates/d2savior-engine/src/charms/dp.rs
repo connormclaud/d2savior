@@ -285,10 +285,13 @@ pub(super) struct CharmCacheKey {
     pub(super) room: [i32; 4],
 }
 
+const MAX_PURE_LUT: usize = 1024;
+
 #[derive(Clone, Default)]
 pub(super) struct PureAxisDp {
     pub(super) best_gain: Vec<i32>,
     pub(super) best_picks: Vec<Vec<usize>>,
+    pub(super) min_slots_lut: Vec<u16>,
     pub(super) max_gain: i32,
 }
 
@@ -303,6 +306,7 @@ impl PureAxisDp {
             return Self {
                 best_gain: vec![0],
                 best_picks: vec![Vec::new()],
+                min_slots_lut: Vec::new(),
                 max_gain: 0,
             };
         }
@@ -346,9 +350,24 @@ impl PureAxisDp {
         }
 
         let max_gain = best_gain[cap];
+        let min_slots_lut =
+            if max_gain > 0 && (max_gain as usize) <= MAX_PURE_LUT && cap <= u16::MAX as usize {
+                let mut lut = vec![0u16; max_gain as usize + 1];
+                let mut s = 0usize;
+                for (need, slot) in lut.iter_mut().enumerate().skip(1) {
+                    while s < best_gain.len() && best_gain[s] < need as i32 {
+                        s += 1;
+                    }
+                    *slot = s as u16;
+                }
+                lut
+            } else {
+                Vec::new()
+            };
         Self {
             best_gain,
             best_picks,
+            min_slots_lut,
             max_gain,
         }
     }
@@ -360,6 +379,9 @@ impl PureAxisDp {
         }
         if need > self.max_gain {
             return None;
+        }
+        if let Some(&s) = self.min_slots_lut.get(need as usize) {
+            return Some(usize::from(s));
         }
         Some(self.best_gain.partition_point(|&g| g < need))
     }
@@ -384,6 +406,26 @@ pub(super) struct GroupJointUb {
     pub(super) axis_mask: u16,
     pub(super) size: i32,
     pub(super) count: i32,
+}
+
+/// Compact precomputed resistance entry for fast bucketed fractional knapsack in `max_res_gain_ub`.
+#[derive(Clone, Copy)]
+pub(super) struct ResUbGroup {
+    pub(super) res: [i32; 4],
+    pub(super) size: i32,
+    pub(super) count: i32,
+    pub(super) cap: i32,
+    pub(super) mul: usize,
+}
+
+#[inline]
+pub(super) const fn res_density_mul(size: i32) -> usize {
+    match size {
+        1 => 6,
+        2 => 3,
+        3 => 2,
+        _ => 0,
+    }
 }
 
 pub(super) fn sorted_ub_entries(
@@ -774,12 +816,18 @@ pub(super) fn min_slots_for_res_axis(table: &[[i32; 4]], axis: usize, deficit: i
         .map_or(i32::MAX, |s| s as i32)
 }
 
-pub(super) fn eval_sorted_ub(
+pub(super) fn eval_sorted_ub(entries: &[UbGroupEntry], min_g_idx: usize, rem_slots: i32) -> i32 {
+    eval_sorted_ub_capped(entries, min_g_idx, rem_slots, i32::MAX)
+}
+
+#[inline]
+pub(super) fn eval_sorted_ub_capped(
     entries: &[UbGroupEntry],
     min_g_idx: usize,
     mut rem_slots: i32,
+    cap: i32,
 ) -> i32 {
-    if rem_slots <= 0 {
+    if rem_slots <= 0 || cap <= 0 {
         return 0;
     }
     let mut ub = 0;
@@ -789,20 +837,31 @@ pub(super) fn eval_sorted_ub(
         }
         if e.size <= 0 {
             ub += e.val * e.count;
+            if ub >= cap {
+                return cap;
+            }
             continue;
         }
-        let max_take = (rem_slots / e.size).min(e.count);
+        let max_take = if e.size == 1 {
+            rem_slots
+        } else {
+            rem_slots / e.size
+        }
+        .min(e.count);
         if max_take > 0 {
             ub += e.val * max_take;
+            if ub >= cap {
+                return cap;
+            }
             rem_slots -= max_take * e.size;
         }
         if rem_slots > 0 && max_take < e.count {
             ub += (e.val * rem_slots + e.size - 1) / e.size;
-            break;
+            return ub.min(cap);
         }
         if rem_slots == 0 {
             break;
         }
     }
-    ub
+    ub.min(cap)
 }
