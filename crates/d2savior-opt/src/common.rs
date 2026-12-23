@@ -428,6 +428,7 @@ fn collect_char_pool_items<'a>(
     source_idx: usize,
     resolver: GameDataResolver<'a>,
     skip_swap_cta: bool,
+    skip_equipped: bool,
 ) {
     let ver = ch.version.or_default_d2r();
     let ver_res = resolver.for_version(ver);
@@ -442,6 +443,9 @@ fn collect_char_pool_items<'a>(
     let rank_offset = if is_primary { 0 } else { 100 };
 
     for it in &ch.item_list.items {
+        if skip_equipped && it.location == ItemLocation::Equipped {
+            continue;
+        }
         let is_swap = it.location == ItemLocation::Equipped
             && swap_slots.contains(&EquipSlot::from(it.position));
         if has_swap_cta && is_swap {
@@ -472,9 +476,33 @@ pub fn collect_pool_items<'a>(
     resolver: GameDataResolver<'a>,
     skip_swap_cta: bool,
 ) -> Vec<PoolItem<'a>> {
+    collect_pool_items_excluding(
+        primary_char,
+        extra_chars,
+        stashes,
+        resolver,
+        skip_swap_cta,
+        &[],
+    )
+}
+
+/// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear from
+/// any *extra* character matching `exclude_equipped` (case-insensitive name or `"all"`).
+///
+/// `primary_char`'s own equipped gear is never excluded here so target character optimization
+/// keeps its active loadout (and `"self"` only applies to mercenary optimization).
+#[must_use]
+pub fn collect_pool_items_excluding<'a>(
+    primary_char: Option<&'a D2SStruct>,
+    extra_chars: &'a [D2SStruct],
+    stashes: &'a [SharedStash],
+    resolver: GameDataResolver<'a>,
+    skip_swap_cta: bool,
+    exclude_equipped: &[String],
+) -> Vec<PoolItem<'a>> {
     let mut out = Vec::new();
     if let Some(primary) = primary_char {
-        collect_char_pool_items(&mut out, primary, true, 0, resolver, skip_swap_cta);
+        collect_char_pool_items(&mut out, primary, true, 0, resolver, skip_swap_cta, false);
     }
 
     for (stash_idx, stash) in stashes.iter().enumerate() {
@@ -512,6 +540,7 @@ pub fn collect_pool_items<'a>(
 
     let extra_base_idx = 1 + stashes.len();
     for (i, ch) in extra_chars.iter().enumerate() {
+        let skip_ch_eq = should_exclude_char_equipped(&ch.char_name(), false, exclude_equipped);
         collect_char_pool_items(
             &mut out,
             ch,
@@ -519,6 +548,7 @@ pub fn collect_pool_items<'a>(
             extra_base_idx + i,
             resolver,
             skip_swap_cta,
+            skip_ch_eq,
         );
     }
     out
@@ -597,11 +627,16 @@ pub fn collect_merc_pool_items<'a>(
     let skip_primary_eq =
         should_exclude_char_equipped(&primary_char.char_name(), true, exclude_equipped);
     let mut char_items = Vec::new();
-    collect_char_pool_items(&mut char_items, primary_char, true, 0, resolver, false);
+    collect_char_pool_items(
+        &mut char_items,
+        primary_char,
+        true,
+        0,
+        resolver,
+        false,
+        skip_primary_eq,
+    );
     for mut pi in char_items {
-        if skip_primary_eq && pi.item.location == ItemLocation::Equipped {
-            continue;
-        }
         pi.is_active_primary = false;
         pi.locality_rank += 1;
         out.push(pi);
@@ -652,11 +687,9 @@ pub fn collect_merc_pool_items<'a>(
             extra_base_idx + i,
             resolver,
             false,
+            skip_ch_eq,
         );
         for mut pi in extra_items {
-            if skip_ch_eq && pi.item.location == ItemLocation::Equipped {
-                continue;
-            }
             pi.locality_rank += 1;
             out.push(pi);
         }
@@ -976,5 +1009,89 @@ mod tests {
             sork_res,
             Some(75),
         ));
+    }
+
+    #[test]
+    fn collect_pool_items_excluding_omits_only_extra_equipped() {
+        use std::path::PathBuf;
+
+        use d2savior_core::io::load_d2s;
+        use d2savior_core::loader::FsDataSource;
+        use d2savior_core::resolver::GameDataContext;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx = GameDataContext::load(&source, "enUS").unwrap();
+
+        let (smite, _) = load_d2s(
+            root.join("tests/fixtures/uber_snapshot/smite.d2s"),
+            &ctx.game_data,
+        )
+        .unwrap();
+        let (sork, _) = load_d2s(root.join("tests/fixtures/sork.d2s"), &ctx.game_data).unwrap();
+        let res = ctx.resolver(smite.version.or_default_d2r());
+
+        let baseline = collect_pool_items_excluding(
+            Some(&smite),
+            std::slice::from_ref(&sork),
+            &[],
+            res,
+            true,
+            &[],
+        );
+        assert!(
+            baseline
+                .iter()
+                .any(|p| p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
+        assert!(
+            baseline
+                .iter()
+                .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
+
+        let excl_sork = collect_pool_items_excluding(
+            Some(&smite),
+            std::slice::from_ref(&sork),
+            &[],
+            res,
+            true,
+            &["sork".to_owned()],
+        );
+        assert!(
+            excl_sork
+                .iter()
+                .any(|p| p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
+        assert!(
+            !excl_sork
+                .iter()
+                .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
+        assert!(
+            excl_sork
+                .iter()
+                .any(|p| !p.is_primary && p.item.location != ItemLocation::Equipped)
+        );
+
+        // "all" excludes extra characters' equipped gear while keeping primary's own equipped gear.
+        let excl_all = collect_pool_items_excluding(
+            Some(&smite),
+            std::slice::from_ref(&sork),
+            &[],
+            res,
+            true,
+            &["all".to_owned()],
+        );
+        assert!(
+            excl_all
+                .iter()
+                .any(|p| p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
+        assert!(
+            !excl_all
+                .iter()
+                .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
     }
 }

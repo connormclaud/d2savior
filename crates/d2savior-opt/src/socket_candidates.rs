@@ -16,7 +16,10 @@ use d2savior_core::stats::collect_item_properties;
 use d2savior_core::versions::SaveVersion;
 use engine::{ItemRarity, ItemSpec};
 
-use crate::common::{ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, item_levelreq};
+use crate::common::{
+    ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, collect_pool_items_excluding,
+    item_levelreq,
+};
 use crate::extract::{
     ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_act2_merc_slot,
     classify_slot, item_to_spec, map_item_rarity,
@@ -514,7 +517,14 @@ pub fn collect_eligible_items<'a>(
             opts.exclude_equipped,
         )
     } else {
-        collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, true)
+        collect_pool_items_excluding(
+            Some(primary_char),
+            extra_chars,
+            stashes,
+            resolver,
+            true,
+            opts.exclude_equipped,
+        )
     };
     for entry in pool_entries {
         if entry.item.location == ItemLocation::Socket || (keep_all && !entry.is_active_primary) {

@@ -163,6 +163,10 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "ROUTE")]
     route: Option<MfRoutePreset>,
 
+    /// Exclude equipped gear from specified character(s) (name, comma-separated, 'all', or 'self' for --merc)
+    #[arg(long = "exclude-equipped", value_name = "CHAR")]
+    exclude_equipped: Vec<String>,
+
     /// Override left-click active skill (e.g. ice-blast, glacial-spike, zeal, attack, none)
     #[arg(long)]
     left_skill: Option<String>,
@@ -362,10 +366,6 @@ struct OptimizeMercArgs {
     /// Named target / boss profile with D2R drain effectiveness (andariel, mephisto, diablo, baal, unleechable)
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
-
-    /// Exclude equipped gear from specified character(s) (name, comma-separated, 'self', or 'all')
-    #[arg(long = "exclude-equipped", value_name = "CHAR")]
-    exclude_equipped: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -418,10 +418,6 @@ struct OptimizeSocketArgs {
     /// Named target / boss profile when --merc is set (andariel, mephisto, diablo, baal, unleechable)
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
-
-    /// Exclude equipped gear from specified character(s) when --merc is set (name, comma-separated, 'self', or 'all')
-    #[arg(long = "exclude-equipped", value_name = "CHAR")]
-    exclude_equipped: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -484,10 +480,6 @@ struct OptimizeCraftArgs {
     /// Named target / boss profile when --merc is set (andariel, mephisto, diablo, baal, unleechable)
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
-
-    /// Exclude equipped gear from specified character(s) when --merc is set (name, comma-separated, 'self', or 'all')
-    #[arg(long = "exclude-equipped", value_name = "CHAR")]
-    exclude_equipped: Vec<String>,
 
     /// Print a concise crafting recommendation summary grouped by gem type and owned materials
     #[arg(long)]
@@ -1043,6 +1035,7 @@ fn run_profile_optimize(
         .map(|r| r.char_level)
         .unwrap_or_else(|| effective_char_level(&prep.primary));
     emit_player_optimize_warnings(&prep, &shared.build, eff_level, false);
+    warn_unmatched_exclude_equipped(&shared.exclude_equipped, &prep.primary, &prep.extras, false);
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
     let primary_inv_loc = format!("{} Inv", prep.primary.char_name());
     let (items, charms) = match extract_pool(
@@ -1057,6 +1050,7 @@ fn run_profile_optimize(
             right_skill: prep.right_skill,
             targets: shared.targets.unwrap_or(1),
             char_level_override: respec.map(|r| r.char_level),
+            exclude_equipped: &shared.exclude_equipped,
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -1143,7 +1137,12 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
         }
     };
     let include_procs = !args.no_procs;
-    warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
+    warn_unmatched_exclude_equipped(
+        &args.shared.exclude_equipped,
+        &prep.primary,
+        &prep.extras,
+        true,
+    );
     let mctx = merc_extraction_context(&prep.primary, merc_base.level, include_procs);
     let pool = match extract_pool_with_context(
         &prep.primary,
@@ -1155,7 +1154,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             ctx: Some(&mctx),
             keep_equipped: prep.keep_gear.clone(),
             targets: args.shared.targets.unwrap_or(1),
-            exclude_equipped: &args.exclude_equipped,
+            exclude_equipped: &args.shared.exclude_equipped,
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -1208,19 +1207,34 @@ fn warn_unmatched_exclude_equipped(
     exclude_equipped: &[String],
     primary: &D2SStruct,
     extras: &[D2SStruct],
+    merc_mode: bool,
 ) {
     let primary_name = primary.char_name();
     for entry in exclude_equipped {
         for raw in entry.split(',') {
             let tok = raw.trim();
-            if tok.is_empty() || tok.eq_ignore_ascii_case("self") || tok.eq_ignore_ascii_case("all")
-            {
+            if tok.is_empty() || tok.eq_ignore_ascii_case("all") {
                 continue;
             }
-            let matched = tok.eq_ignore_ascii_case(&primary_name)
-                || extras
-                    .iter()
-                    .any(|c| tok.eq_ignore_ascii_case(&c.char_name()));
+            if tok.eq_ignore_ascii_case("self") {
+                if !merc_mode {
+                    eprintln!(
+                        "Warning: --exclude-equipped '{tok}' ignored for the target character itself (only applies to --merc)"
+                    );
+                }
+                continue;
+            }
+            if tok.eq_ignore_ascii_case(&primary_name) {
+                if !merc_mode {
+                    eprintln!(
+                        "Warning: --exclude-equipped '{tok}' ignored for the target character itself"
+                    );
+                }
+                continue;
+            }
+            let matched = extras
+                .iter()
+                .any(|c| tok.eq_ignore_ascii_case(&c.char_name()));
             if !matched {
                 eprintln!("Warning: --exclude-equipped '{tok}' did not match any loaded character");
             }
@@ -1280,14 +1294,9 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         eprintln!("Error: --route is not supported on `optimize socket --merc` (use --target)");
         return Ok(ExitCode::from(2));
     }
-    if !args.merc
-        && (!args.require_aura.is_empty()
-            || args.no_procs
-            || args.target.is_some()
-            || !args.exclude_equipped.is_empty())
-    {
+    if !args.merc && (!args.require_aura.is_empty() || args.no_procs || args.target.is_some()) {
         eprintln!(
-            "Error: --require-aura, --no-procs, --target, and --exclude-equipped require --merc on `optimize socket`"
+            "Error: --require-aura, --no-procs, and --target require --merc on `optimize socket`"
         );
         return Ok(ExitCode::from(2));
     }
@@ -1302,9 +1311,12 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
     };
-    if args.merc {
-        warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
-    }
+    warn_unmatched_exclude_equipped(
+        &args.shared.exclude_equipped,
+        &prep.primary,
+        &prep.extras,
+        args.merc,
+    );
 
     if args.merc && args.respec {
         eprintln!("Error: --respec cannot be combined with --merc");
@@ -1362,7 +1374,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             merc: args.merc,
             required_auras,
             include_merc_procs: !args.no_procs,
-            exclude_equipped: &args.exclude_equipped,
+            exclude_equipped: &args.shared.exclude_equipped,
             user_presets_dir: prep.user_presets_dir.as_deref(),
         },
     ) {
@@ -1418,14 +1430,9 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
         eprintln!("Error: --route is not supported on `optimize craft`");
         return Ok(ExitCode::from(2));
     }
-    if !args.merc
-        && (!args.require_aura.is_empty()
-            || args.no_procs
-            || args.target.is_some()
-            || !args.exclude_equipped.is_empty())
-    {
+    if !args.merc && (!args.require_aura.is_empty() || args.no_procs || args.target.is_some()) {
         eprintln!(
-            "Error: --require-aura, --no-procs, --target, and --exclude-equipped require --merc on `optimize craft`"
+            "Error: --require-aura, --no-procs, and --target require --merc on `optimize craft`"
         );
         return Ok(ExitCode::from(2));
     }
@@ -1456,9 +1463,12 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
         PrepareOutcome::Exit(code) => return Ok(code),
     };
     let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
-    if args.merc {
-        warn_unmatched_exclude_equipped(&args.exclude_equipped, &prep.primary, &prep.extras);
-    }
+    warn_unmatched_exclude_equipped(
+        &args.shared.exclude_equipped,
+        &prep.primary,
+        &prep.extras,
+        args.merc,
+    );
 
     let crafter_level = match args
         .crafter
@@ -1521,7 +1531,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
             merc: args.merc,
             required_auras,
             include_merc_procs: !args.no_procs,
-            exclude_equipped: &args.exclude_equipped,
+            exclude_equipped: &args.shared.exclude_equipped,
             user_presets_dir: prep.user_presets_dir.as_deref(),
             craft_config_path: craft_config_path.as_deref(),
         },
