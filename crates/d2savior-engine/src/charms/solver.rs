@@ -109,6 +109,7 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) failed_floor: FastHashMap<CharmCacheKey, i32>,
     pub(super) shared_cache: Option<Arc<SharedCharmCache>>,
     pub(super) dps: Option<Box<DpsRefiner<'a>>>,
+    pub(super) lk: Option<Arc<super::lk::LkIndex>>,
     pub(super) apply_salv_res: bool,
     pub(super) salv_split: Option<Box<SalvSkillSplit<'a>>>,
 }
@@ -177,6 +178,7 @@ impl<'a> CharmSolver<'a> {
             failed_floor: FastHashMap::default(),
             shared_cache: Some(outer_cache),
             dps,
+            lk: self.lk.as_ref().map(Arc::clone),
             apply_salv_res: self.apply_salv_res,
             salv_split,
         }
@@ -233,6 +235,11 @@ impl<'a> CharmSolver<'a> {
         } else {
             None
         };
+        let lk = if build_dps_refiner_flag && mode == SearchMode::Lk {
+            Some(Arc::new(super::lk::build_lk_index(&pool, c)))
+        } else {
+            None
+        };
         let apply_salv_res = build_dps_refiner_flag && c.skills.has_aura_ele_res();
         let salv_split = if apply_salv_res {
             build_salv_skill_split(&pool, c, mode, max_slots).map(Box::new)
@@ -254,6 +261,7 @@ impl<'a> CharmSolver<'a> {
             failed_floor: FastHashMap::default(),
             shared_cache: None,
             dps,
+            lk,
             apply_salv_res,
             salv_split,
         }
@@ -369,6 +377,7 @@ fn main_val_for_mode(ch: &CharmSpec, mode: SearchMode) -> i32 {
         SearchMode::Power | SearchMode::Leveling => ch.skills_total().max(0),
         SearchMode::Mf | SearchMode::MfSpeed => ch.mf.max(0),
         SearchMode::Speed => ch.frw.max(0),
+        SearchMode::Lk => 0,
         SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
             ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + ch.pr.max(0)
         }
@@ -382,16 +391,18 @@ fn partition_sunder_pool<'a>(
     raw_max_slots: i32,
 ) -> (Vec<&'a CharmSpec>, i32, Vec<&'a CharmSpec>) {
     let main_val_of = |ch: &CharmSpec| main_val_for_mode(ch, mode);
-    let raw_sunders: Vec<&'a CharmSpec> =
-        if class.forces_cold_sunder() && !is_res_mode(mode) && mode != SearchMode::Speed {
-            raw_pool
-                .iter()
-                .copied()
-                .filter(|ch| ch.cold_sunder && ch.size <= raw_max_slots)
-                .collect()
-        } else {
-            Vec::new()
-        };
+    let raw_sunders: Vec<&'a CharmSpec> = if class.forces_cold_sunder()
+        && !is_res_mode(mode)
+        && !matches!(mode, SearchMode::Speed | SearchMode::Lk)
+    {
+        raw_pool
+            .iter()
+            .copied()
+            .filter(|ch| ch.cold_sunder && ch.size <= raw_max_slots)
+            .collect()
+    } else {
+        Vec::new()
+    };
 
     let (sunder_opts, max_slots, pool) = if !raw_sunders.is_empty() {
         let raw_non_sunders: Vec<&'a CharmSpec> = raw_pool
@@ -620,6 +631,7 @@ fn build_non_dps_index(
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() > 0,
             SearchMode::Mf | SearchMode::MfSpeed => ch.mf > 0,
             SearchMode::Speed => ch.frw > 0,
+            SearchMode::Lk => false,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || (active_pr && ch.pr > 0)
             }
@@ -641,6 +653,7 @@ fn build_non_dps_index(
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() == 0,
             SearchMode::Mf | SearchMode::MfSpeed => ch.mf == 0 && ch.skills_total() == 0,
             SearchMode::Speed => ch.frw == 0,
+            SearchMode::Lk => true,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr == 0 && ch.lr == 0 && ch.cr == 0 && (!active_pr || ch.pr == 0)
             }

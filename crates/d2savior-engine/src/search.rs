@@ -424,6 +424,13 @@ fn item_sort_key(
             s.belt_slots,
         ),
         SearchMode::Speed => (eff_fcr, s.frw, s.fhr, s.pdr_pct, s.res_sum()),
+        SearchMode::Lk => (
+            eff_fcr.min(35) / 10,
+            s.pdr_pct * 4 + s.dr_flat + s.life / 10 + s.all_skills * 15,
+            s.defense / 10,
+            s.fhr,
+            s.res_sum(),
+        ),
         SearchMode::Leveling => (
             offense.score_stats(*s),
             s.res_sum(),
@@ -462,7 +469,9 @@ fn item_sort_key(
 }
 
 fn respec_req_eq_flags(c: &BuildConstraints) -> (bool, bool) {
-    if c.character.is_respec()
+    if c.character.is_respec() && c.mode == SearchMode::Lk {
+        (false, true)
+    } else if c.character.is_respec()
         && (matches!(
             c.mode,
             SearchMode::Leveling
@@ -1362,6 +1371,29 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 return true;
             }
         }
+        if self.c.mode == SearchMode::Lk {
+            if let Some(cutoff) = self.top_results.kth_cutoff() {
+                let has_shield = hand.is_none_or(|(_, _, hs)| hs);
+                let bo_all_sk_ub = if hand.is_some() {
+                    let h = &self.hands[self.chosen_hand];
+                    let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
+                    (ub.all_skills - wep_shield_all).max(0)
+                } else {
+                    ub.all_skills
+                };
+                let mut gear_ub_score = *ub;
+                if self.c.character.is_respec() {
+                    gear_ub_score.dex_bonus = ub_ch_score.dex_bonus;
+                }
+                return self.charm_solver.lk_gear_score_ub(
+                    gear_ub_score,
+                    bo_all_sk_ub,
+                    has_shield,
+                    max_inv_vit,
+                ) < cutoff;
+            }
+            return false;
+        }
         self.can_prune_by_score(ub_ch_score, hw_opt, caps_ub, max_inv_vit)
     }
 
@@ -1625,6 +1657,27 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         has_shield,
                         leaf,
                         reqs: (final_req_str, dps_req_dex),
+                        cutoff: self.top_results.kth_cutoff().map(BuildScore::top3),
+                    },
+                    &mut best,
+                );
+                charms_sel = best.charms;
+                sum = best.sum;
+                score = best.score;
+            } else if mode == SearchMode::Lk {
+                let mut best = DpsBest {
+                    charms: charms_sel,
+                    sum,
+                    score,
+                };
+                self.charm_solver.improve_for_lk(
+                    DpsLeafInput {
+                        gear,
+                        all_sk_non_wep,
+                        hw,
+                        has_shield,
+                        leaf,
+                        reqs: (final_req_str, eff_req_dex),
                         cutoff: self.top_results.kth_cutoff().map(BuildScore::top3),
                     },
                     &mut best,

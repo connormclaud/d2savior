@@ -4,12 +4,19 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use d2savior_core::enums::CharClass;
-use engine::{BuildResult, CharmSpec};
+use engine::{BuildResult, CharmSpec, LkSurvivalProfile, lk_metrics};
 
 use crate::paladin::{PALADIN_FCR_FRAMES, PALADIN_FHR_FRAMES};
 use crate::palette::Palette;
 use crate::respec::class_stat_growth;
 use crate::sorc::{SORCERESS_FCR_FRAMES, SORCERESS_FHR_FRAMES};
+
+/// Optional Lower Kurast summary context attached to `SearchMode::Lk` reports.
+#[derive(Debug, Clone, Copy)]
+pub struct LkReportContext<'a> {
+    pub char_level: i32,
+    pub profile: &'a LkSurvivalProfile,
+}
 
 /// Context for formatting build optimizer reports.
 #[derive(Debug, Clone, Copy)]
@@ -24,6 +31,7 @@ pub struct ReportContext<'a> {
     pub filler_skill_name: Option<&'a str>,
     pub has_aura: Option<bool>,
     pub required_flags: u32,
+    pub lk_report: Option<LkReportContext<'a>>,
     pub palette: Palette,
 }
 
@@ -40,6 +48,7 @@ impl Default for ReportContext<'_> {
             filler_skill_name: None,
             has_aura: None,
             required_flags: 0,
+            lk_report: None,
             palette: Palette::plain(),
         }
     }
@@ -593,6 +602,43 @@ fn write_sorc_option(
         "  FCR: {}% (BP {}%, {fcr_f}f) | FHR: {}% (BP {}%, {fhr_f}f) | FRW: {}% | MF: {}%",
         res.fcr, res.fcr_bp, res.fhr, res.fhr_bp, res.frw, res.mf
     );
+
+    if let Some(lk) = ctx.lk_report {
+        let efrw = (150 * res.frw.max(0)) / (150 + res.frw.max(0));
+        let ref_efrw = (150 * 56) / (150 + 56);
+        let t_walk = 3.0 * (1.0 + (2.0 / 3.0) * f64::from(ref_efrw) / 100.0)
+            / (1.0 + (2.0 / 3.0) * f64::from(efrw) / 100.0);
+        let t_tele = 7.0 * (f64::from(fcr_f) / 7.0);
+        let t_run = 5.2 + 4.0 + t_tele + t_walk;
+        let runs_hr = 3600.0 / t_run;
+        let chests_hr = runs_hr * 6.0;
+        let m = lk_metrics(
+            res.life_bo,
+            res.dr_flat,
+            res.pdr_pct,
+            res.defense,
+            res.block_pct,
+            res.fhr,
+            lk.char_level,
+            engine::CharClass::Sorceress,
+            lk.profile,
+        );
+        let doom_ape_pct = m
+            .stun_probs
+            .iter()
+            .find(|(n, _)| n == "DoomApe")
+            .map_or(0.0, |(_, p)| p * 100.0);
+        let hulk_pct = m
+            .stun_probs
+            .iter()
+            .find(|(n, _)| n == "Hulk")
+            .map_or(0.0, |(_, p)| p * 100.0);
+        let _ = writeln!(
+            out,
+            "  LK Est: ~{runs_hr:.0} runs/hr (~{chests_hr:.0} chests/hr, {t_run:.1}s/run) | Stun (1/12 thr {:.0}): DoomApe {doom_ape_pct:.0}% | Hulk {hulk_pct:.0}% | HTD: Fanat+ES {:.1} | Might+Amp {:.1}",
+            m.stun_threshold, m.fanat_es_htd, m.might_amp_htd
+        );
+    }
 
     let sorc_ctx = ReportContext {
         char_class: CharClass::Sorceress,

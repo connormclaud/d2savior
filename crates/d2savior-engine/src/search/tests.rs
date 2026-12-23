@@ -7189,3 +7189,408 @@ fn test_mf_speed_melee_and_smite_dominance_respec_and_charms_parity() {
         "expected HS Scepter (+def_skill) to win Smite MfSpeed"
     );
 }
+
+#[test]
+fn test_lk_brute_force_parity_and_charm_tradeoffs() {
+    let mut armor_pdr = ItemSpec {
+        name: "Shaft".to_string(),
+        stats: Stats {
+            pdr_pct: 30,
+            life: 60,
+            defense: 600,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+    armor_pdr.is_empty = false;
+    let mut armor_fhr = ItemSpec {
+        name: "FhrArmor".to_string(),
+        stats: Stats {
+            fhr: 60,
+            defense: 200,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+    armor_fhr.is_empty = false;
+    let mut armor_blizz = ItemSpec {
+        name: "BlizzArmor".to_string(),
+        stats: Stats {
+            blizz_skills: 5,
+            cold_dmg_pct: 30,
+            defense: 200,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+    armor_blizz.is_empty = false;
+
+    let mut helm_dr = ItemSpec {
+        name: "DrHelm".to_string(),
+        stats: Stats {
+            dr_flat: 14,
+            life: 40,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Helm)
+    };
+    helm_dr.is_empty = false;
+    let mut helm_sk = ItemSpec {
+        name: "SkHelm".to_string(),
+        stats: Stats {
+            all_skills: 2,
+            fhr: 20,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Helm)
+    };
+    helm_sk.is_empty = false;
+
+    let items = vec![armor_pdr, armor_fhr, armor_blizz, helm_dr, helm_sk];
+    let charms = vec![
+        CharmSpec {
+            name: "LifeSC".to_string(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LifeSC2".to_string(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "FhrSC".to_string(),
+            size: 1,
+            fhr: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "ResSC".to_string(),
+            size: 1,
+            fr: 11,
+            lr: 11,
+            cr: 11,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "AllSkGC".to_string(),
+            size: 3,
+            all_skills: 1,
+            unique_id: Some(100),
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "VitLC".to_string(),
+            size: 2,
+            vit: 15,
+            ..Default::default()
+        },
+    ];
+
+    let c = BuildConstraints {
+        mode: SearchMode::Lk,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 10,
+        min_lr: 10,
+        min_cr: 10,
+        min_pr: 0,
+        ignore_pr: true,
+        max_charm_slots: 4,
+        limit: 3,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            char_level: 90,
+            base_life: 1000,
+            base_mana: 400,
+            base_hell_res: 0,
+            use_bo: true,
+            bo_base_bonus: 5,
+            ..CharacterStats::default()
+        },
+        ..Default::default()
+    };
+
+    let opt = optimize_builds_core(&items, &charms, &c).expect("lk ok");
+    let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::Lk);
+    assert!(!opt.is_empty());
+    assert_eq!(opt.len(), bf.len().min(3));
+    for (i, r) in opt.iter().enumerate() {
+        let sc = score_of_result_core(r, &c).unwrap();
+        assert_eq!(
+            sc,
+            bf[i].without_locality_tuple(),
+            "LK parity mismatch at rank {i}"
+        );
+    }
+    assert!(opt[0].items.iter().any(|it| it.name == "Shaft"));
+    assert!(opt[0].items.iter().all(|it| it.name != "BlizzArmor"));
+}
+
+#[test]
+fn test_lk_base_pdr_holy_shield_heterogeneous_ar_and_tiebreakers() {
+    // 1. base_pdr_pct > 0 (e.g. Fade prebuff) brute-force parity.
+    let mut armor_a = ItemSpec {
+        name: "ArmorLife".to_string(),
+        stats: Stats {
+            life: 80,
+            defense: 400,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+    armor_a.is_empty = false;
+    let mut armor_b = ItemSpec {
+        name: "ArmorPdr".to_string(),
+        stats: Stats {
+            pdr_pct: 20,
+            defense: 300,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+    armor_b.is_empty = false;
+    let charms_fade = vec![
+        CharmSpec {
+            name: "LifeSC".to_string(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "VitLC".to_string(),
+            size: 2,
+            vit: 12,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "DexSC".to_string(),
+            size: 1,
+            dex_bonus: 3,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "FhrSC".to_string(),
+            size: 1,
+            fhr: 5,
+            ..Default::default()
+        },
+    ];
+    let c_fade = BuildConstraints {
+        mode: SearchMode::Lk,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        ignore_pr: true,
+        max_charm_slots: 3,
+        limit: 2,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            char_level: 90,
+            base_life: 1000,
+            base_mana: 400,
+            base_pdr_pct: 15,
+            base_hell_res: 0,
+            use_bo: true,
+            bo_base_bonus: 5,
+            ..CharacterStats::default()
+        },
+        ..Default::default()
+    };
+    let fade_items = vec![armor_a, armor_b];
+    let opt_fade = optimize_builds_core(&fade_items, &charms_fade, &c_fade).expect("fade");
+    let bf_fade = brute_force_top_scores(&fade_items, &charms_fade, &c_fade, SearchMode::Lk);
+    assert_eq!(
+        score_of_result_core(&opt_fade[0], &c_fade).unwrap(),
+        bf_fade[0].without_locality_tuple()
+    );
+
+    // 2. Paladin Holy Shield discrete block jump + heterogeneous heavy monster ARs parity.
+    let mut shield = ItemSpec {
+        name: "PalShield".to_string(),
+        stats: Stats {
+            block_pct: 40,
+            defense: 200,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Shield)
+    };
+    shield.is_empty = false;
+    let mut wep_a = ItemSpec {
+        name: "PlainWep".to_string(),
+        stats: Stats {
+            life: 20,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    wep_a.is_empty = false;
+    let mut wep_b = ItemSpec {
+        name: "SkWep".to_string(),
+        stats: Stats {
+            all_skills: 1,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    wep_b.is_empty = false;
+    let pal_charms = vec![
+        CharmSpec {
+            name: "CombatGC".to_string(),
+            size: 3,
+            action_skills: 1,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LifeSC".to_string(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "DexSC".to_string(),
+            size: 1,
+            dex_bonus: 4,
+            ..Default::default()
+        },
+    ];
+    let c_pal = BuildConstraints {
+        mode: SearchMode::Lk,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        ignore_pr: true,
+        max_charm_slots: 3,
+        limit: 2,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 90,
+            base_life: 1000,
+            base_dex: 80,
+            base_mana: 300,
+            base_hell_res: 0,
+            use_bo: true,
+            bo_base_bonus: 5,
+            ..CharacterStats::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            holy_shield_base_lvl: 1,
+            ..Default::default()
+        }),
+        lk_profile: Some(crate::types::LkSurvivalProfile {
+            monsters: vec![
+                crate::types::LkMonsterStats {
+                    name: "LowAr".to_string(),
+                    min_dmg: 60,
+                    max_dmg: 120,
+                    ar: 200,
+                    mlvl: 83,
+                    is_heavy: true,
+                },
+                crate::types::LkMonsterStats {
+                    name: "HighAr".to_string(),
+                    min_dmg: 60,
+                    max_dmg: 120,
+                    ar: 8000,
+                    mlvl: 83,
+                    is_heavy: true,
+                },
+            ],
+            fanat_es_dmg_mult_pct: 370,
+            might_amp_dmg_mult_pct: 200,
+            might_amp_res_penalty: 100,
+        }),
+        ..Default::default()
+    };
+    let pal_items = vec![shield, wep_a, wep_b];
+    let opt_pal = optimize_builds_core(&pal_items, &pal_charms, &c_pal).expect("pal lk");
+    let bf_pal = brute_force_top_scores(&pal_items, &pal_charms, &c_pal, SearchMode::Lk);
+    for (i, r) in opt_pal.iter().enumerate() {
+        assert_eq!(
+            score_of_result_core(r, &c_pal).unwrap(),
+            bf_pal[i].without_locality_tuple(),
+            "paladin LK HS/heterogeneous-AR parity mismatch at rank {i}"
+        );
+    }
+
+    // 3. Tiebreakers: BO-scaled mana beats raw ene, and overcapped PR does not outrank FRW.
+    let mut tie_armor = ItemSpec {
+        name: "TieArmor".to_string(),
+        stats: Stats {
+            pr: 75,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+    tie_armor.is_empty = false;
+    let tie_charms = [
+        CharmSpec {
+            name: "ManaSC".to_string(),
+            size: 1,
+            mana: 15,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "EneSC".to_string(),
+            size: 1,
+            ene: 10, // 20 flat mana (not BO'd) < 15 * 1.56 = 23 BO mana
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "PrSC".to_string(),
+            size: 1,
+            pr: 11,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "FrwSC".to_string(),
+            size: 1,
+            frw: 3,
+            ..Default::default()
+        },
+    ];
+    let c_tie = BuildConstraints {
+        mode: SearchMode::Lk,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        ignore_pr: false,
+        max_charm_slots: 2,
+        limit: 1,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            char_level: 90,
+            base_life: 2000,
+            base_mana: 400,
+            base_hell_res: 0,
+            use_bo: true,
+            bo_base_bonus: 8, // +56% BO -> 15 * 1.56 = 23.4 > 20
+            ..CharacterStats::default()
+        },
+        ..Default::default()
+    };
+    // 3a. BO-scaled mana beats raw ene (15 * 1.56 = 23.4 > 20).
+    let mut c_tie_mana = c_tie.clone();
+    c_tie_mana.max_charm_slots = 1;
+    let opt_mana = optimize_builds_core(&[tie_armor.clone()], &tie_charms[..2], &c_tie_mana)
+        .expect("tie mana");
+    assert_eq!(opt_mana[0].charms[0].name, "ManaSC");
+
+    // 3b. Overcapped PR does not outrank FRW.
+    let mut c_tie_frw = c_tie;
+    c_tie_frw.max_charm_slots = 1;
+    let opt_frw =
+        optimize_builds_core(&[tie_armor], &tie_charms[2..], &c_tie_frw).expect("tie frw");
+    assert_eq!(opt_frw[0].charms[0].name, "FrwSC");
+}

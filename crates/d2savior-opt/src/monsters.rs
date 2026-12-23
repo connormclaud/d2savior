@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use d2savior_core::constants::Difficulty;
 use d2savior_core::loader::{DataError, DataSource, TsvTable};
-use engine::{MfSpeedRoute, TargetType};
+use engine::{LkMonsterStats, LkSurvivalProfile, MfSpeedRoute, TargetType};
 
 /// Parsed row from `d2r/monstats.txt` across `[Normal, Nightmare, Hell]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,10 +14,13 @@ pub struct MonStatsEntry {
     pub level: [i32; 3],
     pub min_hp: [i32; 3],
     pub max_hp: [i32; 3],
+    pub a1_min_d: [i32; 3],
+    pub a1_max_d: [i32; 3],
+    pub a1_th: [i32; 3],
     pub res_dm: [i32; 3],
     pub res_co: [i32; 3],
     pub to_block: [i32; 3],
-    /// When true (`noRatio = 1`), `min_hp`/`max_hp` are flat values rather than `monlvl.txt` percentages.
+    /// When true (`noRatio = 1`), HP/damage/TH are flat values rather than `monlvl.txt` percentages.
     pub no_ratio: bool,
 }
 
@@ -57,6 +60,10 @@ pub struct MonsterTable {
     by_id: HashMap<String, MonStatsEntry>,
     /// `L-HP` scaling by monster level (`[Normal, Nightmare, Hell]`) from `d2r/monlvl.txt`.
     l_hp_by_lvl: HashMap<i32, [i32; 3]>,
+    /// `L-DM` scaling by monster level (`[Normal, Nightmare, Hell]`) from `d2r/monlvl.txt`.
+    l_dm_by_lvl: HashMap<i32, [i32; 3]>,
+    /// `L-TH` scaling by monster level (`[Normal, Nightmare, Hell]`) from `d2r/monlvl.txt`.
+    l_th_by_lvl: HashMap<i32, [i32; 3]>,
 }
 
 impl MonsterTable {
@@ -71,8 +78,12 @@ impl MonsterTable {
     #[must_use]
     pub fn parse(monstats_content: &str, monlvl_content: &str) -> Self {
         let mut l_hp_by_lvl = HashMap::new();
+        let mut l_dm_by_lvl = HashMap::new();
+        let mut l_th_by_lvl = HashMap::new();
         let lvl_table = TsvTable::parse(monlvl_content, true, true, None);
         if lvl_table.has_columns(&["Level", "L-HP", "L-HP(N)", "L-HP(H)"]) {
+            let has_dm = lvl_table.has_columns(&["L-DM", "L-DM(N)", "L-DM(H)"]);
+            let has_th = lvl_table.has_columns(&["L-TH", "L-TH(N)", "L-TH(H)"]);
             for row in lvl_table.rows() {
                 let lvl = row.get_int("Level", -1);
                 if lvl >= 0 {
@@ -84,6 +95,26 @@ impl MonsterTable {
                             row.get_int("L-HP(H)", 0),
                         ],
                     );
+                    if has_dm {
+                        l_dm_by_lvl.insert(
+                            lvl,
+                            [
+                                row.get_int("L-DM", 0),
+                                row.get_int("L-DM(N)", 0),
+                                row.get_int("L-DM(H)", 0),
+                            ],
+                        );
+                    }
+                    if has_th {
+                        l_th_by_lvl.insert(
+                            lvl,
+                            [
+                                row.get_int("L-TH", 0),
+                                row.get_int("L-TH(N)", 0),
+                                row.get_int("L-TH(H)", 0),
+                            ],
+                        );
+                    }
                 }
             }
         }
@@ -91,7 +122,12 @@ impl MonsterTable {
         let mut by_id = HashMap::new();
         let table = TsvTable::parse(monstats_content, true, true, None);
         if !table.has_columns(&["Id"]) {
-            return Self { by_id, l_hp_by_lvl };
+            return Self {
+                by_id,
+                l_hp_by_lvl,
+                l_dm_by_lvl,
+                l_th_by_lvl,
+            };
         }
         for row in table.rows() {
             let id = row.get("Id").trim();
@@ -115,6 +151,21 @@ impl MonsterTable {
                     row.get_int("MaxHP(N)", 0),
                     row.get_int("MaxHP(H)", 0),
                 ],
+                a1_min_d: [
+                    row.get_int("A1MinD", 0),
+                    row.get_int("A1MinD(N)", 0),
+                    row.get_int("A1MinD(H)", 0),
+                ],
+                a1_max_d: [
+                    row.get_int("A1MaxD", 0),
+                    row.get_int("A1MaxD(N)", 0),
+                    row.get_int("A1MaxD(H)", 0),
+                ],
+                a1_th: [
+                    row.get_int("A1TH", 0),
+                    row.get_int("A1TH(N)", 0),
+                    row.get_int("A1TH(H)", 0),
+                ],
                 res_dm: [
                     row.get_int("ResDm", 0),
                     row.get_int("ResDm(N)", 0),
@@ -134,7 +185,12 @@ impl MonsterTable {
             };
             by_id.insert(entry.id.clone(), entry);
         }
-        Self { by_id, l_hp_by_lvl }
+        Self {
+            by_id,
+            l_hp_by_lvl,
+            l_dm_by_lvl,
+            l_th_by_lvl,
+        }
     }
 
     #[must_use]
@@ -177,6 +233,109 @@ impl MonsterTable {
     #[must_use]
     pub fn avg_hp(&self, entry: &MonStatsEntry, diff: Difficulty, fallback_hp: i32) -> i32 {
         self.avg_hp_at_level(entry, diff, None, fallback_hp)
+    }
+
+    /// Compute monster A1 physical hit damage range `(min_dmg, max_dmg)` at `diff` (with optional
+    /// `mlvl_override`) using `monlvl.txt` `L-DM` scaling unless `entry.no_ratio` is set.
+    #[must_use]
+    pub fn dmg_range_at_level(
+        &self,
+        entry: &MonStatsEntry,
+        diff: Difficulty,
+        mlvl_override: Option<i32>,
+    ) -> Option<(i32, i32)> {
+        let idx = diff_index(diff);
+        let lo = entry.a1_min_d[idx];
+        let hi = entry.a1_max_d[idx];
+        if lo <= 0 && hi <= 0 {
+            return None;
+        }
+        if entry.no_ratio {
+            return Some((lo, hi.max(lo)));
+        }
+        let mlvl = mlvl_override.unwrap_or(entry.level[idx]);
+        let ldm = self.l_dm_by_lvl.get(&mlvl)?[idx];
+        if ldm <= 0 {
+            return None;
+        }
+        let min_d = ((i64::from(lo) * i64::from(ldm)) / 100) as i32;
+        let max_d = ((i64::from(hi) * i64::from(ldm)) / 100) as i32;
+        Some((min_d, max_d.max(min_d)))
+    }
+
+    /// Compute monster A1 attack rating at `diff` (with optional `mlvl_override`)
+    /// using `monlvl.txt` `L-TH` scaling unless `entry.no_ratio` is set.
+    #[must_use]
+    pub fn ar_at_level(
+        &self,
+        entry: &MonStatsEntry,
+        diff: Difficulty,
+        mlvl_override: Option<i32>,
+    ) -> Option<i32> {
+        let idx = diff_index(diff);
+        let th = entry.a1_th[idx];
+        if th <= 0 {
+            return None;
+        }
+        if entry.no_ratio {
+            return Some(th);
+        }
+        let mlvl = mlvl_override.unwrap_or(entry.level[idx]);
+        let lth = self.l_th_by_lvl.get(&mlvl)?[idx];
+        if lth <= 0 {
+            return None;
+        }
+        Some(((i64::from(th) * i64::from(lth)) / 100) as i32)
+    }
+}
+
+/// Resolve the 5 Lower Kurast monster classes (Unique/Minion area level per difficulty:
+/// Normal 24, Nightmare 53, Hell 83) from `monsters`, falling back to exact Hell mlvl 83 values
+/// when `monsters` is `None` or rows are missing.
+#[must_use]
+pub fn lk_monster_stats(diff: Difficulty, monsters: Option<&MonsterTable>) -> LkSurvivalProfile {
+    let default = LkSurvivalProfile::default_hell_mlvl83();
+    let specs: [(&str, &str, bool); 5] = [
+        ("baboon4", "DoomApe", true),
+        ("thornhulk3", "Hulk", true),
+        ("zealot3", "Zealot", false),
+        ("mosquito3", "BloodHook", false),
+        ("cantor3", "Hierophant", false),
+    ];
+    let mlvl = match diff {
+        Difficulty::Normal => 24,
+        Difficulty::Nightmare => 53,
+        Difficulty::Hell => 83,
+    };
+    let Some(table) = monsters else {
+        return default;
+    };
+    let resolved: Vec<LkMonsterStats> = specs
+        .iter()
+        .zip(default.monsters.iter())
+        .map(|(&(id, label, is_heavy), fallback)| {
+            if let Some(entry) = table.get(id)
+                && let (Some((min_dmg, max_dmg)), Some(ar)) = (
+                    table.dmg_range_at_level(entry, diff, Some(mlvl)),
+                    table.ar_at_level(entry, diff, Some(mlvl)),
+                )
+            {
+                LkMonsterStats {
+                    name: label.to_owned(),
+                    min_dmg,
+                    max_dmg,
+                    ar,
+                    mlvl,
+                    is_heavy,
+                }
+            } else {
+                fallback.clone()
+            }
+        })
+        .collect();
+    LkSurvivalProfile {
+        monsters: resolved,
+        ..default
     }
 }
 
@@ -393,5 +552,54 @@ mod tests {
             MfRoutePreset::Pindle.resolve(Difficulty::Nightmare, &monsters, 0);
         // NM mlvl 65: L-HP(N)=1515, avg=122.5 -> base=1855, total=9x=16695.
         assert_eq!(pindle_nm.total_hp, 16_695);
+    }
+
+    #[test]
+    fn loads_lk_monster_dmg_and_ar_at_mlvl_83_with_fallback_and_no_ratio() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let source = FsDataSource::new(&data_dir);
+        let monsters = MonsterTable::load(&source).expect("monstats.txt and monlvl.txt load");
+
+        let from_data = lk_monster_stats(Difficulty::Hell, Some(&monsters));
+        let fallback = lk_monster_stats(Difficulty::Hell, None);
+        assert_eq!(from_data, fallback);
+
+        let by_name = |p: &LkSurvivalProfile, name: &str| {
+            p.monsters.iter().find(|m| m.name == name).unwrap().clone()
+        };
+        let ape = by_name(&from_data, "DoomApe");
+        assert_eq!(
+            (ape.min_dmg, ape.max_dmg, ape.ar, ape.mlvl),
+            (47, 122, 3998, 83)
+        );
+        assert!(ape.is_heavy);
+        let hulk = by_name(&from_data, "Hulk");
+        assert_eq!(
+            (hulk.min_dmg, hulk.max_dmg, hulk.ar, hulk.mlvl),
+            (84, 150, 3498, 83)
+        );
+        assert!(hulk.is_heavy);
+        let zealot = by_name(&from_data, "Zealot");
+        assert_eq!((zealot.min_dmg, zealot.max_dmg, zealot.ar), (56, 94, 3332));
+        let mosq = by_name(&from_data, "BloodHook");
+        assert_eq!((mosq.min_dmg, mosq.max_dmg, mosq.ar), (47, 89, 2998));
+        let cantor = by_name(&from_data, "Hierophant");
+        assert_eq!((cantor.min_dmg, cantor.max_dmg, cantor.ar), (37, 79, 2998));
+
+        // Verify noRatio=1 uses flat A1MinD/A1MaxD/A1TH instead of monlvl.txt L-DM/L-TH.
+        let monstats = "Id\tLevel\tLevel(N)\tLevel(H)\tminHP\tmaxHP\tMinHP(N)\tMaxHP(N)\tMinHP(H)\tMaxHP(H)\tA1MinD\tA1MaxD\tA1TH\tA1MinD(N)\tA1MaxD(N)\tA1TH(N)\tA1MinD(H)\tA1MaxD(H)\tA1TH(H)\tResDm\tResDm(N)\tResDm(H)\tResCo\tResCo(N)\tResCo(H)\tToBlock\tToBlock(N)\tToBlock(H)\tnoRatio\n\
+flatmob\t10\t20\t83\t10\t20\t10\t20\t100\t200\t5\t10\t50\t10\t20\t100\t61\t99\t1234\t0\t0\t0\t0\t0\t0\t0\t0\t0\t1\n";
+        let monlvl = "Level\tL-HP\tL-HP(N)\tL-HP(H)\tL-DM\tL-DM(N)\tL-DM(H)\tL-TH\tL-TH(N)\tL-TH(H)\n\
+83\t100\t100\t5952\t100\t100\t94\t100\t100\t3332\n";
+        let parsed = MonsterTable::parse(monstats, monlvl);
+        let flat = parsed.get("flatmob").expect("flatmob row");
+        assert_eq!(
+            parsed.dmg_range_at_level(flat, Difficulty::Hell, Some(83)),
+            Some((61, 99))
+        );
+        assert_eq!(
+            parsed.ar_at_level(flat, Difficulty::Hell, Some(83)),
+            Some(1234)
+        );
     }
 }

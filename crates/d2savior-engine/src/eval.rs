@@ -191,6 +191,7 @@ impl EvalSummary {
             gear_flags: self.gear_flags,
             slow_target_pct: self.slow_target_pct,
             pdr_pct: self.pdr_pct,
+            dr_flat: self.dr_flat,
             fire_abs_pct: self.fire_abs_pct,
             life_leech: self.life_leech,
             mf: self.mf,
@@ -301,6 +302,64 @@ pub(crate) fn min_dex_for_block(
     let numerator = target_block * 2 * clvl;
     let eff_dex = (numerator + shield_block - 1) / shield_block;
     Some(eff_dex + 15)
+}
+
+/// Exact D2R enemy chance-to-hit probability clamped to `[0.05, 0.95]`.
+#[inline]
+#[must_use]
+pub fn enemy_hit_prob(def: i32, ar: i32, mlvl: i32, clvl: i32) -> f64 {
+    if ar <= 0 {
+        return 0.0;
+    }
+    let ar_f = f64::from(ar);
+    let def_f = f64::from(def.max(0));
+    let mlvl_f = f64::from(mlvl.max(1));
+    let clvl_f = f64::from(clvl.max(1));
+    (2.0 * (ar_f / (ar_f + def_f)) * (mlvl_f / (mlvl_f + clvl_f))).clamp(0.05, 0.95)
+}
+
+/// Skill-based defense % bonus from Holy Shield (Paladin), Cold Armors (Sorceress),
+/// or Defiance / Chilling Armor proc (Act 2 Merc).
+#[inline]
+pub(crate) fn skill_defense_pct(
+    class: CharClass,
+    skills: i32,
+    def_skill: i32,
+    hs_slvl: i32,
+    hs_def_pct: i32,
+    c: &BuildConstraints,
+) -> i32 {
+    let cold_armor = c
+        .skills
+        .caster()
+        .map_or((0, 0), |m| (m.cold_armor_kind, m.cold_armor_base_lvl));
+    match class {
+        CharClass::Paladin if hs_slvl > 0 => hs_def_pct,
+        CharClass::Sorceress if cold_armor.1 > 0 || def_skill > 0 => {
+            let ca_slvl = (cold_armor.1 + skills + def_skill).max(1);
+            match cold_armor.0 {
+                1 => 30 + 5 * (ca_slvl - 1),
+                2 => 45 + 6 * (ca_slvl - 1),
+                3 => 60 + 9 * (ca_slvl - 1),
+                _ => 0,
+            }
+        }
+        CharClass::Act2Merc => {
+            let def_aura = if c.skills.defiance_base_lvl() > 0 {
+                let def_slvl = (c.skills.defiance_base_lvl() + skills).max(1);
+                70 + 10 * (def_slvl - 1)
+            } else {
+                0
+            };
+            let chilling_proc = if def_skill > 0 {
+                60 + 9 * (def_skill - 1)
+            } else {
+                0
+            };
+            def_aura + chilling_proc
+        }
+        _ => 0,
+    }
 }
 
 /// Compute shield block, Holy Shield, and FBR metrics for a loadout.
@@ -429,14 +488,12 @@ pub(crate) fn eval_build_summary_with_reqs(
     let pr_raw = c.character.base_hell_res + gear.pr + charm_pr;
 
     let class = c.character.char_class;
-    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl, cold_armor_kind, cold_armor_base_lvl) =
-        c.skills.caster().map_or((0, 0, 0, 0, 0), |caster| {
+    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl) =
+        c.skills.caster().map_or((0, 0, 0), |caster| {
             (
                 caster.blizz_base_lvl,
                 caster.blizz_syn_pts,
                 caster.cm_base_lvl,
-                caster.cold_armor_kind,
-                caster.cold_armor_base_lvl,
             )
         });
     let (holy_shield_base_lvl, defiance_base_lvl) = (
@@ -621,43 +678,25 @@ pub(crate) fn eval_build_summary_with_reqs(
 
     let base_def = (c.character.base_defense + gear.defense + total_dex.max(0) / 4).max(0);
     let shield_info = compute_shield_block_info(has_shield, gear, total_dex, hs_bonus, c);
-    let skill_def_pct = match class {
-        CharClass::Paladin if shield_info.hs_slvl > 0 => shield_info.hs_def_pct,
-        CharClass::Sorceress if cold_armor_base_lvl > 0 || gear.def_skill > 0 => {
-            let ca_slvl = (cold_armor_base_lvl + skills + gear.def_skill).max(1);
-            match cold_armor_kind {
-                1 => 30 + 5 * (ca_slvl - 1),
-                2 => 45 + 6 * (ca_slvl - 1),
-                3 => 60 + 9 * (ca_slvl - 1),
-                _ => 0,
-            }
-        }
-        CharClass::Act2Merc => {
-            let def_aura = if c.skills.defiance_base_lvl() > 0 {
-                let def_slvl = (c.skills.defiance_base_lvl() + skills).max(1);
-                70 + 10 * (def_slvl - 1)
-            } else {
-                0
-            };
-            let chilling_proc = if gear.def_skill > 0 {
-                60 + 9 * (gear.def_skill - 1)
-            } else {
-                0
-            };
-            def_aura + chilling_proc
-        }
-        _ => 0,
-    };
+    let skill_def_pct = skill_defense_pct(
+        class,
+        skills,
+        gear.def_skill,
+        shield_info.hs_slvl,
+        shield_info.hs_def_pct,
+        c,
+    );
     let net_def_pct =
         (100 + i64::from(skill_def_pct) + i64::from(c.character.enemy_def_pct)).max(0);
     let defense = ((i64::from(base_def) * net_def_pct) / 100) as i32;
     let enemy_cth = if c.target.target_ar > 0 {
-        let ar_f = f64::from(c.target.target_ar);
-        let def_f = f64::from(defense.max(0));
-        let mlvl_f = f64::from(c.target.target_lvl.max(1));
-        let clvl_f = f64::from(c.character.char_level.max(1));
-        let raw = 2.0 * (ar_f / (ar_f + def_f)) * (mlvl_f / (mlvl_f + clvl_f));
-        (raw.clamp(0.05, 0.95) * 100.0).round() as i32
+        (enemy_hit_prob(
+            defense,
+            c.target.target_ar,
+            c.target.target_lvl,
+            c.character.char_level,
+        ) * 100.0)
+            .round() as i32
     } else {
         0
     };

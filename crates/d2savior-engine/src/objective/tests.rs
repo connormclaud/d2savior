@@ -91,6 +91,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
         SearchMode::MfSpeed,
         SearchMode::MaxRes,
         SearchMode::Speed,
+        SearchMode::Lk,
         SearchMode::Leveling,
         SearchMode::LevelingRes,
         SearchMode::Survival,
@@ -441,6 +442,7 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
         SearchMode::Power,
         SearchMode::MfSpeed,
         SearchMode::Survival,
+        SearchMode::Lk,
         SearchMode::Leveling,
         SearchMode::LevelingRes,
     ] {
@@ -597,6 +599,7 @@ fn broad_skills_wins_tiebreaker_over_skill_tab() {
         SearchMode::MfSpeed,
         SearchMode::MaxRes,
         SearchMode::Speed,
+        SearchMode::Lk,
         SearchMode::Leveling,
         SearchMode::LevelingRes,
     ] {
@@ -757,4 +760,115 @@ fn cold_sunder_breaks_immune_with_one_fifth_cm() {
         "got ratio {}",
         dps / dps_zero
     );
+}
+
+#[test]
+fn lk_physics_order_monotonicity_and_ehp_before_fhr() {
+    // Exact D2R order: flat DR before %PDR, %PDR capped at 50%.
+    assert!((lk_post_mitigation_dmg(200.0, 20, 50, 0) - 90.0).abs() < 1e-9);
+    assert!((lk_post_mitigation_dmg(200.0, 20, 80, 0) - 90.0).abs() < 1e-9);
+    // Amp Damage (-100% PDR): net_pdr = 50 - 100 = -50 -> 1.5x after flat DR.
+    assert!((lk_post_mitigation_dmg(200.0, 20, 50, 100) - 270.0).abs() < 1e-9);
+    assert!((lk_post_mitigation_dmg(10.0, 20, 0, 0) - 0.0).abs() < 1e-9);
+
+    // Exact stun probability cases.
+    assert_eq!(lk_stun_prob(40, 100, 1200, 0, 0), 0.0);
+    assert_eq!(lk_stun_prob(40, 99, 1200, 0, 0), 0.0);
+    assert_eq!(lk_stun_prob(120, 150, 1200, 0, 0), 1.0);
+    assert_eq!(lk_stun_prob(100, 100, 1200, 0, 0), 1.0);
+    assert!((lk_stun_prob(50, 150, 1200, 0, 0) - 0.5).abs() < 1e-9);
+    // Tail probability when flat DR pushes dlo below 0: raw in [50, 150], dr=60, thr=50 -> raw_thr=110 -> 40/100 = 0.40.
+    assert!((lk_stun_prob(50, 150, 600, 60, 0) - 0.4).abs() < 1e-9);
+    // Monotonicity with flat DR even when dlo <= 0.
+    assert!(lk_stun_prob(50, 150, 600, 70, 0) < lk_stun_prob(50, 150, 600, 60, 0));
+
+    let c = BuildConstraints {
+        mode: SearchMode::Lk,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            char_level: 90,
+            ..CharacterStats::default()
+        },
+        ignore_pr: true,
+        ..BuildConstraints::default()
+    };
+    let mk_sum = |life_bo, dr_flat, pdr_pct, defense, block_pct, fhr| {
+        let mut s = eval_build_summary(Stats::default(), 0, HandWeapon::empty(), false, &[], &c);
+        s.life_bo = life_bo;
+        s.dr_flat = dr_flat;
+        s.pdr_pct = pdr_pct;
+        s.defense = defense;
+        s.block_pct = block_pct;
+        s.fhr = fhr;
+        s.fhr_bp = CharClass::Sorceress.fhr_bp_and_frames(fhr).0;
+        s.mana_bo = 500;
+        s
+    };
+
+    let base = SearchMode::Lk.score(&mk_sum(1500, 0, 0, 1500, 0, 86), &c);
+    // Strictly non-decreasing in life_bo, dr_flat, pdr_pct, defense, block_pct.
+    assert!(
+        SearchMode::Lk
+            .score(&mk_sum(1600, 0, 0, 1500, 0, 86), &c)
+            .primary
+            > base.primary
+    );
+    assert!(
+        SearchMode::Lk
+            .score(&mk_sum(1500, 10, 0, 1500, 0, 86), &c)
+            .primary
+            > base.primary
+    );
+    assert!(
+        SearchMode::Lk
+            .score(&mk_sum(1500, 0, 10, 1500, 0, 86), &c)
+            .primary
+            > base.primary
+    );
+    assert!(
+        SearchMode::Lk
+            .score(&mk_sum(1500, 0, 0, 2000, 0, 86), &c)
+            .primary
+            > base.primary
+    );
+    assert!(
+        SearchMode::Lk
+            .score(&mk_sum(1500, 0, 0, 1500, 20, 86), &c)
+            .primary
+            > base.primary
+    );
+
+    // Primary EHP before secondary stun frames: 86% FHR + higher life beats 142% FHR + lower life.
+    let s_86_hi_life = SearchMode::Lk.score(&mk_sum(1700, 0, 0, 1500, 0, 86), &c);
+    let s_142_lo_life = SearchMode::Lk.score(&mk_sum(1500, 0, 0, 1500, 0, 142), &c);
+    assert!(s_86_hi_life > s_142_lo_life);
+
+    // Equal EHP: 142% FHR (6f) beats 86% FHR (7f) on negated expected stun frames.
+    let s_142_eq = SearchMode::Lk.score(&mk_sum(1500, 0, 0, 1500, 0, 142), &c);
+    let s_86_eq = SearchMode::Lk.score(&mk_sum(1500, 0, 0, 1500, 0, 86), &c);
+    assert_eq!(s_142_eq.primary, s_86_eq.primary);
+    assert!(s_142_eq.secondary > s_86_eq.secondary);
+    assert!(s_142_eq > s_86_eq);
+
+    // Blizz DPS / blizz_skills has zero weight in SearchMode::Lk.
+    let mut hi_dps = mk_sum(1500, 0, 0, 1500, 0, 86);
+    hi_dps.blizz_skills = 10;
+    hi_dps.dps = 50_000.0;
+    assert_eq!(SearchMode::Lk.score(&hi_dps, &c), base);
+
+    // Soundness of score_upper_bound across varied stats.
+    let s = mk_sum(1500, 7, 15, 1800, 12, 86);
+    let exact = SearchMode::Lk.score(&s, &c);
+    let ub_stats = Stats {
+        life: 1600,
+        dr_flat: 14,
+        pdr_pct: 25,
+        defense: 2500,
+        block_pct: 25,
+        fhr: 142,
+        dex_bonus: 100,
+        ..Default::default()
+    };
+    let ub = SearchMode::Lk.score_upper_bound(ub_stats, None, (0, 0.0), (75, 75, 75, 75), 0, &c);
+    assert!(exact <= ub);
 }

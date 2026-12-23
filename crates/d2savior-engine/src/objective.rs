@@ -1,8 +1,12 @@
 use crate::dps::{HandWeapon, OffenseProfile};
-use crate::eval::{EvalSummary, base_res_caps, bp_tier, res_caps};
+use crate::eval::{
+    EvalSummary, base_res_caps, bp_tier, compute_block_pct, compute_holy_shield, enemy_hit_prob,
+    res_caps, skill_defense_pct,
+};
 use crate::stats::Stats;
 use crate::types::{
-    BuildConstraints, CharClass, HARD_MAX_PDR_PCT, MfSpeedRoute, SearchMode, TargetType, gear_flag,
+    BuildConstraints, CharClass, HARD_MAX_PDR_PCT, LkSurvivalProfile, MfSpeedRoute, SearchMode,
+    TargetType, gear_flag,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -61,7 +65,7 @@ impl BuildScore {
     }
 
     #[inline]
-    fn ub_prefix2(primary: i32, secondary: i32) -> Self {
+    pub(crate) fn ub_prefix2(primary: i32, secondary: i32) -> Self {
         Self {
             primary,
             secondary,
@@ -254,7 +258,206 @@ pub(crate) fn min_frw_for_effective_frw(target_efrw: i32) -> i32 {
     (150 * target_efrw + denom - 1) / denom
 }
 
-fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &BuildConstraints) -> i32 {
+/// Post-mitigation physical hit damage in exact D2R order: flat DR before %PDR
+/// (%PDR clamped to `[0, 50]`, minus `amp_penalty` such as `100` for Amplify Damage).
+#[inline]
+#[must_use]
+pub fn lk_post_mitigation_dmg(raw: f64, dr_flat: i32, pdr_pct: i32, amp_penalty: i32) -> f64 {
+    let net_pdr = pdr_pct.clamp(0, HARD_MAX_PDR_PCT) - amp_penalty;
+    ((raw - f64::from(dr_flat.max(0))) * (1.0 - f64::from(net_pdr) / 100.0)).max(0.0)
+}
+
+/// Exact D2R hit-recovery stun probability for a uniform physical hit in `[dmin, dmax]`.
+///
+/// Uses the raw damage interval before flat DR so clamping negative post-mitigation rolls to `0`
+/// cannot distort the tail probability above `life_bo / 12`.
+/// Note: D2R has a deterministic stun threshold at `>= 1/12` max life (modeled here) and a
+/// probabilistic partial-stun band between `1/16` and `1/12` max life (not modeled here).
+#[inline]
+#[must_use]
+pub fn lk_stun_prob(dmin: i32, dmax: i32, life_bo: i32, dr_flat: i32, pdr_pct: i32) -> f64 {
+    if life_bo <= 0 {
+        return 1.0;
+    }
+    let dlo_raw = f64::from(dmin);
+    let dhi_raw = f64::from(dmax.max(dmin));
+    let dr = f64::from(dr_flat.max(0));
+    let mult = 1.0 - f64::from(pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
+    let dlo = ((dlo_raw - dr) * mult).max(0.0);
+    let dhi = ((dhi_raw - dr) * mult).max(0.0);
+    let thr = f64::from(life_bo) / 12.0;
+    if dhi < thr {
+        0.0
+    } else if dlo >= thr || (dhi_raw - dlo_raw).abs() < f64::EPSILON {
+        1.0
+    } else {
+        let raw_thr = dr + thr / mult;
+        ((dhi_raw - raw_thr) / (dhi_raw - dlo_raw)).clamp(0.0, 1.0)
+    }
+}
+
+/// Detailed Lower Kurast survival metrics shared by scoring and report formatting.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LkMetrics {
+    pub stun_threshold: f64,
+    pub stun_probs: Vec<(String, f64)>,
+    pub avg_stun_frames: f64,
+    pub ehp_raw: f64,
+    pub fanat_es_htd: f64,
+    pub might_amp_htd: f64,
+}
+
+#[inline]
+pub(crate) fn lk_ehp_score_from_raw(ehp_raw: f64, round_up: bool) -> i32 {
+    let clamped = ehp_raw.clamp(0.0, 2_000_000_000.0);
+    if round_up {
+        clamped.ceil() as i32
+    } else {
+        clamped.floor() as i32
+    }
+}
+
+#[inline]
+pub(crate) fn lk_stun_score_from_frames(avg_stun_frames: f64, round_up: bool) -> i32 {
+    let scaled = (avg_stun_frames.max(0.0) * 10_000.0).clamp(0.0, 1_000_000.0);
+    let pen = if round_up {
+        scaled.floor() as i32
+    } else {
+        scaled.ceil() as i32
+    };
+    1_000_000 - pen
+}
+
+/// Allocation-free core LK physics returning `(ehp_raw, avg_stun_frames, fanat_es_htd, might_amp_htd)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn lk_ehp_and_stun_raw(
+    life_bo: i32,
+    dr_flat: i32,
+    pdr_pct: i32,
+    def: i32,
+    block_pct: i32,
+    fhr: i32,
+    clvl: i32,
+    class: CharClass,
+    profile: &LkSurvivalProfile,
+) -> (f64, f64, f64, f64) {
+    if profile.monsters.is_empty() {
+        return (0.0, 0.0, 0.0, 0.0);
+    }
+    let life = f64::from(life_bo.max(0));
+    let block_mult = 1.0 - f64::from(block_pct.clamp(0, 75)) / 100.0;
+    let fhr_frames = f64::from(class.fhr_bp_and_frames(fhr).1);
+
+    let mut stun_sum = 0.0;
+    let mut heavy_count = 0usize;
+    let mut heavy_raw_sum = 0.0;
+    let mut heavy_hit_prob_sum = 0.0;
+    let has_heavy = profile.monsters.iter().any(|m| m.is_heavy);
+
+    for m in &profile.monsters {
+        let p_hit = enemy_hit_prob(def, m.ar, m.mlvl, clvl);
+        let p_stun = lk_stun_prob(m.min_dmg, m.max_dmg, life_bo, dr_flat, pdr_pct);
+        stun_sum += p_hit * block_mult * p_stun * fhr_frames;
+        if !has_heavy || m.is_heavy {
+            heavy_count += 1;
+            heavy_raw_sum += f64::from(m.min_dmg + m.max_dmg.max(m.min_dmg)) / 2.0;
+            heavy_hit_prob_sum += p_hit * block_mult;
+        }
+    }
+    let avg_stun_frames = stun_sum / profile.monsters.len() as f64;
+
+    let n_heavy = heavy_count.max(1) as f64;
+    let avg_raw_heavy = heavy_raw_sum / n_heavy;
+    let avg_hit_prob_heavy = (heavy_hit_prob_sum / n_heavy).max(0.05 * 0.25);
+
+    let fanat_raw = avg_raw_heavy * (f64::from(profile.fanat_es_dmg_mult_pct.max(1)) / 100.0);
+    let fanat_post = lk_post_mitigation_dmg(fanat_raw, dr_flat, pdr_pct, 0);
+    let fanat_htd = life / fanat_post.max(1.0);
+    let fanat_ehp = life * fanat_raw / (avg_hit_prob_heavy * fanat_post.max(1.0));
+
+    let ma_raw = avg_raw_heavy * (f64::from(profile.might_amp_dmg_mult_pct.max(1)) / 100.0);
+    let ma_post = lk_post_mitigation_dmg(ma_raw, dr_flat, pdr_pct, profile.might_amp_res_penalty);
+    let ma_htd = life / ma_post.max(1.0);
+    let ma_ehp = life * ma_raw / (avg_hit_prob_heavy * ma_post.max(1.0));
+
+    let ehp_raw = 0.5 * (fanat_ehp + ma_ehp);
+    (ehp_raw, avg_stun_frames, fanat_htd, ma_htd)
+}
+
+/// Compute full Lower Kurast survival metrics for reporting and tests.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn lk_metrics(
+    life_bo: i32,
+    dr_flat: i32,
+    pdr_pct: i32,
+    def: i32,
+    block_pct: i32,
+    fhr: i32,
+    clvl: i32,
+    class: CharClass,
+    profile: &LkSurvivalProfile,
+) -> LkMetrics {
+    let (ehp_raw, avg_stun_frames, fanat_es_htd, might_amp_htd) = lk_ehp_and_stun_raw(
+        life_bo, dr_flat, pdr_pct, def, block_pct, fhr, clvl, class, profile,
+    );
+    let stun_probs = profile
+        .monsters
+        .iter()
+        .map(|m| {
+            (
+                m.name.clone(),
+                lk_stun_prob(m.min_dmg, m.max_dmg, life_bo, dr_flat, pdr_pct),
+            )
+        })
+        .collect();
+    LkMetrics {
+        stun_threshold: f64::from(life_bo.max(0)) / 12.0,
+        stun_probs,
+        avg_stun_frames,
+        ehp_raw,
+        fanat_es_htd,
+        might_amp_htd,
+    }
+}
+
+/// Sound upper bound on `(defense, block_pct)` reachable from `ub_ch`.
+pub(crate) fn lk_defense_and_block_ub(
+    ub_ch: Stats,
+    has_shield: bool,
+    c: &BuildConstraints,
+) -> (i32, i32) {
+    let class = c.character.char_class;
+    let total_dex = ub_ch.dex_bonus.max(0);
+    let base_def = (c.character.base_defense + ub_ch.defense + total_dex / 4).max(0);
+    let skills = ub_ch.total_skills();
+    let hs_bonus = skills
+        + ub_ch.def_skill
+        + if class == CharClass::Paladin {
+            ub_ch.action_skill_bonus
+        } else {
+            0
+        };
+    let (hs_slvl, hs_def_pct, hs_block) = compute_holy_shield(
+        class,
+        has_shield,
+        c.skills.holy_shield_base_lvl(),
+        c.skills.defiance_base_lvl(),
+        hs_bonus,
+    );
+    let skill_def = skill_defense_pct(class, skills, ub_ch.def_skill, hs_slvl, hs_def_pct, c);
+    let net_def_pct = (100 + i64::from(skill_def) + i64::from(c.character.enemy_def_pct)).max(0);
+    let def_ub = ((i64::from(base_def) * net_def_pct) / 100) as i32;
+    let block_ub = if has_shield {
+        let shield_block = (ub_ch.block_pct + class.class_block_bonus() + hs_block).max(0);
+        compute_block_pct(shield_block, total_dex, c.character.char_level)
+    } else {
+        0
+    };
+    (def_ub, block_ub)
+}
+
+pub(crate) fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &BuildConstraints) -> i32 {
     let eff_base_life = if c.character.is_respec() {
         c.character.zero_vit_life + c.character.char_class.life_per_vit(max_inv_vit.max(0))
     } else {
@@ -485,6 +688,35 @@ impl SearchMode {
                 ],
                 locality: 0,
             },
+            Self::Lk => {
+                let (ehp_raw, avg_stun_frames, _, _) = lk_ehp_and_stun_raw(
+                    sum.life_bo,
+                    sum.dr_flat,
+                    sum.pdr_pct,
+                    sum.defense,
+                    sum.block_pct,
+                    sum.fhr,
+                    c.character.char_level,
+                    c.character.char_class,
+                    c.effective_lk_profile(),
+                );
+                BuildScore {
+                    primary: lk_ehp_score_from_raw(ehp_raw, false),
+                    secondary: lk_stun_score_from_frames(avg_stun_frames, false),
+                    tertiary: sum.mana_bo,
+                    tiebreakers: [
+                        pr_score,
+                        sum.frw,
+                        sum.belt_slots,
+                        sum.broad_skills,
+                        sum.gear_defense,
+                        0,
+                        0,
+                        0,
+                    ],
+                    locality: 0,
+                }
+            }
             Self::Leveling => BuildScore {
                 primary: off,
                 secondary: res_base,
@@ -648,6 +880,25 @@ impl SearchMode {
                 };
                 BuildScore::ub_prefix2(fcr_bp_ub, effective_frw(ub_ch.frw))
             }
+            Self::Lk => {
+                let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
+                let (def_ub, block_ub) = lk_defense_and_block_ub(ub_ch, true, c);
+                let (ehp_ub, avg_stun_lb, _, _) = lk_ehp_and_stun_raw(
+                    life_ub,
+                    ub_ch.dr_flat.max(0),
+                    ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
+                    def_ub,
+                    block_ub,
+                    ub_ch.fhr,
+                    c.character.char_level,
+                    c.character.char_class,
+                    c.effective_lk_profile(),
+                );
+                BuildScore::ub_prefix2(
+                    lk_ehp_score_from_raw(ehp_ub, true),
+                    lk_stun_score_from_frames(avg_stun_lb, true),
+                )
+            }
             Self::Leveling => {
                 let (off_ub, res_base, cbf_ub, life_ub) = level_ub();
                 BuildScore::ub_prefix4(off_ub, res_base, cbf_ub, life_ub)
@@ -789,7 +1040,7 @@ impl SearchMode {
                     (cut_primary - cur_sk).max(0)
                 }
             }
-            Self::Leveling => 0,
+            Self::Leveling | Self::Lk => 0,
         }
     }
 }

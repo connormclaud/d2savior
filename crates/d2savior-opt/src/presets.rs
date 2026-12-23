@@ -856,10 +856,11 @@ mod tests {
 
         let lk = resolve_build_expr("lk", CharClass::Sorceress, None, None, None).unwrap();
         assert_eq!(lk.len(), 1);
-        assert_eq!(lk[0].mode, SearchMode::Speed);
-        assert_eq!(lk[0].min_fcr, 105);
+        assert_eq!(lk[0].mode, SearchMode::Lk);
+        assert_eq!(lk[0].min_fcr, 200);
         assert!(lk[0].no_ctc_teleport);
-        assert_eq!(lk[0].min_fhr, 60);
+        assert_eq!(lk[0].min_fhr, 86);
+        assert_eq!(lk[0].min_frw, 40);
         assert!(lk[0].ignore_pr);
         assert!(resolve_build_expr("lk", CharClass::Paladin, None, None, None).is_err());
 

@@ -14,16 +14,19 @@ pub(crate) const HARD_MAX_FIRE_ABS_PCT: i32 = 40;
 
 pub(crate) const SORCERESS_FCR_BPS: &[i32] = &[0, 9, 20, 37, 63, 105, 200];
 pub(crate) const SORCERESS_FHR_BPS: &[i32] = &[0, 5, 9, 14, 20, 30, 42, 60, 86, 142, 280];
+pub(crate) const SORCERESS_FHR_FRAMES: &[i32] = &[15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5];
 pub(crate) const SORCERESS_FBR_BPS: &[i32] = &[0, 7, 15, 27, 48, 86, 200];
 pub(crate) const SORCERESS_FBR_FRAMES: &[i32] = &[9, 8, 7, 6, 5, 4, 3];
 pub(crate) const PALADIN_FCR_BPS: &[i32] = &[0, 9, 18, 30, 48, 75, 125];
 pub(crate) const PALADIN_FHR_BPS: &[i32] = &[0, 7, 15, 27, 48, 86, 200];
+pub(crate) const PALADIN_FHR_FRAMES: &[i32] = &[9, 8, 7, 6, 5, 4, 3];
 pub(crate) const PALADIN_FBR_BPS: &[i32] = &[0, 13, 32, 86, 600];
 pub(crate) const PALADIN_FBR_FRAMES: &[i32] = &[5, 4, 3, 2, 1];
 pub(crate) const PALADIN_HS_FBR_BPS: &[i32] = &[0, 86];
 pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
 pub(crate) const ACT2_MERC_FCR_BPS: &[i32] = &[0];
 pub(crate) const ACT2_MERC_FHR_BPS: &[i32] = &[0, 5, 9, 14, 20, 30, 42, 60, 86, 142, 280];
+pub(crate) const ACT2_MERC_FHR_FRAMES_TABLE: &[i32] = &[15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5];
 
 /// Bitmask constants and helpers for "Aura When Equipped" item stats (e.g. Insight, Infinity, Cure).
 pub mod merc_aura {
@@ -595,6 +598,28 @@ impl CharClass {
         }
     }
 
+    pub(crate) fn fhr_frames_table(self) -> &'static [i32] {
+        match self {
+            Self::Sorceress => SORCERESS_FHR_FRAMES,
+            Self::Paladin => PALADIN_FHR_FRAMES,
+            Self::Act2Merc => ACT2_MERC_FHR_FRAMES_TABLE,
+        }
+    }
+
+    /// Return `(fhr_bp, fhr_frames)` for this class at sheet `fhr`.
+    #[must_use]
+    pub fn fhr_bp_and_frames(self, fhr: i32) -> (i32, i32) {
+        let bps = self.fhr_bps();
+        let frames = self.fhr_frames_table();
+        let mut best = (bps[0], frames[0]);
+        for (&bp, &fr) in bps.iter().zip(frames.iter()) {
+            if fhr >= bp {
+                best = (bp, fr);
+            }
+        }
+        best
+    }
+
     pub(crate) fn class_block_bonus(self) -> i32 {
         match self {
             Self::Sorceress => 20,
@@ -768,6 +793,7 @@ pub enum SearchMode {
     MfSpeed,
     MaxRes,
     Speed,
+    Lk,
     Leveling,
     LevelingRes,
     Survival,
@@ -782,6 +808,7 @@ impl SearchMode {
             Self::MfSpeed => "mf-speed",
             Self::MaxRes => "max-res",
             Self::Speed => "speed",
+            Self::Lk => "lk",
             Self::Leveling => "leveling",
             Self::LevelingRes => "leveling-res",
             Self::Survival => "survival",
@@ -794,6 +821,7 @@ impl SearchMode {
         "mf-speed",
         "max-res",
         "speed",
+        "lk",
         "leveling",
         "leveling-res",
         "survival",
@@ -810,6 +838,7 @@ impl FromStr for SearchMode {
             "mf-speed" => Ok(Self::MfSpeed),
             "max-res" => Ok(Self::MaxRes),
             "speed" => Ok(Self::Speed),
+            "lk" => Ok(Self::Lk),
             "leveling" => Ok(Self::Leveling),
             "leveling-res" => Ok(Self::LevelingRes),
             "survival" => Ok(Self::Survival),
@@ -1279,6 +1308,92 @@ impl Default for TargetProfile {
     }
 }
 
+/// Physical monster stats used by `SearchMode::Lk`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LkMonsterStats {
+    pub name: String,
+    pub min_dmg: i32,
+    pub max_dmg: i32,
+    pub ar: i32,
+    pub mlvl: i32,
+    /// Heavy melee pack representative included in the Fanat+ES / Might+Amp EHP threat model.
+    pub is_heavy: bool,
+}
+
+/// Physical threat profile for `SearchMode::Lk` (Lower Kurast survival optimization).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LkSurvivalProfile {
+    /// Normal mlvl 83 Lower Kurast monster pool used for stun probability / expected stun frames.
+    pub monsters: Vec<LkMonsterStats>,
+    /// Damage multiplier (%) for the Fanaticism + Extra Strong threat scenario.
+    pub fanat_es_dmg_mult_pct: i32,
+    /// Damage multiplier (%) for the Might + Amplify Damage threat scenario.
+    pub might_amp_dmg_mult_pct: i32,
+    /// Physical resistance penalty (%) applied by Amplify Damage in the Might + Amp scenario.
+    pub might_amp_res_penalty: i32,
+}
+
+impl LkSurvivalProfile {
+    /// Exact Hell mlvl 83 Lower Kurast monster pool (fallback when game data files are unavailable).
+    #[must_use]
+    pub fn default_hell_mlvl83() -> Self {
+        Self {
+            monsters: vec![
+                LkMonsterStats {
+                    name: "DoomApe".to_owned(),
+                    min_dmg: 47,
+                    max_dmg: 122,
+                    ar: 3998,
+                    mlvl: 83,
+                    is_heavy: true,
+                },
+                LkMonsterStats {
+                    name: "Hulk".to_owned(),
+                    min_dmg: 84,
+                    max_dmg: 150,
+                    ar: 3498,
+                    mlvl: 83,
+                    is_heavy: true,
+                },
+                LkMonsterStats {
+                    name: "Zealot".to_owned(),
+                    min_dmg: 56,
+                    max_dmg: 94,
+                    ar: 3332,
+                    mlvl: 83,
+                    is_heavy: false,
+                },
+                LkMonsterStats {
+                    name: "BloodHook".to_owned(),
+                    min_dmg: 47,
+                    max_dmg: 89,
+                    ar: 2998,
+                    mlvl: 83,
+                    is_heavy: false,
+                },
+                LkMonsterStats {
+                    name: "Hierophant".to_owned(),
+                    min_dmg: 37,
+                    max_dmg: 79,
+                    ar: 2998,
+                    mlvl: 83,
+                    is_heavy: false,
+                },
+            ],
+            fanat_es_dmg_mult_pct: 370,
+            might_amp_dmg_mult_pct: 200,
+            might_amp_res_penalty: 100,
+        }
+    }
+
+    /// Cached shared reference to [`Self::default_hell_mlvl83`].
+    #[must_use]
+    pub fn shared_default_hell_mlvl83() -> &'static Self {
+        static DEFAULT: std::sync::OnceLock<LkSurvivalProfile> = std::sync::OnceLock::new();
+        DEFAULT.get_or_init(Self::default_hell_mlvl83)
+    }
+}
+
 /// Physical run-time model parameters for `SearchMode::MfSpeed`.
 ///
 /// Models expected unique-find rate per hour:
@@ -1599,9 +1714,22 @@ pub struct BuildConstraints {
     /// Optional physical run-time route profile for `SearchMode::MfSpeed`.
     /// When `None`, defaults are derived from `target.target_type`, `target.target_hp`, and `target.targets`.
     pub mf_route: Option<MfSpeedRoute>,
+    /// Optional Hell Lower Kurast monster pool for `SearchMode::Lk`.
+    /// When `None`, defaults to [`LkSurvivalProfile::default_hell_mlvl83`].
+    pub lk_profile: Option<LkSurvivalProfile>,
 }
 
 impl BuildConstraints {
+    /// Resolve the active [`LkSurvivalProfile`], falling back to Hell mlvl 83 defaults.
+    #[inline]
+    #[must_use]
+    pub fn effective_lk_profile(&self) -> &LkSurvivalProfile {
+        match self.lk_profile.as_ref() {
+            Some(p) if !p.monsters.is_empty() => p,
+            _ => LkSurvivalProfile::shared_default_hell_mlvl83(),
+        }
+    }
+
     /// Resolve the active [`MfSpeedRoute`], falling back to sane defaults for `target.target_type`.
     #[inline]
     #[must_use]
@@ -1682,6 +1810,7 @@ impl Default for BuildConstraints {
             target: TargetProfile::default(),
             skills: SkillModel::default(),
             mf_route: None,
+            lk_profile: None,
         }
     }
 }
@@ -1734,6 +1863,7 @@ pub struct BuildResult {
     pub gear_flags: u32,
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
+    pub dr_flat: i32,
     pub fire_abs_pct: i32,
     pub life_leech: i32,
     pub mf: i32,

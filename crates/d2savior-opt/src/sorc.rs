@@ -280,6 +280,9 @@ pub fn select_sorc_presets(
             c.mf_route = Some(r);
             c.target.target_type = eff_target_type;
         }
+        if mode == engine::SearchMode::Lk {
+            c.lk_profile = Some(crate::monsters::lk_monster_stats(diff, opts.monsters));
+        }
         let mut title = preset.title.unwrap_or(preset.name);
         if let Some(rp) = opts.route {
             title = format!("{title} [route: {}]", rp.as_str());

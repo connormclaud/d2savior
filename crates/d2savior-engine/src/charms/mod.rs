@@ -2,6 +2,7 @@ mod dp;
 mod dps;
 mod exact;
 mod greedy;
+mod lk;
 mod solver;
 
 pub(crate) use dps::{DpsBest, DpsLeafInput};

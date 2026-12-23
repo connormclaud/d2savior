@@ -217,6 +217,7 @@ impl Stats {
         let is_leveling = matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes);
         let is_survival = mode == SearchMode::Survival;
         let is_mf_speed = mode == SearchMode::MfSpeed;
+        let is_lk = mode == SearchMode::Lk;
         let caster_dps = offense.uses_caster_dps(c);
         let need_caster_dps = (mode == SearchMode::Power
             || is_mf_speed
@@ -315,20 +316,20 @@ impl Stats {
                 self.target_def_pct = 0;
             }
         }
-        if mode == SearchMode::Speed && c.min_dps <= 0 {
+        if matches!(mode, SearchMode::Speed | SearchMode::Lk) && c.min_dps <= 0 {
             self.blizz_skills = 0;
             self.primary_skill = 0;
         }
         if !(matches!(mode, SearchMode::Mf | SearchMode::MfSpeed) || c.min_mf > 0 || !c.allow_mf) {
             self.mf = 0;
         }
-        if !matches!(mode, SearchMode::Power | SearchMode::Speed) {
+        if !matches!(mode, SearchMode::Power | SearchMode::Speed | SearchMode::Lk) {
             self.mana = 0;
             self.mana_per_lvl = 0;
             self.ene = 0;
             self.pct_mana = 0;
         }
-        if !(is_leveling || mode == SearchMode::Speed || is_mf_speed || c.min_frw > 0) {
+        if !(is_leveling || mode == SearchMode::Speed || is_mf_speed || is_lk || c.min_frw > 0) {
             self.frw = 0;
         }
         if !((is_leveling && offense != OffenseProfile::Caster) || need_melee_dps || c.min_ias > 0)
@@ -351,6 +352,7 @@ impl Stats {
         if !((mode == SearchMode::Leveling && offense == OffenseProfile::Smite)
             || mode == SearchMode::Speed
             || is_survival
+            || is_lk
             || c.min_pdr > 0)
         {
             self.pdr_pct = 0;
@@ -364,6 +366,8 @@ impl Stats {
         }
         if !is_survival {
             self.mdr = 0;
+        }
+        if !(is_survival || is_lk) {
             self.dr_flat = 0;
             self.defense = 0;
         }
@@ -385,7 +389,7 @@ impl Stats {
             keep_flags |= crate::types::gear_flag::TELEPORT;
         }
         self.gear_flags &= keep_flags;
-        if c.min_block <= 0 {
+        if c.min_block <= 0 && !is_lk {
             self.block_pct = 0;
         }
         self.fbr = 0;
@@ -394,6 +398,7 @@ impl Stats {
             && c.skills.holy_shield_base_lvl() > 0)
             && !need_hs_block
             && !is_survival
+            && !is_lk
         {
             self.def_skill = 0;
         }

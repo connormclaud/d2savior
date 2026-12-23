@@ -23,7 +23,8 @@ use crate::paladin::{
 };
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
 use crate::report::{
-    ReportContext, format_build_report, format_labeled_build_report, format_paladin_leveling_report,
+    LkReportContext, ReportContext, format_build_report, format_labeled_build_report,
+    format_paladin_leveling_report,
 };
 use crate::respec::RespecBudget;
 use crate::skill_tables::{
@@ -349,6 +350,10 @@ fn run_sorc_optimize(
             filler_skill_name: filler_name,
             has_aura: None,
             required_flags: constraints.required_flags,
+            lk_report: (constraints.mode == engine::SearchMode::Lk).then(|| LkReportContext {
+                char_level: constraints.character.char_level,
+                profile: constraints.effective_lk_profile(),
+            }),
             palette: opts.palette,
         };
         if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
@@ -453,6 +458,7 @@ fn run_paladin_optimize(
                 filler_skill_name: None,
                 has_aura: None,
                 required_flags: preset_overrides.required_flags,
+                lk_report: None,
                 palette: opts.palette,
             };
             format_paladin_leveling_report(
@@ -479,6 +485,7 @@ fn run_paladin_optimize(
                 filler_skill_name: None,
                 has_aura: None,
                 required_flags: preset_out.constraints.required_flags,
+                lk_report: None,
                 palette: opts.palette,
             };
             format_build_report(&preset_out.title, &results, charms, &report_ctx)
@@ -758,6 +765,12 @@ mod tests {
                 build: "lk",
                 charm_slots: 28,
                 limit: 1,
+                overrides: Some(&crate::presets::ConstraintOverrides {
+                    min_fcr: Some(105),
+                    min_fhr: Some(60),
+                    min_frw: Some(0),
+                    ..Default::default()
+                }),
                 ..OptimizeRunOptions::default()
             },
         )
@@ -765,6 +778,9 @@ mod tests {
         assert_eq!(lk_reports.len(), 1);
         assert!(lk_reports[0].contains("Lower Kurast Runner"));
         assert!(lk_reports[0].contains("Option #1"));
+        assert!(lk_reports[0].contains("LK Est:"));
+        assert!(lk_reports[0].contains("Stun (1/12 thr"));
+        assert!(lk_reports[0].contains("HTD:"));
         assert!(!lk_reports[0].contains("Cold Rupture"));
 
         let (pal, _) = load_d2s(

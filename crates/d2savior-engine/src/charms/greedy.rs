@@ -346,7 +346,7 @@ pub(super) fn greedy_fill_remaining(
             })
         });
         pick_ordered(state, frw_indices);
-    } else {
+    } else if mode != SearchMode::Lk {
         pick_ordered(state, sk_indices);
     }
 
@@ -386,6 +386,11 @@ pub(super) fn greedy_fill_remaining(
             let mut s = f64::from(charm_eff_life(c, class))
                 + f64::from(charm_eff_mana(c, class)) * 0.4
                 + f64::from((caps[3] - state.cur_res[3]).max(0).min(c.pr)) * pr_filler_weight;
+            if mode == SearchMode::Lk {
+                s += f64::from(c.all_skills) * 40.0
+                    + f64::from(c.fhr) * 2.0
+                    + f64::from(c.frw) * 0.1;
+            }
             if matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) {
                 s += f64::from(c.frw) * 1.5;
                 if uses_ar {
