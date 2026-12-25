@@ -3,70 +3,70 @@
   Prereqs: Might 1, Holy Bolt 1, Charge 1, Blessed Aim 1, Blessed Hammer 1, Concentration 1 (6 pts)
 
 === Uber Tristram (Hell Boss, Max Block, CBF, CB>=50%, OW>=10%, 75% Res) [boss] ===
-Option #1 (evaluated 606 pruned sets):
-  DPS: 37309 (Smite) | Skills: +1 (Smite lvl 21) | CBF: Yes | IAS: 40% (BP 35%, 6f) | CB: 90% | OW: 10%
-  FHR: 48% (BP 48%, 5f) | FCR: 20% (BP 18%, 13f) | FRW: 30% | MF: 7%
-  Hell Res: F:75%(177) L:75%(175) C:75%(175) P:-6%(94)
-  Stats (395 pts): Str 51 (+26) | Dex 103 (+83) | Vit 311 (+286) | Ene 15 (+0)
-  Str/Dex from gear/inv: Str +84 gear, +0 inv (total 135) | Dex +37 gear, +0 inv (total 140)
-  Def: 7820 (75% hit) | Block: 75% (FBR 0%, 2f w/ HS)
-  Life: 1177 | Mana: 151 | Charm slots: 23
+Option #1 (evaluated 6634 pruned sets):
+  DPS: 22877 (Smite) | Skills: +1 (Smite lvl 21) | CBF: Yes | IAS: 35% (BP 35%, 6f) | CB: 55% | OW: 10% | DR: 10% | LL: 0%
+  FHR: 53% (BP 48%, 5f) | FCR: 10% (BP 9%, 14f) | FRW: 30% | MF: 25%
+  Hell Res: F:89%(189) L:90%(191) C:90%(190) P:-36%(64)
+  Stats (395 pts): Str 96 (+71) | Dex 113 (+93) | Vit 256 (+231) | Ene 15 (+0)
+  Str/Dex from gear/inv: Str +39 gear, +0 inv (total 135) | Dex +7 gear, +0 inv (total 120)
+  Def: 9057 (71% hit) | Block: 75% (FBR 70%, 2f w/ HS)
+  Life: 1134 | Mana: 132 | Charm slots: 23
     - weapon  : Black (Flail) (Stash Tab 1)
-    - shield  : Sacred Targe (Stash Tab 3)
-    - helm    : Guillaume's Face (Winged Helm) (mule_sets Inv)
-    - armor   : The Spirit Shroud (Ghost Armor) (smite Equipped)
-    - amulet  : Entropy Mark (Rare Amulet) (mule_charms Inv)
+    - shield  : Rhyme (Kite Shield) (Stash Tab 4)
+    - helm    : Rockstopper (Sallet) (Stash Tab 4)
+    - armor   : Guardian Angel (Templar Coat) (Stash Tab 3)
+    - amulet  : Storm Necklace (Rare Amulet) (mule_charms Inv)
     - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
-    - gloves  : Immortal King's Forge (War Gauntlets) (Stash Tab 2)
-    - boots   : Gore Rider (War Boots) (mule_unique Stash)
-    - ring    : Beast Gyre (Rare Ring) (smite Stash)
-    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
-    - Charms  :
-      - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Shimmering Large Charm, Russet Grand Charm, Grand Charm of Balance
-      - keep  : Small Charm of Balance, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Lapis Small Charm
-      - add   : Ruby Small Charm [smite Stash], Amber Small Charm of Good Luck [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5]
-Option #2 (evaluated 606 pruned sets):
-  DPS: 37309 (Smite) | Skills: +1 (Smite lvl 21) | CBF: Yes | IAS: 40% (BP 35%, 6f) | CB: 90% | OW: 10%
-  FHR: 48% (BP 48%, 5f) | FCR: 10% (BP 9%, 14f) | FRW: 30% | MF: 7%
-  Hell Res: F:75%(177) L:75%(175) C:75%(175) P:-6%(94)
-  Stats (395 pts): Str 51 (+26) | Dex 103 (+83) | Vit 311 (+286) | Ene 15 (+0)
-  Str/Dex from gear/inv: Str +84 gear, +0 inv (total 135) | Dex +37 gear, +0 inv (total 140)
-  Def: 7820 (75% hit) | Block: 75% (FBR 0%, 2f w/ HS)
-  Life: 1177 | Mana: 151 | Charm slots: 23
-    - weapon  : Black (Flail) (Stash Tab 1)
-    - shield  : Sacred Targe (Stash Tab 3)
-    - helm    : Guillaume's Face (Winged Helm) (mule_sets Inv)
-    - armor   : The Spirit Shroud (Ghost Armor) (smite Equipped)
-    - amulet  : Entropy Mark (Rare Amulet) (mule_charms Inv)
-    - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
-    - gloves  : Immortal King's Forge (War Gauntlets) (Stash Tab 2)
-    - boots   : Gore Rider (War Boots) (mule_unique Stash)
-    - ring    : Beast Gyre (Rare Ring) (smite Stash)
-    - ring    : Garnet Ring of Lethargy (mule_charms Inv)
-    - Charms  :
-      - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Shimmering Large Charm, Russet Grand Charm, Grand Charm of Balance
-      - keep  : Small Charm of Balance, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Lapis Small Charm
-      - add   : Ruby Small Charm [smite Stash], Amber Small Charm of Good Luck [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5]
-Option #3 (evaluated 606 pruned sets):
-  DPS: 37266 (Smite) | Skills: +1 (Smite lvl 21) | CBF: Yes | IAS: 35% (BP 35%, 6f) | CB: 90% | OW: 10%
-  FHR: 54% (BP 48%, 5f) | FCR: 10% (BP 9%, 14f) | FRW: 30% | MF: 7%
-  Hell Res: F:75%(176) L:75%(178) C:75%(175) P:-11%(89)
-  Stats (395 pts): Str 91 (+66) | Dex 123 (+103) | Vit 251 (+226) | Ene 15 (+0)
-  Str/Dex from gear/inv: Str +39 gear, +0 inv (total 130) | Dex +17 gear, +0 inv (total 140)
-  Def: 6364 (80% hit) | Block: 75% (FBR 0%, 2f w/ HS)
-  Life: 1123 | Mana: 151 | Charm slots: 23
-    - weapon  : Black (Flail) (Stash Tab 1)
-    - shield  : Sacred Targe (Stash Tab 3)
-    - helm    : Guillaume's Face (Winged Helm) (mule_sets Inv)
-    - armor   : The Spirit Shroud (Ghost Armor) (smite Equipped)
-    - amulet  : Entropy Mark (Rare Amulet) (mule_charms Inv)
-    - belt    : Beast Buckle (Rare Sharkskin Belt) (Stash Tab 2)
-    - gloves  : Magnus' Skin (Sharkskin Gloves) (mule_sets Stash)
+    - gloves  : Laying of Hands (Bramble Mitts) (mule_sets Inv)
     - boots   : Gore Rider (War Boots) (mule_unique Stash)
     - ring    : Beast Gyre (Rare Ring) (smite Stash)
     - ring    : Dwarf Star (Ring) (Stash Tab 2)
     - Charms  :
-      - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Lapis Small Charm, Russet Grand Charm, Bronze Small Charm of Balance, Grand Charm of Balance
-      - keep  : Russet Small Charm, Ocher Small Charm of Sustenance, Shimmering Large Charm, Shimmering Large Charm, Sapphire Grand Charm, Lapis Small Charm
-      - add   : Ruby Small Charm [smite Stash], Amber Small Charm of Good Luck [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Amber Large Charm of Greed [Stash Tab 5]
+      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Russet Grand Charm, Grand Charm of Balance
+      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Lapis Small Charm
+      - add   : Ruby Small Charm [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
+Option #2 (evaluated 6634 pruned sets):
+  DPS: 22877 (Smite) | Skills: +1 (Smite lvl 21) | CBF: Yes | IAS: 35% (BP 35%, 6f) | CB: 55% | OW: 10% | DR: 10% | LL: 0%
+  FHR: 53% (BP 48%, 5f) | FCR: 20% (BP 18%, 13f) | FRW: 30% | MF: 32%
+  Hell Res: F:90%(204) L:90%(201) C:90%(190) P:-36%(64)
+  Stats (395 pts): Str 96 (+71) | Dex 113 (+93) | Vit 256 (+231) | Ene 15 (+0)
+  Str/Dex from gear/inv: Str +39 gear, +0 inv (total 135) | Dex +7 gear, +0 inv (total 120)
+  Def: 9057 (71% hit) | Block: 75% (FBR 70%, 2f w/ HS)
+  Life: 1094 | Mana: 132 | Charm slots: 23
+    - weapon  : Black (Flail) (Stash Tab 1)
+    - shield  : Rhyme (Kite Shield) (Stash Tab 4)
+    - helm    : Rockstopper (Sallet) (Stash Tab 4)
+    - armor   : Guardian Angel (Templar Coat) (Stash Tab 3)
+    - amulet  : Storm Necklace (Rare Amulet) (mule_charms Inv)
+    - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
+    - gloves  : Laying of Hands (Bramble Mitts) (mule_sets Inv)
+    - boots   : Gore Rider (War Boots) (mule_unique Stash)
+    - ring    : Beast Gyre (Rare Ring) (smite Stash)
+    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
+    - Charms  :
+      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Russet Grand Charm, Grand Charm of Balance
+      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Lapis Small Charm
+      - add   : Amber Small Charm of Good Luck [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
+Option #3 (evaluated 6634 pruned sets):
+  DPS: 22877 (Smite) | Skills: +1 (Smite lvl 21) | CBF: Yes | IAS: 35% (BP 35%, 6f) | CB: 55% | OW: 10% | DR: 10% | LL: 0%
+  FHR: 53% (BP 48%, 5f) | FCR: 10% (BP 9%, 14f) | FRW: 30% | MF: 32%
+  Hell Res: F:90%(204) L:90%(201) C:90%(190) P:-36%(64)
+  Stats (395 pts): Str 96 (+71) | Dex 113 (+93) | Vit 256 (+231) | Ene 15 (+0)
+  Str/Dex from gear/inv: Str +39 gear, +0 inv (total 135) | Dex +7 gear, +0 inv (total 120)
+  Def: 9057 (71% hit) | Block: 75% (FBR 70%, 2f w/ HS)
+  Life: 1094 | Mana: 132 | Charm slots: 23
+    - weapon  : Black (Flail) (Stash Tab 1)
+    - shield  : Rhyme (Kite Shield) (Stash Tab 4)
+    - helm    : Rockstopper (Sallet) (Stash Tab 4)
+    - armor   : Guardian Angel (Templar Coat) (Stash Tab 3)
+    - amulet  : Storm Necklace (Rare Amulet) (mule_charms Inv)
+    - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
+    - gloves  : Laying of Hands (Bramble Mitts) (mule_sets Inv)
+    - boots   : Gore Rider (War Boots) (mule_unique Stash)
+    - ring    : Beast Gyre (Rare Ring) (smite Stash)
+    - ring    : Garnet Ring of Lethargy (mule_charms Inv)
+    - Charms  :
+      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Russet Grand Charm, Grand Charm of Balance
+      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Lapis Small Charm
+      - add   : Amber Small Charm of Good Luck [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
 
