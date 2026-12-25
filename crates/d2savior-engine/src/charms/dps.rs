@@ -276,7 +276,7 @@ impl<'a> CharmSolver<'a> {
             0
         };
         if dps.groups.is_empty()
-            && (dps.pure_dps.is_empty()
+            && ((dps.pure_dps.is_empty() && dps.pure_str.max_gain == 0)
                 || (is_leveling
                     && !is_uber_death_cost
                     && gear_bucket >= global_ub_bucket
@@ -478,8 +478,12 @@ impl<'a> CharmSolver<'a> {
                 }
             };
             let leaf = st.leaf;
-            let rem_str_all = if leaf.str_bonus + cur.str_bonus < st.reqs.0 {
-                ub_rem_at(g_idx, sp.str_bonus, &dps.order_str, rem_slots)
+            let rem_str_all = if leaf.str_bonus + cur.str_bonus < st.reqs.0
+                && rem_slots > 0
+                && sp.str_bonus > 0
+            {
+                sp.str_bonus
+                    .min(eval_sorted_ub(&dps.order_str, g_idx, rem_slots))
             } else {
                 0
             };
@@ -805,7 +809,31 @@ impl<'a> CharmSolver<'a> {
                 };
                 let max_pure_s = (dps_rem_slots.max(0) as usize).min(st.max_slots.max(0) as usize);
                 let leaf_d_res = [leaf_d.fr, leaf_d.lr, leaf_d.cr, leaf_d.pr];
-                let leaf_ub_dps = dps.pure_dps.max_dps_ub(&fast, max_pure_s);
+                let use_pure_str = dps.pure_str.max_gain > 0;
+                let str_extra_for = |add_str: i32| -> i32 {
+                    if st.c.character.is_respec() {
+                        (leaf.str_bonus + cur.str_bonus + add_str + st.non_dps_str_ub)
+                            .max(st.reqs.0)
+                            - (leaf.str_bonus + cur.str_bonus + st.non_dps_str_ub).max(st.reqs.0)
+                    } else {
+                        add_str
+                    }
+                };
+                let leaf_ub_dps = if use_pure_str {
+                    let lim = max_pure_s.min(dps.pure_str.best_gain.len() - 1);
+                    let extra_str = str_extra_for(dps.pure_str.best_gain[lim]);
+                    if extra_str > 0 {
+                        fast.with_non_skill_deltas(NonSkillDeltas {
+                            str_bonus: extra_str,
+                            ..Default::default()
+                        })
+                        .eval_eff_dps()
+                    } else {
+                        fast.eval_eff_dps()
+                    }
+                } else {
+                    dps.pure_dps.max_dps_ub(&fast, max_pure_s)
+                };
                 if st.c.min_dps > 0 && leaf_ub_dps < st.min_dps_ub_f {
                     return;
                 }
@@ -854,17 +882,51 @@ impl<'a> CharmSolver<'a> {
                         return;
                     }
                 }
-                dps.pure_dps.solve_for_leaf_into(
-                    &fast,
-                    max_pure_s,
-                    &mut mut_ctx.cth_cache,
-                    &mut mut_ctx.pure_buf,
-                );
+                if !use_pure_str {
+                    dps.pure_dps.solve_for_leaf_into(
+                        &fast,
+                        max_pure_s,
+                        &mut mut_ctx.cth_cache,
+                        &mut mut_ctx.pure_buf,
+                    );
+                }
+                let min_pure_s = if use_pure_str && !st.c.character.is_respec() {
+                    let need_str = st.reqs.0 - (leaf.str_bonus + cur.str_bonus + st.non_dps_str_ub);
+                    let Some(ms) = dps.pure_str.min_slots_for(need_str) else {
+                        return;
+                    };
+                    ms
+                } else {
+                    0
+                };
                 let mut prev_tested_bucket: Option<i32> = None;
-                for pure_s in 0..=max_pure_s {
-                    if pure_s > 0 && mut_ctx.pure_buf[pure_s].0 <= mut_ctx.pure_buf[pure_s - 1].0 {
-                        continue;
-                    }
+                for pure_s in min_pure_s..=max_pure_s {
+                    let cand_dps = if use_pure_str {
+                        let lim = pure_s.min(dps.pure_str.best_gain.len() - 1);
+                        if pure_s > min_pure_s
+                            && (pure_s >= dps.pure_str.best_gain.len()
+                                || dps.pure_str.best_gain[lim] <= dps.pure_str.best_gain[lim - 1])
+                        {
+                            continue;
+                        }
+                        let extra_str = str_extra_for(dps.pure_str.best_gain[lim]);
+                        if extra_str > 0 {
+                            fast.with_non_skill_deltas(NonSkillDeltas {
+                                str_bonus: extra_str,
+                                ..Default::default()
+                            })
+                            .eval_eff_dps()
+                        } else {
+                            fast.eval_eff_dps()
+                        }
+                    } else {
+                        if pure_s > 0
+                            && mut_ctx.pure_buf[pure_s].0 <= mut_ctx.pure_buf[pure_s - 1].0
+                        {
+                            continue;
+                        }
+                        mut_ctx.pure_buf[pure_s].0
+                    };
                     let rem_nd = rem_slots - pure_s as i32;
                     let nd_idx = (rem_nd.max(0) as usize).min(dps.nd_fhr_at.len() - 1);
                     if leaf_d.fhr + dps.nd_fhr_at[nd_idx] < st.c.min_fhr
@@ -877,7 +939,6 @@ impl<'a> CharmSolver<'a> {
                     {
                         continue;
                     }
-                    let cand_dps = mut_ctx.pure_buf[pure_s].0;
                     if st.c.min_dps > 0 && cand_dps < st.min_dps_ub_f {
                         continue;
                     }
@@ -985,11 +1046,18 @@ impl<'a> CharmSolver<'a> {
                     for &idx in &mut_ctx.cur_indices {
                         cand_charms.push(st.pool[idx]);
                     }
-                    let mut mask = mut_ctx.pure_buf[pure_s].1;
-                    while mask != 0 {
-                        let b = mask.trailing_zeros() as usize;
-                        cand_charms.push(st.pool[dps.pure_dps.item_indices[b]]);
-                        mask &= mask - 1;
+                    if use_pure_str {
+                        let lim = pure_s.min(dps.pure_str.best_picks.len() - 1);
+                        for &idx in &dps.pure_str.best_picks[lim] {
+                            cand_charms.push(st.pool[idx]);
+                        }
+                    } else {
+                        let mut mask = mut_ctx.pure_buf[pure_s].1;
+                        while mask != 0 {
+                            let b = mask.trailing_zeros() as usize;
+                            cand_charms.push(st.pool[dps.pure_dps.item_indices[b]]);
+                            mask &= mask - 1;
+                        }
                     }
                     let cand_sum = eval_build_summary_with_reqs(
                         st.gear,

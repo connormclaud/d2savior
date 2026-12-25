@@ -1109,6 +1109,7 @@ pub(super) struct DpsIndex {
     pub(super) order_mf: Vec<UbGroupEntry>,
     pub(super) group_has_util: Vec<bool>,
     pub(super) pure_dps: PureDpsSolver,
+    pub(super) pure_str: PureAxisDp,
     pub(super) nd_res_at: Vec<[i32; 4]>,
     pub(super) nd_res_total_at: Vec<i32>,
     pub(super) nd_ele_res_total_at: Vec<i32>,
@@ -1162,6 +1163,26 @@ fn build_dps_refiner<'a>(
             && ch.dex_bonus == 0
             && ch.skills_total() == 0
     };
+    let is_pure_smite_str = |ch: &CharmSpec| {
+        !caster_mode
+            && is_smite
+            && ch.str_bonus > 0
+            && ch.dex_bonus == 0
+            && ch.skills_total() == 0
+            && ch.unique_id.is_none()
+            && ch.size > 0
+            && ch.fhr == 0
+            && ch.fr == 0
+            && ch.lr == 0
+            && ch.cr == 0
+            && ch.pr == 0
+            && ch.mf == 0
+            && ch.life == 0
+            && ch.mana == 0
+            && ch.vit == 0
+            && ch.ene == 0
+            && ch.frw == 0
+    };
     let is_dps_stat = |ch: &CharmSpec| {
         if caster_mode {
             ch.skills_total() > 0
@@ -1184,6 +1205,7 @@ fn build_dps_refiner<'a>(
         .collect();
 
     let mut pure_dps_indices: Vec<usize> = Vec::new();
+    let mut pure_str_items: Vec<(usize, &'a CharmSpec, i32)> = Vec::new();
     let mut dps_unique_map: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
     let mut dps_multi_map: BTreeMap<[i32; 19], Vec<usize>> = BTreeMap::new();
     let mut non_dps_pool: Vec<&'a CharmSpec> = Vec::new();
@@ -1216,6 +1238,8 @@ fn build_dps_refiner<'a>(
     for (idx, &ch) in pool.iter().enumerate() {
         if is_pure_dps(ch) {
             pure_dps_indices.push(idx);
+        } else if is_pure_smite_str(ch) {
+            pure_str_items.push((idx, ch, ch.str_bonus));
         } else if is_dps_stat(ch) || matches!(ch.unique_id, Some(u) if dps_uids.contains(&u)) {
             if let Some(uid) = ch.unique_id {
                 dps_unique_map.entry(uid).or_default().push(idx);
@@ -1232,6 +1256,7 @@ fn build_dps_refiner<'a>(
         ub_items: pure_dps_ub_items,
         overflow,
     } = PureDpsSolver::build(pool, &pure_dps_indices, max_slots);
+    let pure_str = PureAxisDp::build(&pure_str_items, max_slots, class, false);
     for idx in overflow {
         dps_multi_map
             .entry(multi_key(pool[idx]))
@@ -1377,6 +1402,7 @@ fn build_dps_refiner<'a>(
     }
     let mut suf_pos = vec![StatTotals::default(); dps_groups.len() + 1];
     let mut min_size = vec![i32::MAX; dps_groups.len() + 1];
+    suf_pos[dps_groups.len()].str_bonus = pure_str.max_gain;
     for i in (0..dps_groups.len()).rev() {
         let gp = dps_groups[i].max_pos_total();
         suf_pos[i] = suf_pos[i + 1].add_scaled(gp, 1);
@@ -1390,7 +1416,7 @@ fn build_dps_refiner<'a>(
     let order_class_skills = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.skills);
     let order_action_skills = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.action_skills);
     let order_aura_skills = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.aura_skills);
-    let order_str = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.str_bonus);
+    let order_str = sorted_ub_entries(&dps_groups, pool, &pure_str_items, |ch| ch.str_bonus);
     let order_dex = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.dex_bonus);
     let order_ar = sorted_ub_entries(&dps_groups, pool, &pure_dps_ub_items, |ch| {
         if is_smite { 0 } else { ch.ar }
@@ -1502,6 +1528,7 @@ fn build_dps_refiner<'a>(
             order_mf,
             group_has_util: dps_group_has_util,
             pure_dps,
+            pure_str,
             nd_res_at,
             nd_res_total_at,
             nd_ele_res_total_at,
