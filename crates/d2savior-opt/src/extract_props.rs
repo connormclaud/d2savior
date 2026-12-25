@@ -149,6 +149,7 @@ pub struct PropAcc {
     pub block_pct: i32,
     pub fbr: i32,
     pub def_skill: i32,
+    pub item_defiance_lvl: i32,
     pub cold_sunder: i32,
     pub aura_mask: u32,
     pub gear_flags: u32,
@@ -217,6 +218,7 @@ impl PropAcc {
             || self.fire_abs_pct != 0
             || self.str_bonus != 0
             || self.dex_bonus != 0
+            || self.item_defiance_lvl != 0
             || self.aura_mask != 0
             || self.gear_flags != 0
     }
@@ -291,6 +293,7 @@ impl PropAcc {
             block_pct: self.block_pct,
             fbr: self.fbr,
             def_skill: self.def_skill,
+            item_defiance_lvl: self.item_defiance_lvl,
             aura_mask: self.aura_mask,
             gear_flags: self.gear_flags,
         }
@@ -696,6 +699,16 @@ fn apply_paladin_prop(
         }
         60 => {
             acc.life_leech += pval;
+            return;
+        }
+        151 => {
+            if params.len() >= 2
+                && let Ok(sid) = u16::try_from(params[0])
+                && SkillId(sid) == SkillId::DEFIANCE
+            {
+                acc.item_defiance_lvl = acc.item_defiance_lvl.max((params[1] as i32).max(1));
+                acc.aura_mask |= engine::merc_aura::from_skill_id(sid);
+            }
             return;
         }
         _ => {}
@@ -1386,5 +1399,71 @@ mod tests {
             true,
         );
         assert_eq!(merc_acc.ow, 50);
+    }
+
+    #[test]
+    fn paladin_equipped_defiance_aura_extracts_item_defiance_lvl() {
+        use d2savior_core::resolver::GameDataContext;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let resolver = ctx_data.resolver(SaveVersion::D2R);
+
+        let pal_ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            pal_spec: "smite".to_owned(),
+            pal_offense: "smite".to_owned(),
+            char_level: 89,
+            ..ExtractionContext::default()
+        };
+
+        let def14 = prop(
+            StatId(151),
+            14,
+            vec![i64::from(SkillId::DEFIANCE.raw()), 14],
+        );
+        let def16 = prop(
+            StatId(151),
+            16,
+            vec![i64::from(SkillId::DEFIANCE.raw()), 16],
+        );
+        let fanat = prop(
+            StatId(151),
+            12,
+            vec![i64::from(SkillId::FANATICISM.raw()), 12],
+        );
+
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc,
+            &[fanat],
+            &resolver,
+            &formulas,
+            &pal_ctx,
+            false,
+            false,
+        );
+        assert_eq!(acc.item_defiance_lvl, 0);
+        assert_eq!(acc.aura_mask, 0);
+
+        apply_props_to_acc(
+            &mut acc,
+            &[def14, def16],
+            &resolver,
+            &formulas,
+            &pal_ctx,
+            false,
+            false,
+        );
+        assert_eq!(acc.item_defiance_lvl, 16);
+        assert_eq!(
+            acc.aura_mask & engine::merc_aura::DEFIANCE,
+            engine::merc_aura::DEFIANCE
+        );
+        assert!(acc.has_useful_stats());
+        assert_eq!(acc.to_stats(0).item_defiance_lvl, 16);
     }
 }
