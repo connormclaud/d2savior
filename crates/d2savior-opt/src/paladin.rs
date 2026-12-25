@@ -412,6 +412,7 @@ pub struct PaladinOptions<'a> {
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
     pub target_type: TargetType,
+    pub monster_id: Option<&'a str>,
     pub route: Option<MfRoutePreset>,
     pub monsters: Option<&'a MonsterTable>,
     pub left_skill: Option<SkillOverride>,
@@ -433,6 +434,7 @@ impl Default for PaladinOptions<'_> {
             keep_equipped: KeepGearSpec::None,
             targets: 1,
             target_type: TargetType::Champion,
+            monster_id: None,
             route: None,
             monsters: None,
             left_skill: None,
@@ -585,28 +587,58 @@ pub fn build_paladin_baseline(
     let monster = synthesize_monster_stats(diff, eff_target_type, char_level);
     let default_monsters = MonsterTable::default();
     let monsters_ref = opts.monsters.unwrap_or(&default_monsters);
-    let (mf_route, target_hp, target_cold_res, target_phys_res, target_block_pct, mlvl_ov) =
-        opts.route.map_or_else(
-            || {
-                let rp = match eff_target_type {
-                    TargetType::Boss => MfRoutePreset::Boss,
-                    TargetType::Champion => MfRoutePreset::Champion,
-                    TargetType::Trash => MfRoutePreset::Trash,
-                };
-                (
-                    None,
-                    monster.target_hp,
-                    rp.default_cold_res(diff),
-                    0,
-                    0,
-                    None,
+    let (
+        mf_route,
+        target_hp,
+        target_cold_res,
+        target_phys_res,
+        target_block_pct,
+        mlvl_ov,
+        target_ar,
+    ) = opts.route.map_or_else(
+        || {
+            opts.monster_id
+                .and_then(|id| monsters_ref.get(id))
+                .map_or_else(
+                    || {
+                        let rp = match eff_target_type {
+                            TargetType::Boss => MfRoutePreset::Boss,
+                            TargetType::Champion => MfRoutePreset::Champion,
+                            TargetType::Trash => MfRoutePreset::Trash,
+                        };
+                        (
+                            None,
+                            monster.target_hp,
+                            rp.default_cold_res(diff),
+                            0,
+                            0,
+                            None,
+                            monster.target_ar,
+                        )
+                    },
+                    |entry| {
+                        let mlvl = Some(entry.level_for(diff)).filter(|&l| l > 0);
+                        let hp = monsters_ref.avg_hp_at_level(entry, diff, mlvl, monster.target_hp);
+                        let ar = monsters_ref
+                            .ar_at_level(entry, diff, mlvl)
+                            .unwrap_or(monster.target_ar);
+                        (
+                            None,
+                            hp,
+                            entry.cold_res(diff),
+                            entry.phys_res(diff),
+                            entry.block_pct(diff),
+                            mlvl,
+                            ar,
+                        )
+                    },
                 )
-            },
-            |rp| {
-                let (r, hp, cr, pr, blk, mlvl) = rp.resolve(diff, monsters_ref, monster.target_hp);
-                (Some(r), hp, cr, pr, blk, mlvl)
-            },
-        );
+        },
+        |rp| {
+            let (r, hp, cr, pr, blk, mlvl) = rp.resolve(diff, monsters_ref, monster.target_hp);
+            (Some(r), hp, cr, pr, blk, mlvl, monster.target_ar)
+        },
+    );
     let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
     let ps = &char_data.player_stats;
 
@@ -646,7 +678,7 @@ pub fn build_paladin_baseline(
             targets: opts.targets.max(1),
             target_type: eff_target_type,
             target_def: monster.target_def,
-            target_ar: monster.target_ar,
+            target_ar,
             target_lvl: mlvl_ov.unwrap_or(monster.target_lvl),
             target_hp,
             leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
@@ -692,6 +724,7 @@ pub fn build_paladin_preset_constraints(
     let mut base_opts = opts.clone();
     base_opts.targets = eff_targets;
     base_opts.difficulty = preset.difficulty.or(opts.difficulty);
+    base_opts.monster_id = preset.monster_id.as_deref().or(opts.monster_id);
     base_opts.enemy_conviction = preset.enemy_conviction;
     base_opts.fade_proc = preset.fade_proc;
 
@@ -950,5 +983,41 @@ mod tests {
         .unwrap();
         assert_eq!(pb.baseline.character.char_class, engine::CharClass::Paladin);
         assert!(pb.char_level >= 1);
+
+        let monsters = MonsterTable::load(&source).unwrap();
+        let uber = crate::presets::resolve_build_expr("uber", CharClass::Paladin, None, None, None)
+            .unwrap();
+        let uber_meph = crate::presets::resolve_build_expr(
+            "uber-mephisto",
+            CharClass::Paladin,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let opts = PaladinOptions {
+            monsters: Some(&monsters),
+            ..PaladinOptions::default()
+        };
+        let c_uber =
+            build_paladin_preset_constraints(&pal, &uber[0], &[], &[], resolver, &formulas, &opts)
+                .unwrap();
+        assert_eq!(c_uber.constraints.target.target_hp, 655_000);
+        assert_eq!(c_uber.constraints.target.target_phys_res, 50);
+        assert_eq!(c_uber.constraints.target.target_lvl, 110);
+
+        let c_meph = build_paladin_preset_constraints(
+            &pal,
+            &uber_meph[0],
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &opts,
+        )
+        .unwrap();
+        assert_eq!(c_meph.constraints.target.target_hp, 655_000);
+        assert_eq!(c_meph.constraints.target.target_phys_res, 20);
+        assert_eq!(c_meph.constraints.target.target_lvl, 110);
     }
 }

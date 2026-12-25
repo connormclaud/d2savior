@@ -3,6 +3,7 @@ class = "paladin"
 mode = "leveling"
 difficulty = "hell"
 target_type = "boss"
+monster_id = "uberdiablo"
 allow_mf = true
 require_cbf = true
 min_block = 75

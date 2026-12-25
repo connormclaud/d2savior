@@ -255,6 +255,7 @@ pub struct ResolvedPreset {
     pub required_flags: u32,
     pub difficulty: Option<Difficulty>,
     pub target_type: Option<TargetType>,
+    pub monster_id: Option<String>,
     pub enemy_conviction: i32,
 }
 
@@ -382,6 +383,7 @@ struct RawPreset {
     mode: Option<SearchMode>,
     difficulty: Option<Difficulty>,
     target_type: Option<TargetType>,
+    monster_id: Option<String>,
     enemy_conviction: Option<i32>,
     allow_mf: Option<bool>,
     require_cbf: Option<bool>,
@@ -420,6 +422,7 @@ struct PartialPreset {
     presets: Vec<String>,
     difficulty: Option<Difficulty>,
     target_type: Option<TargetType>,
+    monster_id: Option<String>,
     enemy_conviction: Option<i32>,
     constraints: ConstraintOverrides,
 }
@@ -484,6 +487,7 @@ impl RawPreset {
             presets: self.presets,
             difficulty: self.difficulty,
             target_type: self.target_type,
+            monster_id: self.monster_id,
             enemy_conviction: self.enemy_conviction,
             constraints,
         })
@@ -512,6 +516,9 @@ impl PartialPreset {
         }
         if other.target_type.is_some() {
             self.target_type = other.target_type;
+        }
+        if other.monster_id.is_some() {
+            self.monster_id.clone_from(&other.monster_id);
         }
         if other.enemy_conviction.is_some() {
             self.enemy_conviction = other.enemy_conviction;
@@ -707,6 +714,7 @@ fn partial_to_resolved(
         required_flags: 0,
         difficulty: doc.difficulty,
         target_type: doc.target_type,
+        monster_id: doc.monster_id,
         enemy_conviction: doc.enemy_conviction.unwrap_or(0),
     }
     .apply_overrides(Some(&doc.constraints))
