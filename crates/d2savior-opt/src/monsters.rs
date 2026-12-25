@@ -19,6 +19,7 @@ pub struct MonStatsEntry {
     pub a1_th: [i32; 3],
     pub res_dm: [i32; 3],
     pub res_co: [i32; 3],
+    pub res_li: [i32; 3],
     pub to_block: [i32; 3],
     /// When true (`noRatio = 1`), HP/damage/TH are flat values rather than `monlvl.txt` percentages.
     pub no_ratio: bool,
@@ -28,6 +29,11 @@ impl MonStatsEntry {
     #[must_use]
     pub const fn cold_res(&self, diff: Difficulty) -> i32 {
         self.res_co[diff_index(diff)]
+    }
+
+    #[must_use]
+    pub const fn light_res(&self, diff: Difficulty) -> i32 {
+        self.res_li[diff_index(diff)]
     }
 
     #[must_use]
@@ -175,6 +181,11 @@ impl MonsterTable {
                     row.get_int("ResCo", 0),
                     row.get_int("ResCo(N)", 0),
                     row.get_int("ResCo(H)", 0),
+                ],
+                res_li: [
+                    row.get_int("ResLi", 0),
+                    row.get_int("ResLi(N)", 0),
+                    row.get_int("ResLi(H)", 0),
                 ],
                 to_block: [
                     row.get_int("ToBlock", 0),

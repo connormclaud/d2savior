@@ -699,22 +699,41 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     let rate = 25.0 / f64::from(res.ias_frames);
     let eff_rate = rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
     let cth: f64 = 0.95;
-    let cb_ttk_dps = |non_cb_dps: f64, r: f64, p_eff: f64, f: f64, hp: f64| -> f64 {
-        let neg_ln = -p_eff * (-f).ln_1p();
-        let r_eff = -(-neg_ln).exp_m1();
+    let cb_static_ttk_dps = |non_cb_dps: f64,
+                             r: f64,
+                             p_cb_eff: f64,
+                             f_cb: f64,
+                             p_st_eff: f64,
+                             f_st: f64,
+                             hp: f64|
+     -> f64 {
+        let cb_neg_ln = -p_cb_eff * (-f_cb).ln_1p();
+        let cb_r_eff = -(-cb_neg_ln).exp_m1();
+        let top_neg_ln = cb_neg_ln - p_st_eff * (-f_st).ln_1p();
+        let top_r_eff = -(-top_neg_ln).exp_m1();
         let d = non_cb_dps / r;
-        let hits = (r_eff * hp / d).ln_1p() / neg_ln;
-        hp * r / hits
+        let h_mid = 0.5 * hp;
+        let hits_top = ((hp * top_r_eff + d) / (h_mid * top_r_eff + d)).ln() / top_neg_ln;
+        let hits_bot = (cb_r_eff * h_mid / d).ln_1p() / cb_neg_ln;
+        hp * r / (hits_top + hits_bot)
     };
-    // Non-CB direct: Static 0.5 * 0.25 * (0.25 * 1000) * 4 = 125/hit; Orb: 100 * 3 = 300/hit.
-    let direct_hit = 125.0 + 300.0;
+    // Non-CB/non-Static direct: Orb 100 * 3 = 300/hit.
+    let direct_hit = 300.0;
     // OW at lvl 30: (18*30 - 95) = 445 -> 25 * 445 / 256 = 43.45703125 DPS (p_ow=1 -> uptime=1).
     let ow_dps = 25.0 * 445.0 / 256.0;
     // Poison: (50 + 200) * (1 - 0.05^(2*rate)).
     let psn_base = 250.0;
     let psn_dps = psn_base * (1.0 - (1.0 - cth).powf((2.0 * rate).max(1.0)));
     let non_cb_trash = direct_hit * cth * eff_rate + ow_dps + psn_dps;
-    let expected_trash = cb_ttk_dps(non_cb_trash, eff_rate, 1.0 * cth, 0.25, 1000.0);
+    let expected_trash = cb_static_ttk_dps(
+        non_cb_trash,
+        eff_rate,
+        1.0 * cth,
+        0.25,
+        0.5 * cth,
+        0.25,
+        1000.0,
+    );
     assert!((res.dps - expected_trash).abs() < 1e-6);
 
     // Champion halves CB (12.5%) and halves OW.
@@ -728,7 +747,15 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     };
     let res_champ = eval_build_core(&[&wep, &armor], &[], &c_champ, 1);
     let non_cb_champ = direct_hit * cth * eff_rate + ow_dps * 0.5 + psn_dps;
-    let expected_champ = cb_ttk_dps(non_cb_champ, eff_rate, 1.0 * cth, 0.125, 1000.0);
+    let expected_champ = cb_static_ttk_dps(
+        non_cb_champ,
+        eff_rate,
+        1.0 * cth,
+        0.125,
+        0.5 * cth,
+        0.25,
+        1000.0,
+    );
     assert!((res_champ.dps - expected_champ).abs() < 1e-6);
 
     // Decrepify multiplier tests:
@@ -1675,7 +1702,7 @@ fn test_cb_ttk_uber_mephisto_grief_vs_kingslayer_and_edge_cases() {
     assert!(
         (gr.dps
             - eval_build_summary(grief_exile, 3, pb, true, &[], &{
-                let mut c_non_uber = c_uber;
+                let mut c_non_uber = c_uber.clone();
                 c_non_uber.no_life_tap_override = false;
                 c_non_uber
             })
@@ -1683,6 +1710,29 @@ fn test_cb_ttk_uber_mephisto_grief_vs_kingslayer_and_edge_cases() {
             .abs()
             < 1e-9
     );
+    // Edge case: p_lifetap = 100% yields lifetap_mult == 1.0 (no NaN) and raw_dps is unaffected.
+    let mut grief_lt100 = grief_60;
+    grief_lt100.ctc_lifetap_pct = 100;
+    let lt100 = eval_build_summary(grief_lt100, 3, pb, true, &[], &c_uber);
+    assert!((lt100.dps - gr.dps).abs() < 1e-9);
+    assert!((wand_only.raw_dps - gr.raw_dps).abs() < 1e-9);
+
+    // Static Field respects Lightning Immunity (Uber Mephisto LR=110% -> 0 Static gain)
+    // and Hell 50% HP cap + LR scaling (LR=75% -> modest top-50% gain only).
+    let mut c_meph_lr = c_uber;
+    c_meph_lr.target.target_light_res = 110;
+    let mut s_static = kingslayer_100;
+    s_static.ctc_static_pct = 7;
+    let no_st_imm = eval_build_summary(kingslayer_100, 3, pb, true, &[], &c_meph_lr);
+    let st_imm = eval_build_summary(s_static, 3, pb, true, &[], &c_meph_lr);
+    assert!((st_imm.dps - no_st_imm.dps).abs() < 1e-9);
+
+    let mut c_diablo_lr = c_meph_lr;
+    c_diablo_lr.target.target_light_res = 75;
+    let no_st_75 = eval_build_summary(kingslayer_100, 3, pb, true, &[], &c_diablo_lr);
+    let st_75 = eval_build_summary(s_static, 3, pb, true, &[], &c_diablo_lr);
+    assert!(st_75.dps > no_st_75.dps);
+    assert!(st_75.dps < no_st_75.dps * 1.05);
 }
 
 #[test]

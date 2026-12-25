@@ -1282,6 +1282,9 @@ pub struct TargetProfile {
     /// Target cold resistance % (e.g. Hell Mephisto 75%, Andariel 66%, Diablo/Baal 50%).
     /// Pierced by Cold Mastery when `< 100`. Default 0.
     pub target_cold_res: i32,
+    /// Target lightning resistance % (e.g. Uber Mephisto 110% immune, Uber Diablo/Baal 75%).
+    /// Scales Static Field (`>= 100` = immune). Default 0.
+    pub target_light_res: i32,
     /// Target chance to block melee/missile attacks % (e.g. Hell Baal 55%, Diablo/Mephisto 50%,
     /// Andariel 40%). Smite bypasses block. Default 0.
     pub target_block_pct: i32,
@@ -1302,6 +1305,7 @@ impl Default for TargetProfile {
             leech_eff_pct: 17,
             target_phys_res: 0,
             target_cold_res: 0,
+            target_light_res: 0,
             target_block_pct: 0,
             boss_dmg_mult_pct: 100,
         }

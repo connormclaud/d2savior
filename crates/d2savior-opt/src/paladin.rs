@@ -591,6 +591,7 @@ pub fn build_paladin_baseline(
         mf_route,
         target_hp,
         target_cold_res,
+        target_light_res,
         target_phys_res,
         target_block_pct,
         mlvl_ov,
@@ -612,6 +613,7 @@ pub fn build_paladin_baseline(
                             rp.default_cold_res(diff),
                             0,
                             0,
+                            0,
                             None,
                             monster.target_ar,
                         )
@@ -626,6 +628,7 @@ pub fn build_paladin_baseline(
                             None,
                             hp,
                             entry.cold_res(diff),
+                            entry.light_res(diff),
                             entry.phys_res(diff),
                             entry.block_pct(diff),
                             mlvl,
@@ -636,7 +639,11 @@ pub fn build_paladin_baseline(
         },
         |rp| {
             let (r, hp, cr, pr, blk, mlvl) = rp.resolve(diff, monsters_ref, monster.target_hp);
-            (Some(r), hp, cr, pr, blk, mlvl, monster.target_ar)
+            let lr = rp
+                .monster_id()
+                .and_then(|id| monsters_ref.get(id))
+                .map_or(0, |e| e.light_res(diff));
+            (Some(r), hp, cr, lr, pr, blk, mlvl, monster.target_ar)
         },
     );
     let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
@@ -684,6 +691,7 @@ pub fn build_paladin_baseline(
             leech_eff_pct: crate::merc::difficulty_leech_eff_pct(diff),
             target_phys_res,
             target_cold_res,
+            target_light_res,
             target_block_pct,
             ..TargetProfile::default()
         },
