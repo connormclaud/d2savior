@@ -7,9 +7,59 @@ use crate::eval::{
     EvalSummary, base_res_caps, compute_holy_shield, eval_build_summary_with_reqs,
     min_dex_for_block, res_caps,
 };
-use crate::objective::{BuildScore, mf_speed_score_ub, score_eval_summary, uses_uber_death_cost};
+use crate::objective::{
+    BuildScore, life_bo_upper_bound, mf_speed_score_ub, score_eval_summary, uber_effective_dps,
+    uber_ref_defense_and_block_ub, uses_uber_death_cost,
+};
 use crate::stats::Stats;
-use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
+use crate::types::{BuildConstraints, CharClass, CharmSpec, HARD_MAX_PDR_PCT, Half, SearchMode};
+
+#[derive(Clone, Copy)]
+struct UberUbBounds {
+    ctc_lifetap_pct: i32,
+    life_bo: i32,
+    pdr_pct: i32,
+    defense: i32,
+    block_pct: i32,
+    fr: i32,
+    lr: i32,
+    cr: i32,
+    phys_dps: f64,
+    land_rate: f64,
+}
+
+impl UberUbBounds {
+    #[inline(always)]
+    fn bound_dps(self, dps_combat: f64, c: &BuildConstraints) -> f64 {
+        self.bound_dps_with(dps_combat, self.life_bo, self.fr, self.lr, self.cr, c)
+    }
+
+    #[inline(always)]
+    fn bound_dps_with(
+        self,
+        dps_combat: f64,
+        life_bo: i32,
+        fr: i32,
+        lr: i32,
+        cr: i32,
+        c: &BuildConstraints,
+    ) -> f64 {
+        uber_effective_dps(
+            dps_combat,
+            self.phys_dps,
+            self.land_rate,
+            self.ctc_lifetap_pct,
+            life_bo.min(self.life_bo),
+            self.pdr_pct,
+            self.defense,
+            self.block_pct,
+            fr.min(self.fr),
+            lr.min(self.lr),
+            cr.min(self.cr),
+            c,
+        )
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct DpsLeafInput {
@@ -115,15 +165,6 @@ impl<'a> CharmSolver<'a> {
                 .max(respec_max_min_tdex)
                 .min(ub_leaf.dex_bonus + budget);
         }
-        let global_ub_dps = if caster_mode {
-            offense.compute_caster_dps(ub_leaf, self.c)
-        } else {
-            offense.compute_eff_dps(hw, ub_leaf, self.c)
-        };
-        if self.c.min_dps > 0 && global_ub_dps < min_dps_ub_f {
-            return;
-        }
-        let global_ub_bucket = OffenseProfile::dps_bucket(global_ub_dps);
         let caps_t = res_caps(leaf, self.c);
         let bc_t = base_res_caps(self.c);
         let base_caps = [
@@ -132,10 +173,50 @@ impl<'a> CharmSolver<'a> {
             caps_t.2.min(bc_t.2),
             caps_t.3.min(bc_t.3),
         ];
+        let ub_res = ub_leaf.with_aura_ele_res(&self.c.skills);
+        let (global_ub_dps, uber_ub) = if caster_mode {
+            (offense.compute_caster_dps(ub_leaf, self.c), None)
+        } else if is_uber_death_cost {
+            let det = offense.compute_dps_detailed(hw, ub_leaf, self.c);
+            let max_inv_vit = if self.c.character.is_respec() {
+                self.c.character.respec_stat_budget.max(0)
+            } else {
+                0
+            };
+            let gear_life_ub_stats = Stats {
+                life: leaf.life,
+                vit: leaf.vit,
+                ..ub_leaf
+            };
+            let life_bo = life_bo_upper_bound(gear_life_ub_stats, max_inv_vit, self.c);
+            let (defense, block_pct) = uber_ref_defense_and_block_ub(ub_leaf, has_shield, self.c);
+            let pdr_pct =
+                (self.c.character.base_pdr_pct + ub_leaf.pdr_pct).clamp(0, HARD_MAX_PDR_PCT);
+            let bounds = UberUbBounds {
+                ctc_lifetap_pct: ub_leaf.ctc_lifetap_pct,
+                life_bo,
+                pdr_pct,
+                defense,
+                block_pct,
+                fr: ub_res.fr.min(caps_t.0),
+                lr: ub_res.lr.min(caps_t.1),
+                cr: ub_res.cr.min(caps_t.2),
+                phys_dps: det.phys_dps,
+                land_rate: det.land_rate,
+            };
+            (det.eff_dps, Some(bounds))
+        } else {
+            (offense.compute_eff_dps(hw, ub_leaf, self.c), None)
+        };
+        if self.c.min_dps > 0 && global_ub_dps < min_dps_ub_f {
+            return;
+        }
+        let global_ub_bucket = OffenseProfile::dps_bucket(
+            uber_ub.map_or(global_ub_dps, |b| b.bound_dps(global_ub_dps, self.c)),
+        );
         let res_axes: usize = if self.c.ignore_pr { 3 } else { 4 };
         let cbf_val = i32::from(leaf.cbf > 0);
         if is_leveling && let Some(cut) = cutoff {
-            let ub_res = ub_leaf.with_aura_ele_res(&self.c.skills);
             let ub_res_vals = [ub_res.fr, ub_res.lr, ub_res.cr, ub_res.pr];
             let max_res_base: i32 = (0..res_axes)
                 .map(|r| ub_res_vals[r].min(base_caps[r]))
@@ -192,6 +273,7 @@ impl<'a> CharmSolver<'a> {
             c: &'a BuildConstraints,
             is_leveling: bool,
             is_uber_death_cost: bool,
+            uber_ub: Option<UberUbBounds>,
             is_mf_speed: bool,
             caster_mode: bool,
             min_dps_f: f64,
@@ -800,12 +882,22 @@ impl<'a> CharmSolver<'a> {
                         ) else {
                             continue;
                         };
+                        let cand_score_dps = st.uber_ub.map_or(cand_dps, |b| {
+                            b.bound_dps_with(
+                                cand_dps,
+                                b.life_bo,
+                                (leaf_d_res[0] + dps.nd_res_at[nd_idx][0]).min(b.fr),
+                                (leaf_d_res[1] + dps.nd_res_at[nd_idx][1]).min(b.lr),
+                                (leaf_d_res[2] + dps.nd_res_at[nd_idx][2]).min(b.cr),
+                                st.c,
+                            )
+                        });
                         if req_bkt > 0
-                            && cand_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt)
+                            && cand_score_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt)
                         {
                             continue;
                         }
-                        let cand_bucket = OffenseProfile::dps_bucket(cand_dps);
+                        let cand_bucket = OffenseProfile::dps_bucket(cand_score_dps);
                         if !st.is_uber_death_cost && prev_tested_bucket == Some(cand_bucket) {
                             continue;
                         }
@@ -821,7 +913,6 @@ impl<'a> CharmSolver<'a> {
                         }
                         if st.c.mode == SearchMode::Leveling
                             && st.base_fast.is_smite
-                            && !st.is_uber_death_cost
                             && !st.c.character.is_respec()
                             && cand_top3
                                 == (
@@ -1033,10 +1124,11 @@ impl<'a> CharmSolver<'a> {
                 else {
                     return;
                 };
-                if req_bkt > 0 && ub_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt) {
+                let ub_score_dps = st.uber_ub.map_or(ub_dps, |b| b.bound_dps(ub_dps, st.c));
+                if req_bkt > 0 && ub_score_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt) {
                     return;
                 }
-                let ub_bucket = OffenseProfile::dps_bucket(ub_dps);
+                let ub_bucket = OffenseProfile::dps_bucket(ub_score_dps);
                 let ub_top3 = match st.c.mode {
                     SearchMode::Leveling => (ub_bucket, ub_res_base, st.cbf_val),
                     SearchMode::LevelingRes => (ub_res_base, ub_bucket, st.cbf_val),
@@ -1048,7 +1140,6 @@ impl<'a> CharmSolver<'a> {
                 }
                 if st.c.mode == SearchMode::Leveling
                     && st.base_fast.is_smite
-                    && !st.is_uber_death_cost
                     && !st.c.character.is_respec()
                     && ub_top3
                         == (
@@ -1128,7 +1219,7 @@ impl<'a> CharmSolver<'a> {
                         || (is_smite
                             && !st.c.character.is_respec()
                             && st.c.mode != SearchMode::Survival
-                            && !st.is_uber_death_cost
+                            && (!st.is_uber_death_cost || st.c.min_block >= 75)
                             && leaf.dex_bonus + cur.dex_bonus >= st.req_dex_total);
                     let skip_multi = ch_dps_dead && !dps.group_has_util[g_idx] && str_ok && dex_ok;
                     if !skip_multi {
@@ -1185,6 +1276,7 @@ impl<'a> CharmSolver<'a> {
                 c: self.c,
                 is_leveling,
                 is_uber_death_cost,
+                uber_ub,
                 is_mf_speed,
                 caster_mode,
                 min_dps_f,
@@ -1238,6 +1330,7 @@ impl<'a> CharmSolver<'a> {
                     c: self.c,
                     is_leveling,
                     is_uber_death_cost,
+                    uber_ub,
                     is_mf_speed,
                     caster_mode,
                     min_dps_f,

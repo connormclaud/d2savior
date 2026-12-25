@@ -432,7 +432,12 @@ fn item_sort_key(
             s.res_sum(),
         ),
         SearchMode::Leveling => (
-            offense.score_stats(*s),
+            offense.score_stats(*s)
+                + if offense == OffenseProfile::Smite {
+                    s.ctc_lifetap_pct * 25 + (s.max_fr + s.max_lr + s.max_cr) * 4
+                } else {
+                    0
+                },
             s.res_sum(),
             s.cbf,
             if offense == OffenseProfile::Smite {
@@ -1185,6 +1190,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 (self.max_hand_ub_dps, self.max_hand_ub_phys_dps),
                 caps,
                 max_inv_vit,
+                (self.ch.life, self.ch.vit),
                 self.c,
             ) < cutoff
         })

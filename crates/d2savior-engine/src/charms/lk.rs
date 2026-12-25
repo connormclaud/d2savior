@@ -636,6 +636,7 @@ impl<'a> CharmSolver<'a> {
                 (0, 0.0),
                 (75, 75, 75, 75),
                 max_inv_vit,
+                (0, 0),
                 c,
             );
         };

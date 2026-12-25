@@ -538,6 +538,50 @@ pub(crate) fn survival_sustain_score(
 }
 
 #[inline]
+pub(crate) fn uber_ref_defense(skill_def_pct: i32, c: &BuildConstraints) -> i32 {
+    const UBER_REF_BASE_DEF: i64 = 1200;
+    let net_def_pct =
+        (100 + i64::from(skill_def_pct) + i64::from(c.character.enemy_def_pct)).max(0);
+    ((UBER_REF_BASE_DEF * net_def_pct) / 100) as i32
+}
+
+#[inline]
+pub(crate) fn uber_ref_defense_and_block_ub(
+    ub_ch: Stats,
+    has_shield: bool,
+    c: &BuildConstraints,
+) -> (i32, i32) {
+    let class = c.character.char_class;
+    let skills = ub_ch.total_skills();
+    let hs_bonus = skills + ub_ch.def_skill + ub_ch.action_skill_bonus;
+    let (hs_slvl, hs_def_pct, hs_block) = compute_holy_shield(
+        class,
+        has_shield,
+        c.skills.holy_shield_base_lvl(),
+        c.skills.defiance_base_lvl(),
+        hs_bonus,
+    );
+    let skill_def_pct = skill_defense_pct(
+        class,
+        skills,
+        ub_ch.def_skill,
+        hs_slvl,
+        hs_def_pct,
+        ub_ch.item_defiance_lvl,
+        c,
+    );
+    let def_ub = uber_ref_defense(skill_def_pct, c);
+    let block_ub = if has_shield {
+        let total_dex = ub_ch.dex_bonus.max(0);
+        let shield_block = (ub_ch.block_pct + class.class_block_bonus() + hs_block).max(0);
+        compute_block_pct(shield_block, total_dex, c.character.char_level)
+    } else {
+        0
+    };
+    (def_ub, block_ub)
+}
+
+#[inline]
 pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
     c.no_life_tap_override && c.target.target_hp > 0 && c.offense.uses_dps_tables(c)
 }
@@ -630,9 +674,9 @@ impl SearchMode {
                         sum.phys_dps,
                         sum.land_rate,
                         sum.ctc_lifetap_pct,
-                        sum.life_bo,
+                        sum.gear_life_bo,
                         sum.pdr_pct,
-                        sum.defense,
+                        uber_ref_defense(sum.skill_def_pct, c),
                         sum.block_pct,
                         sum.fr,
                         sum.lr,
@@ -889,6 +933,7 @@ impl SearchMode {
 
     /// Sound upper bound on `self.score(..)` for any build reachable from `ub_ch`.
     /// Unbounded trailing slots are set to `i32::MAX` so `ub_score < cutoff` is exact.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn score_upper_bound(
         self,
         ub_ch: Stats,
@@ -896,6 +941,7 @@ impl SearchMode {
         max_hand_ub: (i32, f64),
         caps: (i32, i32, i32, i32),
         max_inv_vit: i32,
+        ch_life_vit: (i32, i32),
         c: &BuildConstraints,
     ) -> BuildScore {
         let (max_hand_ub_dps, max_hand_ub_phys_dps) = max_hand_ub;
@@ -909,14 +955,24 @@ impl SearchMode {
                 hand.map_or(max_hand_ub_dps, |hw| {
                     if uses_uber_death_cost(c) {
                         let det = offense.compute_dps_detailed(hw, ub_ch, c);
-                        let (def_ub, block_ub) = lk_defense_and_block_ub(ub_ch, true, c);
-                        let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
+                        let (def_ub, block_ub) = uber_ref_defense_and_block_ub(ub_ch, true, c);
+                        let ub_pdr =
+                            (c.character.base_pdr_pct + ub_ch.pdr_pct).clamp(0, HARD_MAX_PDR_PCT);
+                        let gear_life_ub = life_bo_upper_bound(
+                            Stats {
+                                life: ub_ch.life - ch_life_vit.0,
+                                vit: ub_ch.vit - ch_life_vit.1,
+                                ..ub_ch
+                            },
+                            max_inv_vit,
+                            c,
+                        );
                         let eff_dps_ub = uber_effective_dps(
                             det.eff_dps,
                             det.phys_dps,
                             det.land_rate,
                             ub_ch.ctc_lifetap_pct,
-                            life_ub,
+                            gear_life_ub,
                             ub_pdr,
                             def_ub,
                             block_ub,

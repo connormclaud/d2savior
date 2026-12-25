@@ -374,9 +374,9 @@ impl Stats {
         }
         if !(is_survival || is_lk) {
             self.dr_flat = 0;
+            self.defense = 0;
         }
         if !(is_survival || is_lk || is_uber_death_cost) {
-            self.defense = 0;
             self.item_defiance_lvl = 0;
         }
         if c.min_fire_abs <= 0 {

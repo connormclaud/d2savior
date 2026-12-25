@@ -131,6 +131,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
                     (max_hand_dps, max_hand_phys_dps),
                     caps,
                     cm.character.respec_stat_budget.max(0),
+                    (0, 0),
                     &cm,
                 );
                 assert!(
@@ -453,7 +454,7 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
         let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
         let max_hand = (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps);
         for hand_opt in [Some(hw), None] {
-            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, &cm);
+            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, (0, 0), &cm);
             assert!(
                 score <= ub,
                 "unsound Act2Merc UB for mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"
@@ -869,7 +870,8 @@ fn lk_physics_order_monotonicity_and_ehp_before_fhr() {
         dex_bonus: 100,
         ..Default::default()
     };
-    let ub = SearchMode::Lk.score_upper_bound(ub_stats, None, (0, 0.0), (75, 75, 75, 75), 0, &c);
+    let ub =
+        SearchMode::Lk.score_upper_bound(ub_stats, None, (0, 0.0), (75, 75, 75, 75), 0, (0, 0), &c);
     assert!(exact <= ub);
 }
 
