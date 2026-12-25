@@ -586,6 +586,47 @@ pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
     c.no_life_tap_override && c.target.target_hp > 0 && c.offense.uses_dps_tables(c)
 }
 
+/// Sound greedy LP upper bound on `(fr, lr, cr)` for [`uber_effective_dps`] given base
+/// resistances, per-axis charm UBs, a joint total elemental charm-res UB
+/// (`sum_{ch} (fr+ + lr+ + cr+)`), and per-axis caps.
+///
+/// Since `m_res` is linear in `(lr, cr, fr)` on `[-100, cap]` with weights `(0.60, 0.25, 0.15)`
+/// under Conviction (`enemy_def_pct < 0`) or `(0.45, 0.25, 0.30)` otherwise, allocating
+/// `add_total_ub` to the highest-weighted axis first is exact.
+#[inline]
+pub(crate) fn uber_ele_res_ub(
+    base: (i32, i32, i32),
+    add_ub: (i32, i32, i32),
+    add_total_ub: i32,
+    caps: (i32, i32, i32),
+    c: &BuildConstraints,
+) -> (i32, i32, i32) {
+    let lo = [
+        base.0.max(-100).min(caps.0),
+        base.1.max(-100).min(caps.1),
+        base.2.max(-100).min(caps.2),
+    ];
+    let hi = [
+        (base.0 + add_ub.0.max(0)).clamp(-100, caps.0).max(lo[0]),
+        (base.1 + add_ub.1.max(0)).clamp(-100, caps.1).max(lo[1]),
+        (base.2 + add_ub.2.max(0)).clamp(-100, caps.2).max(lo[2]),
+    ];
+    let order: [usize; 3] = if c.character.enemy_def_pct < 0 {
+        [1, 2, 0] // LR (0.60), CR (0.25), FR (0.15)
+    } else {
+        [1, 0, 2] // LR (0.45), FR (0.30), CR (0.25)
+    };
+    let mut rem = add_total_ub.max(0);
+    let mut out = lo;
+    for idx in order {
+        let room = hi[idx] - lo[idx];
+        let take = room.min(rem);
+        out[idx] += take;
+        rem -= take;
+    }
+    (out[0], out[1], out[2])
+}
+
 /// Death-cost effective DPS (`H0 / TTK_eff`) for Uber fights, penalizing expected death-recovery
 /// time from Life Tap opener/expiry gaps and active-combat burst spikes.
 ///

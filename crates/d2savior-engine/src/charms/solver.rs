@@ -1065,6 +1065,7 @@ pub(super) struct DpsIndex {
     pub(super) order_psn: Vec<UbGroupEntry>,
     pub(super) order_res: [Vec<UbGroupEntry>; 4],
     pub(super) order_res_total: Vec<UbGroupEntry>,
+    pub(super) order_ele_res_total: Vec<UbGroupEntry>,
     pub(super) order_life: Vec<UbGroupEntry>,
     pub(super) order_vit_life: Vec<UbGroupEntry>,
     pub(super) order_fhr: Vec<UbGroupEntry>,
@@ -1074,6 +1075,7 @@ pub(super) struct DpsIndex {
     pub(super) pure_dps: PureDpsSolver,
     pub(super) nd_res_at: Vec<[i32; 4]>,
     pub(super) nd_res_total_at: Vec<i32>,
+    pub(super) nd_ele_res_total_at: Vec<i32>,
     pub(super) nd_life_at: Vec<i32>,
     pub(super) nd_vit_life_at: Vec<i32>,
     pub(super) nd_fhr_at: Vec<i32>,
@@ -1378,6 +1380,9 @@ fn build_dps_refiner<'a>(
     let order_res_total = sorted_ub_entries(&dps_groups, pool, &[], |ch| {
         ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
     });
+    let order_ele_res_total = sorted_ub_entries(&dps_groups, pool, &[], |ch| {
+        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0)
+    });
     let order_life = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.life.max(0));
     let order_vit_life = sorted_ub_entries(&dps_groups, pool, &[], |ch| {
         class.life_per_vit(ch.vit.max(0))
@@ -1407,6 +1412,13 @@ fn build_dps_refiner<'a>(
         .collect();
     let nd_res_total_at: Vec<i32> = (0..slots_len)
         .map(|s| eval_sorted_ub(&non_dps_solver.non_dps.order_res_total_all, 0, s as i32))
+        .collect();
+    let nd_ele_res_total_at: Vec<i32> = (0..slots_len)
+        .map(|s| {
+            super::greedy::charm_stat_ub(&non_dps_pool, s as i32, |ch| {
+                ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0)
+            })
+        })
         .collect();
     let nd_life_at: Vec<i32> = (0..slots_len)
         .map(|s| super::greedy::charm_stat_ub(&non_dps_pool, s as i32, |ch| ch.life.max(0)))
@@ -1446,6 +1458,7 @@ fn build_dps_refiner<'a>(
             order_psn,
             order_res,
             order_res_total,
+            order_ele_res_total,
             order_life,
             order_vit_life,
             order_fhr,
@@ -1455,6 +1468,7 @@ fn build_dps_refiner<'a>(
             pure_dps,
             nd_res_at,
             nd_res_total_at,
+            nd_ele_res_total_at,
             nd_life_at,
             nd_vit_life_at,
             nd_fhr_at,

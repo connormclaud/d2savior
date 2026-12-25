@@ -9,7 +9,7 @@ use crate::eval::{
 };
 use crate::objective::{
     BuildScore, life_bo_upper_bound, mf_speed_score_ub, score_eval_summary, uber_effective_dps,
-    uber_ref_defense_and_block_ub, uses_uber_death_cost,
+    uber_ele_res_ub, uber_ref_defense_and_block_ub, uses_uber_death_cost,
 };
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, HARD_MAX_PDR_PCT, Half, SearchMode};
@@ -24,6 +24,7 @@ struct UberUbBounds {
     fr: i32,
     lr: i32,
     cr: i32,
+    caps: (i32, i32, i32),
     phys_dps: f64,
     land_rate: f64,
 }
@@ -201,6 +202,7 @@ impl<'a> CharmSolver<'a> {
                 fr: ub_res.fr.min(caps_t.0),
                 lr: ub_res.lr.min(caps_t.1),
                 cr: ub_res.cr.min(caps_t.2),
+                caps: (caps_t.0, caps_t.1, caps_t.2),
                 phys_dps: det.phys_dps,
                 land_rate: det.land_rate,
             };
@@ -806,11 +808,26 @@ impl<'a> CharmSolver<'a> {
                     ) else {
                         return;
                     };
-                    if req_bkt > 0 && leaf_ub_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt)
+                    let leaf_ub_score_dps = st.uber_ub.map_or(leaf_ub_dps, |b| {
+                        let (ufr, ulr, ucr) = uber_ele_res_ub(
+                            (leaf_d_res[0], leaf_d_res[1], leaf_d_res[2]),
+                            (
+                                dps.nd_res_at[rs_idx][0],
+                                dps.nd_res_at[rs_idx][1],
+                                dps.nd_res_at[rs_idx][2],
+                            ),
+                            dps.nd_ele_res_total_at[rs_idx],
+                            b.caps,
+                            st.c,
+                        );
+                        b.bound_dps_with(leaf_ub_dps, b.life_bo, ufr, ulr, ucr, st.c)
+                    });
+                    if req_bkt > 0
+                        && leaf_ub_score_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt)
                     {
                         return;
                     }
-                    let leaf_ub_bucket = OffenseProfile::dps_bucket(leaf_ub_dps);
+                    let leaf_ub_bucket = OffenseProfile::dps_bucket(leaf_ub_score_dps);
                     let leaf_top3 = match st.c.mode {
                         SearchMode::Leveling => (leaf_ub_bucket, leaf_res_ub_0, st.cbf_val),
                         SearchMode::LevelingRes => (leaf_res_ub_0, leaf_ub_bucket, st.cbf_val),
@@ -883,14 +900,18 @@ impl<'a> CharmSolver<'a> {
                             continue;
                         };
                         let cand_score_dps = st.uber_ub.map_or(cand_dps, |b| {
-                            b.bound_dps_with(
-                                cand_dps,
-                                b.life_bo,
-                                (leaf_d_res[0] + dps.nd_res_at[nd_idx][0]).min(b.fr),
-                                (leaf_d_res[1] + dps.nd_res_at[nd_idx][1]).min(b.lr),
-                                (leaf_d_res[2] + dps.nd_res_at[nd_idx][2]).min(b.cr),
+                            let (ufr, ulr, ucr) = uber_ele_res_ub(
+                                (leaf_d_res[0], leaf_d_res[1], leaf_d_res[2]),
+                                (
+                                    dps.nd_res_at[nd_idx][0],
+                                    dps.nd_res_at[nd_idx][1],
+                                    dps.nd_res_at[nd_idx][2],
+                                ),
+                                dps.nd_ele_res_total_at[nd_idx],
+                                b.caps,
                                 st.c,
-                            )
+                            );
+                            b.bound_dps_with(cand_dps, b.life_bo, ufr, ulr, ucr, st.c)
                         });
                         if req_bkt > 0
                             && cand_score_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt)
@@ -1124,7 +1145,36 @@ impl<'a> CharmSolver<'a> {
                 else {
                     return;
                 };
-                let ub_score_dps = st.uber_ub.map_or(ub_dps, |b| b.bound_dps(ub_dps, st.c));
+                let ub_score_dps = st.uber_ub.map_or(ub_dps, |b| {
+                    let rem_r_ele: [i32; 3] = std::array::from_fn(|r| {
+                        *rem_r_opt[r].get_or_insert_with(|| {
+                            ub_rem_at(g_idx, sp.res[r], &dps.order_res[r], dps_rem_slots)
+                        })
+                    });
+                    let s_lo = (s_req_res.max(0) as usize).min(rs_idx);
+                    let mut add_ele_total = 0i32;
+                    for s in s_lo..=rs_idx {
+                        let dps_g =
+                            eval_sorted_ub(&dps.order_ele_res_total, g_idx, rem_slots - s as i32);
+                        add_ele_total = add_ele_total.max(dps.nd_ele_res_total_at[s] + dps_g);
+                    }
+                    let (ufr, ulr, ucr) = uber_ele_res_ub(
+                        (
+                            leaf_res[0] + cur.res[0],
+                            leaf_res[1] + cur.res[1],
+                            leaf_res[2] + cur.res[2],
+                        ),
+                        (
+                            dps.nd_res_at[rs_idx][0] + rem_r_ele[0],
+                            dps.nd_res_at[rs_idx][1] + rem_r_ele[1],
+                            dps.nd_res_at[rs_idx][2] + rem_r_ele[2],
+                        ),
+                        add_ele_total,
+                        b.caps,
+                        st.c,
+                    );
+                    b.bound_dps_with(ub_dps, b.life_bo, ufr, ulr, ucr, st.c)
+                });
                 if req_bkt > 0 && ub_score_dps < OffenseProfile::dps_bucket_safe_min_dps(req_bkt) {
                     return;
                 }
