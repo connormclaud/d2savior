@@ -72,6 +72,7 @@ macro_rules! with_stat_fields {
             block_pct: i32 => add,
             fbr: i32 => add,
             def_skill: i32 => add,
+            item_defiance_lvl: i32 => max,
             aura_mask: u32 => bitor,
             gear_flags: u32 => bitor,
         );
@@ -227,6 +228,7 @@ impl Stats {
             && caster_dps;
         let need_melee_dps = (is_mf_speed || is_leveling || is_survival || c.min_dps > 0)
             && offense.uses_dps_tables(c);
+        let is_uber_death_cost = c.no_life_tap_override && c.target.target_hp > 0 && need_melee_dps;
         if !(c.min_fcr > 0
             || (is_mf_speed && c.character.char_class != CharClass::Act2Merc)
             || (offense.uses_fcr() && mode != SearchMode::Power)
@@ -353,6 +355,7 @@ impl Stats {
             || mode == SearchMode::Speed
             || is_survival
             || is_lk
+            || is_uber_death_cost
             || c.min_pdr > 0)
         {
             self.pdr_pct = 0;
@@ -371,7 +374,10 @@ impl Stats {
         }
         if !(is_survival || is_lk) {
             self.dr_flat = 0;
+        }
+        if !(is_survival || is_lk || is_uber_death_cost) {
             self.defense = 0;
+            self.item_defiance_lvl = 0;
         }
         if c.min_fire_abs <= 0 {
             self.fire_abs_pct = 0;
@@ -391,7 +397,7 @@ impl Stats {
             keep_flags |= crate::types::gear_flag::TELEPORT;
         }
         self.gear_flags &= keep_flags;
-        if c.min_block <= 0 && !is_lk {
+        if c.min_block <= 0 && !is_lk && !is_uber_death_cost {
             self.block_pct = 0;
         }
         self.fbr = 0;
@@ -401,6 +407,7 @@ impl Stats {
             && !need_hs_block
             && !is_survival
             && !is_lk
+            && !is_uber_death_cost
         {
             self.def_skill = 0;
         }

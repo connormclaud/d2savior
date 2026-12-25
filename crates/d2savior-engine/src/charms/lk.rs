@@ -697,6 +697,7 @@ impl<'a> CharmSolver<'a> {
                 ub_def_stats.def_skill,
                 hs_slvl_ub,
                 hs_def_ub,
+                ub_def_stats.item_defiance_lvl,
                 c,
             ) + c.character.enemy_def_pct)
                 .max(0),
@@ -1588,6 +1589,7 @@ impl<'a> CharmSolver<'a> {
                     ub_def_stats.def_skill,
                     hs_slvl_ub,
                     hs_def_ub,
+                    ub_def_stats.item_defiance_lvl,
                     c,
                 ) + c.character.enemy_def_pct)
                     .max(0),

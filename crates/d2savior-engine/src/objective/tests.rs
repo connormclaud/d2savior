@@ -872,3 +872,156 @@ fn lk_physics_order_monotonicity_and_ehp_before_fhr() {
     let ub = SearchMode::Lk.score_upper_bound(ub_stats, None, (0, 0.0), (75, 75, 75, 75), 0, &c);
     assert!(exact <= ub);
 }
+
+#[test]
+fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
+    let mut c = BuildConstraints {
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
+        no_life_tap_override: true,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            enemy_def_pct: -90,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_hp: 655_000,
+            target_ar: 9_704,
+            target_lvl: 110,
+            target_phys_res: 20,
+            ..Default::default()
+        },
+        skills: crate::types::SkillModel::Melee(crate::types::MeleeSkillModel {
+            action_hits: vec![1],
+            action_ed: vec![300],
+            aura_ed: vec![373],
+            aura_ias: vec![35],
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    // Edge cases: non-positive DPS or target_hp <= 0 pass through non-negative dps_combat.
+    assert_eq!(
+        uber_effective_dps(0.0, 5000.0, 4.16, 15, 2500, 15, 10000, 75, 75, 85, 75, &c),
+        0.0
+    );
+    let mut c_no_hp = c.clone();
+    c_no_hp.target.target_hp = 0;
+    assert_eq!(
+        uber_effective_dps(
+            12000.0, 5000.0, 4.16, 15, 2500, 15, 10000, 75, 75, 85, 75, &c_no_hp
+        ),
+        12000.0
+    );
+
+    // Baseline moderate Uber build.
+    let base = uber_effective_dps(
+        10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c,
+    );
+    assert!(base > 0.0 && base < 10_000.0);
+
+    // Monotonicity across all 10 combat/sustain/defensive axes (strictly increasing on interior).
+    assert!(
+        uber_effective_dps(
+            12_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 8_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 4.16, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 15, 1800, 10, 6_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 2400, 10, 6_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 30, 6_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 18_000, 55, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 75, 50, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 75, 50, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 85, 50, &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 75, &c
+        ) > base
+    );
+
+    // Non-Conviction weights (enemy_def_pct == 0) also work and stay monotone.
+    c.character.enemy_def_pct = 0;
+    let non_conv_base = uber_effective_dps(
+        10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c,
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 75, 50, 50, &c
+        ) > non_conv_base
+    );
+
+    // 6-setup Uber Mephisto ranking (shared belt/boots/charms baseline: 75/85/75 res, 2200 life):
+    // Grief+Exile > Grief+Dracul's > Grief+Phoenix > Grief+Spirit > Last Wish > Kingslayer.
+    c.character.enemy_def_pct = -90;
+    let grief_exile = uber_effective_dps(
+        33_000.0, 20_000.0, 4.16, 15, 2200, 15, 20_000, 75, 75, 85, 75, &c,
+    );
+    let grief_dracs = uber_effective_dps(
+        31_500.0, 19_000.0, 4.16, 5, 2200, 15, 9_000, 75, 75, 85, 75, &c,
+    );
+    let grief_phoenix = uber_effective_dps(
+        34_000.0, 24_000.0, 4.16, 0, 2000, 15, 8_000, 75, 85, 85, 75, &c,
+    );
+    let grief_spirit = uber_effective_dps(
+        30_500.0, 18_500.0, 4.16, 0, 2200, 15, 7_500, 75, 75, 85, 75, &c,
+    );
+    let last_wish = uber_effective_dps(
+        19_500.0, 6_000.0, 3.57, 10, 2200, 26, 9_000, 75, 75, 85, 75, &c,
+    );
+    let kingslayer = uber_effective_dps(
+        16_000.0, 4_500.0, 4.16, 0, 2000, 15, 7_500, 75, 75, 85, 75, &c,
+    );
+    assert!(
+        grief_exile > grief_dracs
+            && grief_dracs > grief_phoenix
+            && grief_phoenix > grief_spirit
+            && grief_spirit > last_wish
+            && last_wish > kingslayer,
+        "unexpected Uber Mephisto ranking: exile={grief_exile:.1}, dracs={grief_dracs:.1}, \
+         phoenix={grief_phoenix:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
+         kingslayer={kingslayer:.1}"
+    );
+}

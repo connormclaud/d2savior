@@ -7,7 +7,7 @@ use crate::eval::{
     EvalSummary, base_res_caps, compute_holy_shield, eval_build_summary_with_reqs,
     min_dex_for_block, res_caps,
 };
-use crate::objective::{BuildScore, mf_speed_score_ub, score_eval_summary};
+use crate::objective::{BuildScore, mf_speed_score_ub, score_eval_summary, uses_uber_death_cost};
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
 
@@ -47,6 +47,7 @@ impl<'a> CharmSolver<'a> {
         }
         let offense = self.c.offense;
         let is_leveling = matches!(self.c.mode, SearchMode::Leveling | SearchMode::LevelingRes);
+        let is_uber_death_cost = is_leveling && uses_uber_death_cost(self.c);
         let is_mf_speed = self.c.mode == SearchMode::MfSpeed;
         let caster_mode = offense.uses_caster_dps(self.c);
         let min_dps_f = f64::from(self.c.min_dps);
@@ -179,6 +180,7 @@ impl<'a> CharmSolver<'a> {
         if dps.groups.is_empty()
             && (dps.pure_dps.is_empty()
                 || (is_leveling
+                    && !is_uber_death_cost
                     && gear_bucket >= global_ub_bucket
                     && (self.c.min_dps <= 0 || best_sum.dps >= min_dps_f)))
         {
@@ -189,6 +191,7 @@ impl<'a> CharmSolver<'a> {
             pool: &'b [&'a CharmSpec],
             c: &'a BuildConstraints,
             is_leveling: bool,
+            is_uber_death_cost: bool,
             is_mf_speed: bool,
             caster_mode: bool,
             min_dps_f: f64,
@@ -803,7 +806,7 @@ impl<'a> CharmSolver<'a> {
                             continue;
                         }
                         let cand_bucket = OffenseProfile::dps_bucket(cand_dps);
-                        if prev_tested_bucket == Some(cand_bucket) {
+                        if !st.is_uber_death_cost && prev_tested_bucket == Some(cand_bucket) {
                             continue;
                         }
                         let cand_top3 = match st.c.mode {
@@ -818,6 +821,7 @@ impl<'a> CharmSolver<'a> {
                         }
                         if st.c.mode == SearchMode::Leveling
                             && st.base_fast.is_smite
+                            && !st.is_uber_death_cost
                             && !st.c.character.is_respec()
                             && cand_top3
                                 == (
@@ -1044,6 +1048,7 @@ impl<'a> CharmSolver<'a> {
                 }
                 if st.c.mode == SearchMode::Leveling
                     && st.base_fast.is_smite
+                    && !st.is_uber_death_cost
                     && !st.c.character.is_respec()
                     && ub_top3
                         == (
@@ -1178,6 +1183,7 @@ impl<'a> CharmSolver<'a> {
                 pool: &self.pool,
                 c: self.c,
                 is_leveling,
+                is_uber_death_cost,
                 is_mf_speed,
                 caster_mode,
                 min_dps_f,
@@ -1230,6 +1236,7 @@ impl<'a> CharmSolver<'a> {
                     pool: &self.pool,
                     c: self.c,
                     is_leveling,
+                    is_uber_death_cost,
                     is_mf_speed,
                     caster_mode,
                     min_dps_f,

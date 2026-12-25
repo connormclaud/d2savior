@@ -1268,13 +1268,15 @@ impl FastLeafDps {
                 c.top_r_eff,
                 c.top_neg_ln,
             );
+            let phys_dps =
+                phys_avg * self.phys_scale * c.decrep_mult * self.boss_dmg_mult * self.eff_rate;
             return EvalCore {
                 cth: 1.0,
                 direct_hit,
                 auto_hit_attack: 0.0,
                 psn_base: 0.0,
                 eff_dps,
-                phys_dps: 0.0,
+                phys_dps,
             };
         }
         let land_prob = c.cth * self.hit_block_mult;
@@ -1456,10 +1458,16 @@ impl FastLeafDps {
             top_r_eff_raw,
             top_neg_ln_raw,
         );
+        let land_rate = if self.is_smite {
+            self.rate
+        } else {
+            self.rate * core.cth * self.hit_block_mult
+        };
         DpsBreakdown {
             eff_dps: core.eff_dps,
             raw_dps,
             phys_dps: core.phys_dps,
+            land_rate,
             total_ar,
             cth_pct,
             ias_bp: self.ias_bp,
@@ -1475,6 +1483,7 @@ pub(crate) struct DpsBreakdown {
     pub(crate) eff_dps: f64,
     pub(crate) raw_dps: f64,
     pub(crate) phys_dps: f64,
+    pub(crate) land_rate: f64,
     pub(crate) total_ar: i32,
     pub(crate) cth_pct: i32,
     pub(crate) ias_bp: i32,

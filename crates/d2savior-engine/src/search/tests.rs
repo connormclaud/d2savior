@@ -7896,3 +7896,279 @@ fn test_lk_base_pdr_holy_shield_heterogeneous_ar_and_tiebreakers() {
         optimize_builds_core(&[tie_armor], &tie_charms[2..], &c_tie_frw).expect("tie frw");
     assert_eq!(opt_frw[0].charms[0].name, "FrwSC");
 }
+
+#[test]
+fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
+    let mut grief = ItemSpec::empty(Slot::Weapon);
+    grief.name = "Grief PB".to_string();
+    grief.is_empty = false;
+    grief.wclass = Some(WeaponClass::OneHandSwing);
+    grief.wsm = -30;
+    grief.stats = Stats {
+        ias: 35,
+        flat_phys_2x: Half::from_whole(389),
+        ..Default::default()
+    };
+
+    let mut kingslayer = ItemSpec::empty(Slot::Weapon);
+    kingslayer.name = "Kingslayer PB".to_string();
+    kingslayer.is_empty = false;
+    kingslayer.wclass = Some(WeaponClass::OneHandSwing);
+    kingslayer.wsm = -30;
+    kingslayer.stats = Stats {
+        ias: 30,
+        cb: 33,
+        ow: 50,
+        ..Default::default()
+    };
+
+    let mut spirit = ItemSpec::empty(Slot::Shield);
+    spirit.name = "Spirit".to_string();
+    spirit.is_empty = false;
+    spirit.stats = Stats {
+        all_skills: 2,
+        flat_phys_2x: Half::from_whole(46),
+        life: 60,
+        defense: 170,
+        block_pct: 55,
+        fr: 45,
+        lr: 80,
+        cr: 80,
+        pr: 80,
+        ..Default::default()
+    };
+
+    let mut exile = ItemSpec::empty(Slot::Shield);
+    exile.name = "Exile".to_string();
+    exile.is_empty = false;
+    exile.stats = Stats {
+        aura_skill_bonus: 2,
+        flat_phys_2x: Half::from_whole(46),
+        ctc_lifetap_pct: 15,
+        defense: 1100,
+        block_pct: 60,
+        item_defiance_lvl: 15,
+        fr: 45,
+        lr: 45,
+        cr: 45,
+        pr: 45,
+        ..Default::default()
+    };
+
+    let mut phoenix = ItemSpec::empty(Slot::Shield);
+    phoenix.name = "Phoenix".to_string();
+    phoenix.is_empty = false;
+    phoenix.stats = Stats {
+        off_ed: 380,
+        flat_phys_2x: Half::from_whole(46),
+        defense: 400,
+        block_pct: 55,
+        max_fr: 10,
+        max_lr: 5,
+        fr: 45,
+        lr: 45,
+        cr: 45,
+        pr: 45,
+        ..Default::default()
+    };
+
+    let mut draculs = ItemSpec::empty(Slot::Gloves);
+    draculs.name = "Dracul's Grasp".to_string();
+    draculs.is_empty = false;
+    draculs.stats = Stats {
+        str_bonus: 15,
+        ow: 25,
+        ctc_lifetap_pct: 5,
+        defense: 140,
+        ..Default::default()
+    };
+
+    let mut loh = ItemSpec::empty(Slot::Gloves);
+    loh.name = "Laying of Hands".to_string();
+    loh.is_empty = false;
+    loh.stats = Stats {
+        ias: 20,
+        fr: 50,
+        defense: 85,
+        ..Default::default()
+    };
+
+    let mut gface = ItemSpec::empty(Slot::Helm);
+    gface.name = "GFace".to_string();
+    gface.is_empty = false;
+    gface.stats = Stats {
+        cb: 35,
+        ias: 15,
+        cbf: 1,
+        defense: 217,
+        ..Default::default()
+    };
+
+    let items = vec![
+        grief, kingslayer, spirit, exile, phoenix, draculs, loh, gface,
+    ];
+    let charms = vec![
+        CharmSpec {
+            name: "LifeSC1".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LifeSC2".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "PCombGC".into(),
+            size: 3,
+            action_skills: 1,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LrSC1".into(),
+            size: 1,
+            lr: 11,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "CrSC1".into(),
+            size: 1,
+            cr: 11,
+            ..Default::default()
+        },
+    ];
+
+    for mode in [SearchMode::Leveling, SearchMode::LevelingRes] {
+        let c = BuildConstraints {
+            mode,
+            offense: OffenseProfile::Smite,
+            no_life_tap_override: true,
+            min_ll: 0,
+            character: CharacterStats {
+                char_class: CharClass::Paladin,
+                char_level: 89,
+                base_str: 103,
+                base_dex: 150,
+                base_life: 1400,
+                base_defense: 500,
+                base_hell_res: 40,
+                enemy_def_pct: -90,
+                use_bo: true,
+                bo_base_bonus: 6,
+                ..Default::default()
+            },
+            target: TargetProfile {
+                targets: 1,
+                target_type: TargetType::Boss,
+                target_hp: 655_000,
+                target_ar: 9_704,
+                target_lvl: 110,
+                target_phys_res: 20,
+                target_light_res: 110,
+                ..Default::default()
+            },
+            skills: SkillModel::Melee(MeleeSkillModel {
+                action_hits: vec![1],
+                action_ed: (0..=10).map(|b| 15 + b * 15).collect(),
+                aura_ed: (0..=10).map(|b| 50 + b * 17).collect(),
+                aura_ias: (0..=10).map(|b| 14 + b * 3).collect(),
+                holy_shield_base_lvl: 10,
+                ..Default::default()
+            }),
+            min_fcr: 0,
+            min_fhr: 0,
+            min_fr: -100,
+            min_lr: -100,
+            min_cr: -100,
+            min_pr: -100,
+            min_block: 0,
+            max_charm_slots: 5,
+            limit: 3,
+            ..Default::default()
+        };
+
+        let opt = optimize_builds_core(&items, &charms, &c).expect("uber death-cost opt ok");
+        let bf = brute_force_top_scores(&items, &charms, &c, mode);
+        assert!(!opt.is_empty());
+        assert_eq!(
+            score_of_result_core(&opt[0], &c).unwrap(),
+            bf[0].without_locality_tuple(),
+            "uber death-cost B&B vs brute-force parity mismatch in {mode:?}"
+        );
+    }
+
+    // Also verify Exile's Lv15 Defiance (+210% Def) boosts defense well above Spirit,
+    // and Exile beats Spirit/Phoenix when no Dracul's is available (wand-only vs 15% CtC LT).
+    let items_no_drac: Vec<ItemSpec> = items
+        .iter()
+        .filter(|it| it.name != "Dracul's Grasp")
+        .cloned()
+        .collect();
+    let c_no_drac = BuildConstraints {
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
+        no_life_tap_override: true,
+        min_ll: 0,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            base_str: 103,
+            base_dex: 150,
+            base_life: 1400,
+            base_defense: 500,
+            base_hell_res: 40,
+            enemy_def_pct: -90,
+            use_bo: true,
+            bo_base_bonus: 6,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_hp: 655_000,
+            target_ar: 9_704,
+            target_lvl: 110,
+            target_phys_res: 20,
+            target_light_res: 110,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![1],
+            action_ed: (0..=10).map(|b| 15 + b * 15).collect(),
+            aura_ed: (0..=10).map(|b| 50 + b * 17).collect(),
+            aura_ias: (0..=10).map(|b| 14 + b * 3).collect(),
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        min_block: 0,
+        max_charm_slots: 5,
+        limit: 3,
+        ..Default::default()
+    };
+    let opt_no_drac =
+        optimize_builds_core(&items_no_drac, &charms, &c_no_drac).expect("no-drac opt ok");
+    let bf_no_drac =
+        brute_force_top_scores(&items_no_drac, &charms, &c_no_drac, SearchMode::Leveling);
+    assert_eq!(
+        score_of_result_core(&opt_no_drac[0], &c_no_drac).unwrap(),
+        bf_no_drac[0].without_locality_tuple(),
+        "uber death-cost no-drac B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt_no_drac[0].items.iter().any(|it| it.name == "Exile"),
+        "expected Exile to beat Phoenix/Spirit without Dracul's"
+    );
+    assert!(
+        opt_no_drac[0].defense > 5_000,
+        "expected Exile Defiance + Holy Shield defense > 5000, got {}",
+        opt_no_drac[0].defense
+    );
+}

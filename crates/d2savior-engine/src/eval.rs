@@ -156,6 +156,7 @@ pub(crate) struct EvalSummary {
     pub cth: i32,
     pub raw_dps: f64,
     pub phys_dps: f64,
+    pub land_rate: f64,
     pub leech_hps: f64,
     pub regen_hps: f64,
 }
@@ -327,6 +328,7 @@ pub(crate) fn skill_defense_pct(
     def_skill: i32,
     hs_slvl: i32,
     hs_def_pct: i32,
+    item_defiance_lvl: i32,
     c: &BuildConstraints,
 ) -> i32 {
     let cold_armor = c
@@ -334,7 +336,15 @@ pub(crate) fn skill_defense_pct(
         .caster()
         .map_or((0, 0), |m| (m.cold_armor_kind, m.cold_armor_base_lvl));
     match class {
-        CharClass::Paladin if hs_slvl > 0 => hs_def_pct,
+        CharClass::Paladin => {
+            let hs = if hs_slvl > 0 { hs_def_pct } else { 0 };
+            let def_aura = if item_defiance_lvl > 0 {
+                70 + 10 * (item_defiance_lvl - 1)
+            } else {
+                0
+            };
+            hs + def_aura
+        }
         CharClass::Sorceress if cold_armor.1 > 0 || def_skill > 0 => {
             let ca_slvl = (cold_armor.1 + skills + def_skill).max(1);
             match cold_armor.0 {
@@ -650,6 +660,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         eff_dps: dps,
         raw_dps,
         phys_dps,
+        land_rate,
         total_ar: ar,
         cth_pct: cth,
         ias_bp,
@@ -684,6 +695,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         gear.def_skill,
         shield_info.hs_slvl,
         shield_info.hs_def_pct,
+        gear.item_defiance_lvl,
         c,
     );
     let net_def_pct =
@@ -783,9 +795,14 @@ pub(crate) fn eval_build_summary_with_reqs(
         cth,
         raw_dps,
         phys_dps,
-        leech_hps: phys_dps
-            * (f64::from(gear.life_leech.max(0)) / 100.0)
-            * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0),
+        land_rate,
+        leech_hps: if offense == OffenseProfile::Smite {
+            0.0
+        } else {
+            phys_dps
+                * (f64::from(gear.life_leech.max(0)) / 100.0)
+                * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0)
+        },
         regen_hps: c
             .skills
             .prayer_heal_hps(skills + aura_skill_bonus, gear.aura_mask),

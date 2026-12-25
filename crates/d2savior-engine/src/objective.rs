@@ -445,7 +445,15 @@ pub(crate) fn lk_defense_and_block_ub(
         c.skills.defiance_base_lvl(),
         hs_bonus,
     );
-    let skill_def = skill_defense_pct(class, skills, ub_ch.def_skill, hs_slvl, hs_def_pct, c);
+    let skill_def = skill_defense_pct(
+        class,
+        skills,
+        ub_ch.def_skill,
+        hs_slvl,
+        hs_def_pct,
+        ub_ch.item_defiance_lvl,
+        c,
+    );
     let net_def_pct = (100 + i64::from(skill_def) + i64::from(c.character.enemy_def_pct)).max(0);
     let def_ub = ((i64::from(base_def) * net_def_pct) / 100) as i32;
     let block_ub = if has_shield {
@@ -529,6 +537,72 @@ pub(crate) fn survival_sustain_score(
     pdr_pct + leech_pts + regen_pts + cbf_pts + slow_pts
 }
 
+#[inline]
+pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
+    c.no_life_tap_override && c.target.target_hp > 0 && c.offense.uses_dps_tables(c)
+}
+
+/// Death-cost effective DPS (`H0 / TTK_eff`) for Uber fights, penalizing expected death-recovery
+/// time from Life Tap opener/expiry gaps and active-combat burst spikes.
+///
+/// Strictly monotone non-decreasing in all combat, sustain, and defensive inputs.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn uber_effective_dps(
+    dps_combat: f64,
+    phys_dps: f64,
+    land_rate: f64,
+    ctc_lifetap_pct: i32,
+    life_bo: i32,
+    pdr_pct: i32,
+    defense: i32,
+    block_pct: i32,
+    fr: i32,
+    lr: i32,
+    cr: i32,
+    c: &BuildConstraints,
+) -> f64 {
+    if dps_combat <= 0.0 || c.target.target_hp <= 0 {
+        return dps_combat.max(0.0);
+    }
+    let h0 = f64::from(c.target.target_hp);
+    let ttk_combat = h0 / dps_combat;
+    let p_hit = if c.target.target_ar > 0 {
+        enemy_hit_prob(
+            defense,
+            c.target.target_ar,
+            c.target.target_lvl,
+            c.character.char_level,
+        )
+    } else {
+        0.5
+    };
+    let b = f64::from(block_pct.clamp(0, 75)) / 100.0;
+    let pdr = f64::from(pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
+    let m_phys_act = p_hit * (1.0 - b) * (1.0 - pdr);
+    let m_phys_swap = p_hit * (1.0 - 0.5 * b) * (1.0 - pdr);
+    let (w_l, w_c, w_f) = if c.character.enemy_def_pct < 0 {
+        (0.60, 0.25, 0.15)
+    } else {
+        (0.45, 0.25, 0.30)
+    };
+    let m_res = w_l * (1.0 - f64::from(lr.clamp(-100, 95)) / 100.0)
+        + w_c * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
+        + w_f * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
+    let d_burst_act = 2.0 * (760.0 * m_phys_act + 2200.0 * m_res);
+    let d_burst_swap = 2.0 * (760.0 * m_phys_swap + 2200.0 * m_res);
+    let p_lt = f64::from(ctc_lifetap_pct.clamp(0, 100)) / 100.0;
+    let p_open = (1.0 - p_lt).powf((2.0 * land_rate).max(1.0));
+    let p_drop = (1.0 - p_lt).powf((25.6 * land_rate).max(1.0));
+    let n_gap = p_open + (ttk_combat / 25.6) * p_drop;
+    let life = f64::from(life_bo.max(0));
+    let e_deaths_gap = n_gap * (-1.6 * life / d_burst_swap.max(1.0)).exp();
+    let lt_hps = 0.5 * phys_dps.max(0.0);
+    let e_deaths_sustain =
+        (ttk_combat / 2.0) * (-1.2 * (life + 1.5 * lt_hps) / d_burst_act.max(1.0)).exp();
+    let ttk_eff = ttk_combat + (e_deaths_gap + e_deaths_sustain) * 45.0;
+    h0 / ttk_eff
+}
+
 impl SearchMode {
     pub(crate) fn score(self, sum: &EvalSummary, c: &BuildConstraints) -> BuildScore {
         let offense = c.offense;
@@ -549,7 +623,26 @@ impl SearchMode {
         let res_sum = sum.fr + sum.lr + sum.cr + pr_score;
         let res_base = res_base_sum(sum.fr, sum.lr, sum.cr, sum.pr, c);
         let off = if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
-            OffenseProfile::dps_bucket(sum.dps)
+            let eff_dps =
+                if matches!(self, Self::Leveling | Self::LevelingRes) && uses_uber_death_cost(c) {
+                    uber_effective_dps(
+                        sum.dps,
+                        sum.phys_dps,
+                        sum.land_rate,
+                        sum.ctc_lifetap_pct,
+                        sum.life_bo,
+                        sum.pdr_pct,
+                        sum.defense,
+                        sum.block_pct,
+                        sum.fr,
+                        sum.lr,
+                        sum.cr,
+                        c,
+                    )
+                } else {
+                    sum.dps
+                };
+            OffenseProfile::dps_bucket(eff_dps)
         } else {
             offense.score(eff_primary, sum.ias_bp, sum.cb)
         };
@@ -811,9 +904,31 @@ impl SearchMode {
         let has_aura = c.skills.has_aura();
         let level_ub = || {
             let eff_primary_ub = ub_ch.primary_power_skills_for(offense, has_aura);
+            let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
             let off_ub = if offense.uses_dps_tables(c) {
                 hand.map_or(max_hand_ub_dps, |hw| {
-                    OffenseProfile::dps_bucket(offense.compute_dps(hw, ub_ch, c).0)
+                    if uses_uber_death_cost(c) {
+                        let det = offense.compute_dps_detailed(hw, ub_ch, c);
+                        let (def_ub, block_ub) = lk_defense_and_block_ub(ub_ch, true, c);
+                        let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
+                        let eff_dps_ub = uber_effective_dps(
+                            det.eff_dps,
+                            det.phys_dps,
+                            det.land_rate,
+                            ub_ch.ctc_lifetap_pct,
+                            life_ub,
+                            ub_pdr,
+                            def_ub,
+                            block_ub,
+                            ub_ch.fr.min(caps.0),
+                            ub_ch.lr.min(caps.1),
+                            ub_ch.cr.min(caps.2),
+                            c,
+                        );
+                        OffenseProfile::dps_bucket(eff_dps_ub)
+                    } else {
+                        OffenseProfile::dps_bucket(offense.compute_dps(hw, ub_ch, c).0)
+                    }
                 })
             } else if offense.uses_caster_dps(c) {
                 OffenseProfile::dps_bucket(offense.compute_caster_dps(ub_ch, c))
@@ -825,7 +940,6 @@ impl SearchMode {
             };
             let res_base = res_base_ub(ub_ch, caps, c);
             let cbf_ub = i32::from(ub_ch.cbf > 0);
-            let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
             (off_ub, res_base, cbf_ub, life_ub)
         };
         match self {
@@ -917,9 +1031,13 @@ impl SearchMode {
                 } else {
                     0.0
                 };
-                let ub_leech_hps = ub_phys_dps
-                    * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
-                    * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0);
+                let ub_leech_hps = if offense == OffenseProfile::Smite {
+                    0.0
+                } else {
+                    ub_phys_dps
+                        * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
+                        * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0)
+                };
                 let eff_aura_ub = ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus;
                 let aura_slow_ub = c.skills.aura_slow_pct(eff_aura_ub);
                 let regen_hps_ub = c.skills.prayer_heal_hps(eff_aura_ub, ub_ch.aura_mask);
