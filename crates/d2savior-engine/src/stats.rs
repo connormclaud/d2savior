@@ -359,7 +359,9 @@ impl Stats {
         }
         if !is_survival && c.min_ll <= 0 {
             self.life_leech = 0;
-            self.ctc_lifetap_pct = 0;
+            if !(c.no_life_tap_override && need_melee_dps) {
+                self.ctc_lifetap_pct = 0;
+            }
         }
         if !(is_survival || (need_melee_dps && offense == OffenseProfile::Jab)) {
             self.slow_target_pct = 0;

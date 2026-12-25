@@ -1648,12 +1648,41 @@ fn test_cb_ttk_uber_mephisto_grief_vs_kingslayer_and_edge_cases() {
     let z_nocb = eval_build_summary(s_no_cb, 3, pb, true, &[], &c_zero_hp);
     assert!((z_cb.dps - z_nocb.dps).abs() < 1e-9);
 
-    let mut c_immune = base_c;
+    let mut c_immune = base_c.clone();
     c_immune.target.target_phys_res = 100;
     let mut s_no_ow = kingslayer_100;
     s_no_ow.ow = 0;
     let imm = eval_build_summary(s_no_ow, 3, pb, true, &[], &c_immune);
     assert_eq!(imm.dps, 0.0);
+
+    // Life Tap wand-expiry downtime penalty under `no_life_tap_override = true`:
+    // Exile (15% CtC) > Dracul's (5% CtC) > Wand-only (0% CtC), while `no_life_tap_override = false`
+    // applies no penalty.
+    let mut c_uber = base_c;
+    c_uber.no_life_tap_override = true;
+    let wand_only = eval_build_summary(grief_60, 3, pb, true, &[], &c_uber);
+    let mut grief_drac = grief_60;
+    grief_drac.ctc_lifetap_pct = 5;
+    let drac = eval_build_summary(grief_drac, 3, pb, true, &[], &c_uber);
+    let mut grief_exile = grief_60;
+    grief_exile.ctc_lifetap_pct = 15;
+    let exile = eval_build_summary(grief_exile, 3, pb, true, &[], &c_uber);
+    assert!(wand_only.dps < gr.dps * 0.90);
+    assert!(drac.dps > wand_only.dps * 1.08);
+    assert!(exile.dps > drac.dps * 1.015);
+    assert!(exile.dps < gr.dps);
+    // Non-uber (`no_life_tap_override = false`) ignores CtC Life Tap downtime.
+    assert!(
+        (gr.dps
+            - eval_build_summary(grief_exile, 3, pb, true, &[], &{
+                let mut c_non_uber = c_uber;
+                c_non_uber.no_life_tap_override = false;
+                c_non_uber
+            })
+            .dps)
+            .abs()
+            < 1e-9
+    );
 }
 
 #[test]
