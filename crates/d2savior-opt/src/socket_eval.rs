@@ -268,57 +268,78 @@ fn evaluate_candidate_groups(
         optimize_builds_with_baseline(&trial_items, charms, c1, baseline)
     };
 
-    if active_groups.len() <= 1 {
-        return active_groups
-            .iter()
-            .map(|&(cand, vars)| eval_one(cand, vars).map_err(ProfileError::Engine))
-            .collect();
-    }
+    const HEAVY_VARIANT_THRESHOLD: usize = 16;
 
-    let max_workers = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(4)
-        .min(active_groups.len());
-    let next_idx = AtomicUsize::new(0);
     let mut slots: Vec<Option<Result<Vec<BuildResult>, engine::EngineError>>> =
         (0..active_groups.len()).map(|_| None).collect();
 
-    let mut worker_panicked = false;
-    std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(max_workers);
-        for _ in 0..max_workers {
-            let next_ref = &next_idx;
-            let eval_ref = &eval_one;
-            handles.push(scope.spawn(move || {
-                let _seq = engine::sequential_search_guard();
-                let mut local = Vec::new();
-                loop {
-                    let idx = next_ref.fetch_add(1, Ordering::Relaxed);
-                    if idx >= active_groups.len() {
-                        break;
-                    }
-                    let (cand, vars) = active_groups[idx];
-                    local.push((idx, eval_ref(cand, vars)));
-                }
-                local
-            }));
+    let mut heavy_indices = Vec::new();
+    let mut light_indices = Vec::new();
+    for (idx, &(_, vars)) in active_groups.iter().enumerate() {
+        if vars.len() >= HEAVY_VARIANT_THRESHOLD {
+            heavy_indices.push(idx);
+        } else {
+            light_indices.push(idx);
         }
-        for handle in handles {
-            match handle.join() {
-                Ok(local) => {
-                    for (idx, res) in local {
-                        slots[idx] = Some(res);
+    }
+    if light_indices.len() <= 1 {
+        heavy_indices.append(&mut light_indices);
+    }
+
+    // Phase 1: run heavy candidate groups with full inner WorkQueue parallelism across all cores,
+    // avoiding single-threaded straggler tails.
+    for idx in heavy_indices {
+        let (cand, vars) = active_groups[idx];
+        slots[idx] = Some(eval_one(cand, vars));
+    }
+
+    // Phase 2: run remaining lightweight groups in parallel across outer workers in LPT order
+    // (most variants first) to minimize thread-spawn overhead on tiny searches.
+    if !light_indices.is_empty() {
+        light_indices.sort_by_key(|&idx| Reverse(active_groups[idx].1.len()));
+        let max_workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(4)
+            .min(light_indices.len());
+        let next_pos = AtomicUsize::new(0);
+        let mut worker_panicked = false;
+        std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(max_workers);
+            for _ in 0..max_workers {
+                let next_ref = &next_pos;
+                let light_ref = &light_indices;
+                let eval_ref = &eval_one;
+                handles.push(scope.spawn(move || {
+                    let _seq = engine::sequential_search_guard();
+                    let mut local = Vec::new();
+                    loop {
+                        let pos = next_ref.fetch_add(1, Ordering::Relaxed);
+                        if pos >= light_ref.len() {
+                            break;
+                        }
+                        let idx = light_ref[pos];
+                        let (cand, vars) = active_groups[idx];
+                        local.push((idx, eval_ref(cand, vars)));
                     }
-                }
-                Err(_) => {
-                    worker_panicked = true;
+                    local
+                }));
+            }
+            for handle in handles {
+                match handle.join() {
+                    Ok(local) => {
+                        for (idx, res) in local {
+                            slots[idx] = Some(res);
+                        }
+                    }
+                    Err(_) => {
+                        worker_panicked = true;
+                    }
                 }
             }
+        });
+        if worker_panicked {
+            return Err(ProfileError::WorkerPanicked);
         }
-    });
-
-    if worker_panicked {
-        return Err(ProfileError::WorkerPanicked);
     }
 
     let mut out = Vec::with_capacity(active_groups.len());
