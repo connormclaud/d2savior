@@ -132,6 +132,42 @@ impl<'a> CharmSolver<'a> {
         s
     }
 
+    /// Sound upper bound on the sum of positive elemental resists (`fr+ + lr+ + cr+`)
+    /// obtainable from up to `max_slots` charms (including optional sunder).
+    pub(crate) fn charm_ele_res_total_ub(&self) -> i32 {
+        let sunder_ele = self
+            .sunder_opts
+            .iter()
+            .map(|s| s.fr.max(0) + s.lr.max(0) + s.cr.max(0))
+            .max()
+            .unwrap_or(0);
+        sunder_ele
+            + charm_stat_ub(&self.pool, self.max_slots, |ch| {
+                ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0)
+            })
+    }
+
+    /// Sound upper bound on the sum of positive active resists (`fr+ + lr+ + cr+ [+ pr+]`)
+    /// obtainable from up to `max_slots` charms (including optional sunder).
+    pub(crate) fn charm_all_res_total_ub(&self) -> i32 {
+        let active_pr = !self.c.ignore_pr;
+        let sunder_res = self
+            .sunder_opts
+            .iter()
+            .map(|s| {
+                s.fr.max(0) + s.lr.max(0) + s.cr.max(0) + if active_pr { s.pr.max(0) } else { 0 }
+            })
+            .max()
+            .unwrap_or(0);
+        sunder_res
+            + charm_stat_ub(&self.pool, self.max_slots, |ch| {
+                ch.fr.max(0)
+                    + ch.lr.max(0)
+                    + ch.cr.max(0)
+                    + if active_pr { ch.pr.max(0) } else { 0 }
+            })
+    }
+
     pub(crate) fn new(raw_pool: &[&'a CharmSpec], c: &'a BuildConstraints) -> Self {
         Self::new_inner(raw_pool, c, c.mode, true)
     }

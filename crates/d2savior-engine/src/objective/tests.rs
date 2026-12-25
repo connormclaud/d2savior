@@ -132,6 +132,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
                     caps,
                     cm.character.respec_stat_budget.max(0),
                     (0, 0),
+                    None,
                     &cm,
                 );
                 assert!(
@@ -454,7 +455,7 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
         let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
         let max_hand = (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps);
         for hand_opt in [Some(hw), None] {
-            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, (0, 0), &cm);
+            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, (0, 0), None, &cm);
             assert!(
                 score <= ub,
                 "unsound Act2Merc UB for mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"
@@ -870,8 +871,16 @@ fn lk_physics_order_monotonicity_and_ehp_before_fhr() {
         dex_bonus: 100,
         ..Default::default()
     };
-    let ub =
-        SearchMode::Lk.score_upper_bound(ub_stats, None, (0, 0.0), (75, 75, 75, 75), 0, (0, 0), &c);
+    let ub = SearchMode::Lk.score_upper_bound(
+        ub_stats,
+        None,
+        (0, 0.0),
+        (75, 75, 75, 75),
+        0,
+        (0, 0),
+        None,
+        &c,
+    );
     assert!(exact <= ub);
 }
 
@@ -1026,4 +1035,52 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
          phoenix={grief_phoenix:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
          kingslayer={kingslayer:.1}"
     );
+}
+
+#[test]
+fn uber_ele_res_ub_dominates_all_allocations() {
+    let mut c = BuildConstraints::default();
+    c.target.target_hp = 655_000;
+    c.target.target_ar = 16_000;
+    c.target.target_lvl = 110;
+    c.character.char_level = 89;
+    c.no_life_tap_override = true;
+
+    for enemy_def_pct in [-90, 0] {
+        c.character.enemy_def_pct = enemy_def_pct;
+        for &(base, add_ub, budget, caps) in &[
+            ((-125, -125, -125), (150, 150, 150), 210, (90, 90, 90)),
+            ((-100, -120, -80), (180, 180, 180), 200, (90, 90, 90)),
+            ((40, 20, 60), (60, 80, 50), 70, (90, 90, 90)),
+            ((75, 75, 75), (40, 40, 40), 30, (90, 90, 90)),
+            ((-150, -50, 10), (100, 100, 100), 60, (75, 75, 75)),
+        ] {
+            let (ufr, ulr, ucr) = uber_ele_res_ub(base, add_ub, budget, caps, &c);
+            let ub_dps = uber_effective_dps(
+                30_000.0, 18_000.0, 4.16, 0, 2000, 15, 8_000, 75, ufr, ulr, ucr, &c,
+            );
+            // Exhaustively sample feasible (dfr, dlr, dcr) with dfr+dlr+dcr <= budget.
+            let step = (budget / 10).max(5);
+            let mut dfr = 0;
+            while dfr <= add_ub.0.min(budget) {
+                let mut dlr = 0;
+                while dlr <= add_ub.1.min(budget - dfr) {
+                    let dcr = add_ub.2.min(budget - dfr - dlr);
+                    let fr = (base.0 + dfr).min(caps.0);
+                    let lr = (base.1 + dlr).min(caps.1);
+                    let cr = (base.2 + dcr).min(caps.2);
+                    let dps = uber_effective_dps(
+                        30_000.0, 18_000.0, 4.16, 0, 2000, 15, 8_000, 75, fr, lr, cr, &c,
+                    );
+                    assert!(
+                        dps <= ub_dps + 1e-6,
+                        "unsound uber_ele_res_ub: enemy_def={enemy_def_pct} base={base:?} \
+                         d=({dfr},{dlr},{dcr}) dps={dps} > ub={ub_dps} (ub_res=({ufr},{ulr},{ucr}))"
+                    );
+                    dlr += step;
+                }
+                dfr += step;
+            }
+        }
+    }
 }

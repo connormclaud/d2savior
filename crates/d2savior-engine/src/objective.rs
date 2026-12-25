@@ -983,6 +983,7 @@ impl SearchMode {
         caps: (i32, i32, i32, i32),
         max_inv_vit: i32,
         ch_life_vit: (i32, i32),
+        uber_res_ub: Option<(i32, i32, i32)>,
         c: &BuildConstraints,
     ) -> BuildScore {
         let (max_hand_ub_dps, max_hand_ub_phys_dps) = max_hand_ub;
@@ -1008,6 +1009,11 @@ impl SearchMode {
                             max_inv_vit,
                             c,
                         );
+                        let (ufr, ulr, ucr) = uber_res_ub.unwrap_or((
+                            ub_ch.fr.min(caps.0),
+                            ub_ch.lr.min(caps.1),
+                            ub_ch.cr.min(caps.2),
+                        ));
                         let eff_dps_ub = uber_effective_dps(
                             det.eff_dps,
                             det.phys_dps,
@@ -1017,9 +1023,9 @@ impl SearchMode {
                             ub_pdr,
                             def_ub,
                             block_ub,
-                            ub_ch.fr.min(caps.0),
-                            ub_ch.lr.min(caps.1),
-                            ub_ch.cr.min(caps.2),
+                            ufr,
+                            ulr,
+                            ucr,
                             c,
                         );
                         OffenseProfile::dps_bucket(eff_dps_ub)

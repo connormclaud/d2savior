@@ -37,7 +37,7 @@ use crate::eval::{
     compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs, min_dex_for_block,
     res_caps,
 };
-use crate::objective::{BuildScore, ScoreTuple, score_eval_summary};
+use crate::objective::{BuildScore, ScoreTuple, score_eval_summary, uber_ele_res_ub};
 use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
@@ -1107,6 +1107,8 @@ struct SearchState<'a, 'b, 's> {
     global_sets: &'a GlobalSetBounds,
     has_overflow_set_ub: bool,
     ch: Stats,
+    ch_ele_res_total: i32,
+    ch_all_res_total: i32,
     charm_solver: CharmSolver<'a>,
     c: &'a BuildConstraints,
     chosen_hand: usize,
@@ -1182,6 +1184,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         hand: Option<HandWeapon>,
         caps: (i32, i32, i32, i32),
         max_inv_vit: i32,
+        uber_res_ub: Option<(i32, i32, i32)>,
     ) -> bool {
         self.top_results.kth_cutoff().is_some_and(|cutoff| {
             self.c.mode.score_upper_bound(
@@ -1191,6 +1194,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 caps,
                 max_inv_vit,
                 (self.ch.life, self.ch.vit),
+                uber_res_ub,
                 self.c,
             ) < cutoff
         })
@@ -1238,6 +1242,25 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             || caps_ub.2 < self.c.min_cr
             || caps_ub.3 < min_pr
         {
+            return true;
+        }
+        let aura_ele = if self.c.skills.has_aura_ele_res() {
+            self.c
+                .skills
+                .aura_ele_res(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus)
+        } else {
+            0
+        };
+        let g_fr = ub.fr + aura_ele;
+        let g_lr = ub.lr + aura_ele;
+        let g_cr = ub.cr + aura_ele;
+        let ele_def = (self.c.min_fr - g_fr).max(0)
+            + (self.c.min_lr - g_lr).max(0)
+            + (self.c.min_cr - g_cr).max(0);
+        if ele_def > self.ch_ele_res_total {
+            return true;
+        }
+        if !self.c.ignore_pr && ele_def + (min_pr - ub.pr).max(0) > self.ch_all_res_total {
             return true;
         }
         let mut ub_ch_score = ub_ch;
@@ -1401,7 +1424,14 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
             return false;
         }
-        self.can_prune_by_score(ub_ch_score, hw_opt, caps_ub, max_inv_vit)
+        let uber_res_ub = Some(uber_ele_res_ub(
+            (g_fr, g_lr, g_cr),
+            (self.ch.fr.max(0), self.ch.lr.max(0), self.ch.cr.max(0)),
+            self.ch_ele_res_total,
+            (caps_ub.0, caps_ub.1, caps_ub.2),
+            self.c,
+        ));
+        self.can_prune_by_score(ub_ch_score, hw_opt, caps_ub, max_inv_vit, uber_res_ub)
     }
 
     fn eval_ring_pairs(&mut self, cur: DfsNode) {
@@ -1884,6 +1914,8 @@ fn run_search_pass<'b, 's>(
     let charm_solver = CharmSolver::new(pool.raw_pool, c);
     let has_cold_sunder = charm_solver.has_cold_sunder();
     let ch = charm_solver.charm_ub_stats();
+    let ch_ele_res_total = charm_solver.charm_ele_res_total_ub();
+    let ch_all_res_total = charm_solver.charm_all_res_total_ub();
 
     let init_acc = c.character.init_acc();
 
@@ -1967,6 +1999,8 @@ fn run_search_pass<'b, 's>(
             max_hand_ub_phys_dps,
             has_overflow_set_ub,
             ch,
+            ch_ele_res_total,
+            ch_all_res_total,
             init_acc,
             c,
             score_floor,
@@ -1989,6 +2023,8 @@ fn run_search_pass<'b, 's>(
         global_sets: pool.global_sets,
         has_overflow_set_ub,
         ch,
+        ch_ele_res_total,
+        ch_all_res_total,
         charm_solver,
         c,
         chosen_hand: 0,
@@ -2152,6 +2188,8 @@ fn run_parallel_search_pass(
     max_hand_ub_phys_dps: f64,
     has_overflow_set_ub: bool,
     ch: Stats,
+    ch_ele_res_total: i32,
+    ch_all_res_total: i32,
     init_acc: Stats,
     c: &BuildConstraints,
     score_floor: Option<BuildScore>,
@@ -2271,6 +2309,8 @@ fn run_parallel_search_pass(
                     global_sets: pool.global_sets,
                     has_overflow_set_ub,
                     ch,
+                    ch_ele_res_total,
+                    ch_all_res_total,
                     charm_solver: template_solver.fork(caches_ref),
                     c,
                     chosen_hand: 0,

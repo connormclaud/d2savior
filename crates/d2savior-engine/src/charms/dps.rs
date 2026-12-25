@@ -193,15 +193,30 @@ impl<'a> CharmSolver<'a> {
             let (defense, block_pct) = uber_ref_defense_and_block_ub(ub_leaf, has_shield, self.c);
             let pdr_pct =
                 (self.c.character.base_pdr_pct + ub_leaf.pdr_pct).clamp(0, HARD_MAX_PDR_PCT);
+            let aura_ele = if self.c.skills.has_aura_ele_res() {
+                self.c.skills.aura_ele_res(
+                    ub_leaf.all_skills + ub_leaf.class_skills + ub_leaf.aura_skill_bonus,
+                )
+            } else {
+                0
+            };
+            let ch_ub = self.charm_ub_stats();
+            let (ufr, ulr, ucr) = uber_ele_res_ub(
+                (leaf.fr + aura_ele, leaf.lr + aura_ele, leaf.cr + aura_ele),
+                (ch_ub.fr.max(0), ch_ub.lr.max(0), ch_ub.cr.max(0)),
+                self.charm_ele_res_total_ub(),
+                (caps_t.0, caps_t.1, caps_t.2),
+                self.c,
+            );
             let bounds = UberUbBounds {
                 ctc_lifetap_pct: ub_leaf.ctc_lifetap_pct,
                 life_bo,
                 pdr_pct,
                 defense,
                 block_pct,
-                fr: ub_res.fr.min(caps_t.0),
-                lr: ub_res.lr.min(caps_t.1),
-                cr: ub_res.cr.min(caps_t.2),
+                fr: ufr,
+                lr: ulr,
+                cr: ucr,
                 caps: (caps_t.0, caps_t.1, caps_t.2),
                 phys_dps: det.phys_dps,
                 land_rate: det.land_rate,
