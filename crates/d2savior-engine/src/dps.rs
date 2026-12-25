@@ -734,9 +734,8 @@ impl OffenseProfile {
             (TargetType::Trash, true) | (_, false) => 0.125,
             (_, true) => 0.0625,
         };
-        let d_cb_hit = (f64::from(leaf.cb.clamp(0, 100)) / 100.0)
-            * cb_frac
-            * (0.5 * f64::from(c.target.target_hp.max(0)));
+        let p_cb = f64::from(leaf.cb.clamp(0, 100)) / 100.0;
+        let target_hp = f64::from(c.target.target_hp.max(0));
 
         let p_ow = f64::from(leaf.ow.clamp(0, 100)) / 100.0;
         let ow_target_mult = if matches!(target_type, TargetType::Trash) {
@@ -872,7 +871,8 @@ impl OffenseProfile {
             max_extra_pierce,
             psn_exp,
             const_decrep_mult: 1.0,
-            const_cb_mult: 1.0,
+            const_cb_r_eff: 0.0,
+            const_cb_neg_ln: 0.0,
             const_pierce_mult: 1.0,
             const_ow_dps: 0.0,
             const_psn_prob: 0.0,
@@ -882,7 +882,9 @@ impl OffenseProfile {
             cursed_phys_res_mult,
             base_cb_res_mult,
             cursed_cb_res_mult,
-            d_cb_hit,
+            p_cb,
+            cb_frac,
+            target_hp,
             targets,
             splash_fire: !is_smite && hand.splash_fire,
             phys_2x_0,
@@ -963,7 +965,8 @@ pub(crate) struct FastLeafDps {
     pub(crate) max_extra_pierce: i32,
     pub(crate) psn_exp: f64,
     pub(crate) const_decrep_mult: f64,
-    pub(crate) const_cb_mult: f64,
+    pub(crate) const_cb_r_eff: f64,
+    pub(crate) const_cb_neg_ln: f64,
     pub(crate) const_pierce_mult: f64,
     pub(crate) const_ow_dps: f64,
     pub(crate) const_psn_prob: f64,
@@ -973,7 +976,9 @@ pub(crate) struct FastLeafDps {
     pub(crate) cursed_phys_res_mult: f64,
     pub(crate) base_cb_res_mult: f64,
     pub(crate) cursed_cb_res_mult: f64,
-    pub(crate) d_cb_hit: f64,
+    pub(crate) p_cb: f64,
+    pub(crate) cb_frac: f64,
+    pub(crate) target_hp: f64,
     pub(crate) targets: f64,
     pub(crate) splash_fire: bool,
     pub(crate) phys_2x_0: Half,
@@ -1007,15 +1012,44 @@ struct EvalCore {
 pub(crate) struct CthEval {
     pub(crate) cth: f64,
     pub(crate) decrep_mult: f64,
-    pub(crate) cb_mult: f64,
+    pub(crate) cb_r_eff: f64,
+    pub(crate) cb_neg_ln: f64,
     pub(crate) pierce_mult: f64,
     pub(crate) d_ow_dps: f64,
     pub(crate) psn_prob: f64,
 }
 
 impl FastLeafDps {
+    /// Convert non-CB DPS into effective DPS (`target_hp / TTK`) under geometric Crushing Blow decay.
+    ///
+    /// Uses the log-equivalent decay rate `r_eff = 1 - (1 - f)^p_eff` (`cb_neg_ln = -p_eff * ln(1 - f)`)
+    /// to eliminate Jensen's-inequality bias for partial CB chances, while remaining strictly monotone
+    /// in `non_cb_dps`, `cb_r_eff`, and `rate` for branch-and-bound soundness.
     #[inline(always)]
-    fn compute_cth_multipliers(&self, cth: f64) -> (f64, f64, f64, f64) {
+    fn apply_cb_ttk(
+        non_cb_dps: f64,
+        rate: f64,
+        target_hp: f64,
+        cb_r_eff: f64,
+        cb_neg_ln: f64,
+    ) -> f64 {
+        if target_hp <= 0.0 || cb_r_eff <= 0.0 || cb_neg_ln <= 0.0 || rate <= 0.0 {
+            return non_cb_dps;
+        }
+        let d = non_cb_dps / rate;
+        if d <= 0.0 {
+            return 0.0;
+        }
+        let hits = (cb_r_eff * target_hp / d).ln_1p() / cb_neg_ln;
+        if hits <= 0.0 {
+            non_cb_dps
+        } else {
+            target_hp * rate / hits
+        }
+    }
+
+    #[inline(always)]
+    fn compute_cth_multipliers(&self, cth: f64) -> (f64, f64, f64, f64, f64) {
         let land_prob = cth * self.hit_block_mult;
         let p_dec_up = if self.p_dec > 0.0 {
             1.0 - (1.0 - self.p_dec).powf((8.0 * self.rate * land_prob).max(1.0))
@@ -1026,6 +1060,15 @@ impl FastLeafDps {
             + (self.cursed_phys_res_mult - self.base_phys_res_mult) * p_dec_up;
         let cb_mult =
             self.base_cb_res_mult + (self.cursed_cb_res_mult - self.base_cb_res_mult) * p_dec_up;
+        let f = (self.cb_frac * cb_mult).clamp(0.0, 0.999_999);
+        let p_eff = self.p_cb * land_prob;
+        let (cb_r_eff, cb_neg_ln) = if self.target_hp > 0.0 && f > 0.0 && p_eff > 0.0 {
+            let neg_ln = -p_eff * (-f).ln_1p();
+            let r_eff = -(-neg_ln).exp_m1();
+            (r_eff, neg_ln)
+        } else {
+            (0.0, 0.0)
+        };
         let pierce_mult = if !self.is_smite && self.max_extra_pierce > 0 && self.pierce_p > 0.0 {
             let mut eff_m = 1.0;
             let mut eff_pow = 1.0;
@@ -1044,7 +1087,7 @@ impl FastLeafDps {
         } else {
             0.0
         };
-        (decrep_mult, cb_mult, pierce_mult, d_ow_dps)
+        (decrep_mult, cb_r_eff, cb_neg_ln, pierce_mult, d_ow_dps)
     }
 
     fn init_cth_const(&mut self) {
@@ -1055,9 +1098,11 @@ impl FastLeafDps {
         if self.cth_is_const {
             let cth = if self.is_smite { 1.0 } else { 0.95_f64 };
             let land_prob = cth * self.hit_block_mult;
-            let (decrep_mult, cb_mult, pierce_mult, d_ow_dps) = self.compute_cth_multipliers(cth);
+            let (decrep_mult, cb_r_eff, cb_neg_ln, pierce_mult, d_ow_dps) =
+                self.compute_cth_multipliers(cth);
             self.const_decrep_mult = decrep_mult;
-            self.const_cb_mult = cb_mult;
+            self.const_cb_r_eff = cb_r_eff;
+            self.const_cb_neg_ln = cb_neg_ln;
             self.const_pierce_mult = pierce_mult;
             self.const_ow_dps = d_ow_dps;
             self.const_psn_prob = if self.is_smite {
@@ -1130,9 +1175,15 @@ impl FastLeafDps {
             let phys_avg = self.phys_2x_0.max_zero().to_f64();
             let direct_hit = (phys_avg * self.phys_scale * c.decrep_mult
                 + self.base_direct_non_phys)
-                * self.boss_dmg_mult
-                + self.d_cb_hit * c.cb_mult;
-            let eff_dps = direct_hit * self.eff_rate + c.d_ow_dps;
+                * self.boss_dmg_mult;
+            let non_cb_dps = direct_hit * self.eff_rate + c.d_ow_dps;
+            let eff_dps = Self::apply_cb_ttk(
+                non_cb_dps,
+                self.eff_rate,
+                self.target_hp,
+                c.cb_r_eff,
+                c.cb_neg_ln,
+            );
             return EvalCore {
                 cth: 1.0,
                 direct_hit,
@@ -1145,12 +1196,11 @@ impl FastLeafDps {
         let land_prob = c.cth * self.hit_block_mult;
         let phys_avg = (self.phys_2x_0 + add_phys_2x).max_zero().to_f64();
         let d_phys = phys_avg * self.phys_scale * c.decrep_mult * self.boss_dmg_mult;
-        let d_cb = self.d_cb_hit * c.cb_mult;
         let d_flat_fire =
             (self.flat_fire_2x_0 + add_fire_2x).max_zero().to_f64() * self.boss_dmg_mult;
         let d_elem_other =
             (self.flat_elem_2x_0 + add_elem_2x).max_zero().to_f64() * self.boss_dmg_mult;
-        let direct_non_phys = self.base_direct_non_phys * self.boss_dmg_mult + d_cb;
+        let direct_non_phys = self.base_direct_non_phys * self.boss_dmg_mult;
         let base_auto_hit = self.base_auto_hit * self.boss_dmg_mult;
         let (direct_hit, auto_hit_attack) = if self.splash_fire {
             (
@@ -1173,10 +1223,17 @@ impl FastLeafDps {
         } else {
             0.0
         };
-        let eff_dps = (direct_hit * land_prob + auto_hit_attack) * c.pierce_mult * self.eff_rate
+        let non_cb_dps = (direct_hit * land_prob + auto_hit_attack) * c.pierce_mult * self.eff_rate
             + self.base_aura_pulse_dps * self.boss_dmg_mult
             + c.d_ow_dps
             + d_psn_dps;
+        let eff_dps = Self::apply_cb_ttk(
+            non_cb_dps,
+            self.eff_rate,
+            self.target_hp,
+            c.cb_r_eff,
+            c.cb_neg_ln,
+        );
         let phys_dps = d_phys * land_prob * c.pierce_mult * self.eff_rate;
         EvalCore {
             cth: c.cth,
@@ -1225,7 +1282,8 @@ impl FastLeafDps {
         CthEval {
             cth: if self.is_smite { 1.0 } else { 0.95 },
             decrep_mult: self.const_decrep_mult,
-            cb_mult: self.const_cb_mult,
+            cb_r_eff: self.const_cb_r_eff,
+            cb_neg_ln: self.const_cb_neg_ln,
             pierce_mult: self.const_pierce_mult,
             d_ow_dps: self.const_ow_dps,
             psn_prob: self.const_psn_prob,
@@ -1238,11 +1296,13 @@ impl FastLeafDps {
             return self.const_cth_eval();
         }
         let cth = self.cth_for_add_ar(add_ar);
-        let (decrep_mult, cb_mult, pierce_mult, d_ow_dps) = self.compute_cth_multipliers(cth);
+        let (decrep_mult, cb_r_eff, cb_neg_ln, pierce_mult, d_ow_dps) =
+            self.compute_cth_multipliers(cth);
         CthEval {
             cth,
             decrep_mult,
-            cb_mult,
+            cb_r_eff,
+            cb_neg_ln,
             pierce_mult,
             d_ow_dps,
             psn_prob: -1.0,
@@ -1264,7 +1324,8 @@ impl FastLeafDps {
 
     pub(crate) fn eval_detailed(&self) -> DpsBreakdown {
         let core = self.eval_core(0, Half::ZERO, Half::ZERO, Half::ZERO, Half::ZERO);
-        let (_, _, raw_pierce_mult, d_ow_dps_raw) = self.compute_cth_multipliers(1.0);
+        let (_, cb_r_eff_raw, cb_neg_ln_raw, raw_pierce_mult, d_ow_dps_raw) =
+            self.compute_cth_multipliers(1.0);
         let (total_ar, cth_pct, psn_raw) = if self.is_smite {
             (0, 0, 0.0)
         } else {
@@ -1274,10 +1335,17 @@ impl FastLeafDps {
                 core.psn_base,
             )
         };
-        let raw_dps = (core.direct_hit + core.auto_hit_attack) * raw_pierce_mult * self.rate
+        let raw_non_cb_dps = (core.direct_hit + core.auto_hit_attack) * raw_pierce_mult * self.rate
             + self.base_aura_pulse_dps * self.boss_dmg_mult
             + d_ow_dps_raw
             + psn_raw;
+        let raw_dps = Self::apply_cb_ttk(
+            raw_non_cb_dps,
+            self.rate,
+            self.target_hp,
+            cb_r_eff_raw,
+            cb_neg_ln_raw,
+        );
         DpsBreakdown {
             eff_dps: core.eff_dps,
             raw_dps,

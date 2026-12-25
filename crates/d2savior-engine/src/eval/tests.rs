@@ -699,14 +699,23 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     let rate = 25.0 / f64::from(res.ias_frames);
     let eff_rate = rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
     let cth: f64 = 0.95;
-    // CB: 100% * 0.25 * (0.5 * 1000) = 125/hit; Static: 0.5 * 0.25 * (0.25 * 1000) * 4 = 125/hit; Orb: 100 * 3 = 300/hit.
-    let direct_hit = 125.0 + 125.0 + 300.0;
+    let cb_ttk_dps = |non_cb_dps: f64, r: f64, p_eff: f64, f: f64, hp: f64| -> f64 {
+        let neg_ln = -p_eff * (-f).ln_1p();
+        let r_eff = -(-neg_ln).exp_m1();
+        let d = non_cb_dps / r;
+        let hits = (r_eff * hp / d).ln_1p() / neg_ln;
+        hp * r / hits
+    };
+    // Non-CB direct: Static 0.5 * 0.25 * (0.25 * 1000) * 4 = 125/hit; Orb: 100 * 3 = 300/hit.
+    let direct_hit = 125.0 + 300.0;
     // OW at lvl 30: (18*30 - 95) = 445 -> 25 * 445 / 256 = 43.45703125 DPS (p_ow=1 -> uptime=1).
     let ow_dps = 25.0 * 445.0 / 256.0;
     // Poison: (50 + 200) * (1 - 0.05^(2*rate)).
     let psn_base = 250.0;
     let psn_dps = psn_base * (1.0 - (1.0 - cth).powf((2.0 * rate).max(1.0)));
-    assert!((res.dps - (direct_hit * cth * eff_rate + ow_dps + psn_dps)).abs() < 1e-6);
+    let non_cb_trash = direct_hit * cth * eff_rate + ow_dps + psn_dps;
+    let expected_trash = cb_ttk_dps(non_cb_trash, eff_rate, 1.0 * cth, 0.25, 1000.0);
+    assert!((res.dps - expected_trash).abs() < 1e-6);
 
     // Champion halves CB (12.5%) and halves OW.
     let c_champ = BuildConstraints {
@@ -718,10 +727,9 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         ..c_trash.clone()
     };
     let res_champ = eval_build_core(&[&wep, &armor], &[], &c_champ, 1);
-    let direct_champ = 62.5 + 125.0 + 300.0;
-    assert!(
-        (res_champ.dps - (direct_champ * 0.95 * eff_rate + ow_dps * 0.5 + psn_dps)).abs() < 1e-6
-    );
+    let non_cb_champ = direct_hit * cth * eff_rate + ow_dps * 0.5 + psn_dps;
+    let expected_champ = cb_ttk_dps(non_cb_champ, eff_rate, 1.0 * cth, 0.125, 1000.0);
+    assert!((res_champ.dps - expected_champ).abs() < 1e-6);
 
     // Decrepify multiplier tests:
     let mut lawbringer = ItemSpec {
@@ -1063,13 +1071,31 @@ fn test_smite_dps_and_crushing_blow() {
     // Base phys avg = (760 + 92 + HS_22(133)) / 2 = 492.5
     // eff_action = 1 (all_skills) + 1 (shield Combat) + 1 (charm Combat) = 3 -> Smite ED = 60%
     // ED = 100 (Str) + 60 (Smite@idx3) + 67 (Fanat@idx1) + 300 (Fort) = 527% -> 6.27x
-    // Decrep (100% @ cth=1.0) = 1.5x -> CB(champ) = 0.5*0.125*5000 = 312.5
+    // Decrep (100% @ cth=1.0) = 1.5x; CB (50% @ f=0.125 champ, 0.25 trash) via geometric TTK.
+    let cb_ttk = |non_cb_dps: f64, r: f64, p_cb: f64, f: f64, hp: f64| -> f64 {
+        let neg_ln = -p_cb * (-f).ln_1p();
+        let r_eff = -(-neg_ln).exp_m1();
+        let d = non_cb_dps / r;
+        hp * r / ((r_eff * hp / d).ln_1p() / neg_ln)
+    };
     let rate = 25.0 / 6.0;
     let eff_rate = rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
     let ow_raw_tick = 36.0 * 60.0 - 770.0;
     let ow_champ = (25.0 * ow_raw_tick / 256.0 * 0.5) * (1.0 - 0.5_f64.powf(8.0 * rate));
-    let expected_champ_raw = (492.5 * 6.27 * 1.5 + 312.5) * rate + ow_champ;
-    let expected_champ = (492.5 * 6.27 * 1.5 + 312.5) * eff_rate + ow_champ;
+    let expected_champ_raw = cb_ttk(
+        492.5 * 6.27 * 1.5 * rate + ow_champ,
+        rate,
+        0.5,
+        0.125,
+        10_000.0,
+    );
+    let expected_champ = cb_ttk(
+        492.5 * 6.27 * 1.5 * eff_rate + ow_champ,
+        eff_rate,
+        0.5,
+        0.125,
+        10_000.0,
+    );
     assert!((res_champ.raw_dps - expected_champ_raw).abs() < 1e-6);
     assert!((res_champ.dps - expected_champ).abs() < 1e-6);
 
@@ -1102,7 +1128,13 @@ fn test_smite_dps_and_crushing_blow() {
     };
     let res_trash = eval_build_core(&[&grief, &shield, &armor], &[&combat_gc], &c_trash, 1);
     let ow_trash = (25.0 * ow_raw_tick / 256.0 * 1.0) * (1.0 - 0.5_f64.powf(8.0 * rate));
-    let expected_trash = (492.5 * 6.27 * 1.5 + 625.0) * eff_rate + ow_trash;
+    let expected_trash = cb_ttk(
+        492.5 * 6.27 * 1.5 * eff_rate + ow_trash,
+        eff_rate,
+        0.5,
+        0.25,
+        10_000.0,
+    );
     assert!((res_trash.dps - expected_trash).abs() < 1e-6);
 }
 
@@ -1510,15 +1542,16 @@ fn test_boss_phys_res_block_and_hireling_dmg_mult() {
     assert!((sum_baal.phys_dps / base_sum.phys_dps - 0.25 * 0.50 * 0.45).abs() < 1e-6);
     assert_eq!(sum_baal.cth, base_sum.cth); // CTH reports AR-vs-Def before block
 
-    // 3. Crushing Blow is exempt from boss_dmg_mult_pct (25%), but reduced by 50% PR and 55% Block.
+    // 3. Crushing Blow is exempt from boss_dmg_mult_pct (25%), so under geometric TTK it
+    // preserves a much larger fraction of DPS than the 0.25x physical hit penalty, while still
+    // being reduced by 50% PR and 55% Block.
     let mut cb_stats = wep.stats;
     cb_stats.cb = 100;
     let sum_cb_base = eval_build_summary(cb_stats, 0, hw, false, &[], &base_c);
     let sum_cb_25 = eval_build_summary(cb_stats, 0, hw, false, &[], &c_boss25);
-    let cb_contrib_base = sum_cb_base.dps - base_sum.dps;
-    let cb_contrib_25 = sum_cb_25.dps - sum_25.dps;
-    assert!(cb_contrib_base > 0.0);
-    assert!((cb_contrib_25 - cb_contrib_base).abs() < 1e-6);
+    assert!(sum_cb_base.dps > base_sum.dps);
+    assert!(sum_cb_25.dps > sum_25.dps * 5.0);
+    assert!(sum_cb_25.dps / sum_cb_base.dps > 0.65);
 
     // 4. Decrepify (-50% PR) raises both physical DPS and CB against 50% PR Baal.
     let mut dec_stats = cb_stats;
@@ -1527,6 +1560,100 @@ fn test_boss_phys_res_block_and_hireling_dmg_mult() {
     let sum_baal_dec = eval_build_summary(dec_stats, 0, hw, false, &[], &c_baal);
     assert!(sum_baal_dec.phys_dps > sum_baal_cb.phys_dps * 1.9);
     assert!(sum_baal_dec.dps > sum_baal_cb.dps * 1.9);
+}
+
+#[test]
+fn test_cb_ttk_uber_mephisto_grief_vs_kingslayer_and_edge_cases() {
+    let base_c = BuildConstraints {
+        offense: OffenseProfile::Smite,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            base_str: 103,
+            base_dex: 150,
+            use_bo: false,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_hp: 650_000,
+            target_phys_res: 20,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![1],
+            action_ed: vec![15, 30, 45, 60, 75, 90], // Smite lv1..6
+            aura_ed: vec![50, 67, 84, 101],          // Fanat lv1..4
+            aura_ias: vec![14, 18, 20, 23],
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let pb = HandWeapon {
+        wclass: WeaponClass::OneHandSwing,
+        wsm: -30,
+        ..HandWeapon::empty()
+    };
+    // Kingslayer (103% raw CB clamped to 100%, 50% OW, STR+61 -> 164 total, ST 46 + HS14 36.5)
+    let kingslayer_103 = Stats {
+        all_skills: 3,
+        action_skill_bonus: 1,
+        def_skill: 1,
+        str_bonus: 61,
+        ias: 45,
+        cb: 103,
+        ow: 50,
+        cbf: 1,
+        flat_phys_2x: Half::from_raw(92),
+        ..Default::default()
+    };
+    let mut kingslayer_100 = kingslayer_103;
+    kingslayer_100.cb = 100;
+    let ks_103 = eval_build_summary(kingslayer_103, 3, pb, true, &[], &base_c);
+    let ks_100 = eval_build_summary(kingslayer_100, 3, pb, true, &[], &base_c);
+    // Clamping: 103% CB must produce identical DPS to 100% CB.
+    assert!((ks_103.dps - ks_100.dps).abs() < 1e-9);
+    // Exact TTK on 650k HP / 20% PR is ~50.42 continuous hits (~53.7k DPS).
+    assert!((ks_100.dps - 53_710.0).abs() < 150.0, "got {}", ks_100.dps);
+
+    // Grief (+389 flat dmg -> 778 in 2x, 60% CB, 10% OW, STR+99 -> 202 total) beats Kingslayer.
+    let grief_60 = Stats {
+        all_skills: 3,
+        action_skill_bonus: 1,
+        def_skill: 1,
+        str_bonus: 99,
+        ias: 66,
+        cb: 60,
+        ow: 10,
+        cbf: 1,
+        flat_phys_2x: Half::from_raw(92 + 778),
+        ..Default::default()
+    };
+    let gr = eval_build_summary(grief_60, 3, pb, true, &[], &base_c);
+    assert!(
+        gr.dps > ks_100.dps,
+        "Grief ({}) should beat Kingslayer ({}) on 650k HP / 20% PR",
+        gr.dps,
+        ks_100.dps
+    );
+
+    // Edge cases: target_hp = 0 disables CB; 100% PR with no OW returns 0.0 DPS.
+    let mut c_zero_hp = base_c.clone();
+    c_zero_hp.target.target_hp = 0;
+    let mut s_no_cb = kingslayer_100;
+    s_no_cb.cb = 0;
+    let z_cb = eval_build_summary(kingslayer_100, 3, pb, true, &[], &c_zero_hp);
+    let z_nocb = eval_build_summary(s_no_cb, 3, pb, true, &[], &c_zero_hp);
+    assert!((z_cb.dps - z_nocb.dps).abs() < 1e-9);
+
+    let mut c_immune = base_c;
+    c_immune.target.target_phys_res = 100;
+    let mut s_no_ow = kingslayer_100;
+    s_no_ow.ow = 0;
+    let imm = eval_build_summary(s_no_ow, 3, pb, true, &[], &c_immune);
+    assert_eq!(imm.dps, 0.0);
 }
 
 #[test]
