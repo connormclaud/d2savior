@@ -731,6 +731,11 @@ pub fn build_paladin_preset_constraints(
     let eff_targets = opts.targets.max(1);
     let mut base_opts = opts.clone();
     base_opts.targets = eff_targets;
+    if let Some(tt) = preset.target_type
+        && opts.route.is_none()
+    {
+        base_opts.target_type = tt;
+    }
     base_opts.difficulty = preset.difficulty.or(opts.difficulty);
     base_opts.monster_id = preset.monster_id.as_deref().or(opts.monster_id);
     base_opts.enemy_conviction = preset.enemy_conviction;

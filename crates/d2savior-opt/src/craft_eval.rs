@@ -32,6 +32,7 @@ use crate::merc::{
     MercOptimizeOptions, MercTarget, filter_items_for_merc_preset, merc_extraction_context,
     resolve_merc_presets, validate_act2_merc,
 };
+use crate::monsters::MonsterTable;
 use crate::presets::ConstraintOverrides;
 use crate::profiles::{
     OptimizeInputs, ProfileError, SocketPresetOptions, engine_class, resolve_socket_presets,
@@ -52,6 +53,7 @@ pub struct CraftOptimizeOptions<'a> {
     pub keep_equipped: KeepGearSpec,
     pub targets: Option<i32>,
     pub target_type: Option<TargetType>,
+    pub monsters: Option<&'a MonsterTable>,
     pub merc_target: Option<MercTarget>,
     pub left_skill: Option<SkillOverride>,
     pub right_skill: Option<SkillOverride>,
@@ -83,6 +85,7 @@ impl Default for CraftOptimizeOptions<'_> {
             keep_equipped: KeepGearSpec::None,
             targets: None,
             target_type: None,
+            monsters: None,
             merc_target: None,
             left_skill: None,
             right_skill: None,
@@ -1619,9 +1622,9 @@ pub fn optimize_crafts(
                 max_charm_slots: opts.max_charm_slots,
                 keep_equipped: opts.keep_equipped.clone(),
                 targets: opts.targets.unwrap_or(1),
-                target_type: opts.target_type.unwrap_or(TargetType::Champion),
+                target_type: opts.target_type,
                 route: None,
-                monsters: None,
+                monsters: opts.monsters,
                 left_skill: opts.left_skill,
                 right_skill: opts.right_skill,
                 overrides: opts.overrides,

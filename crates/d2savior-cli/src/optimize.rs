@@ -1516,6 +1516,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
             keep_equipped: prep.keep_gear,
             targets: args.shared.targets,
             target_type: prep.target_type,
+            monsters: Some(&prep.monsters),
             merc_target: args.target,
             left_skill: prep.left_skill,
             right_skill: prep.right_skill,

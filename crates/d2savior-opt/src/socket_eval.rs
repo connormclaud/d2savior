@@ -455,7 +455,7 @@ pub fn optimize_socket_quests(
                 max_charm_slots: opts.max_charm_slots,
                 keep_equipped: opts.keep_equipped.clone(),
                 targets: opts.targets.unwrap_or(1),
-                target_type: opts.target_type.unwrap_or(TargetType::Champion),
+                target_type: opts.target_type,
                 route: opts.route,
                 monsters: opts.monsters,
                 left_skill: opts.left_skill,

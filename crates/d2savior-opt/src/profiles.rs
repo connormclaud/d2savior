@@ -125,7 +125,7 @@ pub struct SocketPresetOptions<'a> {
     pub max_charm_slots: i32,
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
-    pub target_type: TargetType,
+    pub target_type: Option<TargetType>,
     pub route: Option<MfRoutePreset>,
     pub monsters: Option<&'a MonsterTable>,
     pub left_skill: Option<SkillOverride>,
@@ -143,7 +143,7 @@ impl Default for SocketPresetOptions<'_> {
             max_charm_slots: 28,
             keep_equipped: KeepGearSpec::None,
             targets: 1,
-            target_type: TargetType::Champion,
+            target_type: None,
             route: None,
             monsters: None,
             left_skill: None,
@@ -516,7 +516,7 @@ fn resolve_sorc_socket_presets(
         bo_base_bonus: None,
         keep_equipped: opts.keep_equipped.clone(),
         targets: opts.targets,
-        target_type: opts.target_type,
+        target_type: opts.target_type.unwrap_or(TargetType::Champion),
         route: opts.route,
         monsters: opts.monsters,
         left_skill: opts.left_skill,
@@ -576,6 +576,12 @@ fn resolve_paladin_socket_presets(
     let mut presets_out = Vec::with_capacity(resolved.len());
 
     for preset in &resolved {
+        let eff_target_type = opts
+            .route
+            .map(MfRoutePreset::target_type)
+            .or(opts.target_type)
+            .or(preset.target_type)
+            .unwrap_or(TargetType::Champion);
         let pal_opts = PaladinOptions {
             spec: None,
             max_charm_slots: opts.max_charm_slots,
@@ -583,7 +589,7 @@ fn resolve_paladin_socket_presets(
             bo_base_bonus: None,
             keep_equipped: opts.keep_equipped.clone(),
             targets: opts.targets.max(1),
-            target_type: opts.target_type,
+            target_type: eff_target_type,
             monster_id: preset.monster_id.as_deref(),
             route: opts.route,
             monsters: opts.monsters,

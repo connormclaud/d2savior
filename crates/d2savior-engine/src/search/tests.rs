@@ -7191,6 +7191,157 @@ fn test_mf_speed_melee_and_smite_dominance_respec_and_charms_parity() {
 }
 
 #[test]
+fn test_uber_lifetap_ctc_not_pruned_and_matches_brute_force() {
+    let mut grief = ItemSpec::empty(Slot::Weapon);
+    grief.name = "Grief".to_string();
+    grief.is_empty = false;
+    grief.wsm = -30;
+    grief.wclass = Some(WeaponClass::OneHandSwing);
+    grief.stats = Stats {
+        ias: 35,
+        flat_phys_2x: Half::from_whole(389),
+        ..Default::default()
+    };
+
+    let mut spirit = ItemSpec::empty(Slot::Shield);
+    spirit.name = "Spirit".to_string();
+    spirit.is_empty = false;
+    spirit.stats = Stats {
+        all_skills: 2,
+        flat_phys_2x: Half::from_whole(46),
+        fr: 45,
+        lr: 80,
+        cr: 80,
+        pr: 80,
+        ..Default::default()
+    };
+
+    let mut exile = ItemSpec::empty(Slot::Shield);
+    exile.name = "Exile".to_string();
+    exile.is_empty = false;
+    exile.stats = Stats {
+        aura_skill_bonus: 2,
+        flat_phys_2x: Half::from_whole(46),
+        ctc_lifetap_pct: 15,
+        fr: 45,
+        lr: 45,
+        cr: 45,
+        pr: 45,
+        ..Default::default()
+    };
+
+    let mut plain_gloves = ItemSpec::empty(Slot::Gloves);
+    plain_gloves.name = "Plain Gloves".to_string();
+    plain_gloves.is_empty = false;
+    plain_gloves.stats = Stats {
+        life: 40,
+        str_bonus: 10,
+        ..Default::default()
+    };
+
+    let mut draculs = ItemSpec::empty(Slot::Gloves);
+    draculs.name = "Dracul's Grasp".to_string();
+    draculs.is_empty = false;
+    draculs.stats = Stats {
+        str_bonus: 10,
+        ow: 25,
+        ctc_lifetap_pct: 5,
+        ..Default::default()
+    };
+
+    let mut gface = ItemSpec::empty(Slot::Helm);
+    gface.name = "GFace".to_string();
+    gface.is_empty = false;
+    gface.stats = Stats {
+        cb: 35,
+        ias: 15,
+        cbf: 1,
+        ..Default::default()
+    };
+
+    let items = vec![grief, spirit, exile, plain_gloves, draculs, gface];
+    let c = BuildConstraints {
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
+        no_life_tap_override: true,
+        min_ll: 0,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            base_str: 103,
+            base_dex: 150,
+            base_hell_res: 75,
+            use_bo: false,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_hp: 655_000,
+            target_phys_res: 20,
+            target_light_res: 110,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![1],
+            action_ed: (0..=10).map(|b| 15 + b * 15).collect(),
+            aura_ed: (0..=10).map(|b| 50 + b * 17).collect(),
+            aura_ias: (0..=10).map(|b| 14 + b * 3).collect(),
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        min_block: 0,
+        max_charm_slots: 0,
+        limit: 2,
+        ..Default::default()
+    };
+
+    // 1. Without Dracul's, Exile (15% CtC Life Tap) must beat Spirit (+2 All Skills) on Uber
+    // Life Tap uptime and match brute force.
+    let items_no_drac: Vec<ItemSpec> = items
+        .iter()
+        .filter(|it| it.name != "Dracul's Grasp")
+        .cloned()
+        .collect();
+    let opt = optimize_builds_core(&items_no_drac, &[], &c).expect("uber lifetap opt ok");
+    let bf = brute_force_top_scores(&items_no_drac, &[], &c, SearchMode::Leveling);
+    assert!(!opt.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt[0], &c).unwrap(),
+        bf[0].without_locality_tuple(),
+        "uber lifetap B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt[0].items.iter().any(|it| it.name == "Exile"),
+        "expected Exile (15% CtC Life Tap) to beat Spirit under Uber Life Tap penalty"
+    );
+
+    // Without Exile in the pool, Dracul's (5% CtC Life Tap) must not be pruned by Plain Gloves
+    // (which has +40 Life) and must win on Uber Life Tap uptime.
+    let items_no_exile: Vec<ItemSpec> = items.into_iter().filter(|it| it.name != "Exile").collect();
+    let opt_drac = optimize_builds_core(&items_no_exile, &[], &c).expect("draculs opt ok");
+    let bf_drac = brute_force_top_scores(&items_no_exile, &[], &c, SearchMode::Leveling);
+    assert_eq!(
+        score_of_result_core(&opt_drac[0], &c).unwrap(),
+        bf_drac[0].without_locality_tuple(),
+        "draculs B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt_drac[0]
+            .items
+            .iter()
+            .any(|it| it.name == "Dracul's Grasp"),
+        "expected Dracul's Grasp to beat Plain Gloves under Uber Life Tap penalty"
+    );
+}
+
+#[test]
 fn test_lk_brute_force_parity_and_charm_tradeoffs() {
     let mut armor_pdr = ItemSpec {
         name: "Shaft".to_string(),
