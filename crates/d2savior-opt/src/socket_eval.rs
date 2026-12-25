@@ -2,6 +2,8 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -131,6 +133,113 @@ fn extra_improvement_key(res: &BuildResult) -> [i64; 9] {
     ]
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct VariantEquivKey {
+    stats_no_def: engine::Stats,
+    req_str: i32,
+    req_dex: i32,
+    wsm: i32,
+    wclass: Option<engine::WeaponClass>,
+    wep_phys_2x: engine::Half,
+    wep_str_pct: i32,
+    wep_dex_pct: i32,
+    can_zeal: bool,
+    splash_fire: bool,
+    splash_fire_2x: engine::Half,
+    set_group: Option<engine::SetId>,
+    set_item_id: i32,
+    set_bonuses: Vec<(i32, engine::Stats)>,
+    global_set_bonuses: Vec<(i32, engine::Stats)>,
+    availability_rank: u8,
+}
+
+fn variant_equiv_key(v: &SocketCandidateVariant) -> VariantEquivKey {
+    let mut stats_no_def = v.spec.stats;
+    stats_no_def.defense = 0;
+    VariantEquivKey {
+        stats_no_def,
+        req_str: v.spec.req_str,
+        req_dex: v.spec.req_dex,
+        wsm: v.spec.wsm,
+        wclass: v.spec.wclass,
+        wep_phys_2x: v.spec.wep_phys_2x,
+        wep_str_pct: v.spec.wep_str_pct,
+        wep_dex_pct: v.spec.wep_dex_pct,
+        can_zeal: v.spec.can_zeal,
+        splash_fire: v.spec.splash_fire,
+        splash_fire_2x: v.spec.splash_fire_2x,
+        set_group: v.spec.set_group,
+        set_item_id: v.spec.set_item_id,
+        set_bonuses: v.spec.set_bonuses.clone(),
+        global_set_bonuses: v.spec.global_set_bonuses.clone(),
+        availability_rank: v.availability_rank(),
+    }
+}
+
+/// Deduplicate candidate groups whose synthesized variants are identical up to item defense,
+/// keeping the strictly dominating (highest defense, then lowest `locality_rank`) representative.
+fn dedup_active_groups<'a, 'b>(
+    groups: Vec<(&'a CandidateItem<'b>, &'a [SocketCandidateVariant])>,
+) -> Vec<(&'a CandidateItem<'b>, &'a [SocketCandidateVariant])> {
+    type GroupKey = (&'static str, Vec<VariantEquivKey>);
+    type BucketEntry<'c, 'd> = (
+        &'c CandidateItem<'d>,
+        &'c [SocketCandidateVariant],
+        Vec<i32>,
+    );
+    let mut buckets: HashMap<GroupKey, Vec<BucketEntry<'a, 'b>>> =
+        HashMap::with_capacity(groups.len());
+    let mut key_order: Vec<GroupKey> = Vec::with_capacity(groups.len());
+
+    for (cand, vars) in groups {
+        let mut keyed: Vec<(u64, VariantEquivKey, i32)> = vars
+            .iter()
+            .map(|v| {
+                let k = variant_equiv_key(v);
+                let mut h = DefaultHasher::new();
+                k.hash(&mut h);
+                (h.finish(), k, v.spec.stats.defense)
+            })
+            .collect();
+        keyed.sort_by_key(|(h, k, _)| (*h, k.req_str, k.req_dex, k.availability_rank));
+        let mut sigs = Vec::with_capacity(keyed.len());
+        let mut defs = Vec::with_capacity(keyed.len());
+        for (_, k, d) in keyed {
+            sigs.push(k);
+            defs.push(d);
+        }
+        let gkey = (cand.slot, sigs);
+        if let Some(existing) = buckets.get_mut(&gkey) {
+            let dominates = |a_defs: &[i32], a_loc: i32, b_defs: &[i32], b_loc: i32| {
+                a_defs.iter().zip(b_defs).all(|(a, b)| a >= b)
+                    && (a_defs != b_defs || a_loc <= b_loc)
+            };
+            if existing
+                .iter()
+                .any(|(ec, _, ed)| dominates(ed, ec.locality_rank, &defs, cand.locality_rank))
+            {
+                continue;
+            }
+            existing
+                .retain(|(ec, _, ed)| !dominates(&defs, cand.locality_rank, ed, ec.locality_rank));
+            existing.push((cand, vars, defs));
+        } else {
+            key_order.push(gkey.clone());
+            buckets.insert(gkey, vec![(cand, vars, defs)]);
+        }
+    }
+
+    let mut out = Vec::with_capacity(buckets.len());
+    for gkey in key_order {
+        if let Some(list) = buckets.remove(&gkey) {
+            for (cand, vars, _) in list {
+                out.push((cand, vars));
+            }
+        }
+    }
+    out
+}
+
 fn evaluate_candidate_groups(
     base_items: &[ItemSpec],
     charms: &[CharmSpec],
@@ -249,11 +358,13 @@ pub fn evaluate_socket_candidates_for_preset(
         None => None,
     };
 
-    let active_groups: Vec<(&CandidateItem<'_>, &[SocketCandidateVariant])> = candidate_groups
-        .iter()
-        .filter(|(_, vars)| !vars.is_empty())
-        .map(|(cand, vars)| (*cand, vars.as_slice()))
-        .collect();
+    let active_groups = dedup_active_groups(
+        candidate_groups
+            .iter()
+            .filter(|(_, vars)| !vars.is_empty())
+            .map(|(cand, vars)| (*cand, vars.as_slice()))
+            .collect(),
+    );
 
     let group_results =
         evaluate_candidate_groups(base_items, charms, &c1, baseline.as_ref(), &active_groups)?;
