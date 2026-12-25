@@ -1204,6 +1204,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             || ub.cb < self.c.min_cb
             || ub.ow < self.c.min_ow
             || (ub.life_leech + ub.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
+            || ub.ctc_lifetap_pct < self.c.min_lifetap_ctc
             || ub.pdr_pct.min(HARD_MAX_PDR_PCT) < self.c.min_pdr
             || ub.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT) < self.c.min_fire_abs
             || (ub.aura_mask & self.c.required_auras) != self.c.required_auras
@@ -1595,6 +1596,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 || sum.cb < self.c.min_cb
                 || sum.ow < self.c.min_ow
                 || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < self.c.min_ll
+                || sum.ctc_lifetap_pct < self.c.min_lifetap_ctc
                 || sum.pdr_pct < self.c.min_pdr
                 || sum.fire_abs_pct < self.c.min_fire_abs
                 || (sum.aura_mask & self.c.required_auras) != self.c.required_auras

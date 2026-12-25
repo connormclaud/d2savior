@@ -68,6 +68,7 @@ macro_rules! for_each_bc_constraint_field {
             min_cb: i32,
             min_ow: i32,
             min_ll: i32,
+            min_lifetap_ctc: i32,
             min_pdr: i32,
             min_fire_abs: i32,
             min_mf: i32,
@@ -99,6 +100,7 @@ macro_rules! for_each_constraint_field {
             min_cb: i32,
             min_ow: i32,
             min_ll: i32,
+            min_lifetap_ctc: i32,
             min_pdr: i32,
             min_fire_abs: i32,
             min_mf: i32,
@@ -199,6 +201,13 @@ impl ConstraintOverrides {
                 tags.push(format!("{label}>={v}"));
             }
         }
+        if let Some(lt) = self.min_lifetap_ctc {
+            if lt > 0 {
+                tags.push(format!("LT>={lt}"));
+            } else {
+                tags.push("no-LT".to_owned());
+            }
+        }
         tags
     }
 
@@ -247,6 +256,7 @@ pub struct ResolvedPreset {
     pub min_cb: i32,
     pub min_ow: i32,
     pub min_ll: i32,
+    pub min_lifetap_ctc: i32,
     pub min_pdr: i32,
     pub min_fire_abs: i32,
     pub min_mf: i32,
@@ -402,6 +412,7 @@ struct RawPreset {
     min_cb: Option<i32>,
     min_ow: Option<i32>,
     min_ll: Option<i32>,
+    min_lifetap_ctc: Option<i32>,
     min_pdr: Option<i32>,
     min_fire_abs: Option<i32>,
     min_mf: Option<i32>,
@@ -477,6 +488,13 @@ impl RawPreset {
         {
             return Err(PresetError::Invalid(format!(
                 "Invalid 'enemy_conviction' in preset '{source_label}': must be non-negative"
+            )));
+        }
+        if let Some(v) = self.min_lifetap_ctc
+            && !(0..=100).contains(&v)
+        {
+            return Err(PresetError::Invalid(format!(
+                "Invalid 'min_lifetap_ctc' in preset '{source_label}': must be between 0 and 100"
             )));
         }
         Ok(PartialPreset {
@@ -706,6 +724,7 @@ fn partial_to_resolved(
         min_cb: 0,
         min_ow: 0,
         min_ll: 0,
+        min_lifetap_ctc: 0,
         min_pdr: 0,
         min_fire_abs: 0,
         min_mf: 0,

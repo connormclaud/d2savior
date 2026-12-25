@@ -272,6 +272,12 @@ pub enum EngineError {
         offense: OffenseProfile,
         class: CharClass,
     },
+    InvalidConstraint {
+        field: &'static str,
+        value: i32,
+        min: i32,
+        max: i32,
+    },
     Interrupted,
 }
 
@@ -288,6 +294,15 @@ impl fmt::Display for EngineError {
             Self::OffenseNotForClass { offense, class } => write!(
                 f,
                 "offense profile '{offense}' is not supported for {class}; expected 'caster'"
+            ),
+            Self::InvalidConstraint {
+                field,
+                value,
+                min,
+                max,
+            } => write!(
+                f,
+                "invalid constraint '{field}' = {value}; expected value in {min}..={max}"
             ),
             Self::Interrupted => f.write_str("search interrupted"),
         }
@@ -1703,6 +1718,7 @@ pub struct BuildConstraints {
     pub min_cb: i32,
     pub min_ow: i32,
     pub min_ll: i32,
+    pub min_lifetap_ctc: i32,
     pub min_pdr: i32,
     pub min_fire_abs: i32,
     pub min_mf: i32,
@@ -1803,6 +1819,7 @@ impl Default for BuildConstraints {
             min_cb: 0,
             min_ow: 0,
             min_ll: 0,
+            min_lifetap_ctc: 0,
             min_pdr: 0,
             min_fire_abs: 0,
             min_mf: 0,
@@ -1821,7 +1838,16 @@ impl Default for BuildConstraints {
 
 impl BuildConstraints {
     pub fn validate(&self) -> Result<(), EngineError> {
-        self.offense.validate_for_class(self.character.char_class)
+        self.offense.validate_for_class(self.character.char_class)?;
+        if !(0..=100).contains(&self.min_lifetap_ctc) {
+            return Err(EngineError::InvalidConstraint {
+                field: "min_lifetap_ctc",
+                value: self.min_lifetap_ctc,
+                min: 0,
+                max: 100,
+            });
+        }
+        Ok(())
     }
 
     pub fn is_slot_fixed(&self, slot: Slot) -> bool {

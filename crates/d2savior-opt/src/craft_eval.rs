@@ -402,6 +402,7 @@ fn result_meets_hard_constraints(res: &BuildResult, c: &BuildConstraints) -> boo
         .items
         .iter()
         .fold(0u32, |acc, it| acc | it.stats.aura_mask);
+    let ctc_lifetap_pct: i32 = res.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
     reqs_ok
         && (aura_mask & c.required_auras) == c.required_auras
         && (res.gear_flags & c.required_flags) == c.required_flags
@@ -412,6 +413,7 @@ fn result_meets_hard_constraints(res: &BuildResult, c: &BuildConstraints) -> boo
         && res.cb >= c.min_cb
         && res.ow >= c.min_ow
         && res.life_leech >= c.min_ll
+        && ctc_lifetap_pct >= c.min_lifetap_ctc
         && res.pdr_pct >= c.min_pdr
         && res.fire_abs_pct >= c.min_fire_abs
         && res.mf >= c.min_mf

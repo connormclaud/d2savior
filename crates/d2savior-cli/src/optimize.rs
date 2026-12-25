@@ -291,6 +291,18 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "N")]
     min_ll: Option<i32>,
 
+    /// Minimum Chance to Cast Life Tap % floor (0-100, e.g. 5 for Dracul's Grasp, 15 for Exile)
+    #[arg(long, value_name = "PCT")]
+    min_lifetap_ctc: Option<i32>,
+
+    /// Require Chance to Cast Life Tap on gear (shorthand for --min-lifetap-ctc 1)
+    #[arg(long, overrides_with = "no_require_lifetap")]
+    require_lifetap: bool,
+
+    /// Do not require Chance to Cast Life Tap on gear (clears preset min_lifetap_ctc to 0)
+    #[arg(long, overrides_with = "require_lifetap")]
+    no_require_lifetap: bool,
+
     /// Minimum Physical Damage Reduction floor
     #[arg(long, value_name = "N")]
     min_pdr: Option<i32>,
@@ -662,6 +674,13 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
     } else {
         None
     };
+    let min_lifetap_ctc = if shared.require_lifetap {
+        Some(shared.min_lifetap_ctc.map_or(1, |v| v.max(1)))
+    } else if shared.no_require_lifetap {
+        Some(0)
+    } else {
+        shared.min_lifetap_ctc
+    };
     let mut required_flags = d2savior_opt::gear_flag::parse_list(&shared.require_flag)?;
     let mut cleared_flags = 0u32;
     for (enable, disable, bit) in [
@@ -699,6 +718,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
         min_cb: shared.min_cb,
         min_ow: shared.min_ow,
         min_ll: shared.min_ll,
+        min_lifetap_ctc,
         min_pdr: shared.min_pdr,
         min_fire_abs: shared.min_fire_abs,
         min_mf: shared.min_mf,
@@ -866,6 +886,12 @@ fn prepare_optimize(
         && !(0..=100).contains(&ow)
     {
         eprintln!("Error: --min-ow must be between 0 and 100");
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
+    }
+    if let Some(lt) = shared.min_lifetap_ctc
+        && !(0..=100).contains(&lt)
+    {
+        eprintln!("Error: --min-lifetap-ctc must be between 0 and 100");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
     let max_level = if merc_mode { 98 } else { 99 };
@@ -1747,6 +1773,59 @@ mod tests {
             .expect("valid")
             .expect("non-empty overrides");
         assert_eq!(ov.no_life_tap_override, Some(false));
+    }
+
+    #[test]
+    fn build_overrides_handles_lifetap_ctc_flags() {
+        let req = TestOptimize::parse_from(["d2savior optimize", "--require-lifetap"]);
+        let ov = build_overrides(&req.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.min_lifetap_ctc, Some(1));
+
+        let no_req = TestOptimize::parse_from(["d2savior optimize", "--no-require-lifetap"]);
+        let ov = build_overrides(&no_req.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.min_lifetap_ctc, Some(0));
+
+        let req_overrides_no_req = TestOptimize::parse_from([
+            "d2savior optimize",
+            "--no-require-lifetap",
+            "--require-lifetap",
+        ]);
+        let ov = build_overrides(&req_overrides_no_req.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.min_lifetap_ctc, Some(1));
+
+        let explicit = TestOptimize::parse_from(["d2savior optimize", "--min-lifetap-ctc", "15"]);
+        let ov = build_overrides(&explicit.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.min_lifetap_ctc, Some(15));
+
+        let both = TestOptimize::parse_from([
+            "d2savior optimize",
+            "--require-lifetap",
+            "--min-lifetap-ctc",
+            "5",
+        ]);
+        let ov = build_overrides(&both.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.min_lifetap_ctc, Some(5));
+
+        let both_zero = TestOptimize::parse_from([
+            "d2savior optimize",
+            "--require-lifetap",
+            "--min-lifetap-ctc",
+            "0",
+        ]);
+        let ov = build_overrides(&both_zero.args.shared)
+            .expect("valid")
+            .expect("non-empty overrides");
+        assert_eq!(ov.min_lifetap_ctc, Some(1));
     }
 
     #[test]

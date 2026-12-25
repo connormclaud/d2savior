@@ -359,7 +359,7 @@ impl Stats {
         }
         if !is_survival && c.min_ll <= 0 {
             self.life_leech = 0;
-            if !(c.no_life_tap_override && need_melee_dps) {
+            if !(c.min_lifetap_ctc > 0 || (c.no_life_tap_override && need_melee_dps)) {
                 self.ctc_lifetap_pct = 0;
             }
         }

@@ -890,6 +890,7 @@ fn validate_and_score_result(
     assert!(sum.cb >= c.min_cb);
     assert!(sum.ow >= c.min_ow);
     assert!(sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2 >= c.min_ll);
+    assert!(sum.ctc_lifetap_pct >= c.min_lifetap_ctc);
     assert!(sum.pdr_pct >= c.min_pdr);
     assert!(sum.fire_abs_pct >= c.min_fire_abs);
     assert!(sum.mf >= c.min_mf);
@@ -1114,6 +1115,7 @@ fn brute_force_top_scores(
                             || sum.cb < c.min_cb
                             || sum.ow < c.min_ow
                             || (sum.life_leech + sum.ctc_lifetap_pct.clamp(0, 100) / 2) < c.min_ll
+                            || sum.ctc_lifetap_pct < c.min_lifetap_ctc
                             || sum.pdr_pct < c.min_pdr
                             || sum.fire_abs_pct < c.min_fire_abs
                             || sum.mf < c.min_mf
@@ -7339,6 +7341,155 @@ fn test_uber_lifetap_ctc_not_pruned_and_matches_brute_force() {
             .any(|it| it.name == "Dracul's Grasp"),
         "expected Dracul's Grasp to beat Plain Gloves under Uber Life Tap penalty"
     );
+}
+
+#[test]
+fn test_uber_lifetap_min_ctc_constraint_and_bf_parity() {
+    let mut grief = ItemSpec::empty(Slot::Weapon);
+    grief.name = "Grief PB".to_string();
+    grief.is_empty = false;
+    grief.wclass = Some(WeaponClass::OneHandSwing);
+    grief.wsm = -30;
+    grief.stats = Stats {
+        ias: 35,
+        flat_phys_2x: Half::from_whole(389),
+        ..Default::default()
+    };
+
+    let mut spirit = ItemSpec::empty(Slot::Shield);
+    spirit.name = "Spirit".to_string();
+    spirit.is_empty = false;
+    spirit.stats = Stats {
+        all_skills: 2,
+        flat_phys_2x: Half::from_whole(46),
+        life: 80,
+        fr: 45,
+        lr: 80,
+        cr: 80,
+        pr: 80,
+        ..Default::default()
+    };
+
+    let mut exile = ItemSpec::empty(Slot::Shield);
+    exile.name = "Exile".to_string();
+    exile.is_empty = false;
+    exile.stats = Stats {
+        aura_skill_bonus: 2,
+        flat_phys_2x: Half::from_whole(46),
+        ctc_lifetap_pct: 15,
+        fr: 45,
+        lr: 45,
+        cr: 45,
+        pr: 45,
+        ..Default::default()
+    };
+
+    let mut plain_gloves = ItemSpec::empty(Slot::Gloves);
+    plain_gloves.name = "Plain Gloves".to_string();
+    plain_gloves.is_empty = false;
+    plain_gloves.stats = Stats {
+        life: 100,
+        str_bonus: 15,
+        ..Default::default()
+    };
+
+    let mut draculs = ItemSpec::empty(Slot::Gloves);
+    draculs.name = "Dracul's Grasp".to_string();
+    draculs.is_empty = false;
+    draculs.stats = Stats {
+        str_bonus: 10,
+        ow: 25,
+        ctc_lifetap_pct: 5,
+        ..Default::default()
+    };
+
+    let items = vec![
+        grief.clone(),
+        spirit.clone(),
+        exile.clone(),
+        plain_gloves.clone(),
+        draculs.clone(),
+    ];
+    let base_c = BuildConstraints {
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Smite,
+        no_life_tap_override: false,
+        min_ll: 0,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            base_str: 103,
+            base_dex: 150,
+            base_hell_res: 75,
+            use_bo: false,
+            ..Default::default()
+        },
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        min_block: 0,
+        max_charm_slots: 0,
+        limit: 3,
+        ..Default::default()
+    };
+
+    // 1. min_lifetap_ctc = 5 selects Dracul's or Exile (and preserves ctc_lifetap_pct even in
+    // Power mode where strip_irrelevant normally zeroes it), matching brute-force parity.
+    let c5 = BuildConstraints {
+        min_lifetap_ctc: 5,
+        ..base_c.clone()
+    };
+    let opt5 = optimize_builds_core(&items, &[], &c5).expect("min_lifetap_ctc=5 opt ok");
+    let bf5 = brute_force_top_scores(&items, &[], &c5, SearchMode::Power);
+    assert!(!opt5.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt5[0], &c5).unwrap(),
+        bf5[0].without_locality_tuple(),
+        "min_lifetap_ctc=5 B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt5[0]
+            .items
+            .iter()
+            .any(|it| it.name == "Dracul's Grasp" || it.name == "Exile"),
+        "expected Dracul's or Exile with min_lifetap_ctc=5"
+    );
+
+    // Without Dracul's or Exile (wand-only gear), min_lifetap_ctc = 5 yields no feasible build.
+    let wand_only = vec![grief, spirit, plain_gloves];
+    let opt_wand = optimize_builds_core(&wand_only, &[], &c5).expect("wand-only opt ok");
+    assert!(
+        opt_wand.is_empty(),
+        "expected wand-only gear to be excluded when min_lifetap_ctc=5"
+    );
+
+    // 2. min_lifetap_ctc = 15 requires Exile (Dracul's alone at 5% is insufficient) and matches BF.
+    let c15 = BuildConstraints {
+        min_lifetap_ctc: 15,
+        ..base_c.clone()
+    };
+    let opt15 = optimize_builds_core(&items, &[], &c15).expect("min_lifetap_ctc=15 opt ok");
+    let bf15 = brute_force_top_scores(&items, &[], &c15, SearchMode::Power);
+    assert!(!opt15.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt15[0], &c15).unwrap(),
+        bf15[0].without_locality_tuple(),
+        "min_lifetap_ctc=15 B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt15[0].items.iter().any(|it| it.name == "Exile"),
+        "expected Exile to be required when min_lifetap_ctc=15"
+    );
+
+    // 3. Out-of-range min_lifetap_ctc fails validation cleanly.
+    let c_bad = BuildConstraints {
+        min_lifetap_ctc: 101,
+        ..base_c
+    };
+    assert!(optimize_builds_core(&items, &[], &c_bad).is_err());
 }
 
 #[test]
