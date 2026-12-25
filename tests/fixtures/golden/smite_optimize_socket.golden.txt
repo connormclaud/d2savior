@@ -5,16 +5,20 @@ Socketables (owned only): 23 runes, 31 gem types, 34 jewels | Eligible items: 35
 --- Paladin Leveling (lvl 30, Normal) ---
 Baseline: DPS: 1223 | Skills: +4 | IAS: 40% (BP 32%) | CB: 0% | FHR: 90% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 719
   #1 Superior Rondache [smite Stash] (shield, 4 sockets) -> Spirit (Tal+Thul+Ort+Amn)
-     Gain  : Skills +4->+6, DPS 1223->1407, Life 719->806
-     Result: DPS: 1407 | Skills: +6 | IAS: 40% (BP 32%) | CB: 0% | FHR: 110% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 806
-     Gear changes: shield: replaces The Ward (Gothic Shield)
+     Gain  : Skills +4->+5, DPS 1223->1433, Life 719->725
+     Result: DPS: 1433 | Skills: +5 | IAS: 40% (BP 32%) | CB: 25% | FHR: 110% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 725
+     Gear changes: shield: replaces The Ward (Gothic Shield); helm: Peasant Crown (War Hat) -> Sigon's Visor (Great Helm); boots: Sigon's Sabot (Greaves) -> Goblin Toe (Light Plated Boots)
   #2 Peasant Crown (War Hat) [smite Equipped] (helm, 1 socket) + Jewel of Fire (Adds 8-24 fire damage) [Stash Tab 4]
      Gain  : DPS 1223->1248, Life 719->730
      Result: DPS: 1248 | Skills: +4 | IAS: 40% (BP 32%) | CB: 0% | FHR: 90% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 730
   #3 The Spirit Shroud (Ghost Armor) [smite Equipped] (armor, 1 socket) + Jewel of Fire (Adds 8-24 fire damage) [Stash Tab 4]
      Gain  : DPS 1223->1248, Life 719->730
      Result: DPS: 1248 | Skills: +4 | IAS: 40% (BP 32%) | CB: 0% | FHR: 90% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 730
-  #4 Tarnhelm (Skull Cap) [Stash Tab 1] (helm, 1 socket) + Jewel of Fire (Adds 8-24 fire damage) [Stash Tab 4]
+  #4 Sigon's Visor (Great Helm) [Stash Tab 1] (helm, 1 socket) + Shadow Talisman (Rare Jewel) (+9 to Dexterity, +19% Enhanced Damage, +7 to Minimum Damage, Cold Resist +10%) [Stash Tab 4]
+     Gain  : Skills +4->+3, DPS 1223->1248, Life 719->680
+     Result: DPS: 1248 | Skills: +3 | IAS: 40% (BP 32%) | CB: 25% | FHR: 90% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 680
+     Gear changes: helm: replaces Peasant Crown (War Hat); boots: Sigon's Sabot (Greaves) -> Goblin Toe (Light Plated Boots)
+  #5 Tarnhelm (Skull Cap) [Stash Tab 1] (helm, 1 socket) + Jewel of Fire (Adds 8-24 fire damage) [Stash Tab 4]
      Gain  : DPS 1223->1248, MF 30%->68%, Life 719->670
      Result: DPS: 1248 | Skills: +4 | IAS: 40% (BP 32%) | CB: 0% | FHR: 90% (BP 86%) | MF: 68% | Normal Res: F:76 L:75 C:75 P:75 | Life: 670
      Gear changes: helm: replaces Peasant Crown (War Hat)

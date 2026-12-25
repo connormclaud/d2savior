@@ -1,5 +1,5 @@
 === Max MF & Boss Farm — Speed (125% FCR, 48% FHR, 75% F/L/C) ===
-Option #1 (evaluated 171 pruned sets):
+Option #1 (evaluated 126 pruned sets):
   DPS: 19961 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 31) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
   FHR: 55% (BP 48%, 5f) | FCR: 130% (BP 125%, 9f) | FRW: 70% | MF: 310%
   Hell Res: F:75%(185) L:75%(182) C:75%(188) P:74%(174)
@@ -19,7 +19,7 @@ Option #1 (evaluated 171 pruned sets):
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Fine Small Charm of Balance
       - keep  : Lion Branded Grand Charm, Lion Branded Grand Charm of Life
       - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Cobalt Small Charm of Fortune [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
-Option #2 (evaluated 171 pruned sets):
+Option #2 (evaluated 126 pruned sets):
   DPS: 19961 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 31) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
   FHR: 55% (BP 48%, 5f) | FCR: 130% (BP 125%, 9f) | FRW: 70% | MF: 299%
   Hell Res: F:75%(190) L:75%(176) C:75%(176) P:75%(179)
@@ -39,7 +39,7 @@ Option #2 (evaluated 171 pruned sets):
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Fine Small Charm of Balance
       - keep  : Lion Branded Grand Charm, Lion Branded Grand Charm of Life
       - add   : Gheed's Fortune (Grand Charm) [Stash Tab 2], Amber Small Charm [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Fiery Small Charm of Good Luck [Stash Tab 5], Emerald Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [Stash Tab 5], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Small Charm of Good Luck [mule_charms Inv], Bronze Small Charm of Good Luck [mule_charms Inv], Foul Small Charm of Good Luck [mule_charms Stash], Small Charm of Good Luck [mule_charms Stash]
-Option #3 (evaluated 171 pruned sets):
+Option #3 (evaluated 126 pruned sets):
   DPS: 19144 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: No | IAS: 10% (BP 7%, 12f) | CB: 0% | DR: 8% | LL: 0%
   FHR: 55% (BP 48%, 5f) | FCR: 125% (BP 125%, 9f) | FRW: 70% | MF: 310%
   Hell Res: F:75%(176) L:75%(182) C:75%(214) P:74%(174)
