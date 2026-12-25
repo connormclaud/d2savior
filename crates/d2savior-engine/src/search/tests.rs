@@ -8038,6 +8038,12 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
             cr: 11,
             ..Default::default()
         },
+        CharmSpec {
+            name: "DexSC1".into(),
+            size: 1,
+            dex_bonus: 2,
+            ..Default::default()
+        },
     ];
 
     for mode in [SearchMode::Leveling, SearchMode::LevelingRes] {

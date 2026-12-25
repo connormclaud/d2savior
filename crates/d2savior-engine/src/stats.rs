@@ -228,7 +228,7 @@ impl Stats {
             && caster_dps;
         let need_melee_dps = (is_mf_speed || is_leveling || is_survival || c.min_dps > 0)
             && offense.uses_dps_tables(c);
-        let is_uber_death_cost = c.no_life_tap_override && c.target.target_hp > 0 && need_melee_dps;
+        let is_uber_death_cost = is_leveling && crate::objective::uses_uber_death_cost(c);
         if !(c.min_fcr > 0
             || (is_mf_speed && c.character.char_class != CharClass::Act2Merc)
             || (offense.uses_fcr() && mode != SearchMode::Power)

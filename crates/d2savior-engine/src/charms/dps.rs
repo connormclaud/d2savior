@@ -1128,6 +1128,7 @@ impl<'a> CharmSolver<'a> {
                         || (is_smite
                             && !st.c.character.is_respec()
                             && st.c.mode != SearchMode::Survival
+                            && !st.is_uber_death_cost
                             && leaf.dex_bonus + cur.dex_bonus >= st.req_dex_total);
                     let skip_multi = ch_dps_dead && !dps.group_has_util[g_idx] && str_ok && dex_ok;
                     if !skip_multi {
