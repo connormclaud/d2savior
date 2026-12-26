@@ -291,6 +291,67 @@ fn optimize_speed_fhr_probe(
     Ok(options)
 }
 
+/// Run a `(DPS, Life)` Pareto frontier sweep for `SearchMode::Power` when `limit > 1`:
+/// - Option #1 (`Max DPS`): exact maximum DPS (breaking ties on Life).
+/// - Intermediate options (`Balanced, Life >= N`): exact maximum DPS at evenly spaced Life floors
+///   between `Max DPS` and `Max Life`, deduplicated by `(dps_floor, skills, life_bo)`.
+/// - Last option (`Max Life`): exact maximum Life (breaking ties on DPS) under the same constraints.
+fn optimize_power_pareto(
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    constraints: &BuildConstraints,
+) -> Result<Vec<(String, engine::BuildResult)>, ProfileError> {
+    let limit = constraints.limit.max(1);
+    let mut c_dps = constraints.clone();
+    c_dps.limit = 1;
+    let max_dps_vec = optimize_builds_core(items, charms, &c_dps)?;
+    let Some(max_dps_res) = max_dps_vec.into_iter().next() else {
+        return Ok(Vec::new());
+    };
+    let l0 = max_dps_res.life_bo;
+
+    let mut c_life = constraints.clone();
+    c_life.mode = engine::SearchMode::MaxLife;
+    c_life.limit = 1;
+    let max_life_res = optimize_builds_core(items, charms, &c_life)?
+        .into_iter()
+        .next();
+
+    let pareto_key = |r: &engine::BuildResult| (r.dps.floor() as i64, r.skills, r.life_bo);
+    let mut options: Vec<(String, engine::BuildResult)> = Vec::with_capacity(limit);
+    let mut seen = std::collections::HashSet::new();
+    seen.insert(pareto_key(&max_dps_res));
+    options.push(("Max DPS".to_owned(), max_dps_res));
+
+    if let Some(ml_res) = max_life_res
+        && ml_res.life_bo > l0
+    {
+        let l_max = ml_res.life_bo;
+        let intermediates = limit.saturating_sub(2);
+        for k in 1..=intermediates {
+            let target_life = l0 + ((l_max - l0) * k as i32) / (limit as i32 - 1);
+            if target_life <= l0 || target_life >= l_max {
+                continue;
+            }
+            let mut c_mid = c_dps.clone();
+            c_mid.min_life = c_mid.min_life.max(target_life);
+            if let Some(mid_res) = optimize_builds_core(items, charms, &c_mid)?
+                .into_iter()
+                .next()
+                && mid_res.life_bo < l_max
+                && seen.insert(pareto_key(&mid_res))
+            {
+                options.push((format!("Balanced, Life >= {target_life}"), mid_res));
+            }
+        }
+        if seen.insert(pareto_key(&ml_res)) {
+            options.push(("Max Life".to_owned(), ml_res));
+        }
+    }
+
+    Ok(options)
+}
+
 fn run_sorc_optimize(
     inputs: OptimizeInputs<'_>,
     items: &[ItemSpec],
@@ -367,6 +428,14 @@ fn run_sorc_optimize(
                 &SORCERESS_FHR_BPS,
                 &SORCERESS_FHR_FRAMES,
             )?;
+            reports.push(format_labeled_build_report(
+                &title,
+                &options,
+                charms,
+                &report_ctx,
+            ));
+        } else if constraints.mode == engine::SearchMode::Power && constraints.limit > 1 {
+            let options = optimize_power_pareto(items, charms, &constraints)?;
             reports.push(format_labeled_build_report(
                 &title,
                 &options,
@@ -476,7 +545,6 @@ fn run_paladin_optimize(
             let preset_out = build_paladin_preset_constraints(
                 primary, preset, extras, stashes, resolver, formulas, &pal_opts,
             )?;
-            let results = optimize_builds_core(items, charms, &preset_out.constraints)?;
             let (skill_name, base_skill_lvl) =
                 paladin_primary_skill_info(primary, preset_out.resolved_spec);
             let report_ctx = ReportContext {
@@ -494,7 +562,15 @@ fn run_paladin_optimize(
                 palette: opts.palette,
                 show_id: opts.show_id,
             };
-            format_build_report(&preset_out.title, &results, charms, &report_ctx)
+            if preset_out.constraints.mode == engine::SearchMode::Power
+                && preset_out.constraints.limit > 1
+            {
+                let options = optimize_power_pareto(items, charms, &preset_out.constraints)?;
+                format_labeled_build_report(&preset_out.title, &options, charms, &report_ctx)
+            } else {
+                let results = optimize_builds_core(items, charms, &preset_out.constraints)?;
+                format_build_report(&preset_out.title, &results, charms, &report_ctx)
+            }
         };
         reports.push(report);
     }

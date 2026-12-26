@@ -420,6 +420,13 @@ fn item_sort_key(
             s.fhr,
             s.belt_slots,
         ),
+        SearchMode::MaxLife => (
+            s.life + s.vit * 2 + s.pct_life * 10 + s.all_skills * 15,
+            s.primary_power_skills(),
+            eff_fcr,
+            s.fhr,
+            s.res_sum(),
+        ),
         SearchMode::MaxRes => (
             s.max_res_sum(),
             s.res_sum(),

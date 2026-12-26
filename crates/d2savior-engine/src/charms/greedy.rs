@@ -195,7 +195,10 @@ impl GreedyFillerIndex {
             Vec::new()
         };
 
-        let sk_order = if !matches!(mode, SearchMode::Speed | SearchMode::Lk) {
+        let sk_order = if !matches!(
+            mode,
+            SearchMode::Speed | SearchMode::Lk | SearchMode::MaxLife
+        ) {
             let mut v: Vec<usize> = (0..pool.len())
                 .filter(|&i| pool[i].skills_total() > 0)
                 .collect();
@@ -270,7 +273,7 @@ impl GreedyFillerIndex {
             }
             let mut base_num =
                 f64::from(charm_eff_life(ch, class)) + f64::from(charm_eff_mana(ch, class)) * 0.4;
-            if mode == SearchMode::Lk {
+            if matches!(mode, SearchMode::Lk | SearchMode::MaxLife) {
                 base_num += f64::from(ch.all_skills) * 40.0
                     + f64::from(ch.fhr) * 2.0
                     + f64::from(ch.frw) * 0.1;
@@ -509,7 +512,7 @@ pub(super) fn greedy_fill_remaining(
         pick_ordered(state, &filler.sk_order);
     } else if mode == SearchMode::Speed {
         pick_ordered(state, &filler.frw_order);
-    } else if mode != SearchMode::Lk {
+    } else if !matches!(mode, SearchMode::Lk | SearchMode::MaxLife) {
         pick_ordered(state, &filler.sk_order);
     }
 

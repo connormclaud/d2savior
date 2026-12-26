@@ -845,6 +845,29 @@ impl SearchMode {
                     locality: 0,
                 }
             }
+            Self::MaxLife => {
+                let sec = if offense.uses_caster_dps(c) || offense.uses_dps_tables(c) {
+                    OffenseProfile::dps_score(sum.dps)
+                } else {
+                    eff_primary
+                };
+                BuildScore {
+                    primary: sum.life_bo,
+                    secondary: sec,
+                    tertiary: sum.skills,
+                    tiebreakers: [
+                        sum.mana_bo,
+                        sum.fhr_bp,
+                        eff_fcr_bp,
+                        sum.belt_slots,
+                        sum.broad_skills,
+                        sum.gear_defense,
+                        pr_score,
+                        0,
+                    ],
+                    locality: 0,
+                }
+            }
             Self::MaxRes => BuildScore {
                 primary: res_sum,
                 secondary: eff_primary,
@@ -1065,6 +1088,10 @@ impl SearchMode {
                 BuildScore::ub_prefix1(power_ub)
             }
             Self::Mf => BuildScore::ub_prefix1(ub_ch.mf),
+            Self::MaxLife => {
+                let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
+                BuildScore::ub_prefix1(life_ub)
+            }
             Self::MfSpeed => {
                 if offense.uses_dps_tables(c) {
                     hand.map_or_else(
@@ -1272,7 +1299,7 @@ impl SearchMode {
                     (cut_primary - cur_sk).max(0)
                 }
             }
-            Self::Leveling | Self::Lk => 0,
+            Self::Leveling | Self::Lk | Self::MaxLife => 0,
         }
     }
 }

@@ -419,7 +419,7 @@ fn main_val_for_mode(ch: &CharmSpec, mode: SearchMode) -> i32 {
         SearchMode::Power | SearchMode::Leveling => ch.skills_total().max(0),
         SearchMode::Mf | SearchMode::MfSpeed => ch.mf.max(0),
         SearchMode::Speed => ch.frw.max(0),
-        SearchMode::Lk => 0,
+        SearchMode::Lk | SearchMode::MaxLife => 0,
         SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
             ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + ch.pr.max(0)
         }
@@ -435,8 +435,10 @@ fn partition_sunder_pool<'a>(
     let main_val_of = |ch: &CharmSpec| main_val_for_mode(ch, mode);
     let raw_sunders: Vec<&'a CharmSpec> = if class.forces_cold_sunder()
         && !is_res_mode(mode)
-        && !matches!(mode, SearchMode::Speed | SearchMode::Lk)
-    {
+        && !matches!(
+            mode,
+            SearchMode::Speed | SearchMode::Lk | SearchMode::MaxLife
+        ) {
         raw_pool
             .iter()
             .copied()
@@ -672,7 +674,7 @@ fn build_non_dps_index(
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() > 0,
             SearchMode::Mf | SearchMode::MfSpeed => ch.mf > 0,
             SearchMode::Speed => ch.frw > 0,
-            SearchMode::Lk => false,
+            SearchMode::Lk | SearchMode::MaxLife => false,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || (active_pr && ch.pr > 0)
             }
@@ -695,6 +697,7 @@ fn build_non_dps_index(
             SearchMode::Mf | SearchMode::MfSpeed => ch.mf == 0 && ch.skills_total() == 0,
             SearchMode::Speed => ch.frw == 0,
             SearchMode::Lk
+            | SearchMode::MaxLife
             | SearchMode::MaxRes
             | SearchMode::LevelingRes
             | SearchMode::Survival => true,

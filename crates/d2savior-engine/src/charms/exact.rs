@@ -101,7 +101,7 @@ impl<'a> CharmSolver<'a> {
             }
             SearchMode::Mf | SearchMode::MfSpeed => idxs.iter().map(|&i| self.pool[i].mf).sum(),
             SearchMode::Speed => idxs.iter().map(|&i| self.pool[i].frw).sum(),
-            SearchMode::Lk => 0,
+            SearchMode::Lk | SearchMode::MaxLife => 0,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                 let mut sum_r = [0i32; 4];
                 for &i in idxs {
@@ -319,7 +319,8 @@ impl<'a> CharmSolver<'a> {
                 | SearchMode::Mf
                 | SearchMode::MfSpeed
                 | SearchMode::Speed
-                | SearchMode::Lk => cur_scalar,
+                | SearchMode::Lk
+                | SearchMode::MaxLife => cur_scalar,
                 SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => (0..s
                     .res_main_axes())
                     .map(|r| cur_res_added[r].min(ctx.room[r]) - ctx.room[r].min(0))
@@ -497,7 +498,7 @@ impl<'a> CharmSolver<'a> {
                             || eval_sorted_ub_capped(&nd.order_frw, g_idx, rem_dfs_slots, need)
                                 >= need
                     }
-                    SearchMode::Lk => best < cur_scalar,
+                    SearchMode::Lk | SearchMode::MaxLife => best < cur_scalar,
                     SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                         let cur_gain = cur_main;
                         let min_needed = best - cur_gain + 1;
@@ -646,6 +647,7 @@ impl<'a> CharmSolver<'a> {
                             SearchMode::Mf | SearchMode::MfSpeed => ch.mf,
                             SearchMode::Speed => ch.frw,
                             SearchMode::Lk
+                            | SearchMode::MaxLife
                             | SearchMode::MaxRes
                             | SearchMode::LevelingRes
                             | SearchMode::Survival => 0,
@@ -689,7 +691,7 @@ impl<'a> CharmSolver<'a> {
                         SearchMode::Power | SearchMode::Leveling => stats.skills > 0,
                         SearchMode::Mf | SearchMode::MfSpeed => stats.mf > 0,
                         SearchMode::Speed => stats.frw > 0,
-                        SearchMode::Lk => false,
+                        SearchMode::Lk | SearchMode::MaxLife => false,
                         SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
                             let neg_next = nd.suf_neg_res[g_idx + 1];
                             (0..s.res_main_axes()).any(|r| {
@@ -737,6 +739,7 @@ impl<'a> CharmSolver<'a> {
                         SearchMode::Mf | SearchMode::MfSpeed => stats.mf,
                         SearchMode::Speed => stats.frw,
                         SearchMode::Lk
+                        | SearchMode::MaxLife
                         | SearchMode::MaxRes
                         | SearchMode::LevelingRes
                         | SearchMode::Survival => 0,
@@ -870,6 +873,7 @@ impl<'a> CharmSolver<'a> {
                 SearchMode::Mf | SearchMode::MfSpeed => ch.mf,
                 SearchMode::Speed => ch.frw,
                 SearchMode::Lk
+                | SearchMode::MaxLife
                 | SearchMode::MaxRes
                 | SearchMode::LevelingRes
                 | SearchMode::Survival => 0,
@@ -1133,7 +1137,7 @@ impl<'a> CharmSolver<'a> {
                 eval_sorted_ub(&self.non_dps.order_mf, 0, slot_budget)
             }
             SearchMode::Speed => eval_sorted_ub(&self.non_dps.order_frw, 0, slot_budget),
-            SearchMode::Lk => 0,
+            SearchMode::Lk | SearchMode::MaxLife => 0,
             SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => (0..self
                 .res_main_axes())
                 .map(|r| room[r].max(0).min(self.ub.res[r]))
@@ -1350,7 +1354,9 @@ impl<'a> CharmSolver<'a> {
                         [tot_mf, tot_sk, sum_caps(base_caps), tot_life]
                     }
                     SearchMode::Speed => [tot_frw, tot_sk, sum_caps(base_caps), tot_life],
-                    SearchMode::Lk => [tot_life, tot_sk, sum_caps(base_caps), 0],
+                    SearchMode::Lk | SearchMode::MaxLife => {
+                        [tot_life, tot_sk, sum_caps(base_caps), 0]
+                    }
                 };
                 if best.as_ref().is_none_or(|(bs, _)| score > *bs) {
                     rest.extend_from_slice(chosen);
