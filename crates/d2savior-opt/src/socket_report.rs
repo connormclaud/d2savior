@@ -30,6 +30,8 @@ pub struct PresetSocketReport {
     pub target_type: TargetType,
     pub has_aura: bool,
     pub diff_name: String,
+    pub char_level: i32,
+    pub ele_res_penalty: i32,
     pub baseline: Option<BuildResult>,
     pub candidates: Vec<SocketUpgradeResult>,
 }
@@ -469,15 +471,16 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
 /// Format a [`SocketQuestReport`] with optional ANSI styling from `palette`.
 #[must_use]
 pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette) -> String {
-    format_socket_report_with_options(report, palette, false)
+    format_socket_report_with_options(report, palette, false, 0)
 }
 
-/// Format a [`SocketQuestReport`] with optional ANSI styling and item GUIDs.
+/// Format a [`SocketQuestReport`] with optional ANSI styling, item GUIDs, and Uber MC trials.
 #[must_use]
 pub fn format_socket_report_with_options(
     report: &SocketQuestReport,
     palette: &Palette,
     show_id: bool,
+    monte_carlo_trials: usize,
 ) -> String {
     let header_title = if report.no_quest {
         "Socket Filler Optimizer"
@@ -551,12 +554,37 @@ pub fn format_socket_report_with_options(
             "{}",
             palette.paint(palette.option_header, &preset_head)
         ));
+        let run_mc = monte_carlo_trials > 0 && report.char_class_name == "Paladin";
+        let extra_conv_pen = (-125 - p.ele_res_penalty).min(0);
+        let push_mc_lines = |lines: &mut Vec<String>, res: &BuildResult, indent: &str| {
+            if run_mc && (res.raw_dps > 0.0 || res.dps > 0.0) {
+                let mc_inp = crate::uber_mc::UberMcInput::from_build_result(
+                    res,
+                    p.char_level,
+                    extra_conv_pen,
+                );
+                let mc_rep = crate::uber_mc::simulate_uber_mephisto(&mc_inp, monte_carlo_trials);
+                for mc_line in crate::uber_mc::format_uber_mc_report(&mc_rep, palette).lines() {
+                    lines.push(format!("{indent}{mc_line}"));
+                }
+            }
+        };
         match &p.baseline {
             None => lines.push("Baseline: No loadout found matching all constraints.".to_owned()),
-            Some(base) => lines.push(format!(
-                "Baseline: {}",
-                format_build_brief(base, &p.diff_name, &p.offense, p.target_type, true, palette)
-            )),
+            Some(base) => {
+                lines.push(format!(
+                    "Baseline: {}",
+                    format_build_brief(
+                        base,
+                        &p.diff_name,
+                        &p.offense,
+                        p.target_type,
+                        true,
+                        palette
+                    )
+                ));
+                push_mc_lines(&mut lines, base, "");
+            }
         }
         if p.candidates.is_empty() {
             let empty_msg = if report.no_quest {
@@ -634,6 +662,7 @@ pub fn format_socket_report_with_options(
             if let Some(diff_note) = format_gear_diff_note(cand) {
                 lines.push(format!("     {}", palette.paint(palette.muted, &diff_note)));
             }
+            push_mc_lines(&mut lines, &cand.result, "   ");
         }
     }
 
@@ -847,6 +876,8 @@ mod tests {
                     target_type: TargetType::Boss,
                     has_aura: true,
                     diff_name: "Hell".to_owned(),
+                    char_level: 89,
+                    ele_res_penalty: -125,
                     baseline: None,
                     candidates: vec![dummy_upgrade(exile), dummy_upgrade(um4)],
                 },
@@ -857,6 +888,8 @@ mod tests {
                     target_type: TargetType::Boss,
                     has_aura: true,
                     diff_name: "Hell".to_owned(),
+                    char_level: 89,
+                    ele_res_penalty: -125,
                     baseline: None,
                     candidates: Vec::new(),
                 },
@@ -871,5 +904,80 @@ mod tests {
             ),
             "expected base to be counted once per preset, got:\n{text}"
         );
+    }
+
+    #[test]
+    fn socket_report_formats_uber_mc_for_baseline_and_candidates() {
+        let variant = dummy_variant(
+            "Sacred Rondache",
+            SocketVariantKind::Runeword,
+            "Phoenix (Vex+Vex+Lo+Jah)",
+        );
+        let mut upg = dummy_upgrade(variant);
+        let base = &mut upg.result;
+        base.dps = 60_000.0;
+        base.phys_dps = 20_000.0;
+        base.life_bo = 1900;
+        base.fr = 75;
+        base.lr = 75;
+        base.cr = 75;
+        base.pr = 75;
+        base.fr_raw = 300;
+        base.lr_raw = 300;
+        base.cr_raw = 300;
+        base.pr_raw = 250;
+        base.block_pct = 75;
+        base.defense = 3500;
+        base.pdr_pct = 15;
+        base.fbr_frames = 2;
+        let base_res = base.clone();
+
+        upg.baseline = Some(base_res.clone());
+        upg.result.dps = 70_000.0;
+        upg.result.lr = 85;
+        upg.result.lr_raw = 310;
+        upg.result.max_lr = 85;
+        upg.unlocked_feasibility = false;
+
+        let report = SocketQuestReport {
+            char_name: "smite".to_owned(),
+            char_class_name: "Paladin".to_owned(),
+            char_level: 89,
+            diff_name: "Hell".to_owned(),
+            quest_status: [
+                (Difficulty::Normal, SocketQuestStatus::Used),
+                (Difficulty::Nightmare, SocketQuestStatus::Used),
+                (Difficulty::Hell, SocketQuestStatus::Used),
+            ],
+            other_unclaimed: Vec::new(),
+            owned_rune_types: 0,
+            owned_gem_types: 0,
+            owned_jewel_count: 0,
+            theoretical: true,
+            theoretical_base_count: 0,
+            eligible_item_count: 1,
+            presets: vec![PresetSocketReport {
+                title: "Uber Mephisto".to_owned(),
+                mode: "leveling".to_owned(),
+                offense: "smite".to_owned(),
+                target_type: TargetType::Boss,
+                has_aura: true,
+                diff_name: "Hell (Conviction Lv20, Fade Lv15)".to_owned(),
+                char_level: 89,
+                ele_res_penalty: -125,
+                baseline: Some(base_res),
+                candidates: vec![upg],
+            }],
+            no_quest: true,
+        };
+
+        let text = format_socket_report_with_options(&report, &Palette::plain(), false, 200);
+        let mc_count = text.matches("Uber MC (200x):").count();
+        assert_eq!(
+            mc_count, 2,
+            "expected Uber MC block for baseline + candidate, got:\n{text}"
+        );
+        assert!(text.contains("\n  Uber MC (200x):"));
+        assert!(text.contains("\n     Uber MC (200x):"));
     }
 }

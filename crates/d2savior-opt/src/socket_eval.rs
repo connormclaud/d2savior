@@ -450,6 +450,8 @@ pub fn evaluate_socket_candidates_for_preset(
         target_type: constraints.target.target_type,
         has_aura,
         diff_name,
+        char_level: constraints.character.char_level,
+        ele_res_penalty: constraints.character.enemy_ele_res_penalty,
         baseline,
         candidates: top_wins,
     })

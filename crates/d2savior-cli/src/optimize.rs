@@ -1459,7 +1459,12 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
 
     let _ = writeln_stdout(format_args!(
         "{}",
-        format_socket_report_with_options(&report, &palette, args.shared.show_id)
+        format_socket_report_with_options(
+            &report,
+            &palette,
+            args.shared.show_id,
+            args.shared.monte_carlo.unwrap_or(0),
+        )
     ))?;
     Ok(ExitCode::SUCCESS)
 }
