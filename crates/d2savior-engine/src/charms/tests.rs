@@ -3000,3 +3000,197 @@ fn test_pure_res_dp_edge_cases_min_slots_extra_zero_ignore_pr_and_neg_res() {
     assert!(picked_neg.iter().any(|ch| ch.name == "Cursed Ruby"));
     assert!(picked_neg.iter().any(|ch| ch.name == "Sapphire SC"));
 }
+
+#[test]
+fn test_greedy_filler_index_edge_cases_neg_pr_phase_b_reentry_and_unique_overflow() {
+    use super::greedy::{CharmState, GreedyFillerIndex, greedy_fill_remaining};
+
+    // 1. Negative PR penalty still applies in Phase B when pr_filler_weight > 0 (ignore_pr=false),
+    //    and does NOT apply when ignore_pr=true.
+    let neg_pr_life = CharmSpec {
+        name: "Cursed Vita".into(),
+        size: 1,
+        life: 20,
+        pr: -10, // with pr_filler_weight=1.2: 20 - 12 = 8
+        ..Default::default()
+    };
+    let plain_life = CharmSpec {
+        name: "Plain Vita".into(),
+        size: 1,
+        life: 15,
+        ..Default::default()
+    };
+    let pool_pr = [&neg_pr_life, &plain_life];
+    let leaf_capped = Stats {
+        fr: 75,
+        lr: 75,
+        cr: 75,
+        pr: 75,
+        ..Default::default()
+    };
+    let c_pr_on = BuildConstraints {
+        mode: SearchMode::Power,
+        max_charm_slots: 1,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 75,
+        ignore_pr: false,
+        ..Default::default()
+    };
+    let filler_on = GreedyFillerIndex::build(&pool_pr, &c_pr_on, SearchMode::Power);
+    let mut st_on = CharmState::new(&pool_pr, 1, leaf_capped);
+    greedy_fill_remaining(
+        &mut st_on,
+        &c_pr_on,
+        SearchMode::Power,
+        [75; 4],
+        [0; 4],
+        true,
+        &filler_on,
+    );
+    assert_eq!(
+        st_on.chosen_indices,
+        vec![1],
+        "Plain Vita (15) > Cursed Vita (8)"
+    );
+
+    let mut c_pr_off = c_pr_on.clone();
+    c_pr_off.ignore_pr = true;
+    let filler_off = GreedyFillerIndex::build(&pool_pr, &c_pr_off, SearchMode::Power);
+    let mut st_off = CharmState::new(&pool_pr, 1, leaf_capped);
+    greedy_fill_remaining(
+        &mut st_off,
+        &c_pr_off,
+        SearchMode::Power,
+        [75; 4],
+        [0; 4],
+        true,
+        &filler_off,
+    );
+    assert_eq!(
+        st_off.chosen_indices,
+        vec![0],
+        "ignore_pr=true: Cursed Vita (20) > Plain Vita (15)"
+    );
+
+    // 2. Phase B drops FR below caps via a negative-FR charm -> must re-enter Phase A so a
+    //    pure FR charm (base_score == 0, absent from all_base_order) can be picked next.
+    let neg_fr_life = CharmSpec {
+        name: "Big Life Neg FR".into(),
+        size: 1,
+        life: 30,
+        fr: -10,
+        ..Default::default()
+    };
+    let pure_fr = CharmSpec {
+        name: "Pure Ruby".into(),
+        size: 1,
+        fr: 11,
+        ..Default::default()
+    };
+    let tiny_life = CharmSpec {
+        name: "Tiny Life".into(),
+        size: 1,
+        life: 5,
+        ..Default::default()
+    };
+    let pool_reenter = [&neg_fr_life, &pure_fr, &tiny_life];
+    let filler_re = GreedyFillerIndex::build(&pool_reenter, &c_pr_off, SearchMode::Power);
+    let mut st_re = CharmState::new(&pool_reenter, 2, leaf_capped);
+    greedy_fill_remaining(
+        &mut st_re,
+        &c_pr_off,
+        SearchMode::Power,
+        [75; 4],
+        [0; 4],
+        true,
+        &filler_re,
+    );
+    assert_eq!(
+        st_re.chosen_indices,
+        vec![0, 1],
+        "after Big Life Neg FR drops FR to 65, Phase A must pick Pure Ruby (20) over Tiny Life (5)"
+    );
+
+    // 3. Phase B unblocks an earlier skipped `has_neg_res` charm after a positive-res pick.
+    let blocked_big = CharmSpec {
+        name: "Blocked Big".into(),
+        size: 1,
+        life: 45,
+        fr: -10,
+        ..Default::default()
+    };
+    let enabler = CharmSpec {
+        name: "FR Enabler".into(),
+        size: 1,
+        life: 20,
+        fr: 15,
+        ..Default::default()
+    };
+    let mid_life = CharmSpec {
+        name: "Mid Life".into(),
+        size: 1,
+        life: 15,
+        ..Default::default()
+    };
+    let pool_unblock = [&blocked_big, &enabler, &mid_life];
+    let filler_ub = GreedyFillerIndex::build(&pool_unblock, &c_pr_off, SearchMode::Power);
+    let mut st_ub = CharmState::new(&pool_unblock, 2, leaf_capped);
+    greedy_fill_remaining(
+        &mut st_ub,
+        &c_pr_off,
+        SearchMode::Power,
+        [75; 4],
+        [75, 0, 0, 0],
+        true,
+        &filler_ub,
+    );
+    assert_eq!(
+        st_ub.chosen_indices,
+        vec![1, 0],
+        "FR Enabler raises FR 75->90, unblocking Blocked Big (45) ahead of Mid Life (15)"
+    );
+
+    // 4. >16 distinct unique_ids must not silently allow duplicates.
+    let unique_charms: Vec<CharmSpec> = (0..20)
+        .flat_map(|uid| {
+            [
+                CharmSpec {
+                    name: format!("U{uid}a"),
+                    size: 1,
+                    life: 20,
+                    unique_id: Some(uid),
+                    ..Default::default()
+                },
+                CharmSpec {
+                    name: format!("U{uid}b"),
+                    size: 1,
+                    life: 20,
+                    unique_id: Some(uid),
+                    ..Default::default()
+                },
+            ]
+        })
+        .collect();
+    let pool_u: Vec<&CharmSpec> = unique_charms.iter().collect();
+    let mut c_u = c_pr_off;
+    c_u.max_charm_slots = 40;
+    let filler_u = GreedyFillerIndex::build(&pool_u, &c_u, SearchMode::Power);
+    let mut st_u = CharmState::new(&pool_u, 40, leaf_capped);
+    greedy_fill_remaining(
+        &mut st_u,
+        &c_u,
+        SearchMode::Power,
+        [75; 4],
+        [0; 4],
+        true,
+        &filler_u,
+    );
+    assert_eq!(
+        st_u.chosen_indices.len(),
+        20,
+        "must pick each of the 20 unique_ids at most once"
+    );
+}

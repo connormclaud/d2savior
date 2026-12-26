@@ -1,7 +1,7 @@
 use super::dp::{CharmCacheKey, CharmGroup, eval_sorted_ub, eval_sorted_ub_capped};
 use super::greedy::{
-    CharmState, GreedyCharmOpts, charm_eff_life, charm_eff_mana, greedy_charms_indices,
-    greedy_fill_remaining, is_res_mode, res_opt_caps,
+    CharmState, GreedyCharmOpts, GreedyFillerIndex, charm_eff_life, charm_eff_mana,
+    greedy_charms_indices, greedy_fill_remaining, is_res_mode, res_opt_caps,
 };
 use super::solver::CharmSolver;
 use crate::eval::{base_res_caps, res_caps};
@@ -63,16 +63,24 @@ fn top_off_filler_with(
     caps: [i32; 4],
     slot_budget: i32,
     forbidden_uid: Option<i32>,
+    filler: &GreedyFillerIndex,
 ) -> Vec<usize> {
-    let mut state = CharmState::new(pool, slot_budget.max(0), leaf);
+    let max_slots = slot_budget.max(0);
+    if !filler.has_zero_size {
+        let core_used: i32 = core.iter().map(|&idx| pool[idx].size).sum();
+        if core_used >= max_slots {
+            return core.to_vec();
+        }
+    }
+    let mut state = CharmState::new(pool, max_slots, leaf);
     if let Some(uid) = forbidden_uid {
-        state.unique_ids.insert(uid);
+        state.forbid_unique_id(uid);
     }
     for &idx in core {
         state.pick(idx);
     }
     let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.effective_min_pr()];
-    greedy_fill_remaining(&mut state, c, mode, caps, res_targets, true);
+    greedy_fill_remaining(&mut state, c, mode, caps, res_targets, true, filler);
     state.chosen_indices
 }
 
@@ -951,6 +959,7 @@ impl<'a> CharmSolver<'a> {
             |pool: &[&'a CharmSpec],
              c: &'a BuildConstraints,
              mode: SearchMode,
+             filler: &GreedyFillerIndex,
              cached: &Option<(i32, Vec<usize>)>| match cached {
                 None => None,
                 Some((cached_main, idxs)) => {
@@ -966,17 +975,18 @@ impl<'a> CharmSolver<'a> {
                             caps,
                             slot_budget,
                             forbidden_uid,
+                            filler,
                         ))
                     }
                 }
             };
         if let Some(cached) = self.cache.get(&key) {
-            return finish_cached(&self.pool, self.c, self.mode, cached);
+            return finish_cached(&self.pool, self.c, self.mode, &self.greedy_filler, cached);
         }
         if let Some(shared) = self.shared_cache.as_ref()
             && let Some(cached) = shared.get_cache(&key)
         {
-            let out = finish_cached(&self.pool, self.c, self.mode, &cached);
+            let out = finish_cached(&self.pool, self.c, self.mode, &self.greedy_filler, &cached);
             self.cache.insert(key, cached);
             return out;
         }
@@ -1098,6 +1108,7 @@ impl<'a> CharmSolver<'a> {
                 forbidden_uid,
                 include_stats_tail: false,
             },
+            &self.greedy_filler,
         )
         .map(|idxs| (self.main_score_of_indices(&idxs, room), idxs));
 
@@ -1168,6 +1179,7 @@ impl<'a> CharmSolver<'a> {
             caps,
             slot_budget,
             forbidden_uid,
+            &self.greedy_filler,
         )
     }
 

@@ -8,8 +8,8 @@ use super::dp::{
     res_density_mul, sorted_ub_entries,
 };
 use super::greedy::{
-    charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode, shrink_charm_pool,
-    shrink_sunder_pool,
+    GreedyFillerIndex, charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode,
+    shrink_charm_pool, shrink_sunder_pool,
 };
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, Half, SearchMode};
@@ -105,6 +105,7 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) sum_neg: [i32; 4],
     pub(super) ub: StatTotals,
     pub(super) non_dps: Arc<NonDpsIndex>,
+    pub(super) greedy_filler: Arc<GreedyFillerIndex>,
     pub(super) cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
     pub(super) failed_floor: FastHashMap<CharmCacheKey, i32>,
     pub(super) shared_cache: Option<Arc<SharedCharmCache>>,
@@ -210,6 +211,7 @@ impl<'a> CharmSolver<'a> {
             sum_neg: self.sum_neg,
             ub: self.ub,
             non_dps: Arc::clone(&self.non_dps),
+            greedy_filler: Arc::clone(&self.greedy_filler),
             cache: FastHashMap::default(),
             failed_floor: FastHashMap::default(),
             shared_cache: Some(outer_cache),
@@ -253,6 +255,7 @@ impl<'a> CharmSolver<'a> {
         let ub = StatTotals::from_pool_ub(&pool, max_slots);
 
         let non_dps = build_non_dps_index(&pool, c, mode, max_slots);
+        let greedy_filler = GreedyFillerIndex::build(&pool, c, mode);
         let need_dps_refiner = ((matches!(
             mode,
             SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::MfSpeed
@@ -293,6 +296,7 @@ impl<'a> CharmSolver<'a> {
             sum_neg,
             ub,
             non_dps: Arc::new(non_dps),
+            greedy_filler: Arc::new(greedy_filler),
             cache: FastHashMap::default(),
             failed_floor: FastHashMap::default(),
             shared_cache: None,

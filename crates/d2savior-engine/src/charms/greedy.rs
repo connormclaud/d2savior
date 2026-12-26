@@ -52,7 +52,9 @@ pub(super) struct CharmState<'a, 'b> {
     cur_frw: i32,
     cur_mf: i32,
     pub(super) chosen_indices: Vec<usize>,
-    pub(super) unique_ids: HashSet<i32>,
+    unique_ids: [i32; 16],
+    unique_len: usize,
+    unique_overflow: Vec<i32>,
 }
 
 impl<'a, 'b> CharmState<'a, 'b> {
@@ -69,23 +71,47 @@ impl<'a, 'b> CharmState<'a, 'b> {
             cur_frw: leaf.frw,
             cur_mf: leaf.mf,
             chosen_indices: Vec::new(),
-            unique_ids: HashSet::new(),
+            unique_ids: [0; 16],
+            unique_len: 0,
+            unique_overflow: Vec::new(),
         }
     }
 
+    #[inline]
+    pub(super) fn forbid_unique_id(&mut self, uid: i32) {
+        if self.has_unique_id(uid) {
+            return;
+        }
+        if self.unique_len < self.unique_ids.len() {
+            self.unique_ids[self.unique_len] = uid;
+            self.unique_len += 1;
+        } else {
+            self.unique_overflow.push(uid);
+        }
+    }
+
+    #[inline]
+    fn has_unique_id(&self, uid: i32) -> bool {
+        self.unique_ids[..self.unique_len].contains(&uid)
+            || (!self.unique_overflow.is_empty() && self.unique_overflow.contains(&uid))
+    }
+
+    #[inline]
     fn can_pick(&self, idx: usize) -> bool {
         let c = self.pool[idx];
         self.rem[idx]
             && self.used + c.size <= self.max_slots
-            && !matches!(c.unique_id, Some(uid) if self.unique_ids.contains(&uid))
+            && !matches!(c.unique_id, Some(uid) if self.has_unique_id(uid))
     }
 
+    #[inline]
     fn preserves_res_targets(&self, idx: usize, targets: [i32; 4]) -> bool {
         let c = self.pool[idx];
         let deltas = [c.fr, c.lr, c.cr, c.pr];
         (0..4).all(|i| self.cur_res[i] < targets[i] || self.cur_res[i] + deltas[i] >= targets[i])
     }
 
+    #[inline]
     fn preserves_res_sum(&self, idx: usize, caps: [i32; 4]) -> bool {
         let c = self.pool[idx];
         let deltas = [c.fr, c.lr, c.cr, c.pr];
@@ -96,6 +122,7 @@ impl<'a, 'b> CharmState<'a, 'b> {
         after >= before
     }
 
+    #[inline]
     pub(super) fn pick(&mut self, idx: usize) {
         let c = self.pool[idx];
         self.rem[idx] = false;
@@ -110,9 +137,202 @@ impl<'a, 'b> CharmState<'a, 'b> {
         self.cur_res[2] += c.cr;
         self.cur_res[3] += c.pr;
         if let Some(uid) = c.unique_id {
-            self.unique_ids.insert(uid);
+            self.forbid_unique_id(uid);
         }
         self.chosen_indices.push(idx);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BaseFillerEntry {
+    idx: usize,
+    score: f64,
+    has_neg_res: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ResFillerEntry {
+    idx: usize,
+    base_num: f64,
+    size_f: f64,
+    has_neg_res: bool,
+}
+
+/// Pre-sorted immutable filler indices built once per `CharmSolver` and shared across workers.
+pub(super) struct GreedyFillerIndex {
+    mf_order: Vec<usize>,
+    sk_order: Vec<usize>,
+    frw_order: Vec<usize>,
+    pr_filler_weight: f64,
+    pub(super) has_zero_size: bool,
+    pure_base_order: Vec<BaseFillerEntry>,
+    all_base_order: Vec<BaseFillerEntry>,
+    res_affecting: Vec<ResFillerEntry>,
+}
+
+impl GreedyFillerIndex {
+    pub(super) fn build(pool: &[&CharmSpec], c: &BuildConstraints, mode: SearchMode) -> Self {
+        let class = c.character.char_class;
+        let uses_ar = c.offense.uses_ar();
+
+        let mf_order = if matches!(mode, SearchMode::Mf | SearchMode::MfSpeed) {
+            let mut v: Vec<usize> = (0..pool.len()).filter(|&i| pool[i].mf > 0).collect();
+            v.sort_by(|&a, &b| {
+                let ka = (
+                    pool[a].mf * 100 / pool[a].size.max(1),
+                    pool[a].skills_total(),
+                    pool[a].lr,
+                );
+                let kb = (
+                    pool[b].mf * 100 / pool[b].size.max(1),
+                    pool[b].skills_total(),
+                    pool[b].lr,
+                );
+                kb.cmp(&ka)
+            });
+            v
+        } else {
+            Vec::new()
+        };
+
+        let sk_order = if !matches!(mode, SearchMode::Speed | SearchMode::Lk) {
+            let mut v: Vec<usize> = (0..pool.len())
+                .filter(|&i| pool[i].skills_total() > 0)
+                .collect();
+            v.sort_by(|&a, &b| {
+                let ca = pool[a];
+                let cb = pool[b];
+                let eff =
+                    (cb.skills_total() * ca.size.max(1)).cmp(&(ca.skills_total() * cb.size.max(1)));
+                eff.then_with(|| {
+                    (
+                        cb.skills_total(),
+                        cb.all_skills,
+                        charm_eff_life(cb, class),
+                        cb.fr + cb.lr + cb.cr,
+                        charm_eff_mana(cb, class),
+                    )
+                        .cmp(&(
+                            ca.skills_total(),
+                            ca.all_skills,
+                            charm_eff_life(ca, class),
+                            ca.fr + ca.lr + ca.cr,
+                            charm_eff_mana(ca, class),
+                        ))
+                })
+            });
+            v
+        } else {
+            Vec::new()
+        };
+
+        let frw_order = if mode == SearchMode::Speed {
+            let mut v: Vec<usize> = (0..pool.len()).filter(|&i| pool[i].frw > 0).collect();
+            v.sort_by(|&a, &b| {
+                let ca = pool[a];
+                let cb = pool[b];
+                let eff = (cb.frw * ca.size.max(1)).cmp(&(ca.frw * cb.size.max(1)));
+                eff.then_with(|| {
+                    (
+                        cb.frw,
+                        charm_eff_life(cb, class),
+                        cb.all_skills,
+                        cb.fr + cb.lr + cb.cr,
+                    )
+                        .cmp(&(
+                            ca.frw,
+                            charm_eff_life(ca, class),
+                            ca.all_skills,
+                            ca.fr + ca.lr + ca.cr,
+                        ))
+                })
+            });
+            v
+        } else {
+            Vec::new()
+        };
+
+        let pr_filler_weight = if c.ignore_pr {
+            0.0
+        } else if mode == SearchMode::Power && c.min_pr < base_res_caps(c).3 {
+            1e-4
+        } else {
+            1.2
+        };
+
+        let mut pure_base_order = Vec::new();
+        let mut all_base_order = Vec::new();
+        let mut res_affecting = Vec::new();
+        let mut has_zero_size = false;
+        for (idx, &ch) in pool.iter().enumerate() {
+            if ch.size <= 0 {
+                has_zero_size = true;
+            }
+            let mut base_num =
+                f64::from(charm_eff_life(ch, class)) + f64::from(charm_eff_mana(ch, class)) * 0.4;
+            if mode == SearchMode::Lk {
+                base_num += f64::from(ch.all_skills) * 40.0
+                    + f64::from(ch.fhr) * 2.0
+                    + f64::from(ch.frw) * 0.1;
+            }
+            if matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) {
+                base_num += f64::from(ch.frw) * 1.5;
+                if uses_ar {
+                    base_num += f64::from(ch.ar + ch.dex_bonus * 5) * 1e-4;
+                }
+            }
+            let size_f = f64::from(ch.size.max(1));
+            let base_score = base_num / size_f;
+            // When `pr_filler_weight > 0.0`, negative PR still penalizes the charm even after
+            // `cur_res[3] >= caps[3]` (`0.min(ch.pr) == ch.pr < 0`), matching Phase A.
+            let capped_num = if pr_filler_weight > 0.0 && ch.pr < 0 {
+                base_num + f64::from(ch.pr) * pr_filler_weight
+            } else {
+                base_num
+            };
+            let capped_score = capped_num / size_f;
+            let has_neg_res = ch.fr < 0 || ch.lr < 0 || ch.cr < 0 || ch.pr < 0;
+            let affects_res =
+                ch.fr != 0 || ch.lr != 0 || ch.cr != 0 || (pr_filler_weight > 0.0 && ch.pr != 0);
+            if capped_score > 0.0 {
+                all_base_order.push(BaseFillerEntry {
+                    idx,
+                    score: capped_score,
+                    has_neg_res,
+                });
+            }
+            if !affects_res && base_score > 0.0 {
+                pure_base_order.push(BaseFillerEntry {
+                    idx,
+                    score: base_score,
+                    has_neg_res,
+                });
+            }
+            if affects_res {
+                res_affecting.push(ResFillerEntry {
+                    idx,
+                    base_num,
+                    size_f,
+                    has_neg_res,
+                });
+            }
+        }
+        let sort_base = |a: &BaseFillerEntry, b: &BaseFillerEntry| {
+            b.score.total_cmp(&a.score).then_with(|| a.idx.cmp(&b.idx))
+        };
+        pure_base_order.sort_by(sort_base);
+        all_base_order.sort_by(sort_base);
+
+        Self {
+            mf_order,
+            sk_order,
+            frw_order,
+            pr_filler_weight,
+            has_zero_size,
+            pure_base_order,
+            all_base_order,
+            res_affecting,
+        }
     }
 }
 
@@ -261,55 +481,20 @@ pub(super) fn greedy_fill_remaining(
     caps: [i32; 4],
     res_targets: [i32; 4],
     include_stats_tail: bool,
+    filler: &GreedyFillerIndex,
 ) {
+    let is_full = |s: &CharmState<'_, '_>| !filler.has_zero_size && s.used >= s.max_slots;
+    if is_full(state) {
+        return;
+    }
     let class = c.character.char_class;
-    let uses_ar = c.offense.uses_ar();
     let pool = state.pool;
-    let mut mf_indices: Vec<usize> = (0..pool.len())
-        .filter(|&i| state.can_pick(i) && pool[i].mf > 0)
-        .collect();
-    mf_indices.sort_by(|&a, &b| {
-        let ka = (
-            pool[a].mf * 100 / pool[a].size.max(1),
-            pool[a].skills_total(),
-            pool[a].lr,
-        );
-        let kb = (
-            pool[b].mf * 100 / pool[b].size.max(1),
-            pool[b].skills_total(),
-            pool[b].lr,
-        );
-        kb.cmp(&ka)
-    });
-
-    let mut sk_indices: Vec<usize> = (0..pool.len())
-        .filter(|&i| state.can_pick(i) && pool[i].skills_total() > 0)
-        .collect();
-    sk_indices.sort_by(|&a, &b| {
-        let ca = pool[a];
-        let cb = pool[b];
-        let eff = (cb.skills_total() * ca.size.max(1)).cmp(&(ca.skills_total() * cb.size.max(1)));
-        eff.then_with(|| {
-            (
-                cb.skills_total(),
-                cb.all_skills,
-                charm_eff_life(cb, class),
-                cb.fr + cb.lr + cb.cr,
-                charm_eff_mana(cb, class),
-            )
-                .cmp(&(
-                    ca.skills_total(),
-                    ca.all_skills,
-                    charm_eff_life(ca, class),
-                    ca.fr + ca.lr + ca.cr,
-                    charm_eff_mana(ca, class),
-                ))
-        })
-    });
-
     let opt_caps = res_opt_caps(caps, mode, c);
-    let pick_ordered = |state: &mut CharmState<'_, '_>, indices: Vec<usize>| {
-        for idx in indices {
+    let pick_ordered = |state: &mut CharmState<'_, '_>, indices: &[usize]| {
+        for &idx in indices {
+            if is_full(state) {
+                break;
+            }
             if state.can_pick(idx)
                 && state.preserves_res_targets(idx, res_targets)
                 && (!is_res_mode(mode) || state.preserves_res_sum(idx, opt_caps))
@@ -320,105 +505,134 @@ pub(super) fn greedy_fill_remaining(
     };
 
     if matches!(mode, SearchMode::Mf | SearchMode::MfSpeed) {
-        pick_ordered(state, mf_indices);
-        pick_ordered(state, sk_indices);
+        pick_ordered(state, &filler.mf_order);
+        pick_ordered(state, &filler.sk_order);
     } else if mode == SearchMode::Speed {
-        let mut frw_indices: Vec<usize> = (0..pool.len())
-            .filter(|&i| state.can_pick(i) && pool[i].frw > 0)
-            .collect();
-        frw_indices.sort_by(|&a, &b| {
-            let ca = pool[a];
-            let cb = pool[b];
-            let eff = (cb.frw * ca.size.max(1)).cmp(&(ca.frw * cb.size.max(1)));
-            eff.then_with(|| {
-                (
-                    cb.frw,
-                    charm_eff_life(cb, class),
-                    cb.all_skills,
-                    cb.fr + cb.lr + cb.cr,
-                )
-                    .cmp(&(
-                        ca.frw,
-                        charm_eff_life(ca, class),
-                        ca.all_skills,
-                        ca.fr + ca.lr + ca.cr,
-                    ))
-            })
-        });
-        pick_ordered(state, frw_indices);
+        pick_ordered(state, &filler.frw_order);
     } else if mode != SearchMode::Lk {
-        pick_ordered(state, sk_indices);
+        pick_ordered(state, &filler.sk_order);
     }
 
-    if !include_stats_tail {
+    if !include_stats_tail || is_full(state) {
         return;
     }
 
     if mode == SearchMode::Leveling {
-        greedy_res_loop(
-            state,
-            res_opt_caps(caps, mode, c),
-            [1.0, 1.0, 1.0, 1.0],
-            0.0,
-            0.2,
-            class,
-        );
+        greedy_res_loop(state, opt_caps, [1.0, 1.0, 1.0, 1.0], 0.0, 0.2, class);
+        if is_full(state) {
+            return;
+        }
     }
 
     let preserve_res_caps = is_res_mode(mode) || mode == SearchMode::Leveling;
-    let pr_filler_weight = if c.ignore_pr {
-        0.0
-    } else if mode == SearchMode::Power && c.min_pr < base_res_caps(c).3 {
-        1e-4
-    } else {
-        1.2
+    let pr_filler_weight = filler.pr_filler_weight;
+    let needs_any_cap = |s: &CharmState<'_, '_>| {
+        s.cur_res[0] < caps[0]
+            || s.cur_res[1] < caps[1]
+            || s.cur_res[2] < caps[2]
+            || (pr_filler_weight > 0.0 && s.cur_res[3] < caps[3])
     };
-    loop {
-        let mut best_idx = None;
-        let mut best_score = 0.0_f64;
-        for (idx, c) in pool.iter().enumerate() {
-            if !state.can_pick(idx)
-                || !state.preserves_res_targets(idx, res_targets)
-                || (preserve_res_caps && !state.preserves_res_sum(idx, opt_caps))
+
+    let mut pure_cursor = 0usize;
+    'outer: loop {
+        // Phase A: while any active resistance is below `caps`, dynamically score res-affecting
+        // charms against the best available pure-base filler charm.
+        while !is_full(state) && needs_any_cap(state) {
+            let mut best_idx = None;
+            let mut best_score = 0.0_f64;
+
+            // Advance past permanently unavailable pure-base charms.
+            while pure_cursor < filler.pure_base_order.len()
+                && !state.rem[filler.pure_base_order[pure_cursor].idx]
             {
-                continue;
+                pure_cursor += 1;
             }
-            let mut s = f64::from(charm_eff_life(c, class))
-                + f64::from(charm_eff_mana(c, class)) * 0.4
-                + f64::from((caps[3] - state.cur_res[3]).max(0).min(c.pr)) * pr_filler_weight;
-            if mode == SearchMode::Lk {
-                s += f64::from(c.all_skills) * 40.0
-                    + f64::from(c.fhr) * 2.0
-                    + f64::from(c.frw) * 0.1;
+            for e in &filler.pure_base_order[pure_cursor..] {
+                if !state.can_pick(e.idx) {
+                    continue;
+                }
+                if e.has_neg_res
+                    && (!state.preserves_res_targets(e.idx, res_targets)
+                        || (preserve_res_caps && !state.preserves_res_sum(e.idx, opt_caps)))
+                {
+                    continue;
+                }
+                best_idx = Some(e.idx);
+                best_score = e.score;
+                break;
             }
-            if matches!(mode, SearchMode::Leveling | SearchMode::LevelingRes) {
-                s += f64::from(c.frw) * 1.5;
-                if uses_ar {
-                    // Only use +AR/+Dex as tiny tie-break in free filler slots for AR-based
-                    // builds so it never displaces life/FRW/res; actual DPS-bucket tradeoffs
-                    // are solved in `improve_for_dps`.
-                    s += f64::from(c.ar + c.dex_bonus * 5) * 1e-4;
+
+            let need_fr = (caps[0] - state.cur_res[0]).max(0);
+            let need_lr = (caps[1] - state.cur_res[1]).max(0);
+            let need_cr = (caps[2] - state.cur_res[2]).max(0);
+            let need_pr = (caps[3] - state.cur_res[3]).max(0);
+            for e in &filler.res_affecting {
+                if !state.can_pick(e.idx) {
+                    continue;
+                }
+                if e.has_neg_res
+                    && (!state.preserves_res_targets(e.idx, res_targets)
+                        || (preserve_res_caps && !state.preserves_res_sum(e.idx, opt_caps)))
+                {
+                    continue;
+                }
+                let ch = pool[e.idx];
+                let mut s = e.base_num;
+                if pr_filler_weight > 0.0 {
+                    s += f64::from(need_pr.min(ch.pr)) * pr_filler_weight;
+                }
+                if need_fr > 0 {
+                    s += f64::from(need_fr.min(ch.fr)) * 2.0;
+                }
+                if need_lr > 0 {
+                    s += f64::from(need_lr.min(ch.lr)) * 2.0;
+                }
+                if need_cr > 0 {
+                    s += f64::from(need_cr.min(ch.cr)) * 1.5;
+                }
+                s /= e.size_f;
+                if s > best_score || (s == best_score && best_idx.is_some_and(|bi| e.idx < bi)) {
+                    best_score = s;
+                    best_idx = Some(e.idx);
                 }
             }
-            if state.cur_res[0] < caps[0] {
-                s += f64::from((caps[0] - state.cur_res[0]).min(c.fr)) * 2.0;
-            }
-            if state.cur_res[1] < caps[1] {
-                s += f64::from((caps[1] - state.cur_res[1]).min(c.lr)) * 2.0;
-            }
-            if state.cur_res[2] < caps[2] {
-                s += f64::from((caps[2] - state.cur_res[2]).min(c.cr)) * 1.5;
-            }
-            s /= f64::from(c.size.max(1));
-            if s > best_score {
-                best_score = s;
-                best_idx = Some(idx);
+            match best_idx {
+                Some(idx) => state.pick(idx),
+                None => return,
             }
         }
-        match best_idx {
-            Some(idx) => state.pick(idx),
-            None => break,
+
+        // Phase B: all active resistances are at or above `caps`; scores are purely static, so a
+        // linear scan of `all_base_order` suffices. If a negative-res pick drops a res below
+        // `caps`, or a positive-res pick unblocks an earlier skipped `has_neg_res` charm, restart
+        // `'outer` to maintain exact parity with the naive loop.
+        if is_full(state) {
+            break 'outer;
         }
+        let mut skipped_neg_res = false;
+        for e in &filler.all_base_order {
+            if is_full(state) {
+                break 'outer;
+            }
+            if !state.can_pick(e.idx) {
+                continue;
+            }
+            if e.has_neg_res
+                && (!state.preserves_res_targets(e.idx, res_targets)
+                    || (preserve_res_caps && !state.preserves_res_sum(e.idx, opt_caps)))
+            {
+                skipped_neg_res = true;
+                continue;
+            }
+            state.pick(e.idx);
+            let ch = pool[e.idx];
+            if (e.has_neg_res && needs_any_cap(state))
+                || (skipped_neg_res && (ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || ch.pr > 0))
+            {
+                continue 'outer;
+            }
+        }
+        break 'outer;
     }
 }
 
@@ -437,6 +651,7 @@ fn greedy_charms_pass_indices(
     mode: SearchMode,
     opts: GreedyCharmOpts,
     fhr_first: bool,
+    filler: &GreedyFillerIndex,
 ) -> Option<Vec<usize>> {
     let class = c.character.char_class;
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(leaf, c);
@@ -450,7 +665,7 @@ fn greedy_charms_pass_indices(
     }
     let mut state = CharmState::new(pool, opts.slot_budget, leaf);
     if let Some(uid) = opts.forbidden_uid {
-        state.unique_ids.insert(uid);
+        state.forbid_unique_id(uid);
     }
 
     let (req_str_target, req_dex_target) = opts.reqs;
@@ -535,6 +750,7 @@ fn greedy_charms_pass_indices(
         caps,
         res_targets,
         opts.include_stats_tail,
+        filler,
     );
 
     if state.cur_fhr < c.min_fhr
@@ -562,6 +778,7 @@ pub(super) fn greedy_charms_pass<'a>(
 ) -> Option<Vec<&'a CharmSpec>> {
     let (gear, _) = compute_effective_gear_stats(items);
     let leaf = c.character.add_baseline(gear);
+    let filler = GreedyFillerIndex::build(pool, c, mode);
     greedy_charms_pass_indices(
         leaf,
         pool,
@@ -574,6 +791,7 @@ pub(super) fn greedy_charms_pass<'a>(
             include_stats_tail: true,
         },
         fhr_first,
+        &filler,
     )
     .map(|idxs| idxs.into_iter().map(|i| pool[i]).collect())
 }
@@ -600,9 +818,12 @@ pub(super) fn greedy_charms_indices(
     c: &BuildConstraints,
     mode: SearchMode,
     opts: GreedyCharmOpts,
+    filler: &GreedyFillerIndex,
 ) -> Option<Vec<usize>> {
     for fhr_first in [true, false] {
-        if let Some(chosen) = greedy_charms_pass_indices(leaf, pool, c, mode, opts, fhr_first) {
+        if let Some(chosen) =
+            greedy_charms_pass_indices(leaf, pool, c, mode, opts, fhr_first, filler)
+        {
             return Some(chosen);
         }
     }
