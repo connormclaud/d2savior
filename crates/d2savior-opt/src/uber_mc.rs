@@ -90,24 +90,24 @@ pub struct UberMcInput {
 
 impl UberMcInput {
     /// Extract simulation inputs from an optimizer [`BuildResult`] and character level.
+    ///
+    /// If `extra_ele_res_penalty < 0` (e.g. `-125` when simulating Uber Mephisto on a preset that
+    /// did not already apply Lv20 Conviction), the additional elemental resistance penalty is
+    /// applied against `res.{fr,lr,cr}_raw` and re-clamped to `[-100, res.max_*]`.
     #[must_use]
-    pub fn from_build_result(res: &BuildResult, char_level: i32) -> Self {
+    pub fn from_build_result(
+        res: &BuildResult,
+        char_level: i32,
+        extra_ele_res_penalty: i32,
+    ) -> Self {
         let dps_combat = if res.raw_dps > 0.0 {
             res.raw_dps
         } else {
             res.dps
         }
-        .max(1.0);
+        .max(0.0);
         let attack_frames = res.ias_frames.max(4);
-        // Approximate physical Smite/melee DPS for 50% Life Tap leech: when CB is high, CB
-        // accounts for the majority of boss DPS while Grief/physical Smite is ~12-18% (~10-12k).
-        let phys_dps = if res.leech_hps > 0.0 && res.life_leech > 0 {
-            res.leech_hps / (f64::from(res.life_leech) / 100.0)
-        } else if res.cb > 0 {
-            (dps_combat * 0.14).max(1_500.0)
-        } else {
-            dps_combat
-        };
+        let phys_dps = res.phys_dps.max(0.0);
 
         let mut ctc_lifetap_pct = 0i32;
         let mut mdr = 0i32;
@@ -124,6 +124,20 @@ impl UberMcInput {
             cold_abs_flat += it.stats.cold_abs_flat;
         }
 
+        let (fr, lr, cr) = if extra_ele_res_penalty < 0 {
+            (
+                (res.fr_raw + extra_ele_res_penalty).clamp(-100, res.max_fr.clamp(75, 95)),
+                (res.lr_raw + extra_ele_res_penalty).clamp(-100, res.max_lr.clamp(75, 95)),
+                (res.cr_raw + extra_ele_res_penalty).clamp(-100, res.max_cr.clamp(75, 95)),
+            )
+        } else {
+            (
+                res.fr.clamp(-100, 95),
+                res.lr.clamp(-100, 95),
+                res.cr.clamp(-100, 95),
+            )
+        };
+
         Self {
             char_level: char_level.max(1),
             dps_combat,
@@ -136,9 +150,9 @@ impl UberMcInput {
             mdr: mdr.max(0),
             defense: res.defense.max(0),
             block_pct: res.block_pct.clamp(0, 75),
-            fr: res.fr.clamp(-100, 95),
-            lr: res.lr.clamp(-100, 95),
-            cr: res.cr.clamp(-100, 95),
+            fr,
+            lr,
+            cr,
             fire_abs_pct: res.fire_abs_pct.clamp(0, 40),
             light_abs_pct: light_abs_pct.clamp(0, 40),
             light_abs_flat: light_abs_flat.max(0),
@@ -205,6 +219,9 @@ fn apply_elem_hit(
     abs_pct: i32,
     abs_flat: f64,
 ) -> f64 {
+    if *hp <= 0.0 {
+        return 0.0;
+    }
     let after_mdr = (raw_dmg - mdr).max(0.0);
     let after_res = after_mdr * (1.0 - f64::from(res_pct.clamp(-100, 95)) / 100.0);
     if after_res <= 0.0 {
@@ -225,6 +242,9 @@ fn apply_elem_hit(
 /// Apply physical hit: `DR flat -> PDR% (cap 50%)`.
 #[inline]
 fn apply_phys_hit(hp: &mut f64, raw_dmg: f64, dr_flat: f64, pdr_pct: i32) -> f64 {
+    if *hp <= 0.0 {
+        return 0.0;
+    }
     let after_dr = (raw_dmg - dr_flat).max(0.0);
     let net = after_dr * (1.0 - f64::from(pdr_pct.clamp(0, 50)) / 100.0);
     *hp -= net;
@@ -232,21 +252,25 @@ fn apply_phys_hit(hp: &mut f64, raw_dmg: f64, dr_flat: f64, pdr_pct: i32) -> f64
 }
 
 fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> UberMcPassStats {
+    const MAX_TTK_FRAMES: i32 = 15_000; // 10-minute safety cap against degenerate low-DPS inputs
     let n = trials.max(1);
     let mut rng = Rng::new(seed);
-    let max_hp = f64::from(inp.life_bo);
+    let max_hp = f64::from(inp.life_bo.max(1));
+    let attack_frames = inp.attack_frames.max(4);
+    let dps_combat = inp.dps_combat.max(1.0);
+    let phys_dps = inp.phys_dps.max(0.0);
     let p_hit = enemy_hit_prob(inp.defense, inp.char_level);
-    let blk_full = f64::from(inp.block_pct) / 100.0;
+    let blk_full = f64::from(inp.block_pct.clamp(0, 75)) / 100.0;
     let blk_swap = 0.5 * blk_full;
-    let p_lt = f64::from(inp.ctc_lifetap_pct) / 100.0;
-    let mdr = f64::from(inp.mdr);
-    let dr_flat = f64::from(inp.dr_flat);
-    let light_abs_flat = f64::from(inp.light_abs_flat);
-    let cold_abs_flat = f64::from(inp.cold_abs_flat);
+    let p_lt = f64::from(inp.ctc_lifetap_pct.clamp(0, 100)) / 100.0;
+    let mdr = f64::from(inp.mdr.max(0));
+    let dr_flat = f64::from(inp.dr_flat.max(0));
+    let light_abs_flat = f64::from(inp.light_abs_flat.max(0));
+    let cold_abs_flat = f64::from(inp.cold_abs_flat.max(0));
 
-    let ttk_frames = ((UBER_MEPH_HP / inp.dps_combat) * 25.0).round().max(1.0) as i32;
-    let attacks_per_sec = 25.0 / f64::from(inp.attack_frames);
-    let heal_per_hit = 0.5 * (inp.phys_dps / attacks_per_sec);
+    let ttk_frames = (((UBER_MEPH_HP / dps_combat) * 25.0).round() as i32).clamp(1, MAX_TTK_FRAMES);
+    let attacks_per_sec = 25.0 / f64::from(attack_frames);
+    let heal_per_hit = 0.5 * (phys_dps / attacks_per_sec);
 
     let mut total_deaths = 0usize;
     let mut one_frame_deaths = 0usize;
@@ -278,13 +302,13 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
 
         let mut meph_cd = rng.range_i32(1, 15);
         let mut mage_cd = rng.range_i32(5, 20);
-        let mut smite_cd = inp.attack_frames;
+        let mut smite_cd = attack_frames;
         let mut rejuvs_left = if use_rejuv { MAX_REJUVS } else { 0 };
         let mut rejuv_pending = -1i32;
         let mut died = false;
 
         while rem_fight > 0 {
-            let hp_start_of_frame = hp;
+            let mut hp_start_of_frame = hp;
             let mut frame_dmg = 0.0f64;
             let mut last_source = DamageSource::PrimeBolt;
 
@@ -295,6 +319,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                 rejuv_pending -= 1;
                 if rejuv_pending == 0 && rejuvs_left > 0 {
                     hp = max_hp;
+                    hp_start_of_frame = hp;
                     rejuvs_left -= 1;
                     total_rejuvs += 1;
                     rejuv_pending = -1;
@@ -325,7 +350,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
             if swap_rem == 0 {
                 smite_cd -= 1;
                 if smite_cd <= 0 {
-                    smite_cd = inp.attack_frames;
+                    smite_cd = attack_frames;
                     if p_lt > 0.0 && rng.f64() < p_lt {
                         lt_rem = PROC_LT_DURATION_FRAMES;
                         no_lt_opener = 50;
@@ -548,7 +573,7 @@ fn generate_insights(
             inp.pdr_pct, inp.defense, inp.block_pct
         ));
     }
-    if no_rjv.wand_recast_rate >= 0.10 {
+    if inp.ctc_lifetap_pct == 0 && no_rjv.wand_recast_rate >= 0.10 {
         insights.push(format!(
             "Lv4 Life Tap wand expires mid-fight in {:.0}% of kills (TTK {:.1}s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.",
             no_rjv.wand_recast_rate * 100.0,

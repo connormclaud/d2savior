@@ -504,8 +504,15 @@ fn write_common_option_body(
         p,
         ctx.show_id,
     );
-    if ctx.monte_carlo_trials > 0 && ctx.char_class == CharClass::Paladin {
-        let mc_inp = crate::uber_mc::UberMcInput::from_build_result(res, ctx.char_level);
+    if ctx.monte_carlo_trials > 0
+        && ctx.char_class == CharClass::Paladin
+        && (res.raw_dps > 0.0 || res.dps > 0.0)
+    {
+        // Uber Mephisto has Lv20 Conviction (-125% F/L/C res); apply any missing portion when
+        // running --monte-carlo on a non-Conviction preset (e.g. -b uber or -b max-res).
+        let extra_conv_pen = (-125 - ctx.ele_res_penalty).min(0);
+        let mc_inp =
+            crate::uber_mc::UberMcInput::from_build_result(res, ctx.char_level, extra_conv_pen);
         let mc_rep = crate::uber_mc::simulate_uber_mephisto(&mc_inp, ctx.monte_carlo_trials);
         out.push_str(&crate::uber_mc::format_uber_mc_report(&mc_rep, p));
     }
