@@ -13,7 +13,7 @@ use thiserror::Error;
 
 use crate::common::SUPPORTED_OPTIMIZER_CLASSES;
 
-const BUILTIN_PRESETS: [(&str, &str); 14] = [
+const BUILTIN_PRESETS: [(&str, &str); 15] = [
     ("all", include_str!("../presets/all.toml")),
     ("base", include_str!("../presets/base.toml")),
     ("glass", include_str!("../presets/glass.toml")),
@@ -26,6 +26,7 @@ const BUILTIN_PRESETS: [(&str, &str); 14] = [
     ("power", include_str!("../presets/power.toml")),
     ("trav", include_str!("../presets/trav.toml")),
     ("tz", include_str!("../presets/tz.toml")),
+    ("uber-lilith", include_str!("../presets/uber-lilith.toml")),
     (
         "uber-mephisto",
         include_str!("../presets/uber-mephisto.toml"),
@@ -907,6 +908,15 @@ mod tests {
         assert_eq!(uber_meph.len(), 1);
         assert!(uber_meph[0].no_life_tap_override);
         assert_eq!(uber_meph[0].min_ow, 10);
+
+        let uber_lilith =
+            resolve_build_expr("uber-lilith", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(uber_lilith.len(), 1);
+        assert_eq!(uber_lilith[0].monster_id.as_deref(), Some("uberandariel"));
+        assert_eq!(uber_lilith[0].min_pr, 75);
+        assert!(!uber_lilith[0].ignore_pr);
+        assert_eq!(uber_lilith[0].enemy_conviction, 0);
+        assert!(uber_lilith[0].no_life_tap_override);
 
         let pal_tz = resolve_build_expr("tz", CharClass::Paladin, None, None, None).unwrap();
         assert_eq!(pal_tz.len(), 1);

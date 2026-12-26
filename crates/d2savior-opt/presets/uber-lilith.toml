@@ -1,0 +1,5 @@
+title = "Uber Lilith (Hell Boss, 66% Phys Res, Max Block, CBF, CB>=50%, OW>=10%, 75% PR)"
+extends = ["uber"]
+monster_id = "uberandariel"
+min_pr = 75
+ignore_pr = false
