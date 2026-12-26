@@ -1001,8 +1001,7 @@ impl SearchMode {
                     if uses_uber_death_cost(c) {
                         let det = offense.compute_dps_detailed(hw, ub_ch, c);
                         let (def_ub, block_ub) = uber_ref_defense_and_block_ub(ub_ch, true, c);
-                        let ub_pdr =
-                            (c.character.base_pdr_pct + ub_ch.pdr_pct).clamp(0, HARD_MAX_PDR_PCT);
+                        let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
                         let gear_life_ub = life_bo_upper_bound(
                             Stats {
                                 life: ub_ch.life - ch_life_vit.0,
