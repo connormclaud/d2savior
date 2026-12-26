@@ -25,6 +25,7 @@ struct UberUbBounds {
     lr: i32,
     cr: i32,
     light_abs: (i32, i32),
+    fhr_frames: i32,
     caps: (i32, i32, i32),
     phys_dps: f64,
     land_rate: f64,
@@ -46,6 +47,7 @@ impl UberUbBounds {
             self.lr,
             self.cr,
             self.light_abs,
+            self.fhr_frames,
             c,
         )
     }
@@ -91,6 +93,7 @@ impl UberUbBounds {
             eff_lr,
             eff_cr,
             self.light_abs,
+            self.fhr_frames,
             c,
         )
     }
@@ -246,6 +249,7 @@ impl<'a> CharmSolver<'a> {
                 lr: ulr,
                 cr: ucr,
                 light_abs: (ub_leaf.light_abs_pct, ub_leaf.light_abs_flat),
+                fhr_frames: self.c.character.char_class.fhr_bp_and_frames(ub_leaf.fhr).1,
                 caps: (caps_t.0, caps_t.1, caps_t.2),
                 phys_dps: det.phys_dps,
                 land_rate: det.land_rate,
@@ -1559,6 +1563,7 @@ mod tests {
             lr: g_lr,
             cr: g_cr,
             light_abs: (0, 0),
+            fhr_frames: 5,
             caps,
             phys_dps: 18_000.0,
             land_rate: 4.16,
@@ -1581,6 +1586,7 @@ mod tests {
             0,
             0,
             (0, 0),
+            5,
             &c,
         );
         let bounded = ub.bound_dps_with(30_000.0, 2000, b_fr, b_lr, b_cr, &c);

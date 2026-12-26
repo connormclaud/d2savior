@@ -1026,6 +1026,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             85,
             75,
             (0, 0),
+            5,
             &c
         ),
         0.0
@@ -1046,6 +1047,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             85,
             75,
             (0, 0),
+            5,
             &c_no_hp
         ),
         12000.0
@@ -1065,6 +1067,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         50,
         50,
         (0, 0),
+        5,
         &c,
     );
     assert!(base > 0.0 && base < 10_000.0);
@@ -1084,6 +1087,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1101,6 +1105,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1118,6 +1123,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1135,6 +1141,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1152,6 +1159,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1169,6 +1177,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1186,6 +1195,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1203,6 +1213,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1220,6 +1231,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1237,6 +1249,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             85,
             50,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1254,6 +1267,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             75,
             (0, 0),
+            5,
             &c
         ) > base
     );
@@ -1271,6 +1285,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (10, 0),
+            5,
             &c
         ) > base
     );
@@ -1288,6 +1303,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 20),
+            5,
             &c
         ) > base
     );
@@ -1307,6 +1323,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         50,
         50,
         (0, 0),
+        5,
         &c,
     );
     assert!(
@@ -1323,6 +1340,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
             50,
             50,
             (0, 0),
+            5,
             &c
         ) > non_conv_base
     );
@@ -1345,6 +1363,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 0),
+        5,
         &c,
     );
     let grief_dracs = uber_effective_dps(
@@ -1360,6 +1379,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 0),
+        5,
         &c,
     );
     let grief_phoenix = uber_effective_dps(
@@ -1375,6 +1395,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 0),
+        5,
         &c,
     );
     let grief_spirit = uber_effective_dps(
@@ -1390,6 +1411,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 0),
+        5,
         &c,
     );
     let last_wish = uber_effective_dps(
@@ -1405,6 +1427,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 0),
+        5,
         &c,
     );
     let kingslayer = uber_effective_dps(
@@ -1420,6 +1443,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 0),
+        5,
         &c,
     );
     assert!(
@@ -1448,6 +1472,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         75,
         (0, 0),
+        5,
         &c,
     );
     let budget_drac = uber_effective_dps(
@@ -1463,6 +1488,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         75,
         (0, 0),
+        5,
         &c,
     );
     assert!(
@@ -1485,6 +1511,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         90,
         90,
         (0, 0),
+        5,
         &c,
     );
     let salv_4ber = uber_effective_dps(
@@ -1500,6 +1527,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         90,
         90,
         (0, 0),
+        5,
         &c,
     );
     assert!(
@@ -1523,6 +1551,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         75,
         (0, 0),
+        5,
         &c,
     );
     let duress_1791 = uber_effective_dps(
@@ -1538,6 +1567,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         75,
         (0, 0),
+        5,
         &c,
     );
     let duress_1938 = uber_effective_dps(
@@ -1553,6 +1583,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         75,
         (0, 0),
+        5,
         &c,
     );
     let duress_tgods = uber_effective_dps(
@@ -1568,6 +1599,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         85,
         75,
         (0, 20),
+        5,
         &c,
     );
     assert!(
@@ -1595,6 +1627,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         90,
         90,
         (0, 0),
+        5,
         &c,
     );
     let gris_4ber_spirit_90 = uber_effective_dps(
@@ -1610,6 +1643,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         90,
         90,
         (0, 0),
+        5,
         &c,
     );
     let grief_exile_75 = uber_effective_dps(
@@ -1625,6 +1659,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         79,
         (0, 0),
+        5,
         &c,
     );
     let gris_4ber_exile_75 = uber_effective_dps(
@@ -1640,6 +1675,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         75,
         79,
         (0, 0),
+        5,
         &c,
     );
     assert!(
@@ -1653,6 +1689,64 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
     assert!(
         grief_exile_75 > grief_spirit_90,
         "Grief+Exile 75 LR ({grief_exile_75:.1}) must beat Grief+Spirit 90 LR ({grief_spirit_90:.1})"
+    );
+    // FHR stun-uptime monotonicity + realistic death cost: Spirit ST (67.9k DPS, 1933 HP, 4f FHR)
+    // must beat Alma Negra (68.7k DPS, 1855 HP, 5f FHR) on Salvation Uber Mephisto.
+    let alma_5f = uber_effective_dps(
+        68_716.0,
+        22_000.0,
+        4.167,
+        0,
+        1855,
+        15,
+        4_432,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        5,
+        &c,
+    );
+    let spirit_4f = uber_effective_dps(
+        67_897.0,
+        21_500.0,
+        4.167,
+        0,
+        1933,
+        15,
+        3_845,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    let alma_4f = uber_effective_dps(
+        68_716.0,
+        22_000.0,
+        4.167,
+        0,
+        1855,
+        15,
+        4_432,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    assert!(
+        alma_4f > alma_5f,
+        "4f FHR ({alma_4f:.1}) must strictly beat 5f FHR ({alma_5f:.1})"
+    );
+    assert!(
+        spirit_4f > alma_5f,
+        "Spirit ST 4f/1933HP ({spirit_4f:.1}) must beat Alma Negra 5f/1855HP ({alma_5f:.1})"
     );
     // Zero physical DPS edge case must remain finite and strictly positive.
     let zero_phys = uber_effective_dps(
@@ -1668,6 +1762,7 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         90,
         90,
         (0, 0),
+        5,
         &c,
     );
     assert!(zero_phys.is_finite() && zero_phys > 0.0);
@@ -1705,6 +1800,7 @@ fn uber_ele_res_ub_dominates_all_allocations() {
                 ulr,
                 ucr,
                 (0, 0),
+                5,
                 &c,
             );
             // Exhaustively sample feasible (dfr, dlr, dcr) with dfr+dlr+dcr <= budget.
@@ -1730,6 +1826,7 @@ fn uber_ele_res_ub_dominates_all_allocations() {
                         lr,
                         cr,
                         (0, 0),
+                        5,
                         &c,
                     );
                     assert!(

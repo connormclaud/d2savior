@@ -645,13 +645,17 @@ pub(crate) fn uber_effective_dps(
     lr: i32,
     cr: i32,
     light_abs: (i32, i32),
+    fhr_frames: i32,
     c: &BuildConstraints,
 ) -> f64 {
     if dps_combat <= 0.0 || c.target.target_hp <= 0 {
         return dps_combat.max(0.0);
     }
     let h0 = f64::from(c.target.target_hp);
-    let ttk_combat = h0 / dps_combat;
+    // MC-calibrated stun/block recovery uptime inflation: Paladin FHR frames (9f..3f) add
+    // ~1.5% TTK per frame on top of baseline block/hit-recovery interruptions (~1.25x).
+    let fhr_mult = 1.25 + 0.015 * f64::from(fhr_frames.clamp(1, 15));
+    let ttk_combat = (h0 / dps_combat) * fhr_mult;
     let p_hit = if c.target.target_ar > 0 {
         enemy_hit_prob(
             defense,
@@ -715,7 +719,12 @@ pub(crate) fn uber_effective_dps(
     } else {
         0.0
     };
-    let ttk_eff = ttk_combat + t_wand_loss + (e_deaths_gap + e_deaths_sustain + e_deaths_pb) * 45.0;
+    // Realistic Uber Tristram death recovery cost: corpse run + town rebuff (Fade/BO) + Mephisto
+    // healing back to full HP (~2.5 minutes per death).
+    const UBER_DEATH_COST_SECS: f64 = 150.0;
+    let ttk_eff = ttk_combat
+        + t_wand_loss
+        + (e_deaths_gap + e_deaths_sustain + e_deaths_pb) * UBER_DEATH_COST_SECS;
     h0 / ttk_eff
 }
 
@@ -754,6 +763,7 @@ impl SearchMode {
                         sum.lr,
                         sum.cr,
                         (sum.light_abs_pct, sum.light_abs_flat),
+                        c.character.char_class.fhr_bp_and_frames(sum.fhr).1,
                         c,
                     )
                 } else {
@@ -1064,6 +1074,7 @@ impl SearchMode {
                             ulr,
                             ucr,
                             (ub_ch.light_abs_pct, ub_ch.light_abs_flat),
+                            c.character.char_class.fhr_bp_and_frames(ub_ch.fhr).1,
                             c,
                         );
                         OffenseProfile::dps_score(eff_dps_ub)

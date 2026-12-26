@@ -8282,7 +8282,7 @@ fn test_uber_light_abs_not_pruned_and_matches_brute_force() {
             base_dex: 150,
             base_life: 950,
             base_defense: 500,
-            base_hell_res: 0,
+            base_hell_res: -40,
             enemy_def_pct: -90,
             use_bo: true,
             bo_base_bonus: 6,
