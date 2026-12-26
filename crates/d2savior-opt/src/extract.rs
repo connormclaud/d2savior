@@ -776,6 +776,24 @@ pub fn item_to_spec(
     if item.is_ethereal() && !display_name.ends_with(" (eth)") {
         display_name.push_str(" (eth)");
     }
+    if opts.name_override.is_none() && !item.is_runeword() && !item.gem_items.is_empty() {
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for gem in &item.gem_items {
+            let gname = get_item_display_name(gem, resolver);
+            if let Some((_, cnt)) = counts.iter_mut().find(|(n, _)| *n == gname) {
+                *cnt += 1;
+            } else {
+                counts.push((gname, 1));
+            }
+        }
+        let summary: Vec<String> = counts
+            .into_iter()
+            .map(|(n, cnt)| if cnt > 1 { format!("{cnt}x {n}") } else { n })
+            .collect();
+        display_name.push_str(" [");
+        display_name.push_str(&summary.join(", "));
+        display_name.push(']');
+    }
 
     let eff_req_str = if opts.ignore_reqs {
         0
