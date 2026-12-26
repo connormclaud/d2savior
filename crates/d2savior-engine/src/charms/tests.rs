@@ -2766,3 +2766,82 @@ fn test_mf_speed_keeps_pure_and_hybrid_frw_charms_in_non_dps_ub() {
     assert_eq!(dps_hybrid.index.nd_frw_at[1], 3);
     assert_eq!(dps_hybrid.index.nd_mf_at[1], 7);
 }
+
+#[test]
+fn test_max_res_cap_room_cache_isolation_in_leveling_and_leveling_res() {
+    use super::solver::SharedCharmCaches;
+
+    let fr_sc = CharmSpec {
+        name: "Ruby SC".into(),
+        size: 1,
+        fr: 11,
+        ..Default::default()
+    };
+    let life_sc = CharmSpec {
+        name: "Vita SC".into(),
+        size: 1,
+        life: 8,
+        ..Default::default()
+    };
+    let pool = [&fr_sc, &life_sc];
+
+    for mode in [SearchMode::Leveling, SearchMode::LevelingRes] {
+        let c = BuildConstraints {
+            mode,
+            max_charm_slots: 1,
+            min_fhr: 0,
+            min_fr: 75,
+            min_lr: 75,
+            min_cr: 75,
+            ignore_pr: true,
+            ..Default::default()
+        };
+        c.validate().expect("valid constraints");
+
+        // Both leaves have FR >= 75 (so delta_res = 0 and opt_caps room = 0) and +5% max FR
+        // (caps = 80). Leaf A has FR = 75 (cap_room = 5 -> Ruby SC scores 5*2=10 > Vita SC 8),
+        // while Leaf B has FR = 80 (cap_room = 0 -> Ruby SC scores 0 < Vita SC 8).
+        let leaf_needs_cap_fr = Stats {
+            fr: 75,
+            lr: 75,
+            cr: 75,
+            max_fr: 5,
+            ..Default::default()
+        };
+        let leaf_already_capped = Stats {
+            fr: 80,
+            lr: 75,
+            cr: 75,
+            max_fr: 5,
+            ..Default::default()
+        };
+
+        let template = CharmSolver::new_with_mode(&pool, &c, mode);
+        let shared = SharedCharmCaches::for_solver(&template);
+        let mut w1 = template.fork(&shared);
+        let mut w2 = template.fork(&shared);
+
+        // Warm shared L2 cache with leaf_needs_cap_fr first, then query leaf_already_capped.
+        let p1 = w1.solve(&[], leaf_needs_cap_fr, (0, 0)).expect("leaf A");
+        let p2 = w2.solve(&[], leaf_already_capped, (0, 0)).expect("leaf B");
+        assert_eq!(p1.len(), 1);
+        assert_eq!(p2.len(), 1);
+        assert_eq!(
+            p1[0].name, "Ruby SC",
+            "mode={mode}: FR=75 < 80 cap should pick FR filler"
+        );
+        assert_eq!(
+            p2[0].name, "Vita SC",
+            "mode={mode}: FR=80 == 80 cap must not reuse FR filler"
+        );
+
+        // Also check L1 isolation within the same worker in reverse order.
+        let mut fresh = CharmSolver::new_with_mode(&pool, &c, mode);
+        let r2 = fresh
+            .solve(&[], leaf_already_capped, (0, 0))
+            .expect("leaf B");
+        let r1 = fresh.solve(&[], leaf_needs_cap_fr, (0, 0)).expect("leaf A");
+        assert_eq!(r2[0].name, "Vita SC");
+        assert_eq!(r1[0].name, "Ruby SC");
+    }
+}

@@ -826,7 +826,6 @@ impl<'a> CharmSolver<'a> {
                 leaf_res[3].saturating_sub(mins[3]).min(-self.sum_neg[3])
             },
         ];
-        let uses_room_in_cache = is_res_mode(self.mode) || self.mode == SearchMode::Leveling;
         let room = if is_res_mode(self.mode) {
             let opt_caps = res_opt_caps(caps, self.mode, self.c);
             [
@@ -837,17 +836,6 @@ impl<'a> CharmSolver<'a> {
                     (opt_caps[3] - leaf.pr).max(self.sum_neg[3])
                 } else {
                     0
-                },
-            ]
-        } else if self.mode == SearchMode::Leveling {
-            [
-                (caps[0] - leaf.fr).max(0),
-                (caps[1] - leaf.lr).max(0),
-                (caps[2] - leaf.cr).max(0),
-                if self.c.ignore_pr {
-                    0
-                } else {
-                    (caps[3] - leaf.pr).max(0)
                 },
             ]
         } else {
@@ -875,8 +863,6 @@ impl<'a> CharmSolver<'a> {
                 Some((cached_main, idxs)) => {
                     if *cached_main < min_main_needed {
                         None
-                    } else if uses_room_in_cache {
-                        Some(idxs.clone())
                     } else {
                         Some(top_off_filler_with(
                             pool,
@@ -1017,18 +1003,14 @@ impl<'a> CharmSolver<'a> {
                 reqs,
                 slot_budget,
                 forbidden_uid,
-                include_stats_tail: uses_room_in_cache,
+                include_stats_tail: false,
             },
         )
         .map(|idxs| (self.main_score_of_indices(&idxs, room), idxs));
 
         let incumbent = if let Some((g_main, ref g_idxs)) = greedy_scored {
             if g_main >= ub_main {
-                let filled = if uses_room_in_cache {
-                    g_idxs.clone()
-                } else {
-                    self.top_off_filler(g_idxs, leaf, caps, slot_budget, forbidden_uid)
-                };
+                let filled = self.top_off_filler(g_idxs, leaf, caps, slot_budget, forbidden_uid);
                 insert_cache(self, Some((g_main, g_idxs.clone())));
                 return Some(filled);
             }
@@ -1050,30 +1032,19 @@ impl<'a> CharmSolver<'a> {
 
         let winner = match (greedy_scored, best_exact) {
             (Some((g_main, _)), Some((e_main, e_idxs))) if e_main > g_main => {
-                Some((e_main, e_idxs, false))
+                Some((e_main, e_idxs))
             }
             (Some((g_main, g_idxs)), _) if min_main_needed == 0 || g_main >= min_main_needed => {
-                Some((g_main, g_idxs, uses_room_in_cache))
+                Some((g_main, g_idxs))
             }
-            (_, Some((e_main, e_idxs))) if e_main >= min_main_needed => {
-                Some((e_main, e_idxs, false))
-            }
+            (_, Some((e_main, e_idxs))) if e_main >= min_main_needed => Some((e_main, e_idxs)),
             _ => None,
         };
 
         match winner {
-            Some((win_main, win_idxs, already_filled)) => {
-                let filled = if already_filled {
-                    win_idxs.clone()
-                } else {
-                    self.top_off_filler(&win_idxs, leaf, caps, slot_budget, forbidden_uid)
-                };
-                let to_cache = if uses_room_in_cache {
-                    filled.clone()
-                } else {
-                    win_idxs
-                };
-                insert_cache(self, Some((win_main, to_cache)));
+            Some((win_main, win_idxs)) => {
+                let filled = self.top_off_filler(&win_idxs, leaf, caps, slot_budget, forbidden_uid);
+                insert_cache(self, Some((win_main, win_idxs)));
                 Some(filled)
             }
             None => {
