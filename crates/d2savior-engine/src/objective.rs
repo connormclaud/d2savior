@@ -673,17 +673,20 @@ pub(crate) fn uber_effective_dps(
     let m_res = w_l * (1.0 - f64::from(lr.clamp(-100, 95)) / 100.0)
         + w_c * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
         + w_f * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
-    let d_burst_act = 2.0 * (760.0 * m_phys_act + 2200.0 * m_res);
-    let d_burst_swap = 2.0 * (760.0 * m_phys_swap + 2200.0 * m_res);
+    let d_burst_act = (2.0 * (760.0 * m_phys_act + 2200.0 * m_res)).max(1.0);
+    let d_burst_swap = (2.0 * (760.0 * m_phys_swap + 2200.0 * m_res)).max(1.0);
     let p_lt = f64::from(ctc_lifetap_pct.clamp(0, 100)) / 100.0;
     let p_open = (1.0 - p_lt).powf((2.0 * land_rate).max(1.0));
     let p_drop = (1.0 - p_lt).powf((25.6 * land_rate).max(1.0));
     let n_gap = p_open + (ttk_combat / 25.6) * p_drop;
     let life = f64::from(life_bo.max(0));
-    let e_deaths_gap = n_gap * (-1.6 * life / d_burst_swap.max(1.0)).exp();
     let lt_hps = 0.5 * phys_dps.max(0.0);
-    let e_deaths_sustain =
-        (ttk_combat / 2.0) * (-1.2 * (life + 1.5 * lt_hps) / d_burst_act.max(1.0)).exp();
+    // Capped Life Tap recovery factors in [0, 1): leech cannot overheal above max life,
+    // while low physical DPS erodes steady-state HP between bursts and slows post-swap recovery.
+    let rec_gap = lt_hps / (lt_hps + d_burst_swap);
+    let e_deaths_gap = n_gap * (-1.6 * (life * rec_gap) / d_burst_swap).exp();
+    let rec_sustain = lt_hps / (lt_hps + 0.75 * d_burst_act);
+    let e_deaths_sustain = (ttk_combat / 2.0) * (-3.8 * (life * rec_sustain) / d_burst_act).exp();
     let ttk_eff = ttk_combat + (e_deaths_gap + e_deaths_sustain) * 45.0;
     h0 / ttk_eff
 }

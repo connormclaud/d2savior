@@ -32,7 +32,20 @@ struct UberUbBounds {
 impl UberUbBounds {
     #[inline(always)]
     fn bound_dps(self, dps_combat: f64, c: &BuildConstraints) -> f64 {
-        self.bound_dps_with(dps_combat, self.life_bo, self.fr, self.lr, self.cr, c)
+        uber_effective_dps(
+            dps_combat,
+            self.phys_dps,
+            self.land_rate,
+            self.ctc_lifetap_pct,
+            self.life_bo,
+            self.pdr_pct,
+            self.defense,
+            self.block_pct,
+            self.fr,
+            self.lr,
+            self.cr,
+            c,
+        )
     }
 
     #[inline(always)]
@@ -45,6 +58,24 @@ impl UberUbBounds {
         cr: i32,
         c: &BuildConstraints,
     ) -> f64 {
+        // `(fr, lr, cr)` and `(self.fr, self.lr, self.cr)` are each LP-optimal resistance
+        // triples for `m_res` (branch vs global). Component-wise `.min()` across two distinct
+        // LP optima can under-bound a valid branch; instead pick the triple with the smaller
+        // weighted res sum (equivalently larger `m_res`, tighter scalar DPS upper bound).
+        let (wl, wc, wf) = if c.character.enemy_def_pct < 0 {
+            (60, 25, 15)
+        } else {
+            (45, 25, 30)
+        };
+        let w_branch = wl * lr.clamp(-100, 95) + wc * cr.clamp(-100, 95) + wf * fr.clamp(-100, 95);
+        let w_global = wl * self.lr.clamp(-100, 95)
+            + wc * self.cr.clamp(-100, 95)
+            + wf * self.fr.clamp(-100, 95);
+        let (eff_fr, eff_lr, eff_cr) = if w_branch <= w_global {
+            (fr, lr, cr)
+        } else {
+            (self.fr, self.lr, self.cr)
+        };
         uber_effective_dps(
             dps_combat,
             self.phys_dps,
@@ -54,9 +85,9 @@ impl UberUbBounds {
             self.pdr_pct,
             self.defense,
             self.block_pct,
-            fr.min(self.fr),
-            lr.min(self.lr),
-            cr.min(self.cr),
+            eff_fr,
+            eff_lr,
+            eff_cr,
             c,
         )
     }
@@ -1499,5 +1530,53 @@ impl<'a> CharmSolver<'a> {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uber_ub_bound_dps_with_does_not_underbound_alternate_res_axis() {
+        let mut c = BuildConstraints::default();
+        c.target.target_hp = 655_000;
+        c.target.target_ar = 9_704;
+        c.target.target_lvl = 110;
+        c.character.char_level = 89;
+        c.character.enemy_def_pct = -90;
+        c.no_life_tap_override = true;
+
+        // Global LP optimum for leaf=(50,0,0), add_ub=(40,40,40), total_ub=40 allocates +40 to LR -> (50, 40, 0).
+        let caps = (90, 90, 90);
+        let (g_fr, g_lr, g_cr) = uber_ele_res_ub((50, 0, 0), (40, 40, 40), 40, caps, &c);
+        assert_eq!((g_fr, g_lr, g_cr), (50, 40, 0));
+
+        let ub = UberUbBounds {
+            ctc_lifetap_pct: 0,
+            life_bo: 2000,
+            pdr_pct: 15,
+            defense: 8_000,
+            block_pct: 75,
+            fr: g_fr,
+            lr: g_lr,
+            cr: g_cr,
+            caps,
+            phys_dps: 18_000.0,
+            land_rate: 4.16,
+        };
+
+        // A branch that took a +40 FR charm has exact res (90, 0, 0) with 0 remaining budget.
+        let (b_fr, b_lr, b_cr) = uber_ele_res_ub((90, 0, 0), (0, 0, 0), 0, caps, &c);
+        assert_eq!((b_fr, b_lr, b_cr), (90, 0, 0));
+
+        let actual = uber_effective_dps(
+            30_000.0, 18_000.0, 4.16, 0, 2000, 15, 8_000, 75, 90, 0, 0, &c,
+        );
+        let bounded = ub.bound_dps_with(30_000.0, 2000, b_fr, b_lr, b_cr, &c);
+        assert!(
+            bounded + 1e-9 >= actual,
+            "bound_dps_with under-bounded valid branch: bounded={bounded} < actual={actual}"
+        );
     }
 }

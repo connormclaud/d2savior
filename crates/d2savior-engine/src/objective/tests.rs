@@ -1035,6 +1035,38 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
          phoenix={grief_phoenix:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
          kingslayer={kingslayer:.1}"
     );
+
+    // High-phys Grief must beat low-phys 100%-CB sticks (e.g. Griswold's 4x Ber + Kira's +228 life)
+    // across both 0% CtC wand-swap and 15% CtC Exile setups because Life Tap cannot overheal
+    // above max life and low phys DPS erodes sustain + post-swap recovery.
+    let grief_spirit_90 = uber_effective_dps(
+        48_485.0, 18_000.0, 4.167, 0, 1839, 15, 8_000, 75, 90, 90, 90, &c,
+    );
+    let gris_4ber_spirit_90 = uber_effective_dps(
+        45_814.0, 3_500.0, 4.167, 0, 2067, 15, 9_000, 75, 90, 90, 90, &c,
+    );
+    let grief_exile_75 = uber_effective_dps(
+        60_273.0, 22_000.0, 4.167, 15, 2020, 15, 18_000, 75, 80, 75, 79, &c,
+    );
+    let gris_4ber_exile_75 = uber_effective_dps(
+        55_000.0, 4_000.0, 4.167, 15, 2250, 15, 18_000, 75, 80, 75, 79, &c,
+    );
+    assert!(
+        grief_spirit_90 > gris_4ber_spirit_90,
+        "Grief+Spirit ({grief_spirit_90:.1}) must beat Griswold's 4xBer+Spirit ({gris_4ber_spirit_90:.1})"
+    );
+    assert!(
+        grief_exile_75 > gris_4ber_exile_75,
+        "Grief+Exile ({grief_exile_75:.1}) must beat Griswold's 4xBer+Exile ({gris_4ber_exile_75:.1})"
+    );
+    assert!(
+        grief_exile_75 > grief_spirit_90,
+        "Grief+Exile 75 LR ({grief_exile_75:.1}) must beat Grief+Spirit 90 LR ({grief_spirit_90:.1})"
+    );
+    // Zero physical DPS edge case must remain finite and strictly positive.
+    let zero_phys =
+        uber_effective_dps(20_000.0, 0.0, 4.167, 0, 2000, 15, 8_000, 75, 90, 90, 90, &c);
+    assert!(zero_phys.is_finite() && zero_phys > 0.0);
 }
 
 #[test]
