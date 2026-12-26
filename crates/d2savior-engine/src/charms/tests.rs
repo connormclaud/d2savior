@@ -1212,8 +1212,8 @@ fn test_multi_sunder_and_res_modes_keep_res_charms_in_dfs_and_respect_active_axe
         45
     );
 
-    // Part B: MaxRes & LevelingRes must keep res charms in DFS (out of `pure_axes[3..7]`),
-    // while moving pure non-res feasibility charms into DP.
+    // Part B: MaxRes & LevelingRes move pure single-res charms AND pure non-res feasibility
+    // charms into `pure_axes` DP (solved via 1D DP at each DFS node instead of DFS branching).
     let res_charms = [
         CharmSpec {
             name: "Ruby SC".to_string(),
@@ -1272,8 +1272,8 @@ fn test_multi_sunder_and_res_modes_keep_res_charms_in_dfs_and_respect_active_axe
         let mut solver = new_solver(&res_pool, &c_res, mode);
         assert_eq!(solver.non_dps.pure_axes[0].max_gain, 2);
         assert_eq!(solver.non_dps.pure_axes[2].max_gain, 5);
-        assert_eq!(solver.non_dps.pure_axes[3].max_gain, 0);
-        assert_eq!(solver.non_dps.pure_axes[5].max_gain, 0);
+        assert_eq!(solver.non_dps.pure_axes[3].max_gain, 11);
+        assert_eq!(solver.non_dps.pure_axes[5].max_gain, 11);
         assert_eq!(solver.non_dps.pure_axes[7].max_gain, 3);
         assert_eq!(solver.non_dps.pure_axes[8].max_gain, 7);
         let leaf = Stats {
@@ -2844,4 +2844,159 @@ fn test_max_res_cap_room_cache_isolation_in_leveling_and_leveling_res() {
         assert_eq!(r2[0].name, "Vita SC");
         assert_eq!(r1[0].name, "Ruby SC");
     }
+}
+
+#[test]
+fn test_pure_res_dp_edge_cases_min_slots_extra_zero_ignore_pr_and_neg_res() {
+    // 1. Cross-axis 1D DP tie-break: 2-slot LC (+10 FR) vs 1-slot SC (+10 LR) with extra=2
+    //    must pick the 1-slot SC so the remaining slot receives Vita SC.
+    let lc_fr = CharmSpec {
+        name: "Ruby LC".into(),
+        size: 2,
+        fr: 10,
+        ..Default::default()
+    };
+    let sc_lr = CharmSpec {
+        name: "Amber SC".into(),
+        size: 1,
+        lr: 10,
+        ..Default::default()
+    };
+    let vita_sc = CharmSpec {
+        name: "Vita SC".into(),
+        size: 1,
+        life: 20,
+        ..Default::default()
+    };
+    let pool_tie = [&lc_fr, &sc_lr, &vita_sc];
+    let c_tie = BuildConstraints {
+        mode: SearchMode::LevelingRes,
+        max_charm_slots: 2,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        ignore_pr: true,
+        ..Default::default()
+    };
+    let mut s_tie = new_solver(&pool_tie, &c_tie, SearchMode::LevelingRes);
+    let leaf_tie = Stats {
+        fr: 65,
+        lr: 65,
+        cr: 75,
+        ..Default::default()
+    };
+    let picked_tie = s_tie.solve_with_min_main(leaf_tie, (0, 0), 0).unwrap();
+    let names_tie: Vec<&str> = picked_tie.iter().map(|ch| ch.name.as_str()).collect();
+    assert!(
+        names_tie.contains(&"Amber SC") && names_tie.contains(&"Vita SC"),
+        "expected 1-slot Amber SC + Vita SC on cross-axis tie, got {names_tie:?}"
+    );
+
+    // 2. extra == 0 with base_s > 0 (mandatory pure res + non-res pure charms fill all slots)
+    //    AND rem_res_ub_slots with both non-res and res must_pure > 0.
+    let str_sc = CharmSpec {
+        name: "Str SC".into(),
+        size: 1,
+        str_bonus: 2,
+        ..Default::default()
+    };
+    let pool_zero = [&str_sc, &sc_lr];
+    let c_zero = BuildConstraints {
+        mode: SearchMode::MaxRes,
+        max_charm_slots: 2,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 50,
+        min_cr: 0,
+        ignore_pr: true,
+        ..Default::default()
+    };
+    let mut s_zero = new_solver(&pool_zero, &c_zero, SearchMode::MaxRes);
+    let leaf_zero = Stats {
+        fr: 75,
+        lr: 40,
+        cr: 75,
+        ..Default::default()
+    };
+    let picked_zero = s_zero.solve_with_min_main(leaf_zero, (2, 0), 10).unwrap();
+    assert_eq!(picked_zero.len(), 2);
+    assert!(picked_zero.iter().any(|ch| ch.name == "Str SC"));
+    assert!(picked_zero.iter().any(|ch| ch.name == "Amber SC"));
+
+    // 3. ignore_pr = true in MaxRes: pure PR charm ignored, mixed FR+PR charm becomes pure FR.
+    let pure_pr = CharmSpec {
+        name: "Emerald SC".into(),
+        size: 1,
+        pr: 11,
+        ..Default::default()
+    };
+    let fr_pr = CharmSpec {
+        name: "Ruby Emerald SC".into(),
+        size: 1,
+        fr: 11,
+        pr: 11,
+        ..Default::default()
+    };
+    let pool_pr = [&pure_pr, &fr_pr, &vita_sc];
+    let c_pr = BuildConstraints {
+        mode: SearchMode::MaxRes,
+        max_charm_slots: 1,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        ignore_pr: true,
+        ..Default::default()
+    };
+    let mut s_pr = new_solver(&pool_pr, &c_pr, SearchMode::MaxRes);
+    assert_eq!(s_pr.non_dps.pure_axes[3].max_gain, 11);
+    assert_eq!(s_pr.non_dps.pure_axes[6].max_gain, 0);
+    let leaf_pr = Stats {
+        fr: 64,
+        lr: 75,
+        cr: 75,
+        pr: 0,
+        ..Default::default()
+    };
+    let picked_pr = s_pr.solve_with_min_main(leaf_pr, (0, 0), 0).unwrap();
+    assert_eq!(picked_pr.len(), 1);
+    assert_eq!(picked_pr[0].name, "Ruby Emerald SC");
+
+    // 4. Negative-res DFS charm + pure single-res DP recovery in MaxRes.
+    let neg_cr_big_fr = CharmSpec {
+        name: "Cursed Ruby".into(),
+        size: 1,
+        fr: 25,
+        cr: -10,
+        ..Default::default()
+    };
+    let pure_cr = CharmSpec {
+        name: "Sapphire SC".into(),
+        size: 1,
+        cr: 11,
+        ..Default::default()
+    };
+    let pool_neg = [&neg_cr_big_fr, &pure_cr];
+    let c_neg = BuildConstraints {
+        mode: SearchMode::MaxRes,
+        max_charm_slots: 2,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 50,
+        ignore_pr: true,
+        ..Default::default()
+    };
+    let mut s_neg = new_solver(&pool_neg, &c_neg, SearchMode::MaxRes);
+    let leaf_neg = Stats {
+        fr: 50,
+        lr: 75,
+        cr: 50,
+        ..Default::default()
+    };
+    let picked_neg = s_neg.solve_with_min_main(leaf_neg, (0, 0), 0).unwrap();
+    assert_eq!(picked_neg.len(), 2);
+    assert!(picked_neg.iter().any(|ch| ch.name == "Cursed Ruby"));
+    assert!(picked_neg.iter().any(|ch| ch.name == "Sapphire SC"));
 }

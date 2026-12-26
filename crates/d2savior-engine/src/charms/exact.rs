@@ -128,7 +128,7 @@ impl<'a> CharmSolver<'a> {
             return room_sum;
         }
         let total_ub = eval_sorted_ub_capped(
-            &self.non_dps.order_res_total,
+            &self.non_dps.order_res_total_all,
             min_g_idx,
             rem_slots,
             min_needed,
@@ -278,6 +278,9 @@ impl<'a> CharmSolver<'a> {
             best_indices: Option<Vec<usize>>,
             cur_indices: Vec<usize>,
             scratch: Option<ResUbScratch>,
+            dp_prev: Vec<i32>,
+            dp_next: Vec<i32>,
+            dp_choice: [Vec<usize>; 4],
         }
 
         fn dfs_charms(
@@ -303,7 +306,23 @@ impl<'a> CharmSolver<'a> {
                     .sum(),
             };
 
-            if ctx.best_main.is_none_or(|b| cur_main > b) {
+            let is_res = is_res_mode(s.mode);
+            let res_axes = s.res_main_axes();
+            let node_can_improve = if is_res {
+                let rem_u = rem_slots.max(0) as usize;
+                let max_node_main: i32 = (0..res_axes)
+                    .map(|r| {
+                        let pa = &nd.pure_axes[3 + r];
+                        let max_r = pa.best_gain[rem_u.min(pa.best_gain.len() - 1)];
+                        (cur_res_added[r] + max_r).min(ctx.room[r]) - ctx.room[r].min(0)
+                    })
+                    .sum();
+                ctx.best_main.is_none_or(|b| max_node_main > b)
+            } else {
+                ctx.best_main.is_none_or(|b| cur_main > b)
+            };
+
+            if node_can_improve {
                 let mut axis_slots = [0usize; 9];
                 let mut total_pure_slots = 0usize;
                 let mut feasible = true;
@@ -322,14 +341,74 @@ impl<'a> CharmSolver<'a> {
                     }
                 }
                 if feasible {
-                    ctx.best_main = Some(cur_main);
-                    let mut next_indices = ctx.cur_indices.clone();
-                    for (d, &need_s) in axis_slots.iter().enumerate() {
-                        if need_s > 0 {
-                            next_indices.extend_from_slice(&nd.pure_axes[d].best_picks[need_s]);
+                    let final_main = if is_res {
+                        let extra = (rem_slots - total_pure_slots as i32) as usize;
+                        if extra == 0 {
+                            (0..res_axes)
+                                .map(|r| {
+                                    let pa = &nd.pure_axes[3 + r];
+                                    (cur_res_added[r] + pa.best_gain[axis_slots[3 + r]])
+                                        .min(ctx.room[r])
+                                        - ctx.room[r].min(0)
+                                })
+                                .sum()
+                        } else {
+                            // Exact 1D DP distributing `extra` leftover slots across pure
+                            // single-res axes `0..res_axes` to maximize capped res gain,
+                            // tracing back from the smallest slot count achieving `best_res_main`.
+                            let cap = extra + 1;
+                            ctx.dp_prev[..cap].fill(0);
+                            for r in 0..res_axes {
+                                let base_s = axis_slots[3 + r];
+                                let pa = &nd.pure_axes[3 + r];
+                                let max_add =
+                                    extra.min(pa.best_gain.len().saturating_sub(1 + base_s));
+                                let room_r = ctx.room[r];
+                                let room_floor = room_r.min(0);
+                                ctx.dp_next[..cap].fill(i32::MIN / 4);
+                                for add in 0..=max_add {
+                                    let gain_r = (cur_res_added[r] + pa.best_gain[base_s + add])
+                                        .min(room_r)
+                                        - room_floor;
+                                    for e in add..cap {
+                                        let cand = ctx.dp_prev[e - add] + gain_r;
+                                        if cand > ctx.dp_next[e] {
+                                            ctx.dp_next[e] = cand;
+                                            ctx.dp_choice[r][e] = add;
+                                        }
+                                    }
+                                    if cur_res_added[r] + pa.best_gain[base_s + add] >= room_r {
+                                        break;
+                                    }
+                                }
+                                std::mem::swap(&mut ctx.dp_prev, &mut ctx.dp_next);
+                            }
+                            let best_res_main = ctx.dp_prev[extra];
+                            if ctx.best_main.is_none_or(|b| best_res_main > b) {
+                                let mut rem_e = (0..=extra)
+                                    .find(|&e| ctx.dp_prev[e] == best_res_main)
+                                    .unwrap_or(extra);
+                                for r in (0..res_axes).rev() {
+                                    let add = ctx.dp_choice[r][rem_e];
+                                    axis_slots[3 + r] += add;
+                                    rem_e -= add;
+                                }
+                            }
+                            best_res_main
                         }
+                    } else {
+                        cur_main
+                    };
+                    if ctx.best_main.is_none_or(|b| final_main > b) {
+                        ctx.best_main = Some(final_main);
+                        let mut next_indices = ctx.cur_indices.clone();
+                        for (d, &need_s) in axis_slots.iter().enumerate() {
+                            if need_s > 0 {
+                                next_indices.extend_from_slice(&nd.pure_axes[d].best_picks[need_s]);
+                            }
+                        }
+                        ctx.best_indices = Some(next_indices);
                     }
-                    ctx.best_indices = Some(next_indices);
                 }
             }
 
@@ -356,6 +435,7 @@ impl<'a> CharmSolver<'a> {
                 }
             }
             let mut must_pure_slots = 0usize;
+            let mut must_pure_non_res_slots = 0usize;
             for d in 0..9 {
                 if delta[d] < 0 {
                     let must_pure = -delta[d] - suf_vals[d];
@@ -364,6 +444,9 @@ impl<'a> CharmSolver<'a> {
                             return;
                         };
                         must_pure_slots += need_s;
+                        if !(3..7).contains(&d) {
+                            must_pure_non_res_slots += need_s;
+                        }
                         if must_pure_slots as i32 > rem_slots {
                             return;
                         }
@@ -373,6 +456,7 @@ impl<'a> CharmSolver<'a> {
 
             // Objective upper-bound pruning once an incumbent or floor exists.
             let rem_dfs_slots = rem_slots - must_pure_slots as i32;
+            let rem_res_ub_slots = rem_slots - must_pure_non_res_slots as i32;
             if let Some(best) = ctx.best_main {
                 let can_beat = match s.mode {
                     SearchMode::Power | SearchMode::Leveling => {
@@ -412,11 +496,11 @@ impl<'a> CharmSolver<'a> {
                             ];
                             let scratch = ctx
                                 .scratch
-                                .get_or_insert_with(|| ResUbScratch::new(nd.groups.len()));
+                                .get_or_insert_with(|| ResUbScratch::new(nd.res_ub_groups.len()));
                             cur_gain
                                 + s.max_res_gain_ub(
                                     g_idx,
-                                    rem_dfs_slots,
+                                    rem_res_ub_slots,
                                     rem_room,
                                     min_needed,
                                     scratch,
@@ -624,6 +708,11 @@ impl<'a> CharmSolver<'a> {
             Some((m, _)) => (Some(m.max(min_main_needed - 1)), None),
             None => (floor_main, None),
         };
+        let dp_cap = if is_res_mode(self.mode) {
+            slot_budget.max(0) as usize + 1
+        } else {
+            0
+        };
         let mut ctx = ExactCtx {
             solver: self,
             room,
@@ -631,7 +720,11 @@ impl<'a> CharmSolver<'a> {
             best_main,
             best_indices,
             cur_indices: Vec::new(),
-            scratch: is_res_mode(self.mode).then(|| ResUbScratch::new(self.non_dps.groups.len())),
+            scratch: is_res_mode(self.mode)
+                .then(|| ResUbScratch::new(self.non_dps.res_ub_groups.len())),
+            dp_prev: vec![0; dp_cap],
+            dp_next: vec![0; dp_cap],
+            dp_choice: std::array::from_fn(|_| vec![0; dp_cap]),
         };
         dfs_charms(&mut ctx, 0, slot_budget.max(0), init_delta, [0; 4], 0);
         ctx.best_indices
@@ -985,7 +1078,7 @@ impl<'a> CharmSolver<'a> {
                     0
                 },
             ];
-            let mut scratch = ResUbScratch::new(self.non_dps.groups.len());
+            let mut scratch = ResUbScratch::new(self.non_dps.res_ub_groups.len());
             if self.max_res_gain_ub(0, slot_budget, rem_room_init, min_main_needed, &mut scratch)
                 < min_main_needed
             {

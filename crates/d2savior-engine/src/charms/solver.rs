@@ -508,7 +508,6 @@ pub(super) struct NonDpsIndex {
     pub(super) order_fhr: Vec<UbGroupEntry>,
     pub(super) order_frw: Vec<UbGroupEntry>,
     pub(super) order_res: [Vec<UbGroupEntry>; 4],
-    pub(super) order_res_total: Vec<UbGroupEntry>,
     pub(super) order_res_total_all: Vec<UbGroupEntry>,
     #[cfg(test)]
     pub(super) pure_res_ub_items: [Vec<(i32, i32, i32)>; 4],
@@ -689,10 +688,10 @@ fn build_non_dps_index(
             SearchMode::Power | SearchMode::Leveling => ch.skills_total() == 0,
             SearchMode::Mf | SearchMode::MfSpeed => ch.mf == 0 && ch.skills_total() == 0,
             SearchMode::Speed => ch.frw == 0,
-            SearchMode::Lk => true,
-            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
-                ch.fr == 0 && ch.lr == 0 && ch.cr == 0 && (!active_pr || ch.pr == 0)
-            }
+            SearchMode::Lk
+            | SearchMode::MaxRes
+            | SearchMode::LevelingRes
+            | SearchMode::Survival => true,
         };
         if !zero_main {
             return None;
@@ -910,9 +909,6 @@ fn build_non_dps_index(
             Vec::new()
         },
     ];
-    let order_res_total = sorted_ub_entries(&groups, pool, &[], |ch| {
-        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
-    });
     let mut pure_res_all: Vec<(usize, &CharmSpec, i32)> = Vec::new();
     #[cfg(test)]
     let mut pure_res_ub_items: [Vec<(i32, i32, i32)>; 4] = Default::default();
@@ -937,13 +933,9 @@ fn build_non_dps_index(
                 .collect();
         }
     }
-    let order_res_total_all = if pure_res_all.is_empty() {
-        order_res_total.clone()
-    } else {
-        sorted_ub_entries(&groups, pool, &pure_res_all, |ch| {
-            ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
-        })
-    };
+    let order_res_total_all = sorted_ub_entries(&groups, pool, &pure_res_all, |ch| {
+        ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 }
+    });
     let order_skills = sorted_ub_entries(&groups, pool, &[], |ch| ch.skills_total());
     let order_mf = sorted_ub_entries(&groups, pool, &pure_items[8], |ch| ch.mf);
 
@@ -1053,6 +1045,28 @@ fn build_non_dps_index(
     }
     joint_surplus_start.push(joint_surplus_groups.len());
     res_ub_start.push(res_ub_groups.len());
+    // Append grouped pure single-res charms at the tail so every `res_ub_start[min_g_idx]..`
+    // slice includes them in `max_res_gain_ub`.
+    for r in 0..4 {
+        if r == 3 && !active_pr {
+            continue;
+        }
+        let mut by_val_size: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+        for &(_, ch, val) in &pure_items[3 + r] {
+            *by_val_size.entry((val, ch.size.max(1))).or_insert(0) += 1;
+        }
+        for ((val, size), count) in by_val_size {
+            let mut res = [0i32; 4];
+            res[r] = val;
+            res_ub_groups.push(ResUbGroup {
+                res,
+                size,
+                count,
+                cap: size * count,
+                mul: res_density_mul(size),
+            });
+        }
+    }
     let mut joint_surplus_suf_max = vec![0i64; joint_surplus_groups.len() + 1];
     for i in (0..joint_surplus_groups.len()).rev() {
         joint_surplus_suf_max[i] = joint_surplus_suf_max[i + 1] + joint_surplus_max_each[i];
@@ -1075,7 +1089,6 @@ fn build_non_dps_index(
         order_fhr,
         order_frw,
         order_res,
-        order_res_total,
         order_res_total_all,
         #[cfg(test)]
         pure_res_ub_items,
