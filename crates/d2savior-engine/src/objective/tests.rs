@@ -836,17 +836,19 @@ fn cold_immune_pct_harmonic_mix_rewards_sunder_and_cold_pierce() {
     let ds = OffenseProfile::Caster.compute_caster_dps(sunder, &c);
     let dd = OffenseProfile::Caster.compute_caster_dps(sunder_doom, &c);
 
-    // Without Sunder, builds still rank cleanly by Blizzard damage.
+    // Without Sunder: exact 75% of non-immune DPS (0.75 * 2.0 = 1.50x), strictly increasing in skills.
     assert!(d0 > 0.0 && d1 > d0);
-    // Equipping Cold Sunder dramatically improves TZ harmonic clear speed.
+    // Equipping Cold Sunder adds 0.25 * 0.43 = +0.1075x (+7.17% over 1.50x).
     assert!(
-        ds > d1 * 5.0,
-        "expected Sunder to boost TZ DPS: {ds} vs {d1}"
+        (ds / d0 - (1.6075 / 1.50)).abs() < 1e-9,
+        "expected exact 1.6075/1.50 Sunder ratio, got {}",
+        ds / d0
     );
-    // Gear -50% Cold Res (Doom) boosts sundered CI damage (~48.5% overall TZ speedup).
+    // Gear -50% Cold Res (Doom) adds 0.25 * 0.50 = +0.125x (1.7325 / 1.6075 = +7.78%).
     assert!(
-        dd > ds * 1.45,
-        "expected -50% cold_pierce to boost TZ DPS by >45%: {dd} vs {ds}"
+        (dd / ds - (1.7325 / 1.6075)).abs() < 1e-9,
+        "expected exact 1.7325/1.6075 Doom ratio, got {}",
+        dd / ds
     );
 
     // min_charm_main_needed must account for ch.cold_sunder so B&B never over-prunes.

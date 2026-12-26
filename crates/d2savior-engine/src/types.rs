@@ -1305,7 +1305,8 @@ pub struct TargetProfile {
     pub target_cold_res: i32,
     /// Fraction (0..=100%) of target packs that are Cold Immune (`>= 100%` CR, broken to 95% by
     /// Cold Sunder with 1/5 Cold Mastery and 100% gear `-Cold Res`). When `> 0`, caster cold DPS
-    /// uses the harmonic mean (`1 / E[TTK]`) across non-immune and cold-immune targets. Default 0.
+    /// uses the expected-value mix `(1 - w) * mult_ni + w * mult_ci` (with exact `mult_ci = 0`
+    /// without Cold Sunder). Default 0.
     pub cold_immune_pct: i32,
     /// Target lightning resistance % (e.g. Uber Mephisto 110% immune, Uber Diablo/Baal 75%).
     /// Scales Static Field (`>= 100` = immune). Default 0.

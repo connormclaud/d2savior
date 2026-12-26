@@ -347,20 +347,19 @@ impl OffenseProfile {
         let cold_immune_pct = c.target.cold_immune_pct.clamp(0, 100);
         let gear_cold_pierce = s.cold_pierce.max(0);
         let cold_res_mult = if cold_immune_pct > 0 && target_cr < 100 {
-            // Harmonic mean (`1 / E[TTK]`) across `(1 - w)` non-immune and `w` cold-immune packs.
-            // Without Cold Sunder, a small floor (0.02 < 0.05 min sundered mult) models merc/skip
-            // fallback while keeping DPS strictly monotone in `cold_sunder`, `cm_lvl`, and `cold_pierce`.
-            const NO_SUNDER_FLOOR: f64 = 0.02;
+            // Expected-value cold multiplier across `(1 - w)` non-immune and `w` cold-immune packs.
+            // Without Cold Sunder, immune packs take 0 cold damage (skipped / handled by merc),
+            // with zero invented floor and strict monotonicity in `cold_sunder`, `cm_lvl`, and `cold_pierce`.
             let w = f64::from(cold_immune_pct) / 100.0;
             let eff_cr_ni = (target_cr + cm_pierce - gear_cold_pierce).clamp(-100, 100);
-            let mult_ni = (f64::from(100 - eff_cr_ni) / 100.0).max(NO_SUNDER_FLOOR);
+            let mult_ni = f64::from(100 - eff_cr_ni) / 100.0;
             let mult_ci = if s.cold_sunder > 0 {
                 let eff_cr_ci = (95 + cm_pierce / 5 - gear_cold_pierce).clamp(-100, 100);
                 f64::from(100 - eff_cr_ci) / 100.0
             } else {
-                NO_SUNDER_FLOOR
+                0.0
             };
-            1.0 / ((1.0 - w) / mult_ni + w / mult_ci)
+            (1.0 - w) * mult_ni + w * mult_ci
         } else if target_cr >= 100 {
             if s.cold_sunder > 0 {
                 // D2R Patch 2.6+: Cold Break sets immune res to 95%; Cold Mastery works at 1/5
