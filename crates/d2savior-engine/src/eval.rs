@@ -107,6 +107,8 @@ pub(crate) struct EvalSummary {
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
     pub fire_abs_pct: i32,
+    pub light_abs_pct: i32,
+    pub light_abs_flat: i32,
     pub dr_flat: i32,
     pub mdr: i32,
     pub aura_mask: u32,
@@ -128,7 +130,6 @@ pub(crate) struct EvalSummary {
     pub max_pr: i32,
     pub life_no_bo: i32,
     pub life_bo: i32,
-    pub gear_life_bo: i32,
     pub mana_bo: i32,
     pub bo_lvl: i32,
     pub charm_slots: i32,
@@ -586,32 +587,24 @@ pub(crate) fn eval_build_summary_with_reqs(
     let life_no_bo = (f64::from(bo_able_life) * (1.0 + f64::from(gear.pct_life) / 100.0)) as i32
         + vit_life
         + gear.life_per_lvl;
-    let (bo_lvl, life_bo, gear_life_bo, mana_bo) = if c.character.use_bo {
+    let (bo_lvl, life_bo, mana_bo) = if c.character.use_bo {
         let bo_lvl = c.character.bo_base_bonus + all_sk_non_wep + charm_all_skills;
         let bo_pct = 32 + 3 * bo_lvl;
         let life_bo = (f64::from(bo_able_life) * (1.0 + f64::from(bo_pct + gear.pct_life) / 100.0))
             as i32
             + vit_life
             + gear.life_per_lvl;
-        let gear_life_bo = (f64::from(eff_base_life + gear.life)
-            * (1.0 + f64::from(bo_pct + gear.pct_life) / 100.0)) as i32
-            + class.life_per_vit(gear.vit)
-            + gear.life_per_lvl;
         let mana_bo = (f64::from(bo_able_mana) * (1.0 + f64::from(bo_pct + gear.pct_mana) / 100.0))
             as i32
             + ene_mana
             + gear.mana_per_lvl;
-        (bo_lvl, life_bo, gear_life_bo, mana_bo)
+        (bo_lvl, life_bo, mana_bo)
     } else {
-        let gear_life_no_bo = (f64::from(eff_base_life + gear.life)
-            * (1.0 + f64::from(gear.pct_life) / 100.0)) as i32
-            + class.life_per_vit(gear.vit)
-            + gear.life_per_lvl;
         let mana_no_bo = (f64::from(bo_able_mana) * (1.0 + f64::from(gear.pct_mana) / 100.0))
             as i32
             + ene_mana
             + gear.mana_per_lvl;
-        (0, life_no_bo, gear_life_no_bo, mana_no_bo)
+        (0, life_no_bo, mana_no_bo)
     };
 
     let (_, blizz_avg_base, cm_pierce) = if class.has_blizzard_calc() {
@@ -756,6 +749,8 @@ pub(crate) fn eval_build_summary_with_reqs(
         slow_target_pct: gear.slow_target_pct.clamp(0, 100),
         pdr_pct: (c.character.base_pdr_pct + gear.pdr_pct).min(HARD_MAX_PDR_PCT),
         fire_abs_pct: gear.fire_abs_pct.min(HARD_MAX_FIRE_ABS_PCT),
+        light_abs_pct: gear.light_abs_pct.clamp(0, 40),
+        light_abs_flat: gear.light_abs_flat.max(0),
         dr_flat: gear.dr_flat,
         mdr: gear.mdr,
         aura_mask: gear.aura_mask,
@@ -777,7 +772,6 @@ pub(crate) fn eval_build_summary_with_reqs(
         max_pr: cap_pr,
         life_no_bo,
         life_bo,
-        gear_life_bo,
         mana_bo,
         bo_lvl,
         charm_slots: charms.iter().map(|ch| ch.size).sum(),

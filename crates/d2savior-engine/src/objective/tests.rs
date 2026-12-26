@@ -131,7 +131,6 @@ fn score_upper_bound_dominates_score_for_all_modes() {
                     (max_hand_dps, max_hand_phys_dps),
                     caps,
                     cm.character.respec_stat_budget.max(0),
-                    (0, 0),
                     None,
                     &cm,
                 );
@@ -455,7 +454,7 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
         let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
         let max_hand = (OffenseProfile::dps_score(det.eff_dps), det.phys_dps);
         for hand_opt in [Some(hw), None] {
-            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, (0, 0), None, &cm);
+            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, None, &cm);
             assert!(
                 score <= ub,
                 "unsound Act2Merc UB for mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"
@@ -975,16 +974,8 @@ fn lk_physics_order_monotonicity_and_ehp_before_fhr() {
         dex_bonus: 100,
         ..Default::default()
     };
-    let ub = SearchMode::Lk.score_upper_bound(
-        ub_stats,
-        None,
-        (0, 0.0),
-        (75, 75, 75, 75),
-        0,
-        (0, 0),
-        None,
-        &c,
-    );
+    let ub =
+        SearchMode::Lk.score_upper_bound(ub_stats, None, (0, 0.0), (75, 75, 75, 75), 0, None, &c);
     assert!(exact <= ub);
 }
 
@@ -1022,89 +1013,317 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
 
     // Edge cases: non-positive DPS or target_hp <= 0 pass through non-negative dps_combat.
     assert_eq!(
-        uber_effective_dps(0.0, 5000.0, 4.16, 15, 2500, 15, 10000, 75, 75, 85, 75, &c),
+        uber_effective_dps(
+            0.0,
+            5000.0,
+            4.16,
+            15,
+            2500,
+            15,
+            10000,
+            75,
+            75,
+            85,
+            75,
+            (0, 0),
+            &c
+        ),
         0.0
     );
     let mut c_no_hp = c.clone();
     c_no_hp.target.target_hp = 0;
     assert_eq!(
         uber_effective_dps(
-            12000.0, 5000.0, 4.16, 15, 2500, 15, 10000, 75, 75, 85, 75, &c_no_hp
+            12000.0,
+            5000.0,
+            4.16,
+            15,
+            2500,
+            15,
+            10000,
+            75,
+            75,
+            85,
+            75,
+            (0, 0),
+            &c_no_hp
         ),
         12000.0
     );
 
     // Baseline moderate Uber build.
     let base = uber_effective_dps(
-        10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c,
+        10_000.0,
+        5_000.0,
+        3.5,
+        5,
+        1800,
+        10,
+        6_000,
+        55,
+        50,
+        50,
+        50,
+        (0, 0),
+        &c,
     );
     assert!(base > 0.0 && base < 10_000.0);
 
-    // Monotonicity across all 10 combat/sustain/defensive axes (strictly increasing on interior).
+    // Monotonicity across all 12 combat/sustain/defensive axes (strictly increasing on interior).
     assert!(
         uber_effective_dps(
-            12_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c
+            12_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 8_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c
+            10_000.0,
+            8_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 4.16, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            4.16,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 15, 1800, 10, 6_000, 55, 50, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            15,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 2400, 10, 6_000, 55, 50, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            2400,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 30, 6_000, 55, 50, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            30,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 18_000, 55, 50, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            18_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 75, 50, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            75,
+            50,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 75, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            75,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 85, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            85,
+            50,
+            (0, 0),
+            &c
         ) > base
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 75, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            75,
+            (0, 0),
+            &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (10, 0),
+            &c
+        ) > base
+    );
+    assert!(
+        uber_effective_dps(
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            50,
+            50,
+            50,
+            (0, 20),
+            &c
         ) > base
     );
 
     // Non-Conviction weights (enemy_def_pct == 0) also work and stay monotone.
     c.character.enemy_def_pct = 0;
     let non_conv_base = uber_effective_dps(
-        10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 50, 50, 50, &c,
+        10_000.0,
+        5_000.0,
+        3.5,
+        5,
+        1800,
+        10,
+        6_000,
+        55,
+        50,
+        50,
+        50,
+        (0, 0),
+        &c,
     );
     assert!(
         uber_effective_dps(
-            10_000.0, 5_000.0, 3.5, 5, 1800, 10, 6_000, 55, 75, 50, 50, &c
+            10_000.0,
+            5_000.0,
+            3.5,
+            5,
+            1800,
+            10,
+            6_000,
+            55,
+            75,
+            50,
+            50,
+            (0, 0),
+            &c
         ) > non_conv_base
     );
 
@@ -1114,22 +1333,94 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
     // > Grief+Spirit (30.5k, 0% CtC) > Last Wish (19.5k, 10% CtC) > Kingslayer (16k, 0% CtC).
     c.character.enemy_def_pct = -90;
     let grief_exile = uber_effective_dps(
-        33_000.0, 20_000.0, 4.16, 15, 2200, 15, 20_000, 75, 75, 85, 75, &c,
+        33_000.0,
+        20_000.0,
+        4.16,
+        15,
+        2200,
+        15,
+        20_000,
+        75,
+        75,
+        85,
+        75,
+        (0, 0),
+        &c,
     );
     let grief_dracs = uber_effective_dps(
-        31_500.0, 19_000.0, 4.16, 5, 2200, 15, 9_000, 75, 75, 85, 75, &c,
+        31_500.0,
+        19_000.0,
+        4.16,
+        5,
+        2200,
+        15,
+        9_000,
+        75,
+        75,
+        85,
+        75,
+        (0, 0),
+        &c,
     );
     let grief_phoenix = uber_effective_dps(
-        34_000.0, 24_000.0, 4.16, 0, 2000, 15, 8_000, 75, 85, 85, 75, &c,
+        34_000.0,
+        24_000.0,
+        4.16,
+        0,
+        2000,
+        15,
+        8_000,
+        75,
+        85,
+        85,
+        75,
+        (0, 0),
+        &c,
     );
     let grief_spirit = uber_effective_dps(
-        30_500.0, 18_500.0, 4.16, 0, 2200, 15, 7_500, 75, 75, 85, 75, &c,
+        30_500.0,
+        18_500.0,
+        4.16,
+        0,
+        2200,
+        15,
+        7_500,
+        75,
+        75,
+        85,
+        75,
+        (0, 0),
+        &c,
     );
     let last_wish = uber_effective_dps(
-        19_500.0, 6_000.0, 3.57, 10, 2200, 26, 9_000, 75, 75, 85, 75, &c,
+        19_500.0,
+        6_000.0,
+        3.57,
+        10,
+        2200,
+        26,
+        9_000,
+        75,
+        75,
+        85,
+        75,
+        (0, 0),
+        &c,
     );
     let kingslayer = uber_effective_dps(
-        16_000.0, 4_500.0, 4.16, 0, 2000, 15, 7_500, 75, 75, 85, 75, &c,
+        16_000.0,
+        4_500.0,
+        4.16,
+        0,
+        2000,
+        15,
+        7_500,
+        75,
+        75,
+        85,
+        75,
+        (0, 0),
+        &c,
     );
     assert!(
         grief_exile > grief_phoenix
@@ -1142,13 +1433,37 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
          kingslayer={kingslayer:.1}"
     );
 
-    // On a slower budget fight (22k DPS, 29.8s > 21.2s wand window, 1050 gear life),
+    // On a slower budget fight (22k DPS, 29.8s > 21.2s wand window, 1500 life),
     // CtC Life Tap (Dracul's 5%) avoids mid-fight wand expiry and beats 0% CtC wand.
     let budget_wand = uber_effective_dps(
-        22_000.0, 4_000.0, 4.167, 0, 1050, 15, 2_500, 75, 75, 75, 75, &c,
+        22_000.0,
+        4_000.0,
+        4.167,
+        0,
+        1500,
+        15,
+        2_500,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        &c,
     );
     let budget_drac = uber_effective_dps(
-        22_000.0, 4_000.0, 4.167, 5, 1050, 15, 2_500, 75, 75, 75, 75, &c,
+        22_000.0,
+        4_000.0,
+        4.167,
+        5,
+        1500,
+        15,
+        2_500,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        &c,
     );
     assert!(
         budget_drac > budget_wand,
@@ -1158,30 +1473,174 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
     // On a fast 90-res Salvation fight (14.5s < 21.2s wand window), Spirit (45.3k DPS, 15% PDR)
     // must NOT be inverted by 4x Ber shield (43.4k DPS, 47% PDR).
     let salv_spirit = uber_effective_dps(
-        45_300.0, 10_000.0, 4.167, 0, 1500, 15, 2_500, 75, 90, 90, 90, &c,
+        45_300.0,
+        10_000.0,
+        4.167,
+        0,
+        1963,
+        15,
+        2_500,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        &c,
     );
     let salv_4ber = uber_effective_dps(
-        43_397.0, 9_500.0, 4.167, 0, 1400, 47, 2_500, 75, 90, 90, 90, &c,
+        43_397.0,
+        9_500.0,
+        4.167,
+        0,
+        1828,
+        47,
+        2_500,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        &c,
     );
     assert!(
         salv_spirit > salv_4ber,
         "Salvation Spirit ({salv_spirit:.1}) must beat 4x Ber ({salv_4ber:.1})"
     );
 
+    // MC-calibrated PrimeBolt 1-frame burst ranking on 75% LR vs Thundergod's Vigor (85% LR + 20 Abs):
+    // 1938 HP (0.05% death) > 1791 HP (0.61% death) > 1728 HP (1.36% death), and TGods (0.00% death)
+    // beats fragile 1728 HP 75% LR even with slightly lower raw DPS.
+    let duress_1728 = uber_effective_dps(
+        80_651.0,
+        26_000.0,
+        4.167,
+        0,
+        1728,
+        15,
+        3_364,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        &c,
+    );
+    let duress_1791 = uber_effective_dps(
+        79_800.0,
+        25_500.0,
+        4.167,
+        0,
+        1791,
+        15,
+        3_364,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        &c,
+    );
+    let duress_1938 = uber_effective_dps(
+        79_227.0,
+        25_000.0,
+        4.167,
+        0,
+        1938,
+        15,
+        3_364,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        &c,
+    );
+    let duress_tgods = uber_effective_dps(
+        78_000.0,
+        24_500.0,
+        4.167,
+        0,
+        1800,
+        15,
+        3_364,
+        75,
+        75,
+        85,
+        75,
+        (0, 20),
+        &c,
+    );
+    assert!(
+        duress_1938 > duress_1791 && duress_1791 > duress_1728,
+        "MC PrimeBolt life ranking failed: 1938={duress_1938:.1}, 1791={duress_1791:.1}, 1728={duress_1728:.1}"
+    );
+    assert!(
+        duress_tgods > duress_1728,
+        "TGods 85% LR + 20 Abs ({duress_tgods:.1}) must beat fragile 75% LR 1728HP ({duress_1728:.1})"
+    );
+
     // High-phys Grief must beat low-phys 100%-CB sticks (e.g. Griswold's 4x Ber + Kira's +228 life)
     // across both 0% CtC wand-swap and 15% CtC Exile setups because Life Tap cannot overheal
     // above max life and low phys DPS erodes sustain + post-swap recovery.
     let grief_spirit_90 = uber_effective_dps(
-        48_485.0, 18_000.0, 4.167, 0, 1839, 15, 8_000, 75, 90, 90, 90, &c,
+        48_485.0,
+        18_000.0,
+        4.167,
+        0,
+        1839,
+        15,
+        8_000,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        &c,
     );
     let gris_4ber_spirit_90 = uber_effective_dps(
-        45_814.0, 3_500.0, 4.167, 0, 2067, 15, 9_000, 75, 90, 90, 90, &c,
+        45_814.0,
+        3_500.0,
+        4.167,
+        0,
+        2067,
+        15,
+        9_000,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        &c,
     );
     let grief_exile_75 = uber_effective_dps(
-        60_273.0, 22_000.0, 4.167, 15, 2020, 15, 18_000, 75, 80, 75, 79, &c,
+        60_273.0,
+        22_000.0,
+        4.167,
+        15,
+        2020,
+        15,
+        18_000,
+        75,
+        80,
+        75,
+        79,
+        (0, 0),
+        &c,
     );
     let gris_4ber_exile_75 = uber_effective_dps(
-        55_000.0, 4_000.0, 4.167, 15, 2250, 15, 18_000, 75, 80, 75, 79, &c,
+        55_000.0,
+        4_000.0,
+        4.167,
+        15,
+        2250,
+        15,
+        18_000,
+        75,
+        80,
+        75,
+        79,
+        (0, 0),
+        &c,
     );
     assert!(
         grief_spirit_90 > gris_4ber_spirit_90,
@@ -1196,8 +1655,21 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         "Grief+Exile 75 LR ({grief_exile_75:.1}) must beat Grief+Spirit 90 LR ({grief_spirit_90:.1})"
     );
     // Zero physical DPS edge case must remain finite and strictly positive.
-    let zero_phys =
-        uber_effective_dps(20_000.0, 0.0, 4.167, 0, 2000, 15, 8_000, 75, 90, 90, 90, &c);
+    let zero_phys = uber_effective_dps(
+        20_000.0,
+        0.0,
+        4.167,
+        0,
+        2000,
+        15,
+        8_000,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        &c,
+    );
     assert!(zero_phys.is_finite() && zero_phys > 0.0);
 }
 
@@ -1221,7 +1693,19 @@ fn uber_ele_res_ub_dominates_all_allocations() {
         ] {
             let (ufr, ulr, ucr) = uber_ele_res_ub(base, add_ub, budget, caps, &c);
             let ub_dps = uber_effective_dps(
-                30_000.0, 18_000.0, 4.16, 0, 2000, 15, 8_000, 75, ufr, ulr, ucr, &c,
+                30_000.0,
+                18_000.0,
+                4.16,
+                0,
+                2000,
+                15,
+                8_000,
+                75,
+                ufr,
+                ulr,
+                ucr,
+                (0, 0),
+                &c,
             );
             // Exhaustively sample feasible (dfr, dlr, dcr) with dfr+dlr+dcr <= budget.
             let step = (budget / 10).max(5);
@@ -1234,7 +1718,19 @@ fn uber_ele_res_ub_dominates_all_allocations() {
                     let lr = (base.1 + dlr).min(caps.1);
                     let cr = (base.2 + dcr).min(caps.2);
                     let dps = uber_effective_dps(
-                        30_000.0, 18_000.0, 4.16, 0, 2000, 15, 8_000, 75, fr, lr, cr, &c,
+                        30_000.0,
+                        18_000.0,
+                        4.16,
+                        0,
+                        2000,
+                        15,
+                        8_000,
+                        75,
+                        fr,
+                        lr,
+                        cr,
+                        (0, 0),
+                        &c,
                     );
                     assert!(
                         dps <= ub_dps + 1e-6,

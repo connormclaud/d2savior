@@ -24,6 +24,7 @@ struct UberUbBounds {
     fr: i32,
     lr: i32,
     cr: i32,
+    light_abs: (i32, i32),
     caps: (i32, i32, i32),
     phys_dps: f64,
     land_rate: f64,
@@ -44,6 +45,7 @@ impl UberUbBounds {
             self.fr,
             self.lr,
             self.cr,
+            self.light_abs,
             c,
         )
     }
@@ -88,6 +90,7 @@ impl UberUbBounds {
             eff_fr,
             eff_lr,
             eff_cr,
+            self.light_abs,
             c,
         )
     }
@@ -215,12 +218,7 @@ impl<'a> CharmSolver<'a> {
             } else {
                 0
             };
-            let gear_life_ub_stats = Stats {
-                life: leaf.life,
-                vit: leaf.vit,
-                ..ub_leaf
-            };
-            let life_bo = life_bo_upper_bound(gear_life_ub_stats, max_inv_vit, self.c);
+            let life_bo = life_bo_upper_bound(ub_leaf, max_inv_vit, self.c);
             let (defense, block_pct) = uber_ref_defense_and_block_ub(ub_leaf, has_shield, self.c);
             let pdr_pct = ub_leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
             let aura_ele = if self.c.skills.has_aura_ele_res() {
@@ -247,6 +245,7 @@ impl<'a> CharmSolver<'a> {
                 fr: ufr,
                 lr: ulr,
                 cr: ucr,
+                light_abs: (ub_leaf.light_abs_pct, ub_leaf.light_abs_flat),
                 caps: (caps_t.0, caps_t.1, caps_t.2),
                 phys_dps: det.phys_dps,
                 land_rate: det.land_rate,
@@ -1559,6 +1558,7 @@ mod tests {
             fr: g_fr,
             lr: g_lr,
             cr: g_cr,
+            light_abs: (0, 0),
             caps,
             phys_dps: 18_000.0,
             land_rate: 4.16,
@@ -1569,7 +1569,19 @@ mod tests {
         assert_eq!((b_fr, b_lr, b_cr), (90, 0, 0));
 
         let actual = uber_effective_dps(
-            30_000.0, 18_000.0, 4.16, 0, 2000, 15, 8_000, 75, 90, 0, 0, &c,
+            30_000.0,
+            18_000.0,
+            4.16,
+            0,
+            2000,
+            15,
+            8_000,
+            75,
+            90,
+            0,
+            0,
+            (0, 0),
+            &c,
         );
         let bounded = ub.bound_dps_with(30_000.0, 2000, b_fr, b_lr, b_cr, &c);
         assert!(

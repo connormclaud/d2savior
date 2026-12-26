@@ -644,6 +644,7 @@ pub(crate) fn uber_effective_dps(
     fr: i32,
     lr: i32,
     cr: i32,
+    light_abs: (i32, i32),
     c: &BuildConstraints,
 ) -> f64 {
     if dps_combat <= 0.0 || c.target.target_hp <= 0 {
@@ -695,7 +696,26 @@ pub(crate) fn uber_effective_dps(
     let rec_sustain = lt_hps / (lt_hps + 0.75 * d_burst_act);
     let z_sustain = (life * rec_sustain) / d_burst_act;
     let e_deaths_sustain = (ttk_combat / 2.0) * (-5.0 * z_sustain * z_sustain).exp();
-    let ttk_eff = ttk_combat + t_wand_loss + (e_deaths_gap + e_deaths_sustain) * 45.0;
+    let e_deaths_pb = if c.character.enemy_def_pct < 0 {
+        // Uber Mephisto Hell slvl 27 PrimeBolt (29 bolts, 1-482 light/bolt, forward cone 8-24 bolts).
+        // Calibrated against D2R-verified Uber MC: captures 1-frame deletion risk across 50%-95% LR,
+        // Life pools, and Lightning Absorb (Thundergod's Vigor / Wisp Projector).
+        let lr_mult = 1.0 - f64::from(lr.clamp(-100, 95)) / 100.0;
+        let abs_pct_mult = 1.0 - 1.5 * (f64::from(light_abs.0.clamp(0, 40)) / 100.0);
+        let d_bolt =
+            (241.5 * lr_mult * abs_pct_mult - 1.5 * f64::from(light_abs.1.max(0))).max(0.0);
+        if d_bolt <= 0.0 {
+            0.0
+        } else {
+            let d_pb_mean = 16.0 * d_bolt;
+            let z_pb = ((life - d_pb_mean) / (0.28 * d_pb_mean)).max(0.0);
+            let n_pb = 0.3125 * ttk_combat;
+            n_pb * (-0.65 * z_pb * z_pb).exp()
+        }
+    } else {
+        0.0
+    };
+    let ttk_eff = ttk_combat + t_wand_loss + (e_deaths_gap + e_deaths_sustain + e_deaths_pb) * 45.0;
     h0 / ttk_eff
 }
 
@@ -726,13 +746,14 @@ impl SearchMode {
                         sum.phys_dps,
                         sum.land_rate,
                         sum.ctc_lifetap_pct,
-                        sum.gear_life_bo,
+                        sum.life_bo,
                         sum.pdr_pct,
                         uber_ref_defense(sum.skill_def_pct, c),
                         sum.block_pct,
                         sum.fr,
                         sum.lr,
                         sum.cr,
+                        (sum.light_abs_pct, sum.light_abs_flat),
                         c,
                     )
                 } else {
@@ -1009,7 +1030,6 @@ impl SearchMode {
         max_hand_ub: (i32, f64),
         caps: (i32, i32, i32, i32),
         max_inv_vit: i32,
-        ch_life_vit: (i32, i32),
         uber_res_ub: Option<(i32, i32, i32)>,
         c: &BuildConstraints,
     ) -> BuildScore {
@@ -1026,15 +1046,6 @@ impl SearchMode {
                         let det = offense.compute_dps_detailed(hw, ub_ch, c);
                         let (def_ub, block_ub) = uber_ref_defense_and_block_ub(ub_ch, true, c);
                         let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
-                        let gear_life_ub = life_bo_upper_bound(
-                            Stats {
-                                life: ub_ch.life - ch_life_vit.0,
-                                vit: ub_ch.vit - ch_life_vit.1,
-                                ..ub_ch
-                            },
-                            max_inv_vit,
-                            c,
-                        );
                         let (ufr, ulr, ucr) = uber_res_ub.unwrap_or((
                             ub_ch.fr.min(caps.0),
                             ub_ch.lr.min(caps.1),
@@ -1045,13 +1056,14 @@ impl SearchMode {
                             det.phys_dps,
                             det.land_rate,
                             ub_ch.ctc_lifetap_pct,
-                            gear_life_ub,
+                            life_ub,
                             ub_pdr,
                             def_ub,
                             block_ub,
                             ufr,
                             ulr,
                             ucr,
+                            (ub_ch.light_abs_pct, ub_ch.light_abs_flat),
                             c,
                         );
                         OffenseProfile::dps_score(eff_dps_ub)

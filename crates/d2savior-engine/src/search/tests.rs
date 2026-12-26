@@ -8184,6 +8184,162 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
 }
 
 #[test]
+fn test_uber_light_abs_not_pruned_and_matches_brute_force() {
+    let mut grief = ItemSpec::empty(Slot::Weapon);
+    grief.name = "Grief PB".to_string();
+    grief.is_empty = false;
+    grief.wclass = Some(WeaponClass::OneHandSwing);
+    grief.wsm = -30;
+    grief.stats = Stats {
+        ias: 35,
+        flat_phys_2x: Half::from_whole(389),
+        ..Default::default()
+    };
+
+    let mut spirit = ItemSpec::empty(Slot::Shield);
+    spirit.name = "Spirit".to_string();
+    spirit.is_empty = false;
+    spirit.stats = Stats {
+        all_skills: 2,
+        flat_phys_2x: Half::from_whole(46),
+        life: 60,
+        defense: 170,
+        block_pct: 55,
+        fr: 45,
+        lr: 80,
+        cr: 80,
+        pr: 80,
+        ..Default::default()
+    };
+
+    // LifeBelt strictly dominates TGods on every stat EXCEPT light_abs_flat.
+    let mut tgods = ItemSpec::empty(Slot::Belt);
+    tgods.name = "Thundergod's Vigor".to_string();
+    tgods.is_empty = false;
+    tgods.stats = Stats {
+        str_bonus: 20,
+        vit: 20,
+        max_lr: 10,
+        light_abs_flat: 20,
+        belt_slots: 16,
+        ..Default::default()
+    };
+
+    let mut life_belt = ItemSpec::empty(Slot::Belt);
+    life_belt.name = "LifeBelt".to_string();
+    life_belt.is_empty = false;
+    life_belt.stats = Stats {
+        str_bonus: 20,
+        vit: 20,
+        max_lr: 10,
+        life: 5,
+        belt_slots: 16,
+        ..Default::default()
+    };
+
+    // LifeRing strictly dominates Wisp on every stat EXCEPT light_abs_pct.
+    let mut wisp = ItemSpec::empty(Slot::Ring);
+    wisp.name = "Wisp Projector".to_string();
+    wisp.is_empty = false;
+    wisp.stats = Stats {
+        light_abs_pct: 20,
+        ..Default::default()
+    };
+
+    let mut life_ring = ItemSpec::empty(Slot::Ring);
+    life_ring.name = "LifeRing".to_string();
+    life_ring.is_empty = false;
+    life_ring.stats = Stats {
+        life: 5,
+        ..Default::default()
+    };
+
+    let items = vec![grief, spirit, tgods, life_belt, wisp, life_ring];
+    let charms = vec![
+        CharmSpec {
+            name: "LifeSC".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LrSC".into(),
+            size: 1,
+            lr: 11,
+            ..Default::default()
+        },
+    ];
+
+    let c = BuildConstraints {
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
+        no_life_tap_override: true,
+        min_ll: 0,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            base_str: 103,
+            base_dex: 150,
+            base_life: 950,
+            base_defense: 500,
+            base_hell_res: 0,
+            enemy_def_pct: -90,
+            use_bo: true,
+            bo_base_bonus: 6,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_hp: 655_000,
+            target_ar: 9_704,
+            target_lvl: 110,
+            target_phys_res: 20,
+            target_light_res: 110,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![1],
+            action_ed: (0..=10).map(|b| 15 + b * 15).collect(),
+            aura_ed: (0..=10).map(|b| 50 + b * 17).collect(),
+            aura_ias: (0..=10).map(|b| 14 + b * 3).collect(),
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        min_block: 0,
+        max_charm_slots: 2,
+        limit: 3,
+        ..Default::default()
+    };
+
+    let opt = optimize_builds_core(&items, &charms, &c).expect("uber light_abs opt ok");
+    let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::Leveling);
+    assert!(!opt.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt[0], &c).unwrap(),
+        bf[0].without_locality_tuple(),
+        "uber light_abs B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt[0]
+            .items
+            .iter()
+            .any(|it| it.name == "Thundergod's Vigor"),
+        "expected Thundergod's Vigor to beat LifeBelt under PrimeBolt burst"
+    );
+    assert!(
+        opt[0].items.iter().any(|it| it.name == "Wisp Projector"),
+        "expected Wisp Projector to beat LifeRing under PrimeBolt burst"
+    );
+}
+
+#[test]
 fn test_min_life_floor_prunes_and_matches_brute_force() {
     let mut c = BuildConstraints {
         mode: SearchMode::Power,

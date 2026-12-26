@@ -1204,7 +1204,6 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 (self.max_hand_ub_dps, self.max_hand_ub_phys_dps),
                 caps,
                 max_inv_vit,
-                (self.ch.life, self.ch.vit),
                 uber_res_ub,
                 self.c,
             ) < cutoff

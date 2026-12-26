@@ -395,8 +395,10 @@ impl Stats {
         if c.min_fire_abs <= 0 {
             self.fire_abs_pct = 0;
         }
-        self.light_abs_pct = 0;
-        self.light_abs_flat = 0;
+        if !is_uber_death_cost {
+            self.light_abs_pct = 0;
+            self.light_abs_flat = 0;
+        }
         self.cold_abs_pct = 0;
         self.cold_abs_flat = 0;
         let mut keep_auras = c.required_auras;
