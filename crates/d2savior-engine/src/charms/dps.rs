@@ -310,7 +310,8 @@ impl<'a> CharmSolver<'a> {
                 || (is_leveling
                     && !is_uber_death_cost
                     && gear_bucket >= global_ub_bucket
-                    && (self.c.min_dps <= 0 || best_sum.dps >= min_dps_f)))
+                    && (self.c.min_dps <= 0 || best_sum.dps >= min_dps_f)
+                    && best_sum.life_bo >= self.c.min_life))
         {
             return;
         }
@@ -764,6 +765,7 @@ impl<'a> CharmSolver<'a> {
                         || cand_sum.pr < st.c.effective_min_pr()
                         || cand_sum.block_pct < st.c.min_block
                         || (st.c.min_dps > 0 && cand_sum.dps < st.min_dps_f)
+                        || cand_sum.life_bo < st.c.min_life
                     {
                         return;
                     }
@@ -1105,6 +1107,7 @@ impl<'a> CharmSolver<'a> {
                         || cand_sum.pr < st.c.effective_min_pr()
                         || cand_sum.block_pct < st.c.min_block
                         || (st.c.min_dps > 0 && cand_sum.dps < st.min_dps_f)
+                        || cand_sum.life_bo < st.c.min_life
                     {
                         continue;
                     }

@@ -1730,6 +1730,7 @@ pub struct BuildConstraints {
     pub min_fire_abs: i32,
     pub min_mf: i32,
     pub min_dps: i32,
+    pub min_life: i32,
     pub min_block: i32,
     /// Bitmask of `merc_aura::*` item auras that must be granted by equipped gear.
     pub required_auras: u32,
@@ -1831,6 +1832,7 @@ impl Default for BuildConstraints {
             min_fire_abs: 0,
             min_mf: 0,
             min_dps: 0,
+            min_life: 0,
             min_block: 0,
             required_auras: 0,
             required_flags: 0,

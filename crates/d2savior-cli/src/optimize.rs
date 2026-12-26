@@ -337,6 +337,10 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "N")]
     min_dps: Option<i32>,
 
+    /// Minimum Life (with BO) floor
+    #[arg(long, value_name = "N")]
+    min_life: Option<i32>,
+
     /// Minimum block chance % floor (0-75)
     #[arg(long, value_name = "N")]
     min_block: Option<i32>,
@@ -745,6 +749,7 @@ fn build_overrides(shared: &SharedOptimizeArgs) -> Result<Option<ConstraintOverr
         min_fire_abs: shared.min_fire_abs,
         min_mf: shared.min_mf,
         min_dps: shared.min_dps,
+        min_life: shared.min_life,
         min_block: eff_min_block,
         required_flags,
         cleared_flags,

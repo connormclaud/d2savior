@@ -73,6 +73,7 @@ macro_rules! for_each_bc_constraint_field {
             min_fire_abs: i32,
             min_mf: i32,
             min_dps: i32,
+            min_life: i32,
             min_block: i32,
         }
     };
@@ -105,6 +106,7 @@ macro_rules! for_each_constraint_field {
             min_fire_abs: i32,
             min_mf: i32,
             min_dps: i32,
+            min_life: i32,
             min_block: i32,
         }
     };
@@ -178,7 +180,7 @@ impl ConstraintOverrides {
             Some(false) => tags.push("no-Fade".to_owned()),
             None => {}
         }
-        let int_fields: [(&str, Option<i32>); 16] = [
+        let int_fields: [(&str, Option<i32>); 17] = [
             ("FCR", self.min_fcr),
             ("FHR", self.min_fhr),
             ("FR", self.min_fr),
@@ -194,6 +196,7 @@ impl ConstraintOverrides {
             ("FireAbs", self.min_fire_abs),
             ("MF", self.min_mf),
             ("DPS", self.min_dps),
+            ("Life", self.min_life),
             ("Block", self.min_block),
         ];
         for (label, val) in int_fields {
@@ -261,6 +264,7 @@ pub struct ResolvedPreset {
     pub min_fire_abs: i32,
     pub min_mf: i32,
     pub min_dps: i32,
+    pub min_life: i32,
     pub min_block: i32,
     pub required_flags: u32,
     pub difficulty: Option<Difficulty>,
@@ -417,6 +421,7 @@ struct RawPreset {
     min_fire_abs: Option<i32>,
     min_mf: Option<i32>,
     min_dps: Option<i32>,
+    min_life: Option<i32>,
     min_block: Option<i32>,
     #[serde(default)]
     require_flags: Vec<String>,
@@ -729,6 +734,7 @@ fn partial_to_resolved(
         min_fire_abs: 0,
         min_mf: 0,
         min_dps: 0,
+        min_life: 0,
         min_block: 0,
         required_flags: 0,
         difficulty: doc.difficulty,

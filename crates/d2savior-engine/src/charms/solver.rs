@@ -259,7 +259,8 @@ impl<'a> CharmSolver<'a> {
         let need_dps_refiner = ((matches!(
             mode,
             SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::MfSpeed
-        ) || c.min_dps > 0)
+        ) || c.min_dps > 0
+            || c.min_life > 0)
             && c.offense.uses_dps_tables(c))
             || ((matches!(
                 mode,
@@ -267,7 +268,8 @@ impl<'a> CharmSolver<'a> {
                     | SearchMode::LevelingRes
                     | SearchMode::Power
                     | SearchMode::MfSpeed
-            ) || c.min_dps > 0)
+            ) || c.min_dps > 0
+                || c.min_life > 0)
                 && c.offense.uses_caster_dps(c));
         let dps = if build_dps_refiner_flag && need_dps_refiner {
             Some(Box::new(build_dps_refiner(&pool, c, max_slots)))

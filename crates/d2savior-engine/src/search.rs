@@ -37,7 +37,9 @@ use crate::eval::{
     compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs, min_dex_for_block,
     res_caps,
 };
-use crate::objective::{BuildScore, ScoreTuple, score_eval_summary, uber_ele_res_ub};
+use crate::objective::{
+    BuildScore, ScoreTuple, life_bo_upper_bound, score_eval_summary, uber_ele_res_ub,
+};
 use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
@@ -1238,6 +1240,16 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         {
             return true;
         }
+        if self.c.min_life > 0 {
+            let max_inv_vit = if self.c.character.is_respec() {
+                self.c.character.respec_stat_budget.max(0)
+            } else {
+                0
+            };
+            if life_bo_upper_bound(ub_ch, max_inv_vit, self.c) < self.c.min_life {
+                return true;
+            }
+        }
         let caps_ub = res_caps(*ub, self.c);
         if caps_ub.0 < self.c.min_fr
             || caps_ub.1 < self.c.min_lr
@@ -1664,6 +1676,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     mode,
                     SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::MfSpeed
                 ) || (self.c.min_dps > 0 && sum.dps < min_dps_f)
+                    || (self.c.min_life > 0 && sum.life_bo < self.c.min_life)
             } else if offense.uses_caster_dps(self.c) {
                 matches!(
                     mode,
@@ -1672,11 +1685,12 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         | SearchMode::Power
                         | SearchMode::MfSpeed
                 ) || (self.c.min_dps > 0 && sum.dps < min_dps_f)
+                    || (self.c.min_life > 0 && sum.life_bo < self.c.min_life)
             } else {
                 false
             };
             if need_dps_refine {
-                if self.c.min_dps > 0 && sum.dps < min_dps_f {
+                if (self.c.min_dps > 0 && sum.dps < min_dps_f) || sum.life_bo < self.c.min_life {
                     score = BuildScore::min_sentinel(score.locality);
                 }
                 let dps_req_dex = if !sum.hs_active && self.c.min_block > 0 {
@@ -1728,6 +1742,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
             if !sum.respec_feasible
                 || (self.c.min_dps > 0 && sum.dps < min_dps_f)
+                || sum.life_bo < self.c.min_life
                 || sum.block_pct < self.c.min_block
             {
                 continue;

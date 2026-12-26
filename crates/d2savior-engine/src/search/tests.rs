@@ -894,6 +894,7 @@ fn validate_and_score_result(
     assert!(sum.pdr_pct >= c.min_pdr);
     assert!(sum.fire_abs_pct >= c.min_fire_abs);
     assert!(sum.mf >= c.min_mf);
+    assert!(sum.life_bo >= c.min_life);
     assert!(
         sum.fr >= c.min_fr
             && sum.lr >= c.min_lr
@@ -1119,6 +1120,7 @@ fn brute_force_top_scores(
                             || sum.pdr_pct < c.min_pdr
                             || sum.fire_abs_pct < c.min_fire_abs
                             || sum.mf < c.min_mf
+                            || sum.life_bo < c.min_life
                             || sum.fr < c.min_fr
                             || sum.lr < c.min_lr
                             || sum.cr < c.min_cr
@@ -8179,4 +8181,118 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
         "expected Exile Defiance + Holy Shield defense > 5000, got {}",
         opt_no_drac[0].defense
     );
+}
+
+#[test]
+fn test_min_life_floor_prunes_and_matches_brute_force() {
+    let mut c = BuildConstraints {
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            char_level: 85,
+            base_life: 500,
+            base_str: 150,
+            base_dex: 50,
+            base_hell_res: 0,
+            bo_base_bonus: 0,
+            use_bo: false,
+            ..Default::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_dmg: vec![1000.0, 1200.0, 1400.0, 1600.0, 1800.0, 2000.0],
+            cm_base_lvl: 10,
+            ..Default::default()
+        }),
+        max_charm_slots: 4,
+        limit: 1,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        ..Default::default()
+    };
+
+    let items = vec![
+        ItemSpec::from_stats(
+            "Glass Armor".into(),
+            Slot::Armor,
+            "s".into(),
+            Stats {
+                all_skills: 3,
+                ..Stats::default()
+            },
+            0,
+            0,
+        ),
+        ItemSpec::from_stats(
+            "Tank Armor".into(),
+            Slot::Armor,
+            "s".into(),
+            Stats {
+                all_skills: 1,
+                life: 150,
+                ..Stats::default()
+            },
+            0,
+            0,
+        ),
+    ];
+    let charms = vec![
+        CharmSpec {
+            name: "Cold Skiller".into(),
+            size: 3,
+            skills: 1,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Vita SC".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Vita SC 2".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+    ];
+
+    let check_bf = |c: &BuildConstraints| {
+        let opt = optimize_builds_core(&items, &charms, c).expect("opt ok");
+        let bf = brute_force_top_scores(&items, &charms, c, SearchMode::Power);
+        assert_eq!(opt.len(), bf.len());
+        assert_eq!(
+            score_of_result_core(&opt[0], c).unwrap(),
+            bf[0].without_locality_tuple(),
+            "min_life={} B&B vs brute-force mismatch",
+            c.min_life
+        );
+        opt
+    };
+
+    // Without min_life: Glass Armor + Cold Skiller + Vita SC (life 520, max DPS).
+    let base_res = check_bf(&c);
+    assert!(base_res[0].items.iter().any(|it| it.name == "Glass Armor"));
+    assert_eq!(base_res[0].life_bo, 520);
+
+    // With min_life = 540: Glass Armor can reach 540 by dropping Cold Skiller for 2x Vita SC!
+    c.min_life = 540;
+    let res_540 = check_bf(&c);
+    assert!(res_540[0].life_bo >= 540);
+    assert!(res_540[0].items.iter().any(|it| it.name == "Glass Armor"));
+
+    // With min_life = 670: must switch to Tank Armor (+150 life) + Cold Skiller + Vita SC (670 life).
+    c.min_life = 670;
+    let res_670 = check_bf(&c);
+    assert!(res_670[0].life_bo >= 670);
+    assert!(res_670[0].items.iter().any(|it| it.name == "Tank Armor"));
+
+    // With unreachable min_life = 900: pruned cleanly to empty.
+    c.min_life = 900;
+    let res_900 = optimize_builds_core(&items, &charms, &c).expect("opt ok");
+    assert!(res_900.is_empty());
 }
