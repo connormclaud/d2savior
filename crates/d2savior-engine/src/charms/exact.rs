@@ -1,4 +1,4 @@
-use super::dp::{CharmCacheKey, CharmGroup, eval_sorted_ub, eval_sorted_ub_capped};
+use super::dp::{CharmCacheKey, CharmGroup, FastHashMap, eval_sorted_ub, eval_sorted_ub_capped};
 use super::greedy::{
     CharmState, GreedyCharmOpts, GreedyFillerIndex, charm_eff_life, charm_eff_mana,
     greedy_charms_indices, greedy_fill_remaining, is_res_mode, res_opt_caps,
@@ -278,6 +278,16 @@ impl<'a> CharmSolver<'a> {
             }
         }
 
+        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+        struct DfsMemoKey {
+            g_idx: u16,
+            rem_slots: u16,
+            delta: [i16; 9],
+        }
+
+        const DFS_MEMO_START_NODES: u32 = 32;
+        const DFS_MEMO_MAX_ENTRIES: usize = 16_384;
+
         struct ExactCtx<'b, 'a> {
             solver: &'b CharmSolver<'a>,
             room: [i32; 4],
@@ -289,6 +299,8 @@ impl<'a> CharmSolver<'a> {
             dp_prev: Vec<i32>,
             dp_next: Vec<i32>,
             dp_choice: [Vec<usize>; 4],
+            nodes: u32,
+            memo: FastHashMap<DfsMemoKey, i32>,
         }
 
         fn dfs_charms(
@@ -567,6 +579,59 @@ impl<'a> CharmSolver<'a> {
                 return;
             }
 
+            // Per-call dominance memoization for scalar modes: if we already explored this exact
+            // `(g_idx, rem_slots, clamped_delta)` state with `seen_scalar >= cur_scalar`, no
+            // completion of `g_idx..` can strictly beat `ctx.best_main`.
+            if !is_res {
+                ctx.nodes = ctx.nodes.saturating_add(1);
+                if ctx.nodes >= DFS_MEMO_START_NODES
+                    && g_idx <= usize::from(u16::MAX)
+                    && rem_slots >= 0
+                    && rem_slots <= i32::from(u16::MAX)
+                {
+                    let suf_neg = nd.suf_neg_res[g_idx];
+                    let clamped = [
+                        delta[0].min(0),
+                        delta[1].min(0),
+                        delta[2].min(0),
+                        delta[3].min(-suf_neg[0]),
+                        delta[4].min(-suf_neg[1]),
+                        delta[5].min(-suf_neg[2]),
+                        delta[6].min(-suf_neg[3]),
+                        delta[7].min(0),
+                        delta[8].min(0),
+                    ];
+                    if clamped
+                        .iter()
+                        .all(|&v| v >= i32::from(i16::MIN) && v <= i32::from(i16::MAX))
+                    {
+                        let mkey = DfsMemoKey {
+                            g_idx: g_idx as u16,
+                            rem_slots: rem_slots as u16,
+                            delta: clamped.map(|v| v as i16),
+                        };
+                        if ctx.memo.len() < DFS_MEMO_MAX_ENTRIES {
+                            match ctx.memo.entry(mkey) {
+                                std::collections::hash_map::Entry::Occupied(mut e) => {
+                                    if *e.get() >= cur_scalar {
+                                        return;
+                                    }
+                                    *e.get_mut() = cur_scalar;
+                                }
+                                std::collections::hash_map::Entry::Vacant(e) => {
+                                    e.insert(cur_scalar);
+                                }
+                            }
+                        } else if let Some(seen) = ctx.memo.get_mut(&mkey) {
+                            if *seen >= cur_scalar {
+                                return;
+                            }
+                            *seen = cur_scalar;
+                        }
+                    }
+                }
+            }
+
             match &nd.groups[g_idx] {
                 CharmGroup::Unique { options, .. } => {
                     for &opt_idx in options {
@@ -733,6 +798,8 @@ impl<'a> CharmSolver<'a> {
             dp_prev: vec![0; dp_cap],
             dp_next: vec![0; dp_cap],
             dp_choice: std::array::from_fn(|_| vec![0; dp_cap]),
+            nodes: 0,
+            memo: FastHashMap::default(),
         };
         dfs_charms(&mut ctx, 0, slot_budget.max(0), init_delta, [0; 4], 0);
         ctx.best_indices

@@ -3194,3 +3194,141 @@ fn test_greedy_filler_index_edge_cases_neg_pr_phase_b_reentry_and_unique_overflo
         "must pick each of the 20 unique_ids at most once"
     );
 }
+
+#[test]
+fn test_dfs_charms_dominance_memo_matches_brute_force_with_overwrites_and_neg_res() {
+    // Pool with many hybrid Res+MF charms plus a negative-CR high-MF charm so DFS exceeds
+    // DFS_MEMO_START_NODES (32), hits duplicate `(g_idx, rem_slots, clamped_delta)` states with
+    // both lower and higher `cur_scalar`, and must keep positive CR headroom unclamped up to
+    // `-suf_neg_res[g_idx][2]`.
+    let charms = [
+        CharmSpec {
+            name: "FR+MF A".into(),
+            size: 1,
+            fr: 8,
+            mf: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "FR+MF B".into(),
+            size: 1,
+            fr: 9,
+            mf: 6,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LR+MF A".into(),
+            size: 1,
+            lr: 8,
+            mf: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "LR+MF B".into(),
+            size: 1,
+            lr: 9,
+            mf: 6,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "CR+MF A".into(),
+            size: 1,
+            cr: 8,
+            mf: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "CR+MF B".into(),
+            size: 1,
+            cr: 11,
+            mf: 4,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "AllRes SC".into(),
+            size: 1,
+            fr: 5,
+            lr: 5,
+            cr: 5,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "AllRes+MF LC".into(),
+            size: 2,
+            fr: 8,
+            lr: 8,
+            cr: 8,
+            mf: 8,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "FHR+FR SC".into(),
+            size: 1,
+            fhr: 5,
+            fr: 7,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "Cursed High MF".into(),
+            size: 1,
+            cr: -10,
+            mf: 14,
+            ..Default::default()
+        },
+    ];
+    let pool: Vec<&CharmSpec> = charms.iter().collect();
+    let c = BuildConstraints {
+        mode: SearchMode::Mf,
+        max_charm_slots: 6,
+        min_fhr: 5,
+        min_fr: 50,
+        min_lr: 50,
+        min_cr: 50,
+        ignore_pr: true,
+        ..Default::default()
+    };
+    let leaf = Stats {
+        fr: 35,
+        lr: 35,
+        cr: 48, // needs CR headroom to afford Cursed High MF (-10 CR)
+        ..Default::default()
+    };
+
+    // Brute-force exact maximum MF over all 2^10 subsets.
+    let mut bf_best_mf = -1;
+    for mask in 0..(1usize << charms.len()) {
+        let mut slots = 0;
+        let mut fhr = leaf.fhr;
+        let mut fr = leaf.fr;
+        let mut lr = leaf.lr;
+        let mut cr = leaf.cr;
+        let mut mf = 0;
+        for (i, ch) in charms.iter().enumerate() {
+            if (mask & (1 << i)) != 0 {
+                slots += ch.size;
+                fhr += ch.fhr;
+                fr += ch.fr;
+                lr += ch.lr;
+                cr += ch.cr;
+                mf += ch.mf;
+            }
+        }
+        if slots <= c.max_charm_slots
+            && fhr >= c.min_fhr
+            && fr >= c.min_fr
+            && lr >= c.min_lr
+            && cr >= c.min_cr
+        {
+            bf_best_mf = bf_best_mf.max(mf);
+        }
+    }
+    assert!(bf_best_mf > 0);
+
+    let mut solver = new_solver(&pool, &c, SearchMode::Mf);
+    let picked = solver.solve_with_min_main(leaf, (0, 0), 0).unwrap();
+    let solver_mf: i32 = picked.iter().map(|ch| ch.mf).sum();
+    assert_eq!(
+        solver_mf, bf_best_mf,
+        "memoized dfs_charms MF ({solver_mf}) must match brute force ({bf_best_mf})"
+    );
+}
