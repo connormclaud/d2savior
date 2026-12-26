@@ -194,6 +194,7 @@ enum DamageSource {
 /// Summary of one Monte Carlo batch (with or without Full Rejuvs).
 #[derive(Debug, Clone)]
 pub struct UberMcPassStats {
+    pub mean_ttk_s: f64,
     pub death_rate: f64,
     pub one_frame_death_rate: f64,
     pub mean_rejuvs: f64,
@@ -304,6 +305,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
     let mut one_frame_deaths = 0usize;
     let mut total_rejuvs = 0usize;
     let mut recast_fights = 0usize;
+    let mut survived_frames_sum = 0u64;
+    let mut survived_count = 0usize;
     let mut deaths_prime_bolt = 0usize;
     let mut deaths_prime_lightning = 0usize;
     let mut deaths_melee = 0usize;
@@ -601,6 +604,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
             recast_fights += 1;
         }
         if !died {
+            survived_frames_sum += elapsed_frames.max(0) as u64;
+            survived_count += 1;
             min_hps.push(min_hp.round() as i32);
         }
         max_frame_dmgs.push(max_frame_dmg.round() as i32);
@@ -615,7 +620,13 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
     };
     let p99_1frame_dmg = max_frame_dmgs[((max_frame_dmgs.len() * 99) / 100).min(n - 1)];
 
+    let mean_ttk_s = if survived_count > 0 {
+        survived_frames_sum as f64 / (survived_count as f64 * 25.0)
+    } else {
+        UBER_MEPH_HP / inp.dps_combat.max(1.0)
+    };
     UberMcPassStats {
+        mean_ttk_s,
         death_rate: total_deaths as f64 / n as f64,
         one_frame_death_rate: one_frame_deaths as f64 / n as f64,
         mean_rejuvs: total_rejuvs as f64 / n as f64,
@@ -701,9 +712,9 @@ fn generate_insights(
 #[must_use]
 pub fn simulate_uber_mephisto(inp: &UberMcInput, trials: usize) -> UberMcReport {
     let n = trials.max(1);
-    let mean_ttk_s = UBER_MEPH_HP / inp.dps_combat.max(1.0);
     let no_rejuv = run_mc_pass(inp, n, false, DEFAULT_SEED);
     let with_rejuv = run_mc_pass(inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
+    let mean_ttk_s = with_rejuv.mean_ttk_s;
     let insights = generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv);
     UberMcReport {
         trials: n,
@@ -840,5 +851,33 @@ mod tests {
         let text = format_uber_mc_report(&rep_low, &Palette::plain());
         assert!(text.contains("Uber MC (5000x):"));
         assert!(text.contains("Insight:"));
+    }
+
+    #[test]
+    fn fhr_reduces_actual_ttk_and_deaths() {
+        let mut slow_fhr = base_smiter();
+        slow_fhr.dps_combat = 68_000.0;
+        slow_fhr.phys_dps = 22_000.0;
+        slow_fhr.life_bo = 1880;
+        slow_fhr.defense = 4000;
+        slow_fhr.fhr_frames = 9; // 0% FHR
+        let rep_9f = simulate_uber_mephisto(&slow_fhr, 10_000);
+
+        let mut fast_fhr = slow_fhr;
+        fast_fhr.fhr_frames = 4; // 86% FHR
+        let rep_4f = simulate_uber_mephisto(&fast_fhr, 10_000);
+
+        assert!(
+            rep_4f.mean_ttk_s < rep_9f.mean_ttk_s,
+            "4f FHR ({:.2}s) should have lower actual TTK than 9f FHR ({:.2}s)",
+            rep_4f.mean_ttk_s,
+            rep_9f.mean_ttk_s
+        );
+        assert!(
+            rep_4f.no_rejuv.death_rate <= rep_9f.no_rejuv.death_rate,
+            "4f FHR ({:.4}) should have <= no-rejuv deaths than 9f FHR ({:.4})",
+            rep_4f.no_rejuv.death_rate,
+            rep_9f.no_rejuv.death_rate
+        );
     }
 }
