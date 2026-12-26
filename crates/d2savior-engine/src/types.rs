@@ -889,6 +889,7 @@ pub struct ItemSpec {
     pub canonical_name: String,
     pub slot: Slot,
     pub loc: String,
+    pub guid: u32,
     pub stats: Stats,
     pub req_str: i32,
     pub req_dex: i32,
@@ -1099,6 +1100,7 @@ macro_rules! define_charm_spec {
             pub name: String,
             pub size: i32,
             pub loc: String,
+            pub guid: u32,
             $( pub $field: $ty, )*
             pub light_skills: i32,
             pub skills: i32,

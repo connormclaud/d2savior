@@ -1023,6 +1023,7 @@ mod tests {
                 no_quest: false,
                 exclude_equipped: &[],
                 include_merc_equipped: true,
+                ignore_ids: &[],
             },
         );
 
@@ -1062,6 +1063,7 @@ mod tests {
                 no_quest: true,
                 exclude_equipped: &[],
                 include_merc_equipped: true,
+                ignore_ids: &[],
             },
         );
         let theo_sock =

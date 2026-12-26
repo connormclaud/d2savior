@@ -94,6 +94,7 @@ pub struct OptimizeRunOptions<'a> {
     pub user_presets_dir: Option<&'a Path>,
     pub primary_inv_loc: Option<&'a str>,
     pub palette: crate::palette::Palette,
+    pub show_id: bool,
 }
 
 impl Default for OptimizeRunOptions<'_> {
@@ -114,6 +115,7 @@ impl Default for OptimizeRunOptions<'_> {
             user_presets_dir: None,
             primary_inv_loc: None,
             palette: crate::palette::Palette::plain(),
+            show_id: false,
         }
     }
 }
@@ -355,6 +357,7 @@ fn run_sorc_optimize(
                 profile: constraints.effective_lk_profile(),
             }),
             palette: opts.palette,
+            show_id: opts.show_id,
         };
         if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
             let options = optimize_speed_fhr_probe(
@@ -461,6 +464,7 @@ fn run_paladin_optimize(
                 required_flags: preset_overrides.required_flags,
                 lk_report: None,
                 palette: opts.palette,
+                show_id: opts.show_id,
             };
             format_paladin_leveling_report(
                 &leveling.title,
@@ -488,6 +492,7 @@ fn run_paladin_optimize(
                 required_flags: preset_out.constraints.required_flags,
                 lk_report: None,
                 palette: opts.palette,
+                show_id: opts.show_id,
             };
             format_build_report(&preset_out.title, &results, charms, &report_ctx)
         };

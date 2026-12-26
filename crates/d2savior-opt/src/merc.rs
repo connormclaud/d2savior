@@ -456,6 +456,7 @@ pub struct MercOptimizeOptions<'a> {
     pub level_override: Option<i32>,
     pub include_procs: bool,
     pub palette: Palette,
+    pub show_id: bool,
 }
 
 impl Default for MercOptimizeOptions<'_> {
@@ -472,6 +473,7 @@ impl Default for MercOptimizeOptions<'_> {
             level_override: None,
             include_procs: true,
             palette: Palette::plain(),
+            show_id: false,
         }
     }
 }
@@ -865,6 +867,7 @@ pub struct MercReportContext<'a> {
     pub target_type: TargetType,
     pub required_flags: u32,
     pub palette: Palette,
+    pub show_id: bool,
 }
 
 /// Format a single preset's Act 2 mercenary optimization results.
@@ -888,6 +891,7 @@ pub fn format_merc_build_report(
             target_type,
             required_flags,
             palette: Palette::plain(),
+            show_id: false,
         },
     )
 }
@@ -906,6 +910,7 @@ pub fn format_merc_build_report_styled(
         target_type,
         required_flags,
         palette,
+        show_id,
     } = ctx;
     let mut out = String::new();
     let banner = format!("=== {title} ===");
@@ -1016,9 +1021,15 @@ pub fn format_merc_build_report_styled(
                 };
                 let styled_name =
                     palette.item_name(&item.name, item.rarity, item.is_runeword, item.is_ethereal);
+                let id_suffix = if show_id && item.guid != 0 {
+                    let tag = format!("[{}]", crate::common::format_item_id(item.guid));
+                    format!(" {}", palette.paint(palette.muted, &tag))
+                } else {
+                    String::new()
+                };
                 let _ = writeln!(
                     out,
-                    "    {slot_label:8}: {styled_name} {}",
+                    "    {slot_label:8}: {styled_name} {}{id_suffix}",
                     palette.loc_brackets(&item.loc)
                 );
             }
@@ -1092,6 +1103,7 @@ pub fn run_merc_optimize(
                 target_type: preset.constraints.target.target_type,
                 required_flags: preset.constraints.required_flags,
                 palette: opts.palette,
+                show_id: opts.show_id,
             },
         ));
     }

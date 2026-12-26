@@ -454,6 +454,16 @@ pub fn format_socket_report(report: &SocketQuestReport) -> String {
 /// Format a [`SocketQuestReport`] with optional ANSI styling from `palette`.
 #[must_use]
 pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette) -> String {
+    format_socket_report_with_options(report, palette, false)
+}
+
+/// Format a [`SocketQuestReport`] with optional ANSI styling and item GUIDs.
+#[must_use]
+pub fn format_socket_report_with_options(
+    report: &SocketQuestReport,
+    palette: &Palette,
+    show_id: bool,
+) -> String {
     let header_title = if report.no_quest {
         "Socket Filler Optimizer"
     } else {
@@ -559,8 +569,14 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
                 String::new()
             };
             let rank = format!("#{}", idx + 1);
+            let id_suffix = if show_id && v.spec.guid != 0 {
+                let tag = format!("[{}]", crate::common::format_item_id(v.spec.guid));
+                format!(" {}", palette.paint(palette.muted, &tag))
+            } else {
+                String::new()
+            };
             lines.push(format!(
-                "  {} {} {} {} {arrow} {}{missing_note}",
+                "  {} {} {}{id_suffix} {} {arrow} {}{missing_note}",
                 palette.paint(palette.option_header, &rank),
                 format_target_item_name(v, palette),
                 palette.loc_brackets(&v.item_loc),

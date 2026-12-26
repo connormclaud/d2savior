@@ -58,6 +58,7 @@ pub struct ItemSpecMeta {
     pub canonical_name: String,
     pub slot: String,
     pub loc: String,
+    pub guid: u32,
     pub req_str: i32,
     pub req_dex: i32,
     pub rarity: engine::ItemRarity,
@@ -310,6 +311,7 @@ impl PropAcc {
             canonical_name: meta.canonical_name,
             slot: meta.slot.parse().unwrap_or(engine::Slot::Helm),
             loc: meta.loc,
+            guid: meta.guid,
             stats: self.to_stats(meta.belt_slots),
             req_str: meta.req_str,
             req_dex: meta.req_dex,
@@ -335,12 +337,14 @@ impl PropAcc {
     }
 
     /// Convert accumulated stats into an engine [`CharmSpec`].
+    #[allow(clippy::too_many_arguments)]
     #[must_use]
     pub fn to_charm_spec(
         &self,
         name: String,
         size: i32,
         loc: String,
+        guid: u32,
         unique_id: Option<i32>,
         rarity: engine::ItemRarity,
         char_class: CharClass,
@@ -349,6 +353,7 @@ impl PropAcc {
             name,
             size,
             loc,
+            guid,
             fhr: self.fhr,
             fr: self.fr,
             lr: self.lr,

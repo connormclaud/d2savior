@@ -18,7 +18,8 @@ use d2savior_core::stash::SharedStash;
 use d2savior_opt::common::{
     FADE_PROC_ALL_RES, FADE_PROC_PDR_PCT, FADE_PROC_SLVL, KeepGearSpec,
     SUPPORTED_OPTIMIZER_CLASSES, TargetType, effective_char_level, has_fade_proc_item,
-    parse_keep_gear, supported_classes_label, valid_skill_levels, validate_supported_class,
+    parse_item_id, parse_keep_gear, supported_classes_label, valid_skill_levels,
+    validate_supported_class,
 };
 use d2savior_opt::craft_eval::{CraftOptimizeOptions, DEFAULT_CRAFT_ROLLS, optimize_crafts};
 use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
@@ -41,7 +42,7 @@ use d2savior_opt::respec::{
 use d2savior_opt::skill_tables::{SkillFormulas, SkillOverride};
 use d2savior_opt::socket_candidates::THEORETICAL_CHAR_LEVEL;
 use d2savior_opt::socket_eval::{SocketQuestOptions, optimize_socket_quests};
-use d2savior_opt::socket_report::format_socket_report_styled;
+use d2savior_opt::socket_report::format_socket_report_with_options;
 
 use crate::common::{SaveFileKind, report_parse_error, resolve_and_save_targets};
 use crate::config::{
@@ -170,6 +171,19 @@ struct SharedOptimizeArgs {
     /// Exclude mercenary-equipped gear from character optimization pools
     #[arg(long = "no-merc-gear")]
     no_merc_gear: bool,
+
+    /// Show item GUIDs (0xXXXXXXXX) in optimizer output
+    #[arg(long = "show-id")]
+    show_id: bool,
+
+    /// Exclude specific item(s) by GUID (hex, e.g. 0x1234ABCD; comma-separated or repeatable)
+    #[arg(
+        long = "ignore-ids",
+        value_name = "ID",
+        value_delimiter = ',',
+        value_parser = parse_item_id
+    )]
+    ignore_ids: Vec<u32>,
 
     /// Override left-click active skill (e.g. ice-blast, glacial-spike, zeal, attack, none)
     #[arg(long)]
@@ -1082,6 +1096,7 @@ fn run_profile_optimize(
             char_level_override: respec.map(|r| r.char_level),
             exclude_equipped: &shared.exclude_equipped,
             include_merc_equipped: !shared.no_merc_gear,
+            ignore_ids: &shared.ignore_ids,
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -1126,6 +1141,7 @@ fn run_profile_optimize(
             user_presets_dir: prep.user_presets_dir.as_deref(),
             primary_inv_loc: Some(&primary_inv_loc),
             palette: Palette::for_color(resolve_use_color(shared)),
+            show_id: shared.show_id,
         },
     ) {
         Ok(r) => r,
@@ -1186,6 +1202,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             keep_equipped: prep.keep_gear.clone(),
             targets: args.shared.targets.unwrap_or(1),
             exclude_equipped: &args.shared.exclude_equipped,
+            ignore_ids: &args.shared.ignore_ids,
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -1217,6 +1234,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             level_override: args.level,
             include_procs,
             palette: Palette::for_color(resolve_use_color(&args.shared)),
+            show_id: args.shared.show_id,
         },
     ) {
         Ok(r) => r,
@@ -1407,6 +1425,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             include_merc_procs: !args.no_procs,
             exclude_equipped: &args.shared.exclude_equipped,
             include_merc_equipped: !args.shared.no_merc_gear,
+            ignore_ids: &args.shared.ignore_ids,
             user_presets_dir: prep.user_presets_dir.as_deref(),
         },
     ) {
@@ -1419,7 +1438,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
 
     let _ = writeln_stdout(format_args!(
         "{}",
-        format_socket_report_styled(&report, &palette)
+        format_socket_report_with_options(&report, &palette, args.shared.show_id)
     ))?;
     Ok(ExitCode::SUCCESS)
 }
@@ -1566,6 +1585,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
             include_merc_procs: !args.no_procs,
             exclude_equipped: &args.shared.exclude_equipped,
             include_merc_equipped: !args.shared.no_merc_gear,
+            ignore_ids: &args.shared.ignore_ids,
             user_presets_dir: prep.user_presets_dir.as_deref(),
             craft_config_path: craft_config_path.as_deref(),
         },

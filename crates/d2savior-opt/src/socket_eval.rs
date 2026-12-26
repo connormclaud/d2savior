@@ -32,7 +32,7 @@ use crate::respec::RespecBudget;
 use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
     CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
-    extract_socketables, find_unclaimed_socket_quests, get_socket_quest_status,
+    extract_socketables_excluding, find_unclaimed_socket_quests, get_socket_quest_status,
 };
 use crate::socket_report::{PresetSocketReport, SocketQuestReport, SocketUpgradeResult};
 use crate::socket_variants::{
@@ -64,6 +64,7 @@ pub struct SocketQuestOptions<'a> {
     pub include_merc_procs: bool,
     pub exclude_equipped: &'a [String],
     pub include_merc_equipped: bool,
+    pub ignore_ids: &'a [u32],
     pub user_presets_dir: Option<&'a Path>,
 }
 
@@ -91,6 +92,7 @@ impl Default for SocketQuestOptions<'_> {
             include_merc_procs: true,
             exclude_equipped: &[],
             include_merc_equipped: true,
+            ignore_ids: &[],
             user_presets_dir: None,
         }
     }
@@ -502,16 +504,18 @@ pub fn optimize_socket_quests(
             ignore_reqs,
             exclude_equipped: opts.exclude_equipped,
             include_merc_equipped: opts.include_merc_equipped,
+            ignore_ids: opts.ignore_ids,
             ..ExtractPoolOptions::default()
         },
     )?;
 
-    let sock = extract_socketables(
+    let sock = extract_socketables_excluding(
         primary_char,
         extra_chars,
         stashes,
         resolver,
         opts.theoretical,
+        opts.ignore_ids,
     );
 
     let eligible = collect_eligible_items(
@@ -529,6 +533,7 @@ pub fn optimize_socket_quests(
             no_quest: opts.no_quest,
             exclude_equipped: opts.exclude_equipped,
             include_merc_equipped: opts.include_merc_equipped,
+            ignore_ids: opts.ignore_ids,
         },
     );
 
@@ -566,6 +571,7 @@ pub fn optimize_socket_quests(
                 level_override: opts.level.or_else(|| opts.theoretical.then_some(98)),
                 include_procs: opts.include_merc_procs,
                 palette: crate::palette::Palette::plain(),
+                show_id: false,
             },
         )?
     } else {

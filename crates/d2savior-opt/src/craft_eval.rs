@@ -73,6 +73,7 @@ pub struct CraftOptimizeOptions<'a> {
     pub include_merc_procs: bool,
     pub exclude_equipped: &'a [String],
     pub include_merc_equipped: bool,
+    pub ignore_ids: &'a [u32],
     pub user_presets_dir: Option<&'a Path>,
     pub craft_config_path: Option<&'a Path>,
 }
@@ -104,6 +105,7 @@ impl Default for CraftOptimizeOptions<'_> {
             include_merc_procs: true,
             exclude_equipped: &[],
             include_merc_equipped: true,
+            ignore_ids: &[],
             user_presets_dir: None,
             craft_config_path: None,
         }
@@ -1492,6 +1494,7 @@ pub fn optimize_crafts(
             ignore_reqs: opts.theoretical,
             exclude_equipped: opts.exclude_equipped,
             include_merc_equipped: opts.include_merc_equipped,
+            ignore_ids: opts.ignore_ids,
             ..ExtractPoolOptions::default()
         },
     )?;
@@ -1608,6 +1611,7 @@ pub fn optimize_crafts(
                 level_override: opts.level,
                 include_procs: opts.include_merc_procs,
                 palette: crate::palette::Palette::plain(),
+                show_id: false,
             },
         )?
     } else {

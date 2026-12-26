@@ -49,6 +49,44 @@ pub enum CommonError {
 const VALID_KEEP_GEAR_LIST: &str =
     "all, weapon, jewelry, armor, helm, chest, belt, gloves, boots, amulet, ring, shield";
 
+/// Return the 32-bit GUID of `item`, or `0` for simple items without extended info.
+#[must_use]
+pub fn item_guid(item: &D2Item) -> u32 {
+    item.ext_info().map_or(0, |ext| ext.guid)
+}
+
+/// Return `true` if `item` has a non-zero GUID listed in `ignore_ids`.
+#[must_use]
+pub fn is_ignored_item(item: &D2Item, ignore_ids: &[u32]) -> bool {
+    if ignore_ids.is_empty() {
+        return false;
+    }
+    let guid = item_guid(item);
+    guid != 0 && ignore_ids.contains(&guid)
+}
+
+/// Format a non-zero item GUID as `0xXXXXXXXX`.
+#[must_use]
+pub fn format_item_id(guid: u32) -> String {
+    format!("0x{guid:08X}")
+}
+
+/// Parse an item GUID from hexadecimal string (with or without `0x`/`0X` prefix).
+pub fn parse_item_id(raw: &str) -> Result<u32, String> {
+    let trimmed = raw.trim();
+    let hex = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    if hex.is_empty() {
+        return Err(format!(
+            "invalid item ID '{raw}': expected hex u32 like 0x1234ABCD"
+        ));
+    }
+    u32::from_str_radix(hex, 16)
+        .map_err(|_| format!("invalid item ID '{raw}': expected hex u32 like 0x1234ABCD"))
+}
+
 /// Keep-gear CLI/preset specification.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum KeepGearSpec {
@@ -1156,5 +1194,17 @@ mod tests {
                 .any(|p| !p.is_primary && p.loc.ends_with("Merc Equipped")),
             "excluding extra char must also exclude its merc-equipped items"
         );
+    }
+
+    #[test]
+    fn parse_and_format_item_id() {
+        assert_eq!(parse_item_id("0x1234ABCD").unwrap(), 0x1234_ABCD);
+        assert_eq!(parse_item_id("0Xdeadbeef").unwrap(), 0xDEAD_BEEF);
+        assert_eq!(parse_item_id("  00ff10aa ").unwrap(), 0x00FF_10AA);
+        assert_eq!(format_item_id(0x00AB_CDEF), "0x00ABCDEF");
+        assert!(parse_item_id("").is_err());
+        assert!(parse_item_id("0x").is_err());
+        assert!(parse_item_id("0xZZZZ").is_err());
+        assert!(parse_item_id("0x1_0000_0000").is_err());
     }
 }

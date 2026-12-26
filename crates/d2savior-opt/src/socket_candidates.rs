@@ -18,7 +18,7 @@ use engine::{ItemRarity, ItemSpec};
 
 use crate::common::{
     ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, collect_pool_items_with_options,
-    item_levelreq,
+    is_ignored_item, item_levelreq,
 };
 use crate::extract::{
     ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_act2_merc_slot,
@@ -251,6 +251,27 @@ pub fn extract_socketables(
     resolver: GameDataResolver<'_>,
     theoretical: bool,
 ) -> ExtractedSocketables {
+    extract_socketables_excluding(
+        primary_char,
+        extra_chars,
+        stashes,
+        resolver,
+        theoretical,
+        &[],
+    )
+}
+
+/// Collect owned (and optionally theoretical) gems, runes, and jewels from the pool,
+/// omitting any item (such as a jewel) whose GUID is in `ignore_ids`.
+#[must_use]
+pub fn extract_socketables_excluding(
+    primary_char: &D2SStruct,
+    extra_chars: &[D2SStruct],
+    stashes: &[SharedStash],
+    resolver: GameDataResolver<'_>,
+    theoretical: bool,
+    ignore_ids: &[u32],
+) -> ExtractedSocketables {
     let resolver = resolver.for_version(primary_char.version.or_default_d2r());
     let mut rune_counts: HashMap<String, usize> = HashMap::new();
     let mut gem_counts: HashMap<String, usize> = HashMap::new();
@@ -271,7 +292,8 @@ pub fn extract_socketables(
         if matches!(
             entry.item.location,
             ItemLocation::Equipped | ItemLocation::Socket
-        ) {
+        ) || is_ignored_item(entry.item, ignore_ids)
+        {
             continue;
         }
         let raw_code = entry.item.code_str();
@@ -495,6 +517,7 @@ pub struct CollectEligibleOptions<'a> {
     pub no_quest: bool,
     pub exclude_equipped: &'a [String],
     pub include_merc_equipped: bool,
+    pub ignore_ids: &'a [u32],
 }
 
 /// Find deduplicated, class-equippable items eligible for Larzuk or open-socket filling.
@@ -529,7 +552,10 @@ pub fn collect_eligible_items<'a>(
         )
     };
     for entry in pool_entries {
-        if entry.item.location == ItemLocation::Socket || (keep_all && !entry.is_active_primary) {
+        if entry.item.location == ItemLocation::Socket
+            || (keep_all && !entry.is_active_primary)
+            || is_ignored_item(entry.item, opts.ignore_ids)
+        {
             continue;
         }
         if item_levelreq(entry.item, &entry.resolver) > opts.ctx.char_level {
@@ -693,6 +719,7 @@ mod tests {
                 no_quest: false,
                 exclude_equipped: &[],
                 include_merc_equipped: true,
+                ignore_ids: &[],
             },
         );
         assert!(!cands.is_empty(), "expected Larzuk-eligible candidates");

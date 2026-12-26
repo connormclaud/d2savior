@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use d2savior_core::enums::CharClass;
 use engine::{BuildResult, CharmSpec, LkSurvivalProfile, lk_metrics};
 
+use crate::common::format_item_id;
 use crate::paladin::{PALADIN_FCR_FRAMES, PALADIN_FHR_FRAMES};
 use crate::palette::Palette;
 use crate::respec::class_stat_growth;
@@ -33,6 +34,7 @@ pub struct ReportContext<'a> {
     pub required_flags: u32,
     pub lk_report: Option<LkReportContext<'a>>,
     pub palette: Palette,
+    pub show_id: bool,
 }
 
 impl Default for ReportContext<'_> {
@@ -50,6 +52,7 @@ impl Default for ReportContext<'_> {
             required_flags: 0,
             lk_report: None,
             palette: Palette::plain(),
+            show_id: false,
         }
     }
 }
@@ -138,33 +141,59 @@ fn is_inv_loc(loc: &str) -> bool {
     loc == "inv" || loc.ends_with(" Inv")
 }
 
+fn format_id_suffix(guid: u32, show_id: bool, palette: &Palette) -> String {
+    if !show_id || guid == 0 {
+        return String::new();
+    }
+    let tag = format!("[{}]", format_item_id(guid));
+    format!(" {}", palette.paint(palette.muted, &tag))
+}
+
+fn format_charm_styled(c: &CharmSpec, show_id: bool, palette: &Palette) -> String {
+    let styled = palette.item_name(&c.name, c.rarity, false, false);
+    let id_suffix = format_id_suffix(c.guid, show_id, palette);
+    format!("{styled}{id_suffix}")
+}
+
+fn format_charm_plain(c: &CharmSpec, show_id: bool) -> String {
+    if show_id && c.guid != 0 {
+        format!("{} [{}]", c.name, format_item_id(c.guid))
+    } else {
+        c.name.clone()
+    }
+}
+
 fn write_wrapped_charm_names(
     out: &mut String,
     charms: &[&CharmSpec],
     indent: &str,
     palette: &Palette,
+    show_id: bool,
 ) {
-    // Collapse identical consecutive/repeated names within the group with a `Nx ` prefix.
-    let mut order: Vec<(&str, engine::ItemRarity, usize)> = Vec::new();
-    let mut seen: HashMap<(&str, engine::ItemRarity), usize> = HashMap::new();
+    // Collapse identical consecutive/repeated names within the group with a `Nx ` prefix
+    // (unless `show_id` is enabled and items have distinct non-zero GUIDs).
+    let mut order: Vec<(&str, engine::ItemRarity, u32, usize)> = Vec::new();
+    let mut seen: HashMap<(&str, engine::ItemRarity, u32), usize> = HashMap::new();
     for c in charms {
-        let key = (c.name.as_str(), c.rarity);
+        let guid_key = if show_id { c.guid } else { 0 };
+        let key = (c.name.as_str(), c.rarity, guid_key);
         if let Some(&idx) = seen.get(&key) {
-            order[idx].2 += 1;
+            order[idx].3 += 1;
         } else {
             seen.insert(key, order.len());
-            order.push((c.name.as_str(), c.rarity, 1));
+            order.push((c.name.as_str(), c.rarity, guid_key, 1));
         }
     }
 
     const MAX_LINE_COLS: usize = 96;
     let mut col = indent.len();
     out.push_str(indent);
-    for (i, (name, rarity, count)) in order.into_iter().enumerate() {
+    for (i, (name, rarity, guid, count)) in order.into_iter().enumerate() {
+        let id_plain_len = if show_id && guid != 0 { 13 } else { 0 }; // " [0xXXXXXXXX]"
         let plain_len = if count > 1 {
-            format!("{count}x {name}").len()
+            format!("{count}x {name}").len() + id_plain_len
         } else {
-            name.len()
+            name.len() + id_plain_len
         };
         let sep_len = if i > 0 { 2 } else { 0 };
         if i > 0 && col + sep_len + plain_len > MAX_LINE_COLS {
@@ -181,7 +210,8 @@ fn write_wrapped_charm_names(
             col += qty.len();
         }
         out.push_str(&palette.item_name(name, rarity, false, false));
-        col += name.len();
+        out.push_str(&format_id_suffix(guid, show_id, palette));
+        col += name.len() + id_plain_len;
     }
     out.push('\n');
 }
@@ -192,34 +222,27 @@ fn write_styled_charm_diff(
     keep: &[&CharmSpec],
     add: &[&CharmSpec],
     palette: &Palette,
+    show_id: bool,
 ) {
     let _ = writeln!(out, "    - Charms  :");
     let _ = write!(out, "      {} ", palette.paint(palette.bad, "- remove:"));
     if remove.is_empty() {
         let _ = writeln!(out, "{}", palette.paint(palette.muted, "none"));
     } else if remove.len() == 1 {
-        let _ = writeln!(
-            out,
-            "{}",
-            palette.item_name(&remove[0].name, remove[0].rarity, false, false)
-        );
+        let _ = writeln!(out, "{}", format_charm_styled(remove[0], show_id, palette));
     } else {
         out.push('\n');
-        write_wrapped_charm_names(out, remove, "        ", palette);
+        write_wrapped_charm_names(out, remove, "        ", palette, show_id);
     }
 
     let _ = write!(out, "      {} ", palette.paint(palette.muted, "= keep  :"));
     if keep.is_empty() {
         let _ = writeln!(out, "{}", palette.paint(palette.muted, "none"));
     } else if keep.len() == 1 {
-        let _ = writeln!(
-            out,
-            "{}",
-            palette.item_name(&keep[0].name, keep[0].rarity, false, false)
-        );
+        let _ = writeln!(out, "{}", format_charm_styled(keep[0], show_id, palette));
     } else {
         out.push('\n');
-        write_wrapped_charm_names(out, keep, "        ", palette);
+        write_wrapped_charm_names(out, keep, "        ", palette, show_id);
     }
 
     let _ = write!(out, "      {} ", palette.paint(palette.good, "+ add   :"));
@@ -240,10 +263,10 @@ fn write_styled_charm_diff(
         out.push('\n');
         for (loc, list) in groups {
             if loc.is_empty() {
-                write_wrapped_charm_names(out, &list, "        ", palette);
+                write_wrapped_charm_names(out, &list, "        ", palette, show_id);
             } else {
                 let _ = writeln!(out, "        {}", palette.loc_brackets(loc));
-                write_wrapped_charm_names(out, &list, "          ", palette);
+                write_wrapped_charm_names(out, &list, "          ", palette, show_id);
             }
         }
     }
@@ -255,6 +278,7 @@ fn write_charm_diff_lines(
     pool_charms: &[CharmSpec],
     primary_inv_loc: Option<&str>,
     palette: &Palette,
+    show_id: bool,
 ) {
     let inv_loc = primary_inv_loc.or_else(|| {
         pool_charms
@@ -331,7 +355,7 @@ fn write_charm_diff_lines(
     }
 
     if palette.enabled {
-        write_styled_charm_diff(out, &remove, &keep, &add, palette);
+        write_styled_charm_diff(out, &remove, &keep, &add, palette, show_id);
         return;
     }
 
@@ -344,7 +368,7 @@ fn write_charm_diff_lines(
             if i > 0 {
                 out.push_str(", ");
             }
-            out.push_str(&c.name);
+            out.push_str(&format_charm_plain(c, show_id));
         }
         out.push('\n');
     }
@@ -357,7 +381,7 @@ fn write_charm_diff_lines(
             if i > 0 {
                 out.push_str(", ");
             }
-            out.push_str(&c.name);
+            out.push_str(&format_charm_plain(c, show_id));
         }
         out.push('\n');
     }
@@ -370,10 +394,11 @@ fn write_charm_diff_lines(
             if i > 0 {
                 out.push_str(", ");
             }
+            let name_with_id = format_charm_plain(c, show_id);
             if c.loc.is_empty() {
-                out.push_str(&c.name);
+                out.push_str(&name_with_id);
             } else {
-                let _ = write!(out, "{} [{}]", c.name, c.loc);
+                let _ = write!(out, "{name_with_id} [{}]", c.loc);
             }
         }
         out.push('\n');
@@ -385,14 +410,16 @@ fn write_gear_lines(
     items: &[engine::ItemSpec],
     primary_inv_loc: Option<&str>,
     palette: &Palette,
+    show_id: bool,
 ) {
     let primary_eq_loc = primary_inv_loc
         .and_then(|s| s.strip_suffix(" Inv"))
         .map(|name| format!("{name} Equipped"));
     for it in items {
         let styled_name = palette.item_name(&it.name, it.rarity, it.is_runeword, it.is_ethereal);
+        let id_suffix = format_id_suffix(it.guid, show_id, palette);
         if it.loc.is_empty() {
-            let _ = writeln!(out, "    - {:<8}: {styled_name}", it.slot);
+            let _ = writeln!(out, "    - {:<8}: {styled_name}{id_suffix}", it.slot);
         } else if palette.enabled
             && let Some(eq_loc) = primary_eq_loc.as_deref()
         {
@@ -400,7 +427,7 @@ fn write_gear_lines(
                 let prefix = format!("= {:<8}:", it.slot);
                 let _ = writeln!(
                     out,
-                    "    {} {styled_name} {}",
+                    "    {} {styled_name} {}{id_suffix}",
                     palette.paint(palette.muted, &prefix),
                     palette.loc_parens(&it.loc)
                 );
@@ -409,7 +436,7 @@ fn write_gear_lines(
                 let loc_tag = format!("({})", it.loc);
                 let _ = writeln!(
                     out,
-                    "    {} {styled_name} {}",
+                    "    {} {styled_name} {}{id_suffix}",
                     palette.paint(palette.good, &prefix),
                     palette.paint(palette.good, &loc_tag)
                 );
@@ -417,7 +444,7 @@ fn write_gear_lines(
         } else {
             let _ = writeln!(
                 out,
-                "    - {:<8}: {styled_name} {}",
+                "    - {:<8}: {styled_name} {}{id_suffix}",
                 it.slot,
                 palette.loc_parens(&it.loc)
             );
@@ -464,8 +491,15 @@ fn write_common_option_body(
             res.charm_slots
         );
     }
-    write_gear_lines(out, &res.items, ctx.primary_inv_loc, p);
-    write_charm_diff_lines(out, &res.charms, charms, ctx.primary_inv_loc, p);
+    write_gear_lines(out, &res.items, ctx.primary_inv_loc, p, ctx.show_id);
+    write_charm_diff_lines(
+        out,
+        &res.charms,
+        charms,
+        ctx.primary_inv_loc,
+        p,
+        ctx.show_id,
+    );
 }
 
 fn write_paladin_option(
@@ -845,6 +879,7 @@ mod tests {
             &pool,
             Some("sork Inv"),
             &Palette::plain(),
+            false,
         );
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("      - remove: Azure Small Charm\n"));
@@ -855,7 +890,14 @@ mod tests {
 
         let mut styled = String::new();
         let pal = Palette::d2();
-        write_charm_diff_lines(&mut styled, &res_charms, &pool, Some("sork Inv"), &pal);
+        write_charm_diff_lines(
+            &mut styled,
+            &res_charms,
+            &pool,
+            Some("sork Inv"),
+            &pal,
+            false,
+        );
         assert!(styled.contains("- remove:"));
         assert!(styled.contains("= keep  :"));
         assert!(styled.contains("+ add   :"));
@@ -886,14 +928,20 @@ mod tests {
         ];
 
         let mut plain = String::new();
-        write_gear_lines(&mut plain, &items, Some("smite Inv"), &Palette::plain());
+        write_gear_lines(
+            &mut plain,
+            &items,
+            Some("smite Inv"),
+            &Palette::plain(),
+            false,
+        );
         assert!(!plain.contains('\x1b'));
         assert!(plain.contains("    - helm    : Coven (Tiara) (smite Equipped)\n"));
         assert!(plain.contains("    - belt    : Goldwrap (Battle Belt) (mule_armor Stash)\n"));
 
         let pal = Palette::d2();
         let mut styled = String::new();
-        write_gear_lines(&mut styled, &items, Some("smite Inv"), &pal);
+        write_gear_lines(&mut styled, &items, Some("smite Inv"), &pal, false);
         assert!(styled.contains(&format!("{}", pal.paint(pal.muted, "= helm    :"))));
         assert!(styled.contains(&format!("{} (Tiara){:#}", pal.muted, pal.muted)));
         assert!(styled.contains(&pal.loc_parens("smite Equipped")));
@@ -901,10 +949,79 @@ mod tests {
         assert!(styled.contains(&format!("{}", pal.paint(pal.good, "(mule_armor Stash)"))));
 
         let mut no_primary = String::new();
-        write_gear_lines(&mut no_primary, &items, None, &pal);
+        write_gear_lines(&mut no_primary, &items, None, &pal, false);
         assert!(no_primary.contains("    - helm    : "));
         assert!(no_primary.contains("    - belt    : "));
         assert!(no_primary.contains(&pal.loc_parens("smite Equipped")));
         assert!(no_primary.contains(&pal.loc_parens("mule_armor Stash")));
+    }
+
+    #[test]
+    fn show_id_appends_guids_to_gear_and_charms() {
+        let items = vec![
+            engine::ItemSpec {
+                slot: engine::Slot::Weapon,
+                name: "Grief (Phase Blade)".to_owned(),
+                loc: "smite Equipped".to_owned(),
+                guid: 0x0A1B_2C3D,
+                rarity: ItemRarity::Normal,
+                is_runeword: true,
+                ..engine::ItemSpec::default()
+            },
+            engine::ItemSpec {
+                slot: engine::Slot::Belt,
+                name: "Goldwrap".to_owned(),
+                loc: String::new(),
+                guid: 0,
+                rarity: ItemRarity::Unique,
+                ..engine::ItemSpec::default()
+            },
+        ];
+
+        let mut gear_plain = String::new();
+        write_gear_lines(
+            &mut gear_plain,
+            &items,
+            Some("smite Inv"),
+            &Palette::plain(),
+            true,
+        );
+        assert!(
+            gear_plain
+                .contains("    - weapon  : Grief (Phase Blade) (smite Equipped) [0x0A1B2C3D]\n")
+        );
+        assert!(gear_plain.contains("    - belt    : Goldwrap\n"));
+
+        let mut c1 = mk_charm("Ruby Small Charm", "Stash Tab 5", ItemRarity::Magic);
+        c1.guid = 0x1111_2222;
+        let mut c2 = mk_charm("Ruby Small Charm", "Stash Tab 5", ItemRarity::Magic);
+        c2.guid = 0x3333_4444;
+        let pool = vec![c1.clone(), c2.clone()];
+        let res = vec![c1, c2];
+
+        let mut charm_plain = String::new();
+        write_charm_diff_lines(
+            &mut charm_plain,
+            &res,
+            &pool,
+            Some("sork Inv"),
+            &Palette::plain(),
+            true,
+        );
+        assert!(charm_plain.contains("Ruby Small Charm [0x11112222] [Stash Tab 5]"));
+        assert!(charm_plain.contains("Ruby Small Charm [0x33334444] [Stash Tab 5]"));
+
+        let mut charm_styled = String::new();
+        write_charm_diff_lines(
+            &mut charm_styled,
+            &res,
+            &pool,
+            Some("sork Inv"),
+            &Palette::d2(),
+            true,
+        );
+        assert!(!charm_styled.contains("2x "));
+        assert!(charm_styled.contains("[0x11112222]"));
+        assert!(charm_styled.contains("[0x33334444]"));
     }
 }

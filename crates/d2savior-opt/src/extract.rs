@@ -32,7 +32,8 @@ pub(crate) const fn map_item_rarity(quality: ItemQuality) -> ItemRarity {
 
 use crate::common::{
     ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_merc_pool_items,
-    collect_pool_items_with_options, effective_char_level, item_levelreq, parse_keep_gear,
+    collect_pool_items_with_options, effective_char_level, is_ignored_item, item_levelreq,
+    parse_keep_gear,
 };
 use crate::extract_props::{
     ExtractionContext, ItemSpecMeta, PalAuraMode, PropAcc, apply_props_to_acc,
@@ -145,6 +146,7 @@ pub struct ExtractPoolOptions<'a> {
     pub ignore_reqs: bool,
     pub exclude_equipped: &'a [String],
     pub include_merc_equipped: bool,
+    pub ignore_ids: &'a [u32],
 }
 
 impl Default for ExtractPoolOptions<'_> {
@@ -161,6 +163,7 @@ impl Default for ExtractPoolOptions<'_> {
             ignore_reqs: false,
             exclude_equipped: &[],
             include_merc_equipped: true,
+            ignore_ids: &[],
         }
     }
 }
@@ -642,6 +645,7 @@ pub fn item_to_spec(
         apply_props_to_acc(&mut acc, &props, resolver, formulas, ctx, false, false);
         acc.defense = compute_item_defense(item, &props, resolver, ctx.char_level);
         let name = get_item_display_name(item, resolver);
+        let guid = item.ext_info().map_or(0, |ext| ext.guid);
         let unique_id = item
             .ext_info()
             .and_then(|ext| ext.unique_id())
@@ -650,6 +654,7 @@ pub fn item_to_spec(
             name,
             size,
             loc.to_owned(),
+            guid,
             unique_id,
             map_item_rarity(item.quality(None)),
             ctx.char_class,
@@ -814,6 +819,7 @@ pub fn item_to_spec(
             canonical_name,
             slot: slot.to_owned(),
             loc: loc.to_owned(),
+            guid: item.ext_info().map_or(0, |ext| ext.guid),
             req_str: eff_req_str,
             req_dex: eff_req_dex,
             rarity: map_item_rarity(item.quality(None)),
@@ -950,6 +956,9 @@ pub fn extract_pool_with_context(
         )
     };
     for entry in pool_entries {
+        if is_ignored_item(entry.item, opts.ignore_ids) {
+            continue;
+        }
         let code = entry.item.code_str();
         let is_charm = charm_size(code.as_ref()).is_some();
         if keep_all && !(entry.is_active_primary || is_charm) {
@@ -1117,7 +1126,7 @@ mod tests {
         let ctx = resolve_extraction_context(&pal, None, None, None, 1, None);
         assert_eq!(ctx.char_class, CharClass::Paladin);
 
-        let (items, _charms) = extract_pool(
+        let (items, charms) = extract_pool(
             &pal,
             &[],
             &[],
@@ -1127,5 +1136,35 @@ mod tests {
         )
         .expect("extract paladin pool");
         assert!(!items.is_empty(), "expected extracted paladin gear");
+
+        // Every extracted item and charm from a real save carries a non-zero GUID, and
+        // passing those GUIDs via `ignore_ids` omits them from the extracted pool.
+        let sample_item_guid = items
+            .iter()
+            .find(|i| i.guid != 0)
+            .expect("expected item with non-zero guid")
+            .guid;
+        let sample_charm_guid = charms
+            .iter()
+            .find(|c| c.guid != 0)
+            .expect("expected charm with non-zero guid")
+            .guid;
+        let ignored = [sample_item_guid, sample_charm_guid];
+        let (filtered_items, filtered_charms) = extract_pool(
+            &pal,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &ExtractPoolOptions {
+                ignore_ids: &ignored,
+                ..ExtractPoolOptions::default()
+            },
+        )
+        .expect("extract filtered paladin pool");
+        assert!(!filtered_items.iter().any(|i| i.guid == sample_item_guid));
+        assert!(!filtered_charms.iter().any(|c| c.guid == sample_charm_guid));
+        assert!(filtered_items.len() < items.len());
+        assert!(filtered_charms.len() < charms.len());
     }
 }
