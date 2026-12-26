@@ -19,7 +19,7 @@ use crate::socket_candidates::{CandidateItem, SocketableKind, SocketableOption};
 const MAX_MIXED_SOCKETS: usize = 3;
 const MAX_MIXED_BASIS: usize = 24;
 const MAX_COMBO_FRONTIER: usize = 32;
-const NUM_COMPARE_STATS: usize = 68;
+const NUM_COMPARE_STATS: usize = 73;
 
 /// Kind of synthesized socket variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +153,10 @@ const fn spec_stat_vec(spec: &ItemSpec) -> [i32; NUM_COMPARE_STATS] {
         s.mdr,
         s.dr_flat,
         s.fire_abs_pct,
+        s.light_abs_pct,
+        s.light_abs_flat,
+        s.cold_abs_pct,
+        s.cold_abs_flat,
         s.str_bonus,
         s.dex_bonus,
         s.defense,
@@ -162,6 +166,7 @@ const fn spec_stat_vec(spec: &ItemSpec) -> [i32; NUM_COMPARE_STATS] {
         s.item_defiance_lvl,
         s.belt_slots,
         spec.wep_phys_2x.raw(),
+        spec.splash_fire_2x.raw(),
     ]
 }
 
@@ -980,9 +985,18 @@ pub fn build_candidate_groups<'a>(
     env: &mut VariantBuildEnv<'_>,
 ) -> Vec<(&'a CandidateItem<'a>, Vec<SocketCandidateVariant>)> {
     let mut candidate_groups = Vec::new();
-    let mut standalone_unique_by_slot: BTreeMap<
+    type StandaloneBucketKey = (
         &'static str,
-        Vec<(&'a CandidateItem<'a>, SocketCandidateVariant)>,
+        Option<engine::WeaponClass>,
+        i32,
+        i32,
+        i32,
+        bool,
+        bool,
+    );
+    let mut standalone_unique_by_bucket: BTreeMap<
+        StandaloneBucketKey,
+        Vec<(&'a CandidateItem<'a>, SocketCandidateVariant, usize)>,
     > = BTreeMap::new();
 
     for cand in eligible {
@@ -1007,10 +1021,19 @@ pub fn build_candidate_groups<'a>(
             };
             if vars.is_empty() {
                 if let Some(sv) = standalone {
-                    standalone_unique_by_slot
-                        .entry(cand.slot)
+                    let bkey: StandaloneBucketKey = (
+                        cand.slot,
+                        sv.spec.wclass,
+                        sv.spec.wsm,
+                        sv.spec.wep_str_pct,
+                        sv.spec.wep_dex_pct,
+                        sv.spec.can_zeal,
+                        sv.spec.splash_fire,
+                    );
+                    standalone_unique_by_bucket
+                        .entry(bkey)
                         .or_default()
-                        .push((cand, sv));
+                        .push((cand, sv, 0));
                 }
             } else {
                 if let Some(sv) = standalone {
@@ -1059,19 +1082,11 @@ pub fn build_candidate_groups<'a>(
         }
     }
 
-    // Pareto-prune standalone-only theoretical uniques per slot to drop strictly dominated
-    // low-tier uniques before running the full B&B optimizer on each surviving candidate.
-    for (_slot, entries) in standalone_unique_by_slot {
-        let mut by_name: HashMap<String, &'a CandidateItem<'a>> = HashMap::new();
-        let mut variants = Vec::with_capacity(entries.len());
-        for (cand, v) in entries {
-            by_name.entry(v.item_name.clone()).or_insert(cand);
-            variants.push(v);
-        }
-        for v in pareto_prune_variants(variants) {
-            if let Some(&cand) = by_name.get(&v.item_name) {
-                candidate_groups.push((cand, vec![v]));
-            }
+    // Pareto-prune standalone-only theoretical uniques per slot/weapon-profile bucket to drop
+    // strictly dominated low-tier uniques before running the full B&B optimizer.
+    for (_bkey, entries) in standalone_unique_by_bucket {
+        for (cand, v) in pareto_prune_entries(entries) {
+            candidate_groups.push((cand, vec![v]));
         }
     }
 

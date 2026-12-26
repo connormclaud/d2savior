@@ -519,16 +519,42 @@ impl<'a> GameDataResolver<'a> {
         param_int: i64,
         set_mod: Option<&SetBonusMod>,
     ) -> Vec<ParsedProperty> {
-        if matches!(code, "dmg-fire" | "dmg-ltng" | "dmg-cold" | "dmg-pois")
-            && let Some(ranged) = self.resolve_ranged_mod(
-                code,
-                min_val,
-                max_val,
-                param_int,
-                matches!(code, "dmg-cold" | "dmg-pois"),
-            )
-        {
+        if matches!(
+            code,
+            "dmg-fire" | "dmg-ltng" | "dmg-cold" | "dmg-pois" | "dmg-norm" | "dmg-mag"
+        ) && let Some(ranged) = self.resolve_ranged_mod(
+            code,
+            min_val,
+            max_val,
+            param_int,
+            matches!(code, "dmg-cold" | "dmg-pois"),
+        ) {
             return ranged;
+        }
+        if code == "dmg-elem"
+            && let Some(prop) = self.data.get_property_by_code(code)
+        {
+            let mut out = Vec::new();
+            for slot in &prop.slots {
+                if slot.stat.is_empty() {
+                    continue;
+                }
+                let val = match slot.func {
+                    15 => min_val,
+                    16 => max_val,
+                    _ => param_int,
+                };
+                if let Some(si) = self.data.get_stat_by_name(&slot.stat) {
+                    out.push(ParsedProperty {
+                        stat_id: StatId(si.stat_id),
+                        value: val,
+                        params: vec![val],
+                    });
+                }
+            }
+            if !out.is_empty() {
+                return out;
+            }
         }
 
         match code {

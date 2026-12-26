@@ -444,7 +444,7 @@ struct OptimizeSocketArgs {
     theoretical_unique: bool,
 
     /// Use perfect (maximum) rolls when synthesizing theoretical uniques
-    #[arg(long = "max-rolls")]
+    #[arg(long = "max-rolls", requires = "theoretical_unique")]
     max_rolls: bool,
 
     /// Target character (or merc) level for equippable rlvl and build stats (default: current level)

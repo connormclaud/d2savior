@@ -1191,6 +1191,7 @@ fn build_synthetic_unique_item(
                 let rolled = roll_unique_mod_value(m.min_val, m.max_val, max_rolls);
                 open_sockets = u8::try_from(rolled.clamp(0, i32::from(max_sock))).unwrap_or(0);
             }
+            "skill-rand" => {}
             _ => {
                 if m.code == "ac%" {
                     has_ed_def = true;
