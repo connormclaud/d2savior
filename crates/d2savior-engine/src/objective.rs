@@ -821,13 +821,13 @@ impl SearchMode {
                     },
                     tiebreakers: if enforce_pr_cap {
                         [
-                            sum.pr,
+                            sum.pr.min(pr_target),
                             sum.life_bo,
                             sum.mana_bo,
                             sum.belt_slots,
                             sum.broad_skills,
                             sum.gear_defense,
-                            0,
+                            sum.pr,
                             0,
                         ]
                     } else {

@@ -538,12 +538,45 @@ fn power_mode_respects_lowered_min_pr_and_ignore_pr() {
         SearchMode::Power.score(&low_life_capped_pr, &c_ignore),
     );
 
-    // With min_pr = 75 and ignore_pr = false, capped PR still wins as before.
+    // With min_pr = 75 and ignore_pr = false, capped PR still wins over uncapped PR,
+    // but extra +Max PR above 75% (e.g. Gul rune 80% PR) must NOT beat higher life_bo.
     let mut c_full_pr = base_c;
     c_full_pr.min_pr = 75;
     assert!(
         SearchMode::Power.score(&low_life_capped_pr, &c_full_pr)
             > SearchMode::Power.score(&high_life_low_pr, &c_full_pr)
+    );
+    let high_life_capped_pr = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            life: 300,
+            pr: 175,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &c_full_pr,
+    );
+    let low_life_overcap_pr = eval_build_summary(
+        Stats {
+            all_skills: 10,
+            life: 200,
+            pr: 180,
+            max_pr: 5,
+            ..Stats::default()
+        },
+        10,
+        hw,
+        false,
+        &[],
+        &c_full_pr,
+    );
+    assert!(
+        SearchMode::Power.score(&high_life_capped_pr, &c_full_pr)
+            > SearchMode::Power.score(&low_life_overcap_pr, &c_full_pr),
+        "higher life_bo at 75% PR must beat +5% Max PR (80% PR) with lower life"
     );
 
     // With ignore_pr = true, Mf, Speed, and MaxRes also ignore PR completely.
