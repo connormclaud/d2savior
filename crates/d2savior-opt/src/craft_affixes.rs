@@ -197,7 +197,6 @@ impl<'a> SidePool<'a> {
                 if q1 <= 0.0 {
                     return 0.0;
                 }
-                let big_g1 = self.group_weights.get(&g1).copied().unwrap_or(q1);
                 match n_draws {
                     1 => (q1 / w).min(1.0),
                     2 => {
@@ -218,19 +217,25 @@ impl<'a> SidePool<'a> {
                         let p1 = q1 / w;
                         let mut p2 = 0.0;
                         let mut p3 = 0.0;
-                        let avg_other = self.avg_group_weight;
-                        for (&gh, &wh) in &self.group_weights {
-                            if gh == g1 {
+                        for (&gh1, &wh1) in &self.group_weights {
+                            if gh1 == g1 {
                                 continue;
                             }
-                            let rem1 = w - wh;
+                            let rem1 = w - wh1;
                             if rem1 <= 0.0 {
                                 continue;
                             }
-                            p2 += (wh / w) * (q1 / rem1);
-                            let miss2 = (rem1 - big_g1).max(0.0) / rem1;
-                            let rem2 = (rem1 - avg_other).max(q1);
-                            p3 += (wh / w) * miss2 * (q1 / rem2);
+                            let prob1 = wh1 / w;
+                            p2 += prob1 * (q1 / rem1);
+                            for (&gh2, &wh2) in &self.group_weights {
+                                if gh2 == g1 || gh2 == gh1 {
+                                    continue;
+                                }
+                                let rem2 = rem1 - wh2;
+                                if rem2 > 0.0 {
+                                    p3 += prob1 * (wh2 / rem1) * (q1 / rem2);
+                                }
+                            }
                         }
                         (p1 + p2 + p3).min(1.0)
                     }
@@ -258,30 +263,35 @@ impl<'a> SidePool<'a> {
                 if n_draws == 2 {
                     return (p_12 + p_21).min(1.0);
                 }
-                // n_draws == 3: sum over all 6 orderings of (g1, g2, other).
-                let other_w = (w - big_g1 - big_g2).max(0.0);
-                let avg_o = self.avg_group_weight;
+                // n_draws == 3: exact sum over all 6 orderings of (g1, g2, other).
                 let mut total = p_12 + p_21;
-                if other_w > 0.0 {
-                    // (g1, other, g2)
-                    if w > big_g1 {
-                        let rem1 = w - big_g1;
-                        let rem2 = (rem1 - avg_o).max(q2);
-                        total += (q1 / w) * (other_w / rem1) * (q2 / rem2);
+                for (&gh, &wh) in &self.group_weights {
+                    if gh == g1 || gh == g2 || wh <= 0.0 {
+                        continue;
                     }
-                    // (g2, other, g1)
-                    if w > big_g2 {
-                        let rem1 = w - big_g2;
-                        let rem2 = (rem1 - avg_o).max(q1);
-                        total += (q2 / w) * (other_w / rem1) * (q1 / rem2);
+                    // (g1, gh, g2)
+                    let rem1_g1 = w - big_g1;
+                    let rem2_g1 = rem1_g1 - wh;
+                    if rem1_g1 > 0.0 && rem2_g1 > 0.0 {
+                        total += (q1 / w) * (wh / rem1_g1) * (q2 / rem2_g1);
                     }
-                    // (other, g1, g2) and (other, g2, g1)
-                    let rem1 = (w - avg_o).max(big_g1 + big_g2);
-                    if rem1 > big_g1 {
-                        total += (other_w / w) * (q1 / rem1) * (q2 / (rem1 - big_g1));
+                    // (g2, gh, g1)
+                    let rem1_g2 = w - big_g2;
+                    let rem2_g2 = rem1_g2 - wh;
+                    if rem1_g2 > 0.0 && rem2_g2 > 0.0 {
+                        total += (q2 / w) * (wh / rem1_g2) * (q1 / rem2_g2);
                     }
-                    if rem1 > big_g2 {
-                        total += (other_w / w) * (q2 / rem1) * (q1 / (rem1 - big_g2));
+                    // (gh, g1, g2) and (gh, g2, g1)
+                    let rem1_gh = w - wh;
+                    if rem1_gh > 0.0 {
+                        let rem2_gh1 = rem1_gh - big_g1;
+                        if rem2_gh1 > 0.0 {
+                            total += (wh / w) * (q1 / rem1_gh) * (q2 / rem2_gh1);
+                        }
+                        let rem2_gh2 = rem1_gh - big_g2;
+                        if rem2_gh2 > 0.0 {
+                            total += (wh / w) * (q2 / rem1_gh) * (q1 / rem2_gh2);
+                        }
                     }
                 }
                 total.min(1.0)
@@ -2201,5 +2211,54 @@ mod tests {
             &env,
         );
         assert_eq!(spec.stats.block_pct, 22);
+    }
+
+    #[test]
+    fn side_pool_prob_hit_targets_3_draws_matches_exact_enumeration() {
+        // Skewed group weights where avg_group_weight approximation previously had ~2% error.
+        let weights: [(i32, f64); 5] = [(1, 1.0), (2, 4.0), (3, 10.0), (4, 25.0), (5, 60.0)];
+        let w: f64 = weights.iter().map(|&(_, v)| v).sum();
+        let pool = SidePool {
+            affixes: Vec::new(),
+            group_weights: weights.into_iter().collect(),
+            total_weight: w,
+            avg_group_weight: w / weights.len() as f64,
+        };
+
+        // Brute-force enumerate all ordered 3-tuples of distinct groups.
+        let mut exact_k1 = 0.0;
+        let mut exact_k2 = 0.0;
+        let q1 = 1.0; // full group 1
+        let q2 = 2.0; // half of group 2 (weight 4.0)
+        for &(ga, wa) in &weights {
+            for &(gb, wb) in &weights {
+                if gb == ga {
+                    continue;
+                }
+                for &(gc, wc) in &weights {
+                    if gc == ga || gc == gb {
+                        continue;
+                    }
+                    let p_seq = (wa / w) * (wb / (w - wa)) * (wc / (w - wa - wb));
+                    if ga == 1 || gb == 1 || gc == 1 {
+                        exact_k1 += p_seq * (q1 / 1.0);
+                    }
+                    if (ga == 1 || gb == 1 || gc == 1) && (ga == 2 || gb == 2 || gc == 2) {
+                        exact_k2 += p_seq * (q1 / 1.0) * (q2 / 4.0);
+                    }
+                }
+            }
+        }
+
+        let got_k1 = pool.prob_hit_targets(&[(1, q1)], 3);
+        let got_k2 = pool.prob_hit_targets(&[(1, q1), (2, q2)], 3);
+        assert!(
+            (got_k1 - exact_k1).abs() < 1e-12,
+            "k=1 n=3 mismatch: got={got_k1}, exact={exact_k1}"
+        );
+        assert!(
+            (got_k2 - exact_k2).abs() < 1e-12,
+            "k=2 n=3 mismatch: got={got_k2}, exact={exact_k2}"
+        );
     }
 }
