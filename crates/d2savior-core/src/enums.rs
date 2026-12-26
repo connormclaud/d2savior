@@ -559,6 +559,7 @@ impl StatId {
     pub const CRUSHING_BLOW_PER_LEVEL: Self = Self(247);
     pub const OPEN_WOUNDS_PER_LEVEL: Self = Self(248);
     pub const PASSIVE_COLD_MASTERY: Self = Self(331);
+    pub const PASSIVE_COLD_PIERCE: Self = Self(335);
 
     /// Return the raw numeric stat ID.
     #[must_use]

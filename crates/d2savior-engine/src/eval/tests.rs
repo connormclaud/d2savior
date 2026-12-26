@@ -2095,3 +2095,93 @@ fn test_cth_level_factor_and_itd() {
     let s_zero = eval_build_summary(Stats::default(), 0, hw, false, &[], &c_zero);
     assert_eq!(s_zero.cth, 50);
 }
+
+#[test]
+fn test_cold_pierce_applies_full_value_against_non_immune_and_sundered_targets() {
+    let make_blizz_c = |target_cold_res: i32| BuildConstraints {
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            char_level: 90,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_cold_res,
+            ..Default::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_dmg: vec![1000.0; 10],
+            cm_base_lvl: 17, // -100% CM pierce (1/5 = -20% vs sundered)
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    // Non-immune target (75% CR) with Lv17 CM (-100%): eff_cr = -25% (1.25x).
+    // Adding 5% cold_pierce (Cold Facet) -> eff_cr = -30% (1.30x).
+    let c_meph = make_blizz_c(75);
+    let base_meph = eval_build_summary(
+        Stats::default(),
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_meph,
+    );
+    let facet_meph = eval_build_summary(
+        Stats {
+            cold_pierce: 5,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_meph,
+    );
+    assert!((facet_meph.dps / base_meph.dps - 1.30 / 1.25).abs() < 1e-6);
+
+    // Sundered immune target (100% CR -> 95%): Lv17 CM gives -20% -> eff_cr = 75% (0.25x).
+    // Gear -50% cold_pierce (Doom) applies at FULL 100% -> eff_cr = 25% (0.75x = 3x DPS!).
+    let c_imm = make_blizz_c(100);
+    let sunder_base = eval_build_summary(
+        Stats {
+            cold_sunder: 1,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_imm,
+    );
+    let sunder_doom = eval_build_summary(
+        Stats {
+            cold_sunder: 1,
+            cold_pierce: 50,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_imm,
+    );
+    assert!((sunder_doom.dps / sunder_base.dps - 3.0).abs() < 1e-6);
+
+    // Without sunder, gear cold_pierce alone cannot break cold immunity.
+    let no_sunder = eval_build_summary(
+        Stats {
+            cold_pierce: 50,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_imm,
+    );
+    assert_eq!(no_sunder.dps, 0.0);
+}

@@ -19,6 +19,7 @@ macro_rules! with_stat_fields {
             flat_fire_2x: Half => add,
             flat_elem_2x: Half => add,
             cold_dmg_pct: i32 => add,
+            cold_pierce: i32 => add,
             cold_sunder: i32 => max,
             ds: i32 => add,
             cs_oskill: i32 => add,
@@ -244,6 +245,7 @@ impl Stats {
         }
         if !(need_caster_dps && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())) {
             self.cold_dmg_pct = 0;
+            self.cold_pierce = 0;
         }
         if !(need_caster_dps && c.target.target_cold_res >= 100) {
             self.cold_sunder = 0;

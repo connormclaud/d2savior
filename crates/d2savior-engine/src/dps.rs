@@ -357,16 +357,18 @@ impl OffenseProfile {
             0
         };
         let target_cr = c.target.target_cold_res;
+        let gear_cold_pierce = s.cold_pierce.max(0);
         let cold_res_mult = if target_cr >= 100 {
             if s.cold_sunder > 0 {
-                // D2R Patch 2.6+: Cold Break sets immune res to 95%, CM works at 1/5 effectiveness.
-                let eff_cr = (95 + cm_pierce / 5).clamp(-100, 100);
+                // D2R Patch 2.6+: Cold Break sets immune res to 95%; Cold Mastery works at 1/5
+                // effectiveness, while gear -% Enemy Cold Resistance applies at full 100%.
+                let eff_cr = (95 + cm_pierce / 5 - gear_cold_pierce).clamp(-100, 100);
                 f64::from(100 - eff_cr) / 100.0
             } else {
                 0.0
             }
         } else {
-            let eff_cr = (target_cr + cm_pierce).clamp(-100, 100);
+            let eff_cr = (target_cr + cm_pierce - gear_cold_pierce).clamp(-100, 100);
             f64::from(100 - eff_cr) / 100.0
         };
         let cold_mult = (1.0 + f64::from(s.cold_dmg_pct.max(0)) / 100.0) * cold_res_mult;

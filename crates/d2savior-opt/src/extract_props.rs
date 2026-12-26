@@ -94,6 +94,7 @@ pub struct PropAcc {
     pub flat_fire_2x: i32,
     pub flat_elem_2x: i32,
     pub cold_dmg_pct: i32,
+    pub cold_pierce: i32,
     pub ds: i32,
     pub cs_oskill: i32,
     pub ow: i32,
@@ -171,6 +172,7 @@ impl PropAcc {
             || self.flat_fire_2x != 0
             || self.flat_elem_2x != 0
             || self.cold_dmg_pct != 0
+            || self.cold_pierce != 0
             || self.ds != 0
             || self.cs_oskill != 0
             || self.ow != 0
@@ -240,6 +242,7 @@ impl PropAcc {
             flat_fire_2x: engine::Half::from_raw(self.flat_fire_2x),
             flat_elem_2x: engine::Half::from_raw(self.flat_elem_2x),
             cold_dmg_pct: self.cold_dmg_pct,
+            cold_pierce: self.cold_pierce,
             cold_sunder: 0,
             ds: self.ds,
             cs_oskill: self.cs_oskill,
@@ -415,6 +418,9 @@ fn apply_sorc_prop(
         }
         StatId::PASSIVE_COLD_MASTERY => {
             acc.cold_dmg_pct += pval;
+        }
+        StatId::PASSIVE_COLD_PIERCE => {
+            acc.cold_pierce += pval;
         }
         StatId::SINGLE_SKILL if params.len() >= 2 => {
             let sid = u16::try_from(params[0]).ok().map(SkillId);

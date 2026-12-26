@@ -399,7 +399,7 @@ fn item_sort_key(
             };
             (
                 s.primary_power_skills() * 6
-                    + s.cold_dmg_pct / 3
+                    + (s.cold_dmg_pct + s.cold_pierce) / 3
                     + s.mf / 10
                     + s.frw / 10
                     + tele_bonus,
@@ -410,7 +410,7 @@ fn item_sort_key(
             )
         }
         SearchMode::Power => (
-            s.primary_power_skills() * 10 + s.cold_dmg_pct / 5,
+            s.primary_power_skills() * 10 + (s.cold_dmg_pct + s.cold_pierce) / 5,
             s.total_skills(),
             eff_fcr,
             s.fhr,

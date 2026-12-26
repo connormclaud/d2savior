@@ -223,7 +223,8 @@ fn stats_sort_sum(s: engine::Stats) -> i64 {
         + i64::from(s.pdr_pct)
         + i64::from(s.life_leech)
         + i64::from(s.block_pct)
-        + i64::from(s.cold_dmg_pct);
+        + i64::from(s.cold_dmg_pct)
+        + i64::from(s.cold_pierce);
     let res = i64::from(s.fr) + i64::from(s.lr) + i64::from(s.cr) + i64::from(s.pr);
     let life_stats = i64::from(s.life)
         + i64::from(s.vit) * 2
