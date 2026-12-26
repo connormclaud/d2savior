@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 
 use engine::BuildResult;
 
+use crate::paladin::PALADIN_FHR_FRAMES;
 use crate::palette::Palette;
 
 const UBER_MEPH_HP: f64 = 655_000.0;
@@ -74,6 +75,8 @@ pub struct UberMcInput {
     pub dps_combat: f64,
     pub phys_dps: f64,
     pub attack_frames: i32,
+    pub fhr_frames: i32,
+    pub fbr_frames: i32,
     pub ctc_lifetap_pct: i32,
     pub life_bo: i32,
     pub pdr_pct: i32,
@@ -110,6 +113,15 @@ impl UberMcInput {
         }
         .max(0.0);
         let attack_frames = res.ias_frames.max(4);
+        let fhr_frames = PALADIN_FHR_FRAMES
+            .iter()
+            .find(|&&(bp, _)| bp == res.fhr_bp)
+            .map_or(9, |&(_, f)| f);
+        let fbr_frames = if res.fbr_frames > 0 {
+            res.fbr_frames
+        } else {
+            2
+        };
         let phys_dps = res.phys_dps.max(0.0);
 
         let mut ctc_lifetap_pct = 0i32;
@@ -149,6 +161,8 @@ impl UberMcInput {
             dps_combat,
             phys_dps,
             attack_frames,
+            fhr_frames,
+            fbr_frames,
             ctc_lifetap_pct: ctc_lifetap_pct.clamp(0, 100),
             life_bo: res.life_bo.max(1),
             pdr_pct: res.pdr_pct.clamp(0, 50),
@@ -263,6 +277,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
     let mut rng = Rng::new(seed);
     let max_hp = f64::from(inp.life_bo.max(1));
     let attack_frames = inp.attack_frames.max(4);
+    let fhr_frames = inp.fhr_frames.clamp(1, 15);
+    let fbr_frames = inp.fbr_frames.clamp(1, 12);
     let dps_combat = inp.dps_combat.max(1.0);
     let phys_dps = inp.phys_dps.max(0.0);
     let p_hit = enemy_hit_prob(inp.defense, inp.char_level);
@@ -316,9 +332,27 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
         let mut mage_cd = rng.range_i32(8, 22);
         let mut phys_add_cd = rng.range_i32(10, 26);
         let mut smite_cd = attack_frames;
+        let mut recovery_rem = 0i32;
         let mut rejuvs_left = if use_rejuv { MAX_REJUVS } else { 0 };
         let mut rejuv_pending = -1i32;
         let mut died = false;
+
+        let trigger_fhr =
+            |hit_dmg: f64, rng: &mut Rng, recovery_rem: &mut i32, smite_cd: &mut i32| {
+                let prob = if hit_dmg >= max_hp * 0.25 {
+                    1.0
+                } else if hit_dmg >= max_hp * 0.125 {
+                    0.75
+                } else if hit_dmg >= max_hp / 12.0 {
+                    0.375
+                } else {
+                    0.0
+                };
+                if prob > 0.0 && (prob >= 1.0 || rng.f64() < prob) {
+                    *recovery_rem = (*recovery_rem).max(fhr_frames);
+                    *smite_cd = attack_frames;
+                }
+            };
 
         while rem_fight > 0 {
             let mut hp_start_of_frame = hp;
@@ -359,8 +393,10 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
 
             let cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
 
-            // Player attack frame (only when not swapping to wand)
-            if swap_rem == 0 {
+            // Player attack frame (paused during wand swap, FHR hit recovery, or FBR block recovery)
+            if recovery_rem > 0 {
+                recovery_rem -= 1;
+            } else if swap_rem == 0 {
                 smite_cd -= 1;
                 if smite_cd <= 0 {
                     smite_cd = attack_frames;
@@ -382,22 +418,30 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                 let roll = rng.f64();
                 if roll < 0.35 {
                     // Melee A1: 487-572 phys (5% crit 2x), defense + block apply
-                    if rng.f64() < p_hit && rng.f64() >= cur_blk {
-                        let mut raw = rng.range_f64(487.0, 572.0);
-                        if rng.f64() < 0.05 {
-                            raw *= 2.0;
+                    if rng.f64() < p_hit {
+                        if rng.f64() < cur_blk {
+                            recovery_rem = recovery_rem.max(fbr_frames);
+                            smite_cd = attack_frames;
+                        } else {
+                            let mut raw = rng.range_f64(487.0, 572.0);
+                            if rng.f64() < 0.05 {
+                                raw *= 2.0;
+                            }
+                            let dmg = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
+                            trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
+                            frame_dmg += dmg;
+                            last_source = DamageSource::Melee;
                         }
-                        frame_dmg += apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                        last_source = DamageSource::Melee;
                     }
                 } else if roll < 0.60 {
-                    // PrimeBolt (Hell slvl 27 = 29 bolts, no NextDelay): point-blank Smiter
-                    // catches 4-16 bolts in 1 frame, each bolt 1-482 raw lightning.
-                    let bolts = rng.range_i32(2, 8) + rng.range_i32(2, 8);
+                    // PrimeBolt (Hell slvl 27 = 29 bolts in forward cone, no NextDelay):
+                    // point-blank melee hitbox catches 8-24 bolts in 1 frame, each 1-482 light.
+                    let bolts = rng.range_i32(4, 12) + rng.range_i32(4, 12);
                     let mut bolt_dmg = 0.0f64;
+                    let mut max_bolt = 0.0f64;
                     for _ in 0..bolts {
                         let raw = rng.range_f64(1.0, 482.0);
-                        bolt_dmg += apply_elem_hit(
+                        let bd = apply_elem_hit(
                             &mut hp,
                             max_hp,
                             raw,
@@ -406,13 +450,18 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                             inp.light_abs_pct,
                             light_abs_flat,
                         );
+                        bolt_dmg += bd;
+                        if bd > max_bolt {
+                            max_bolt = bd;
+                        }
                     }
+                    trigger_fhr(max_bolt, &mut rng, &mut recovery_rem, &mut smite_cd);
                     frame_dmg += bolt_dmg;
                     last_source = DamageSource::PrimeBolt;
                 } else if roll < 0.75 {
                     // PrimeLightning (Hell slvl 13): 15-390 light, unblockable
                     let raw = rng.range_f64(15.0, 390.0);
-                    frame_dmg += apply_elem_hit(
+                    let dmg = apply_elem_hit(
                         &mut hp,
                         max_hp,
                         raw,
@@ -421,13 +470,18 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                         inp.light_abs_pct,
                         light_abs_flat,
                     );
+                    trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
+                    frame_dmg += dmg;
                     last_source = DamageSource::PrimeLightning;
                 } else if roll < 0.90 {
                     // MephistoMissile / Ice Ball (Hell slvl 12): 234-270 cold + 108-112 phys, blockable
-                    if rng.f64() >= cur_blk {
+                    if rng.f64() < cur_blk {
+                        recovery_rem = recovery_rem.max(fbr_frames);
+                        smite_cd = attack_frames;
+                    } else {
                         let raw_c = rng.range_f64(234.0, 270.0);
                         let raw_p = rng.range_f64(108.0, 112.0);
-                        frame_dmg += apply_elem_hit(
+                        let dc = apply_elem_hit(
                             &mut hp,
                             max_hp,
                             raw_c,
@@ -436,7 +490,9 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                             inp.cold_abs_pct,
                             cold_abs_flat,
                         );
-                        frame_dmg += apply_phys_hit(&mut hp, raw_p, dr_flat, inp.pdr_pct);
+                        let dp = apply_phys_hit(&mut hp, raw_p, dr_flat, inp.pdr_pct);
+                        trigger_fhr(dc + dp, &mut rng, &mut recovery_rem, &mut smite_cd);
+                        frame_dmg += dc + dp;
                         last_source = DamageSource::Cold;
                     }
                 } else {
@@ -446,7 +502,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                     } else {
                         rng.range_f64(270.0, 311.0)
                     };
-                    frame_dmg += apply_elem_hit(
+                    let dmg = apply_elem_hit(
                         &mut hp,
                         max_hp,
                         raw_c,
@@ -455,6 +511,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                         inp.cold_abs_pct,
                         cold_abs_flat,
                     );
+                    trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
+                    frame_dmg += dmg;
                     last_source = DamageSource::Cold;
                 }
             }
@@ -486,6 +544,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                         cold_abs_flat,
                     ),
                 };
+                trigger_fhr(md, &mut rng, &mut recovery_rem, &mut smite_cd);
                 if md > frame_dmg {
                     last_source = DamageSource::SkeletonMage;
                 }
@@ -496,13 +555,19 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
             phys_add_cd -= 1;
             if phys_add_cd <= 0 {
                 phys_add_cd = rng.range_i32(16, 26);
-                if rng.f64() < p_hit && rng.f64() >= cur_blk {
-                    let raw = rng.range_f64(160.0, 240.0);
-                    let pd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                    if pd > frame_dmg {
-                        last_source = DamageSource::Melee;
+                if rng.f64() < p_hit {
+                    if rng.f64() < cur_blk {
+                        recovery_rem = recovery_rem.max(fbr_frames);
+                        smite_cd = attack_frames;
+                    } else {
+                        let raw = rng.range_f64(160.0, 240.0);
+                        let pd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
+                        trigger_fhr(pd, &mut rng, &mut recovery_rem, &mut smite_cd);
+                        if pd > frame_dmg {
+                            last_source = DamageSource::Melee;
+                        }
+                        frame_dmg += pd;
                     }
-                    frame_dmg += pd;
                 }
             }
 
@@ -720,6 +785,8 @@ mod tests {
             dps_combat: 80_000.0,
             phys_dps: 11_000.0,
             attack_frames: 6,
+            fhr_frames: 5,
+            fbr_frames: 2,
             ctc_lifetap_pct: 0,
             life_bo: 1_750,
             pdr_pct: 15,
