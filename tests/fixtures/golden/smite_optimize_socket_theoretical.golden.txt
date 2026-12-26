@@ -8,19 +8,19 @@ Baseline: DPS: 1087 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 2
      Gain  : Skills +0->+5, DPS 1087->1818, IAS BP 39%->0%, CBF gained, MF 36%->7%, Normal Res F:86->76, Life 565->779
      Result: DPS: 1818 | Skills: +5 | IAS: 0% (BP 0%) | CB: 60% | FHR: 201% (BP 200%) | MF: 7% | Normal Res: F:76 L:75 C:75 P:75 | Life: 779
      Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: replaces (empty); armor: Smoke (Mage Plate) -> The Spirit Shroud (Ghost Armor); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
-  #2 Superior Rondache [smite Stash] (shield, 4 sockets) -> Spirit (Tal+Thul+Ort+Amn)
-     Gain  : Skills +0->+5, DPS 1087->1818, IAS BP 39%->0%, CBF gained, MF 36%->7%, Normal Res F:86->76, Life 565->779
-     Result: DPS: 1818 | Skills: +5 | IAS: 0% (BP 0%) | CB: 60% | FHR: 201% (BP 200%) | MF: 7% | Normal Res: F:76 L:75 C:75 P:75 | Life: 779
-     Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: replaces (empty); armor: Smoke (Mage Plate) -> The Spirit Shroud (Ghost Armor); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
-  #3 Guillaume's Face (Winged Helm) [mule_sets Inv] (helm, 1 socket) + Shael Rune [Stash Tab 6]
+  #2 Guillaume's Face (Winged Helm) [mule_sets Inv] (helm, 1 socket) + Shael Rune [Stash Tab 6]
      Gain  : Skills +0->+2, DPS 1087->1567, IAS BP 39%->0%, CBF gained, MF 36%->25%, Normal Res F:86->76, Life 565->760
      Result: DPS: 1567 | Skills: +2 | IAS: 0% (BP 0%) | CB: 60% | FHR: 201% (BP 200%) | MF: 25% | Normal Res: F:76 L:75 C:75 P:75 | Life: 760
      Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: (empty) -> Rhyme (Kite Shield); armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
-  #4 Rockstopper (Sallet) [Stash Tab 4] (helm, 1 socket) + Shael Rune [Stash Tab 6]
+  #3 Rockstopper (Sallet) [Stash Tab 4] (helm, 1 socket) + Shael Rune [Stash Tab 6]
      Gain  : Skills +0->+2, DPS 1087->1434, IAS BP 39%->0%, CBF gained, MF 36%->32%, Normal Res F:86->76, Life 565->779
      Result: DPS: 1434 | Skills: +2 | IAS: 0% (BP 0%) | CB: 25% | FHR: 201% (BP 200%) | MF: 32% | Normal Res: F:76 L:75 C:75 P:75 | Life: 779
      Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: (empty) -> Rhyme (Kite Shield); helm: replaces Guillaume's Face (Winged Helm); armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
-  #5 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Shael Rune [Stash Tab 6]
+  #4 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Shael Rune [Stash Tab 6]
      Gain  : Skills +0->+2, DPS 1087->1434, IAS BP 39%->0%, CBF gained, MF 36%->32%, Normal Res F:86->76, Life 565->779
      Result: DPS: 1434 | Skills: +2 | IAS: 0% (BP 0%) | CB: 25% | FHR: 201% (BP 200%) | MF: 32% | Normal Res: F:76 L:75 C:75 P:75 | Life: 779
      Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: (empty) -> Rhyme (Kite Shield); helm: replaces Guillaume's Face (Winged Helm); armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
+  #5 Duriel's Shell (Cuirass) [Stash Tab 4] (armor, 1 socket) + Shael Rune [Stash Tab 6]
+     Gain  : DPS 1087->1227, CBF gained, Life 565->664
+     Result: DPS: 1227 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 200%) | MF: 36% | Normal Res: F:86 L:75 C:75 P:75 | Life: 664
+     Gear changes: armor: replaces Smoke (Mage Plate)
