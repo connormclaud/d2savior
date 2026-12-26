@@ -210,6 +210,25 @@ fn cli_sork_optimize_and_socket_goldens() {
         "sork_optimize_mf_speed.golden.txt",
         "sork_optimize_mf_speed",
     );
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "power",
+            "--min-life",
+            "1100",
+            "--limit",
+            "3",
+            &sork,
+            &pal_stash,
+            &pal_charms,
+            &pal_unique,
+            &pal_sets,
+        ]),
+        "sork_optimize_power_min_life.golden.txt",
+        "sork_optimize_power_min_life",
+    );
 }
 
 #[test]
@@ -374,6 +393,67 @@ fn cli_smite_optimize_socket_and_respec_goldens() {
         &fade_stdout,
         "smite_uber_mephisto_fade.golden.txt",
         "smite_uber_mephisto_fade",
+    );
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "uber-mephisto",
+            "--left-skill",
+            "smite",
+            "--right-skill",
+            "concentration",
+            "--max-block",
+            "--with-fade-proc",
+            "--monte-carlo=2000",
+            "--limit",
+            "2",
+            "smite",
+            &uber_dir,
+        ]),
+        "smite_uber_mephisto_mc.golden.txt",
+        "smite_uber_mephisto_mc",
+    );
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "socket",
+            "--no-config",
+            "--no-quest",
+            "--theoretical",
+            "--theoretical-bases",
+            "-b",
+            "uber-mephisto",
+            "--left-skill",
+            "smite",
+            "--right-skill",
+            "concentration",
+            "--max-block",
+            "--with-fade-proc",
+            "smite",
+            &uber_dir,
+        ]),
+        "smite_uber_socket_theoretical_bases.golden.txt",
+        "smite_uber_socket_theoretical_bases",
+    );
+    assert_matches_golden(
+        &run_cli(&[
+            "optimize",
+            "--no-config",
+            "-b",
+            "uber-mephisto",
+            "--with-fade-proc",
+            "--show-id",
+            "--ignore-ids",
+            "0xE3614EE4",
+            "--limit",
+            "1",
+            "smite",
+            &uber_dir,
+        ]),
+        "smite_uber_show_ignore_ids.golden.txt",
+        "smite_uber_show_ignore_ids",
     );
 }
 

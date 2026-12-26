@@ -1,0 +1,25 @@
+=== Socket Filler Optimizer: smite (Paladin lvl 75, Hell (Conviction Lv20, Fade Lv15)) ===
+Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 26 runes, 30 gem types, 27 jewels | Eligible items: 4 (+ 47 theoretical bases)
+
+--- Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ---
+Baseline: DPS: 34789 | Skills: +4 | IAS: 30% (BP 24%) | CB: 68% | FHR: 85% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:79 L:80 C:78 P:90 | Life: 1567
+  #1 Sacred Rondache [Theoretical Base, +45 Res] (shield, 3 open sockets) -> Sanctuary (Ko+Ko+Mal) [theoretical base]
+     Gain  : Skills +4->+1, DPS 34789->46108, PDR 25%->15%, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->88 C:78->89, Life 1567->1417
+     Result: DPS: 46108 | Skills: +1 | IAS: 30% (BP 24%) | CB: 103% | FHR: 50% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:88 C:89 P:90 | Life: 1417
+     Gear changes: shield: replaces Spirit (Sacred Targe); helm: Rockstopper (Sallet) -> Guillaume's Face (Winged Helm); amulet: Storm Collar (Rare Amulet) -> Grim Eye (Rare Amulet)
+  #2 Griswold's Redemption (Caduceus) [mule_sets Stash] (weapon, 4 open sockets) + 4x Ber Rune [Theoretical] [theoretical]
+     Gain  : Skills +4->+3, DPS 34789->45093, IAS BP 24%->60%, PDR 25%->15%, PMH lost, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->90 C:78->90, Life 1567->1424
+     Result: DPS: 45093 | Skills: +3 | IAS: 60% (BP 60%) | CB: 95% | FHR: 55% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:90 C:90 P:90 | Life: 1424
+     Gear changes: weapon: replaces Kingslayer (Phase Blade); helm: Rockstopper (Sallet) -> Natalya's Totem (Grim Helm); amulet: Storm Collar (Rare Amulet) -> Storm Necklace (Rare Amulet); gloves: Horazon's Hold (Demonhide Gloves) -> Laying of Hands (Bramble Mitts); boots: Goblin Toe (Light Plated Boots) -> Gore Rider (War Boots)
+  #3 Corona [Theoretical Base] (helm, 3 open sockets) -> Metamorphosis (Io+Cham+Fal) [need: Cham]
+     Gain  : Skills +4->+3, DPS 34789->44564, PDR 25%->15%, Hell (Conviction Lv20, Fade Lv15) Res F:79->78 L:80->88 C:78->85, Life 1567->1498
+     Result: DPS: 44564 | Skills: +3 | IAS: 30% (BP 24%) | CB: 93% | FHR: 55% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:78 L:88 C:85 P:90 | Life: 1498
+     Gear changes: helm: replaces Rockstopper (Sallet); amulet: Storm Collar (Rare Amulet) -> Storm Necklace (Rare Amulet); belt: Death's Guard (Demonhide Sash) -> Credendum (Mithril Coil)
+  #4 Sacred Rondache [Theoretical Base, +45 Res] (shield, 2 open sockets) -> Rhyme (Shael+Eth) [theoretical base]
+     Gain  : Skills +4->+1, DPS 34789->43559, FHR BP 48%->27%, PDR 25%->15%, MF 7%->32%, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->90 C:78->90, Life 1567->1368
+     Result: DPS: 43559 | Skills: +1 | IAS: 30% (BP 24%) | CB: 93% | FHR: 30% (BP 27%) | MF: 32% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:90 C:90 P:90 | Life: 1368
+     Gear changes: shield: replaces Spirit (Sacred Targe); helm: Rockstopper (Sallet) -> Guillaume's Face (Winged Helm); amulet: Storm Collar (Rare Amulet) -> Grim Eye (Rare Amulet); belt: Death's Guard (Demonhide Sash) -> Credendum (Mithril Coil); gloves: Horazon's Hold (Demonhide Gloves) -> Rune Claw (Rare Bramble Mitts)
+  #5 Sacred Armor [Theoretical Base] (armor, 4 open sockets) -> Chains of Honor (Dol+Um+Ber+Ist) [need: Ber, Ist]
+     Gain  : Skills +4->+6, DPS 34789->36826, PDR 25%->23%, MF 7%->25%, Hell (Conviction Lv20, Fade Lv15) Res F:79->75 L:80->75 C:78->75 P:90->75, Life 1567->1835
+     Result: DPS: 36826 | Skills: +6 | IAS: 30% (BP 24%) | CB: 68% | FHR: 55% (BP 48%) | MF: 25% | Hell (Conviction Lv20, Fade Lv15) Res: F:75 L:75 C:75 P:75 | Life: 1835
+     Gear changes: helm: Rockstopper (Sallet) -> Natalya's Totem (Grim Helm); armor: replaces Guardian Angel (Templar Coat)

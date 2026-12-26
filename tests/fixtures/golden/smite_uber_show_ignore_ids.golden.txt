@@ -1,0 +1,22 @@
+=== Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ===
+Option #1 (evaluated 777 pruned sets):
+  DPS: 14693 (Blessed Hammer) | Skills: +6 (Blessed Hammer lvl 28) | CBF: Yes | IAS: 40% (BP 32%, 11f) | CB: 58% | OW: 10% | DR: 15% | LL: 5%
+  FHR: 55% (BP 48%, 5f) | FCR: 75% (BP 75%, 10f) | FRW: 33% | MF: 40%
+  Hell (Conviction Lv20, Fade Lv15) Res: F:75%(305) L:75%(302) C:75%(308) P:75%(254)
+  Def: 1926 (95% hit) | Block: 75% (FBR 0%, 2f w/ HS)
+  Life: 1240 (BO lvl 7: 1786) | Mana (BO): 365 | Charm slots: 23
+    - weapon  : Heaven's Light (Mighty Scepter) [Shael Rune] (mule_unique Stash) [0x87345D51]
+    - shield  : Spirit (Sacred Targe) (smite Equipped) [0xE4816E89]
+    - helm    : Coven (Tiara) (smite Equipped) [0x0E64CD9C]
+    - armor   : Duriel's Shell (Cuirass) (Stash Tab 2) [0x5E87FFEE]
+    - amulet  : Grim Eye (Rare Amulet) (Stash Tab 2) [0xD74352D1]
+    - belt    : Spirit Harness (Crafted Sharkskin Belt) (Stash Tab 1) [0x735E2001]
+    - gloves  : Horazon's Hold (Demonhide Gloves) (smite Stash) [0x51E7AEAE]
+    - boots   : Gore Rider (War Boots) (mule_unique Stash) [0x33975F19]
+    - ring    : Bul-Kathos' Wedding Band (Ring) (smite Equipped) [0xD081856C]
+    - ring    : Blood Coil (Rare Ring) (smite Equipped) [0xE16AD576]
+    - Charms  :
+      - remove: Bronze Small Charm of Balance [0x983D04C6], Ocher Small Charm of Balance [0xFA3F2ADA], Snake's Small Charm of Vita [0x64CEC4DB], Static Small Charm of Vita [0x90B62C9D], Septic Small Charm of Balance [0xB8949A99], Small Charm of Vita [0x18483B61], Fine Small Charm of Vita [0x05C0C3AD], Steel Small Charm of Balance [0x4607D9F0], Serpent's Grand Charm of Vita [0xBBA44151], Small Charm of Balance [0x1DA01B1A], Fine Small Charm of Balance [0x0C067C63]
+      - keep  : Lion Branded Grand Charm [0x47F50BC8], Lion Branded Grand Charm of Life [0x3AFDC8CF]
+      - add   : Shimmering Small Charm of Inertia [0x4CD7B9ED] [Stash Tab 5], Ruby Small Charm [0x24AC541E] [Stash Tab 5], Shimmering Grand Charm of Sustenance [0x3630843D] [Stash Tab 5], Russet Small Charm of Sustenance [0x9F80BA52] [Stash Tab 5], Ruby Small Charm of Sustenance [0x3997FC10] [Stash Tab 5], Amber Small Charm [0xDC9B72FB] [Stash Tab 5], Amber Small Charm of Thunder [0xA68E07CB] [Stash Tab 5], Shimmering Small Charm [0xD89AE783] [Stash Tab 5], Ruby Small Charm of Life [0x1630FBAA] [Stash Tab 5], Sapphire Small Charm of Sustenance [0x9FAD6740] [Stash Tab 5], Amber Small Charm [0xEECD501C] [Stash Tab 5], Amber Small Charm of Good Luck [0x6C2385AF] [Stash Tab 5], Ruby Small Charm [0xB15EAC5B] [Stash Tab 5], Amber Small Charm of Blight [0x33DD1CAF] [Stash Tab 5], Amber Small Charm of Flame [0x06F52C4D] [mule_charms Stash]
+
