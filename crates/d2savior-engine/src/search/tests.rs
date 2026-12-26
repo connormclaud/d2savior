@@ -7279,7 +7279,7 @@ fn test_uber_lifetap_ctc_not_pruned_and_matches_brute_force() {
         target: TargetProfile {
             targets: 1,
             target_type: TargetType::Boss,
-            target_hp: 655_000,
+            target_hp: 1_500_000,
             target_phys_res: 20,
             target_light_res: 110,
             ..Default::default()
@@ -8122,7 +8122,7 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
             char_level: 89,
             base_str: 103,
             base_dex: 150,
-            base_life: 1400,
+            base_life: 900,
             base_defense: 500,
             base_hell_res: 40,
             enemy_def_pct: -90,
@@ -8133,7 +8133,7 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
         target: TargetProfile {
             targets: 1,
             target_type: TargetType::Boss,
-            target_hp: 655_000,
+            target_hp: 1_500_000,
             target_ar: 9_704,
             target_lvl: 110,
             target_phys_res: 20,

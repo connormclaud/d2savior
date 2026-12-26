@@ -1005,7 +1005,9 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
     );
 
     // 6-setup Uber Mephisto ranking (shared belt/boots/charms baseline: 75/85/75 res, 2200 life):
-    // Grief+Exile > Grief+Dracul's > Grief+Phoenix > Grief+Spirit > Last Wish > Kingslayer.
+    // Under MC-calibrated Lv4 wand duration (21.2s effective), high-DPS Grief+Phoenix (34k, 19.3s)
+    // finishes inside a single wand cast (~0 deaths) ahead of Grief+Exile (33k) > Grief+Dracul's
+    // (31.5k) > Grief+Spirit (30.5k) > Last Wish (19.5k) > Kingslayer (16k).
     c.character.enemy_def_pct = -90;
     let grief_exile = uber_effective_dps(
         33_000.0, 20_000.0, 4.16, 15, 2200, 15, 20_000, 75, 75, 85, 75, &c,
@@ -1026,14 +1028,40 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         16_000.0, 4_500.0, 4.16, 0, 2000, 15, 7_500, 75, 75, 85, 75, &c,
     );
     assert!(
-        grief_exile > grief_dracs
-            && grief_dracs > grief_phoenix
-            && grief_phoenix > grief_spirit
+        grief_phoenix > grief_exile
+            && grief_exile > grief_dracs
+            && grief_dracs > grief_spirit
             && grief_spirit > last_wish
             && last_wish > kingslayer,
-        "unexpected Uber Mephisto ranking: exile={grief_exile:.1}, dracs={grief_dracs:.1}, \
-         phoenix={grief_phoenix:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
+        "unexpected Uber Mephisto ranking: phoenix={grief_phoenix:.1}, exile={grief_exile:.1}, \
+         dracs={grief_dracs:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
          kingslayer={kingslayer:.1}"
+    );
+
+    // On a slower budget fight (22k DPS, 29.8s > 21.2s wand window, 1050 gear life),
+    // CtC Life Tap (Dracul's 5%) avoids mid-fight wand expiry and beats 0% CtC wand.
+    let budget_wand = uber_effective_dps(
+        22_000.0, 4_000.0, 4.167, 0, 1050, 15, 2_500, 75, 75, 75, 75, &c,
+    );
+    let budget_drac = uber_effective_dps(
+        22_000.0, 4_000.0, 4.167, 5, 1050, 15, 2_500, 75, 75, 75, 75, &c,
+    );
+    assert!(
+        budget_drac > budget_wand,
+        "budget Drac's ({budget_drac:.1}) must beat budget wand ({budget_wand:.1})"
+    );
+
+    // On a fast 90-res Salvation fight (14.5s < 21.2s wand window), Spirit (45.3k DPS, 15% PDR)
+    // must NOT be inverted by 4x Ber shield (43.4k DPS, 47% PDR).
+    let salv_spirit = uber_effective_dps(
+        45_300.0, 10_000.0, 4.167, 0, 1500, 15, 2_500, 75, 90, 90, 90, &c,
+    );
+    let salv_4ber = uber_effective_dps(
+        43_397.0, 9_500.0, 4.167, 0, 1400, 47, 2_500, 75, 90, 90, 90, &c,
+    );
+    assert!(
+        salv_spirit > salv_4ber,
+        "Salvation Spirit ({salv_spirit:.1}) must beat 4x Ber ({salv_4ber:.1})"
     );
 
     // High-phys Grief must beat low-phys 100%-CB sticks (e.g. Griswold's 4x Ber + Kira's +228 life)
