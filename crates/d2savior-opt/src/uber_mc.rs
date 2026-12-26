@@ -1,0 +1,719 @@
+//! Frame-level Monte Carlo simulator for Uber Mephisto Smite/melee encounters.
+//!
+//! Uses D2R `monstats.txt` (`ubermephisto`), `monlvl.txt` (mlvl 110), and `skills.txt`
+//! (`PrimeBolt` slvl 34 / 36 bolts, `PrimeLightning` slvl 20, `MephistoMissile`, `MephFrostNova`,
+//! `Blizzard`) plus exact D2R damage/absorb order (`MDR/DR -> Res% -> %Abs -> FlatAbs`) to
+//! estimate death rates (with and without Full Rejuvs), 1-frame burst risk, kill causes,
+//! and actionable defensive insights.
+
+use std::fmt::Write as _;
+
+use engine::BuildResult;
+
+use crate::palette::Palette;
+
+const UBER_MEPH_HP: f64 = 655_000.0;
+const UBER_MEPH_AR: f64 = 13_064.0;
+const UBER_MEPH_LVL: f64 = 110.0;
+const WAND_LV4_DURATION_FRAMES: i32 = 580; // 23.2s
+const WAND_PRECAST_DELAY_FRAMES: i32 = 50; // 2.0s walk-in
+const WAND_SWAP_FRAMES: i32 = 40; // 1.6s melee swap
+const PROC_LT_DURATION_FRAMES: i32 = 640; // 25.6s (Lv5+ Life Tap)
+const REJUV_REACTION_FRAMES: i32 = 6; // 0.24s human reaction delay
+const MAX_REJUVS: i32 = 8;
+const DEFAULT_SEED: u64 = 0xD2A5_1337_CAFE_BABE;
+
+/// Fast deterministic SplitMix64 PRNG (zero external dependencies).
+#[derive(Clone, Copy)]
+struct Rng(u64);
+
+impl Rng {
+    const fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    #[inline]
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// Uniform float in `[0.0, 1.0)`.
+    #[inline]
+    fn f64(&mut self) -> f64 {
+        ((self.next_u64() >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
+    }
+
+    /// Uniform integer in `[lo, hi]` inclusive.
+    #[inline]
+    fn range_i32(&mut self, lo: i32, hi: i32) -> i32 {
+        if hi <= lo {
+            return lo;
+        }
+        let span = (hi - lo + 1) as u64;
+        lo + (self.next_u64() % span) as i32
+    }
+
+    /// Uniform float in `[lo, hi]`.
+    #[inline]
+    fn range_f64(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + self.f64() * (hi - lo)
+    }
+}
+
+/// Player combat and defensive parameters extracted from a [`BuildResult`] for Uber Mephisto MC.
+#[derive(Debug, Clone, Copy)]
+pub struct UberMcInput {
+    pub char_level: i32,
+    pub dps_combat: f64,
+    pub phys_dps: f64,
+    pub attack_frames: i32,
+    pub ctc_lifetap_pct: i32,
+    pub life_bo: i32,
+    pub pdr_pct: i32,
+    pub dr_flat: i32,
+    pub mdr: i32,
+    pub defense: i32,
+    pub block_pct: i32,
+    pub fr: i32,
+    pub lr: i32,
+    pub cr: i32,
+    pub fire_abs_pct: i32,
+    pub light_abs_pct: i32,
+    pub light_abs_flat: i32,
+    pub cold_abs_pct: i32,
+    pub cold_abs_flat: i32,
+}
+
+impl UberMcInput {
+    /// Extract simulation inputs from an optimizer [`BuildResult`] and character level.
+    #[must_use]
+    pub fn from_build_result(res: &BuildResult, char_level: i32) -> Self {
+        let dps_combat = if res.raw_dps > 0.0 {
+            res.raw_dps
+        } else {
+            res.dps
+        }
+        .max(1.0);
+        let attack_frames = res.ias_frames.max(4);
+        // Approximate physical Smite/melee DPS for 50% Life Tap leech: when CB is high, CB
+        // accounts for the majority of boss DPS while Grief/physical Smite is ~12-18% (~10-12k).
+        let phys_dps = if res.leech_hps > 0.0 && res.life_leech > 0 {
+            res.leech_hps / (f64::from(res.life_leech) / 100.0)
+        } else if res.cb > 0 {
+            (dps_combat * 0.14).max(1_500.0)
+        } else {
+            dps_combat
+        };
+
+        let mut ctc_lifetap_pct = 0i32;
+        let mut mdr = 0i32;
+        let mut light_abs_pct = 0i32;
+        let mut light_abs_flat = 0i32;
+        let mut cold_abs_pct = 0i32;
+        let mut cold_abs_flat = 0i32;
+        for it in &res.items {
+            ctc_lifetap_pct += it.stats.ctc_lifetap_pct;
+            mdr += it.stats.mdr;
+            light_abs_pct += it.stats.light_abs_pct;
+            light_abs_flat += it.stats.light_abs_flat;
+            cold_abs_pct += it.stats.cold_abs_pct;
+            cold_abs_flat += it.stats.cold_abs_flat;
+        }
+
+        Self {
+            char_level: char_level.max(1),
+            dps_combat,
+            phys_dps,
+            attack_frames,
+            ctc_lifetap_pct: ctc_lifetap_pct.clamp(0, 100),
+            life_bo: res.life_bo.max(1),
+            pdr_pct: res.pdr_pct.clamp(0, 50),
+            dr_flat: res.dr_flat.max(0),
+            mdr: mdr.max(0),
+            defense: res.defense.max(0),
+            block_pct: res.block_pct.clamp(0, 75),
+            fr: res.fr.clamp(-100, 95),
+            lr: res.lr.clamp(-100, 95),
+            cr: res.cr.clamp(-100, 95),
+            fire_abs_pct: res.fire_abs_pct.clamp(0, 40),
+            light_abs_pct: light_abs_pct.clamp(0, 40),
+            light_abs_flat: light_abs_flat.max(0),
+            cold_abs_pct: cold_abs_pct.clamp(0, 40),
+            cold_abs_flat: cold_abs_flat.max(0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DamageSource {
+    PrimeBolt,
+    PrimeLightning,
+    Melee,
+    Cold,
+    SkeletonMage,
+}
+
+/// Summary of one Monte Carlo batch (with or without Full Rejuvs).
+#[derive(Debug, Clone)]
+pub struct UberMcPassStats {
+    pub death_rate: f64,
+    pub one_frame_death_rate: f64,
+    pub mean_rejuvs: f64,
+    pub wand_recast_rate: f64,
+    pub p05_min_hp: i32,
+    pub p99_1frame_dmg: i32,
+    pub deaths_prime_bolt: usize,
+    pub deaths_prime_lightning: usize,
+    pub deaths_melee: usize,
+    pub deaths_cold: usize,
+    pub deaths_mages: usize,
+    pub total_deaths: usize,
+}
+
+/// Combined Uber Mephisto Monte Carlo report (no-rejuv + full-rejuv passes + insights).
+#[derive(Debug, Clone)]
+pub struct UberMcReport {
+    pub trials: usize,
+    pub mean_ttk_s: f64,
+    pub no_rejuv: UberMcPassStats,
+    pub with_rejuv: UberMcPassStats,
+    pub insights: Vec<String>,
+}
+
+#[inline]
+fn enemy_hit_prob(defense: i32, char_level: i32) -> f64 {
+    let def = f64::from(defense.max(0));
+    let clvl = f64::from(char_level.max(1));
+    let p = 2.0 * (UBER_MEPH_AR / (UBER_MEPH_AR + def)) * (UBER_MEPH_LVL / (UBER_MEPH_LVL + clvl));
+    p.clamp(0.05, 0.95)
+}
+
+/// Apply exact D2R elemental damage order: `MDR -> Res% -> %Absorb (cap 40%) -> Flat Absorb`.
+///
+/// In D2R, absorb heals *first* (capped at `max_life`) and then the remaining damage is applied.
+#[inline]
+fn apply_elem_hit(
+    hp: &mut f64,
+    max_hp: f64,
+    raw_dmg: f64,
+    mdr: f64,
+    res_pct: i32,
+    abs_pct: i32,
+    abs_flat: f64,
+) -> f64 {
+    let after_mdr = (raw_dmg - mdr).max(0.0);
+    let after_res = after_mdr * (1.0 - f64::from(res_pct.clamp(-100, 95)) / 100.0);
+    if after_res <= 0.0 {
+        return 0.0;
+    }
+    let abs_frac = f64::from(abs_pct.clamp(0, 40)) / 100.0;
+    let pct_healed = after_res * abs_frac;
+    let after_pct = after_res - pct_healed;
+    let flat_healed = abs_flat.min(after_pct);
+    let net_dmg = after_pct - flat_healed;
+
+    let before = *hp;
+    *hp = (*hp + pct_healed + flat_healed).min(max_hp);
+    *hp -= net_dmg;
+    (before - *hp).max(0.0)
+}
+
+/// Apply physical hit: `DR flat -> PDR% (cap 50%)`.
+#[inline]
+fn apply_phys_hit(hp: &mut f64, raw_dmg: f64, dr_flat: f64, pdr_pct: i32) -> f64 {
+    let after_dr = (raw_dmg - dr_flat).max(0.0);
+    let net = after_dr * (1.0 - f64::from(pdr_pct.clamp(0, 50)) / 100.0);
+    *hp -= net;
+    net
+}
+
+fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> UberMcPassStats {
+    let n = trials.max(1);
+    let mut rng = Rng::new(seed);
+    let max_hp = f64::from(inp.life_bo);
+    let p_hit = enemy_hit_prob(inp.defense, inp.char_level);
+    let blk_full = f64::from(inp.block_pct) / 100.0;
+    let blk_swap = 0.5 * blk_full;
+    let p_lt = f64::from(inp.ctc_lifetap_pct) / 100.0;
+    let mdr = f64::from(inp.mdr);
+    let dr_flat = f64::from(inp.dr_flat);
+    let light_abs_flat = f64::from(inp.light_abs_flat);
+    let cold_abs_flat = f64::from(inp.cold_abs_flat);
+
+    let ttk_frames = ((UBER_MEPH_HP / inp.dps_combat) * 25.0).round().max(1.0) as i32;
+    let attacks_per_sec = 25.0 / f64::from(inp.attack_frames);
+    let heal_per_hit = 0.5 * (inp.phys_dps / attacks_per_sec);
+
+    let mut total_deaths = 0usize;
+    let mut one_frame_deaths = 0usize;
+    let mut total_rejuvs = 0usize;
+    let mut recast_fights = 0usize;
+    let mut deaths_prime_bolt = 0usize;
+    let mut deaths_prime_lightning = 0usize;
+    let mut deaths_melee = 0usize;
+    let mut deaths_cold = 0usize;
+    let mut deaths_mages = 0usize;
+
+    let mut min_hps: Vec<i32> = Vec::with_capacity(n);
+    let mut max_frame_dmgs: Vec<i32> = Vec::with_capacity(n);
+
+    for _ in 0..n {
+        let mut hp = max_hp;
+        let mut min_hp = max_hp;
+        let mut max_frame_dmg = 0.0f64;
+        let mut rem_fight = ttk_frames;
+
+        let mut lt_rem = if p_lt <= 0.0 {
+            (WAND_LV4_DURATION_FRAMES - WAND_PRECAST_DELAY_FRAMES).max(0)
+        } else {
+            0
+        };
+        let mut no_lt_opener = if p_lt > 0.0 { 50 } else { 0 };
+        let mut swap_rem = 0i32;
+        let mut did_recast = false;
+
+        let mut meph_cd = rng.range_i32(1, 15);
+        let mut mage_cd = rng.range_i32(5, 20);
+        let mut smite_cd = inp.attack_frames;
+        let mut rejuvs_left = if use_rejuv { MAX_REJUVS } else { 0 };
+        let mut rejuv_pending = -1i32;
+        let mut died = false;
+
+        while rem_fight > 0 {
+            let hp_start_of_frame = hp;
+            let mut frame_dmg = 0.0f64;
+            let mut last_source = DamageSource::PrimeBolt;
+
+            if lt_rem > 0 {
+                lt_rem -= 1;
+            }
+            if rejuv_pending > 0 {
+                rejuv_pending -= 1;
+                if rejuv_pending == 0 && rejuvs_left > 0 {
+                    hp = max_hp;
+                    rejuvs_left -= 1;
+                    total_rejuvs += 1;
+                    rejuv_pending = -1;
+                }
+            }
+
+            if swap_rem > 0 {
+                swap_rem -= 1;
+                if swap_rem == 0 {
+                    lt_rem = WAND_LV4_DURATION_FRAMES;
+                }
+            } else if lt_rem == 0 {
+                if p_lt <= 0.0 {
+                    swap_rem = WAND_SWAP_FRAMES;
+                    did_recast = true;
+                } else if no_lt_opener > 0 {
+                    no_lt_opener -= 1;
+                } else {
+                    swap_rem = WAND_SWAP_FRAMES;
+                    did_recast = true;
+                    no_lt_opener = 50;
+                }
+            }
+
+            let cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
+
+            // Player attack frame (only when not swapping to wand)
+            if swap_rem == 0 {
+                smite_cd -= 1;
+                if smite_cd <= 0 {
+                    smite_cd = inp.attack_frames;
+                    if p_lt > 0.0 && rng.f64() < p_lt {
+                        lt_rem = PROC_LT_DURATION_FRAMES;
+                        no_lt_opener = 50;
+                    }
+                    if lt_rem > 0 {
+                        hp = (hp + heal_per_hit).min(max_hp);
+                    }
+                }
+                rem_fight -= 1;
+            }
+
+            // Uber Mephisto AI action (~15 frames = 0.60s)
+            meph_cd -= 1;
+            if meph_cd <= 0 {
+                meph_cd = rng.range_i32(13, 17);
+                let roll = rng.f64();
+                if roll < 0.35 {
+                    // Melee A1: 487-572 phys (5% crit 2x), defense + block apply
+                    if rng.f64() < p_hit && rng.f64() >= cur_blk {
+                        let mut raw = rng.range_f64(487.0, 572.0);
+                        if rng.f64() < 0.05 {
+                            raw *= 2.0;
+                        }
+                        frame_dmg += apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
+                        last_source = DamageSource::Melee;
+                    }
+                } else if roll < 0.60 {
+                    // PrimeBolt (slvl 34, 36 bolts): point-blank Smiter eats 6-20 bolts in 1 frame
+                    // (sum of two uniforms models peaked spread around 12-13 with tail up to 20).
+                    let bolts = rng.range_i32(3, 10) + rng.range_i32(3, 10);
+                    let mut bolt_dmg = 0.0f64;
+                    for _ in 0..bolts {
+                        let raw = rng.range_f64(310.0, 370.0);
+                        bolt_dmg += apply_elem_hit(
+                            &mut hp,
+                            max_hp,
+                            raw,
+                            mdr,
+                            inp.lr,
+                            inp.light_abs_pct,
+                            light_abs_flat,
+                        );
+                    }
+                    frame_dmg += bolt_dmg;
+                    last_source = DamageSource::PrimeBolt;
+                } else if roll < 0.75 {
+                    // PrimeLightning (slvl 20): 345-1275 light, unblockable
+                    let raw = rng.range_f64(345.0, 1275.0);
+                    frame_dmg += apply_elem_hit(
+                        &mut hp,
+                        max_hp,
+                        raw,
+                        mdr,
+                        inp.lr,
+                        inp.light_abs_pct,
+                        light_abs_flat,
+                    );
+                    last_source = DamageSource::PrimeLightning;
+                } else if roll < 0.90 {
+                    // MephistoMissile (Ice Ball): 385-440 cold + 180 phys, blockable
+                    if rng.f64() >= cur_blk {
+                        let raw_c = rng.range_f64(385.0, 440.0);
+                        frame_dmg += apply_elem_hit(
+                            &mut hp,
+                            max_hp,
+                            raw_c,
+                            mdr,
+                            inp.cr,
+                            inp.cold_abs_pct,
+                            cold_abs_flat,
+                        );
+                        frame_dmg += apply_phys_hit(&mut hp, 180.0, dr_flat, inp.pdr_pct);
+                        last_source = DamageSource::Cold;
+                    }
+                } else {
+                    // MephFrostNova (320-340) / Blizzard tick (320-390), unblockable
+                    let raw_c = rng.range_f64(320.0, 390.0);
+                    frame_dmg += apply_elem_hit(
+                        &mut hp,
+                        max_hp,
+                        raw_c,
+                        mdr,
+                        inp.cr,
+                        inp.cold_abs_pct,
+                        cold_abs_flat,
+                    );
+                    last_source = DamageSource::Cold;
+                }
+            }
+
+            // Skeleton Mage background bolts (~1.8 bolts/s, 1/3 each F/L/C, 120-240 raw)
+            mage_cd -= 1;
+            if mage_cd <= 0 {
+                mage_cd = rng.range_i32(10, 18);
+                let raw = rng.range_f64(120.0, 240.0);
+                let elem = rng.range_i32(0, 2);
+                let md = match elem {
+                    0 => apply_elem_hit(&mut hp, max_hp, raw, mdr, inp.fr, inp.fire_abs_pct, 0.0),
+                    1 => apply_elem_hit(
+                        &mut hp,
+                        max_hp,
+                        raw,
+                        mdr,
+                        inp.lr,
+                        inp.light_abs_pct,
+                        light_abs_flat,
+                    ),
+                    _ => apply_elem_hit(
+                        &mut hp,
+                        max_hp,
+                        raw,
+                        mdr,
+                        inp.cr,
+                        inp.cold_abs_pct,
+                        cold_abs_flat,
+                    ),
+                };
+                if md > frame_dmg {
+                    last_source = DamageSource::SkeletonMage;
+                }
+                frame_dmg += md;
+            }
+
+            if frame_dmg > max_frame_dmg {
+                max_frame_dmg = frame_dmg;
+            }
+            if hp < min_hp {
+                min_hp = hp;
+            }
+
+            if hp <= 0.0 {
+                died = true;
+                total_deaths += 1;
+                if hp_start_of_frame >= 0.70 * max_hp {
+                    one_frame_deaths += 1;
+                }
+                match last_source {
+                    DamageSource::PrimeBolt => deaths_prime_bolt += 1,
+                    DamageSource::PrimeLightning => deaths_prime_lightning += 1,
+                    DamageSource::Melee => deaths_melee += 1,
+                    DamageSource::Cold => deaths_cold += 1,
+                    DamageSource::SkeletonMage => deaths_mages += 1,
+                }
+                break;
+            }
+
+            if use_rejuv && rejuvs_left > 0 && rejuv_pending < 0 && hp < 0.35 * max_hp {
+                rejuv_pending = REJUV_REACTION_FRAMES;
+            }
+        }
+
+        if did_recast {
+            recast_fights += 1;
+        }
+        if !died {
+            min_hps.push(min_hp.round() as i32);
+        }
+        max_frame_dmgs.push(max_frame_dmg.round() as i32);
+    }
+
+    min_hps.sort_unstable();
+    max_frame_dmgs.sort_unstable();
+    let p05_min_hp = if min_hps.is_empty() {
+        0
+    } else {
+        min_hps[(min_hps.len() * 5) / 100]
+    };
+    let p99_1frame_dmg = max_frame_dmgs[((max_frame_dmgs.len() * 99) / 100).min(n - 1)];
+
+    UberMcPassStats {
+        death_rate: total_deaths as f64 / n as f64,
+        one_frame_death_rate: one_frame_deaths as f64 / n as f64,
+        mean_rejuvs: total_rejuvs as f64 / n as f64,
+        wand_recast_rate: recast_fights as f64 / n as f64,
+        p05_min_hp,
+        p99_1frame_dmg,
+        deaths_prime_bolt,
+        deaths_prime_lightning,
+        deaths_melee,
+        deaths_cold,
+        deaths_mages,
+        total_deaths,
+    }
+}
+
+fn generate_insights(
+    inp: &UberMcInput,
+    mean_ttk_s: f64,
+    no_rjv: &UberMcPassStats,
+    with_rjv: &UberMcPassStats,
+) -> Vec<String> {
+    let mut insights = Vec::new();
+    let pb_share = if no_rjv.total_deaths > 0 {
+        (no_rjv.deaths_prime_bolt as f64 / no_rjv.total_deaths as f64) * 100.0
+    } else {
+        0.0
+    };
+    let melee_share = if no_rjv.total_deaths > 0 {
+        (no_rjv.deaths_melee as f64 / no_rjv.total_deaths as f64) * 100.0
+    } else {
+        0.0
+    };
+
+    if with_rjv.one_frame_death_rate >= 0.005 {
+        insights.push(format!(
+            "1-frame burst risk ({:.1}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
+            with_rjv.one_frame_death_rate * 100.0,
+            with_rjv.p99_1frame_dmg,
+            inp.life_bo
+        ));
+    }
+    if no_rjv.death_rate >= 0.01 && pb_share >= 40.0 && (inp.lr < 85 || inp.light_abs_flat == 0) {
+        insights.push(format!(
+            "Primary killer: point-blank PrimeBolt ({pb_share:.0}% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs)."
+        ));
+    }
+    if no_rjv.death_rate >= 0.01 && melee_share >= 35.0 && inp.pdr_pct < 35 {
+        insights.push(format!(
+            "Physical melee causes {melee_share:.0}% of deaths (PDR {}%, Def {}, Block {}%). Higher PDR% or Defiance (Exile) reduces melee spikes.",
+            inp.pdr_pct, inp.defense, inp.block_pct
+        ));
+    }
+    if no_rjv.wand_recast_rate >= 0.10 {
+        insights.push(format!(
+            "Lv4 Life Tap wand expires mid-fight in {:.0}% of kills (TTK {:.1}s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.",
+            no_rjv.wand_recast_rate * 100.0,
+            mean_ttk_s
+        ));
+    }
+    if insights.is_empty() {
+        if with_rjv.death_rate < 0.001 && no_rjv.death_rate < 0.01 {
+            insights.push(format!(
+                "Very safe fight: {:.2}% death rate w/ rejuvs (p99 1-frame hit {} vs {} Life, p05 lowest HP {}).",
+                with_rjv.death_rate * 100.0,
+                with_rjv.p99_1frame_dmg,
+                inp.life_bo,
+                with_rjv.p05_min_hp
+            ));
+        } else {
+            insights.push(format!(
+                "Manageable with Full Rejuvs ({:.1}% death rate, avg {:.1} rejuvs/kill; p99 1-frame hit {} vs {} Life).",
+                with_rjv.death_rate * 100.0,
+                with_rjv.mean_rejuvs,
+                with_rjv.p99_1frame_dmg,
+                inp.life_bo
+            ));
+        }
+    }
+    insights
+}
+
+/// Run the Uber Mephisto Monte Carlo simulation (`trials` each for no-rejuv and with-rejuv).
+#[must_use]
+pub fn simulate_uber_mephisto(inp: &UberMcInput, trials: usize) -> UberMcReport {
+    let n = trials.max(1);
+    let mean_ttk_s = UBER_MEPH_HP / inp.dps_combat.max(1.0);
+    let no_rejuv = run_mc_pass(inp, n, false, DEFAULT_SEED);
+    let with_rejuv = run_mc_pass(inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
+    let insights = generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv);
+    UberMcReport {
+        trials: n,
+        mean_ttk_s,
+        no_rejuv,
+        with_rejuv,
+        insights,
+    }
+}
+
+/// Format an [`UberMcReport`] as indented lines appended to a build option block.
+#[must_use]
+pub fn format_uber_mc_report(rep: &UberMcReport, palette: &Palette) -> String {
+    let mut out = String::new();
+    let rjv_rate = rep.with_rejuv.death_rate * 100.0;
+    let no_rjv_rate = rep.no_rejuv.death_rate * 100.0;
+    let one_f_rate = rep.with_rejuv.one_frame_death_rate * 100.0;
+    let death_style = if rjv_rate >= 2.0 {
+        palette.bad
+    } else if rjv_rate >= 0.2 || no_rjv_rate >= 5.0 {
+        palette.warn
+    } else {
+        palette.good
+    };
+    let rate_str = format!(
+        "Deaths: {no_rjv_rate:.1}% (no rejuv) / {rjv_rate:.2}% (w/ rejuv, 1-frame: {one_f_rate:.2}%)"
+    );
+    let _ = writeln!(
+        out,
+        "  {} {} | TTK: {:.1}s | p99 1f burst: {} | p05 min HP: {} | Avg rejuvs: {:.1}",
+        palette.paint(
+            palette.option_header,
+            &format!("Uber MC ({}x):", rep.trials)
+        ),
+        palette.paint(death_style, &rate_str),
+        rep.mean_ttk_s,
+        rep.with_rejuv.p99_1frame_dmg,
+        rep.with_rejuv.p05_min_hp,
+        rep.with_rejuv.mean_rejuvs,
+    );
+
+    if rep.no_rejuv.total_deaths > 0 {
+        let d = rep.no_rejuv.total_deaths as f64;
+        let parts = [
+            ("PrimeBolt", rep.no_rejuv.deaths_prime_bolt),
+            ("PrimeLight", rep.no_rejuv.deaths_prime_lightning),
+            ("Melee", rep.no_rejuv.deaths_melee),
+            ("Cold", rep.no_rejuv.deaths_cold),
+            ("Mages", rep.no_rejuv.deaths_mages),
+        ];
+        let cause_str: Vec<String> = parts
+            .into_iter()
+            .filter(|&(_, cnt)| cnt > 0)
+            .map(|(name, cnt)| format!("{name} {:.0}%", (cnt as f64 / d) * 100.0))
+            .collect();
+        if !cause_str.is_empty() {
+            let _ = writeln!(
+                out,
+                "    Kill causes (no rejuv): {}",
+                palette.paint(palette.muted, &cause_str.join(", "))
+            );
+        }
+    }
+    for insight in &rep.insights {
+        let _ = writeln!(out, "    Insight: {insight}");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_smiter() -> UberMcInput {
+        UberMcInput {
+            char_level: 89,
+            dps_combat: 80_000.0,
+            phys_dps: 11_000.0,
+            attack_frames: 6,
+            ctc_lifetap_pct: 0,
+            life_bo: 1_750,
+            pdr_pct: 15,
+            dr_flat: 0,
+            mdr: 0,
+            defense: 3_500,
+            block_pct: 75,
+            fr: 75,
+            lr: 75,
+            cr: 75,
+            fire_abs_pct: 0,
+            light_abs_pct: 0,
+            light_abs_flat: 0,
+            cold_abs_pct: 0,
+            cold_abs_flat: 0,
+        }
+    }
+
+    #[test]
+    fn tgods_and_max_lr_dramatically_reduce_primebolt_one_frame_deaths() {
+        let glass_75 = base_smiter();
+        let rep_75 = simulate_uber_mephisto(&glass_75, 5_000);
+        assert!(
+            rep_75.no_rejuv.death_rate > 0.01,
+            "75% LR / 1750 Life smiter should have real PrimeBolt death risk, got {:.4}",
+            rep_75.no_rejuv.death_rate
+        );
+        assert!(
+            rep_75.no_rejuv.deaths_prime_bolt > rep_75.no_rejuv.deaths_melee,
+            "PrimeBolt should be the primary killer at 75% LR"
+        );
+
+        let mut tgods = base_smiter();
+        tgods.lr = 85;
+        tgods.light_abs_flat = 20;
+        let rep_tgods = simulate_uber_mephisto(&tgods, 5_000);
+        assert!(
+            rep_tgods.with_rejuv.death_rate < rep_75.with_rejuv.death_rate,
+            "TGods (85% LR + 20 Light Abs) must sharply reduce deaths: {:.4} vs {:.4}",
+            rep_tgods.with_rejuv.death_rate,
+            rep_75.with_rejuv.death_rate
+        );
+        assert!(
+            rep_tgods.with_rejuv.p99_1frame_dmg < (rep_75.with_rejuv.p99_1frame_dmg * 65) / 100,
+            "TGods must sharply cut p99 1-frame burst: {} vs {}",
+            rep_tgods.with_rejuv.p99_1frame_dmg,
+            rep_75.with_rejuv.p99_1frame_dmg
+        );
+
+        let text = format_uber_mc_report(&rep_75, &Palette::plain());
+        assert!(text.contains("Uber MC (5000x):"));
+        assert!(text.contains("Insight:"));
+    }
+}

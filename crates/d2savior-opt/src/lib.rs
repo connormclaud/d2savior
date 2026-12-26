@@ -25,3 +25,4 @@ pub mod socket_eval;
 pub mod socket_report;
 pub mod socket_variants;
 pub mod sorc;
+pub mod uber_mc;
