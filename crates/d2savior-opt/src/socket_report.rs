@@ -47,6 +47,7 @@ pub struct SocketQuestReport {
     pub owned_gem_types: usize,
     pub owned_jewel_count: usize,
     pub theoretical: bool,
+    pub theoretical_base_count: usize,
     pub eligible_item_count: usize,
     pub presets: Vec<PresetSocketReport>,
     pub no_quest: bool,
@@ -516,8 +517,13 @@ pub fn format_socket_report_with_options(
     } else {
         "owned only".to_owned()
     };
+    let bases_suffix = if report.theoretical_base_count > 0 {
+        format!(" (+ {} theoretical bases)", report.theoretical_base_count)
+    } else {
+        String::new()
+    };
     lines.push(format!(
-        "Socketables ({mode_tag}): {} runes, {} gem types, {} jewels | Eligible items: {}",
+        "Socketables ({mode_tag}): {} runes, {} gem types, {} jewels | Eligible items: {}{bases_suffix}",
         report.owned_rune_types,
         report.owned_gem_types,
         report.owned_jewel_count,
@@ -564,7 +570,12 @@ pub fn format_socket_report_with_options(
                 let txt = format!("[need: {}]", v.missing_runes.join(", "));
                 format!(" {}", palette.paint(palette.warn, &txt))
             } else if !v.owned {
-                format!(" {}", palette.paint(palette.warn, "[theoretical]"))
+                let tag = if v.item_loc.starts_with("Theoretical") {
+                    "[theoretical base]"
+                } else {
+                    "[theoretical]"
+                };
+                format!(" {}", palette.paint(palette.warn, tag))
             } else {
                 String::new()
             };
@@ -812,6 +823,7 @@ mod tests {
             owned_gem_types: 0,
             owned_jewel_count: 0,
             theoretical: true,
+            theoretical_base_count: 0,
             eligible_item_count: 1,
             presets: vec![
                 PresetSocketReport {

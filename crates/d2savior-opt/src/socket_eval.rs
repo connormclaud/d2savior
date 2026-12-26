@@ -33,6 +33,7 @@ use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
     CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
     extract_socketables_excluding, find_unclaimed_socket_quests, get_socket_quest_status,
+    synthesize_theoretical_bases,
 };
 use crate::socket_report::{PresetSocketReport, SocketQuestReport, SocketUpgradeResult};
 use crate::socket_variants::{
@@ -56,6 +57,7 @@ pub struct SocketQuestOptions<'a> {
     pub right_skill: Option<SkillOverride>,
     pub overrides: Option<&'a ConstraintOverrides>,
     pub theoretical: bool,
+    pub theoretical_bases: bool,
     pub level: Option<i32>,
     pub respec: Option<RespecBudget>,
     pub no_quest: bool,
@@ -84,6 +86,7 @@ impl Default for SocketQuestOptions<'_> {
             right_skill: None,
             overrides: None,
             theoretical: false,
+            theoretical_bases: false,
             level: None,
             respec: None,
             no_quest: false,
@@ -518,7 +521,7 @@ pub fn optimize_socket_quests(
         opts.ignore_ids,
     );
 
-    let eligible = collect_eligible_items(
+    let mut eligible = collect_eligible_items(
         primary_char,
         extra_chars,
         stashes,
@@ -536,6 +539,28 @@ pub fn optimize_socket_quests(
             ignore_ids: opts.ignore_ids,
         },
     );
+    let owned_eligible_count = eligible.len();
+
+    let primary_ver = primary_char.version.or_default_d2r();
+    let primary_res = resolver.for_version(primary_ver);
+    let synthetic_bases = if opts.theoretical_bases {
+        synthesize_theoretical_bases(
+            primary_res,
+            primary_ver,
+            &ctx,
+            &kept_slots,
+            &sock.rune_counts,
+            &sock.gem_counts,
+            opts.theoretical,
+            ignore_reqs,
+        )
+    } else {
+        Vec::new()
+    };
+    let theoretical_base_count = synthetic_bases.len();
+    for sb in &synthetic_bases {
+        eligible.push(sb.as_candidate(primary_ver, primary_res));
+    }
 
     let mut variant_env = VariantBuildEnv {
         formulas,
@@ -671,7 +696,8 @@ pub fn optimize_socket_quests(
         owned_gem_types: sock.gem_types_count,
         owned_jewel_count: sock.jewel_count,
         theoretical: opts.theoretical,
-        eligible_item_count: eligible.len(),
+        theoretical_base_count,
+        eligible_item_count: owned_eligible_count,
         presets: preset_reports,
         no_quest: opts.no_quest,
     })

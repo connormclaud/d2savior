@@ -175,8 +175,17 @@ pub fn classify_slot(
     resolver: &GameDataResolver<'_>,
     char_class: CharClass,
 ) -> Option<(&'static str, i32, i32)> {
-    let code = item.code_str();
-    let info = resolver.data().get_item(code.trim())?;
+    classify_slot_by_code(item.code_str().trim(), resolver, char_class)
+}
+
+/// Classify a base item code into `(slot, reqstr, reqdex)` for `char_class`, or `None`.
+#[must_use]
+pub fn classify_slot_by_code(
+    code: &str,
+    resolver: &GameDataResolver<'_>,
+    char_class: CharClass,
+) -> Option<(&'static str, i32, i32)> {
+    let info = resolver.data().get_item(code)?;
     let raw_type = info.item_class.trim();
     if raw_type.is_empty() {
         return None;
@@ -220,8 +229,16 @@ pub fn classify_act2_merc_slot(
     item: &D2Item,
     resolver: &GameDataResolver<'_>,
 ) -> Option<(&'static str, i32, i32)> {
-    let code = item.code_str();
-    let info = resolver.data().get_item(code.trim())?;
+    classify_act2_merc_slot_by_code(item.code_str().trim(), resolver)
+}
+
+/// Classify a base item code into `(slot, reqstr, reqdex)` for an Act 2 Mercenary, or `None`.
+#[must_use]
+pub fn classify_act2_merc_slot_by_code(
+    code: &str,
+    resolver: &GameDataResolver<'_>,
+) -> Option<(&'static str, i32, i32)> {
+    let info = resolver.data().get_item(code)?;
     let raw_type = info.item_class.trim();
     if raw_type.is_empty() {
         return None;
@@ -589,11 +606,17 @@ fn resolve_item_set_info(
     }
 }
 
+/// Return `true` if `props` contains an indestructible or self-repair/replenish stat.
+#[must_use]
+pub fn has_eth_safe_prop(props: &[ParsedProperty]) -> bool {
+    props.iter().any(|p| ETH_SAFE_STAT_IDS.contains(&p.stat_id))
+}
+
 fn is_eth_breakable(item: &D2Item, item_info: &ItemTypeInfo, props: &[ParsedProperty]) -> bool {
     if !item.is_ethereal() || item_info.nodurability {
         return false;
     }
-    !props.iter().any(|p| ETH_SAFE_STAT_IDS.contains(&p.stat_id))
+    !has_eth_safe_prop(props)
 }
 
 fn apply_shield_base_stats(

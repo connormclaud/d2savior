@@ -421,6 +421,10 @@ struct OptimizeSocketArgs {
     #[arg(long, alias = "ideal")]
     theoretical: bool,
 
+    /// Also synthesize best-in-slot theoretical white/grey bases for runewords (combinable with --theoretical)
+    #[arg(long = "theoretical-bases")]
+    theoretical_bases: bool,
+
     /// Target character (or merc) level for equippable rlvl and build stats (default: current level)
     #[arg(long, value_name = "N")]
     level: Option<i32>,
@@ -1417,6 +1421,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             right_skill: prep.right_skill,
             overrides: prep.overrides.as_ref(),
             theoretical: args.theoretical,
+            theoretical_bases: args.theoretical_bases,
             level: args.level,
             respec,
             no_quest: args.no_quest,

@@ -5,11 +5,13 @@ use std::fmt;
 
 use d2savior_core::constants::{Difficulty, is_gem_code, is_rune_code};
 use d2savior_core::d2s_struct::D2SStruct;
-use d2savior_core::enums::{ItemLocation, ItemQuality};
-use d2savior_core::item::{D2Item, ItemFlags};
+use d2savior_core::enums::{CharClass, ItemLocation, ItemQuality, StatId, StoredIn};
+use d2savior_core::item::{
+    D2Item, ExtItemInfo, ItemFlags, ItemInfo, ItemPayload, QualityData, TypeSpecificInfo,
+};
 use d2savior_core::item_formatter::{format_summary_properties, get_item_display_name};
-use d2savior_core::models::ItemCode;
-use d2savior_core::property_list::ParsedProperty;
+use d2savior_core::models::{ItemCode, ItemTypeInfo, RuneWordInfo};
+use d2savior_core::property_list::{ParsedProperty, PropertyList, RawProperty};
 use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stash::SharedStash;
 use d2savior_core::stats::collect_item_properties;
@@ -20,9 +22,11 @@ use crate::common::{
     ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, collect_pool_items_with_options,
     is_ignored_item, item_levelreq,
 };
+use crate::cube::plan_runeword_cube_up;
 use crate::extract::{
     ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_act2_merc_slot,
-    classify_slot, item_to_spec, map_item_rarity,
+    classify_act2_merc_slot_by_code, classify_slot, classify_slot_by_code, has_eth_safe_prop,
+    item_to_spec, map_item_rarity,
 };
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
@@ -212,6 +216,42 @@ pub struct CandidateItem<'a> {
     pub base_spec: Option<ItemSpec>,
     pub open_sockets: u8,
     pub total_sockets: u8,
+    pub is_theoretical_base: bool,
+}
+
+/// Owned metadata + synthetic [`D2Item`] for a theoretical runeword base.
+#[derive(Debug, Clone)]
+pub struct SyntheticBase {
+    pub item: D2Item,
+    pub base_name: String,
+    pub loc: String,
+    pub slot: &'static str,
+    pub sockets: u8,
+}
+
+impl SyntheticBase {
+    /// Borrow this synthetic base as a [`CandidateItem`] for runeword synthesis.
+    #[must_use]
+    pub fn as_candidate<'a>(
+        &'a self,
+        version: SaveVersion,
+        resolver: GameDataResolver<'a>,
+    ) -> CandidateItem<'a> {
+        CandidateItem {
+            item: &self.item,
+            base_name: self.base_name.clone(),
+            loc: self.loc.clone(),
+            slot: self.slot,
+            version,
+            resolver,
+            sockets_range: (self.sockets, self.sockets),
+            locality_rank: 10_000,
+            base_spec: None,
+            open_sockets: self.sockets,
+            total_sockets: self.sockets,
+            is_theoretical_base: true,
+        }
+    }
 }
 
 type PropKey = Vec<(u16, i64, Vec<i64>)>;
@@ -641,6 +681,7 @@ pub fn collect_eligible_items<'a>(
                 base_spec,
                 open_sockets: open_s,
                 total_sockets: total_s,
+                is_theoretical_base: false,
             },
         );
     }
@@ -652,6 +693,410 @@ pub fn collect_eligible_items<'a>(
             .then_with(|| a.base_name.cmp(&b.base_name))
     });
     out
+}
+
+/// Best-in-slot automod all-resistance value for synthetic white Paladin shields (`ashd`).
+const THEORETICAL_PALADIN_SHIELD_ALL_RES: i32 = 45;
+
+fn rw_matches_base_type(
+    rw: &RuneWordInfo,
+    item_type: &str,
+    resolver: &GameDataResolver<'_>,
+) -> bool {
+    if rw.itypes.is_empty() {
+        return false;
+    }
+    if !rw
+        .itypes
+        .iter()
+        .any(|it_code| resolver.is_descendant(item_type, it_code))
+    {
+        return false;
+    }
+    !rw.etypes
+        .iter()
+        .any(|et_code| resolver.is_descendant(item_type, et_code))
+}
+
+fn rw_is_eth_safe(rw: &RuneWordInfo, resolver: &GameDataResolver<'_>) -> bool {
+    if rw.rune_codes.iter().any(|rc| rc == "r33") {
+        return true;
+    }
+    let props: Vec<ParsedProperty> = rw
+        .mods
+        .iter()
+        .flat_map(|m| resolver.set_mod_to_properties(m))
+        .collect();
+    has_eth_safe_prop(&props)
+}
+
+fn rw_is_affordable(
+    rw: &RuneWordInfo,
+    rune_counts: &HashMap<String, usize>,
+    gem_counts: &HashMap<String, usize>,
+) -> bool {
+    let mut req_order: Vec<(&str, usize)> = Vec::new();
+    for rc in &rw.rune_codes {
+        if let Some((_, cnt)) = req_order.iter_mut().find(|(k, _)| *k == rc.as_str()) {
+            *cnt += 1;
+        } else {
+            req_order.push((rc.as_str(), 1));
+        }
+    }
+    let has_runes = req_order
+        .iter()
+        .all(|&(rc, needed)| rune_counts.get(rc).copied().unwrap_or(0) >= needed);
+    has_runes || plan_runeword_cube_up(&req_order, rune_counts, gem_counts).is_some()
+}
+
+fn build_synthetic_base_item(
+    info: &ItemTypeInfo,
+    sockets: u8,
+    is_ethereal: bool,
+    paladin_shield_res: i32,
+    resolver: &GameDataResolver<'_>,
+    version: SaveVersion,
+) -> D2Item {
+    let mut flags = ItemFlags::IDENTIFIED | ItemFlags::SOCKETED;
+    if is_ethereal {
+        flags |= ItemFlags::ETHEREAL;
+    }
+    let defence = if info.maxac > 0 {
+        let base_def = if is_ethereal {
+            (info.maxac * 3) / 2
+        } else {
+            info.maxac
+        };
+        let save_add = resolver
+            .data()
+            .get_stat(StatId::ARMOR_CLASS)
+            .map_or(10, |s| s.save_add);
+        u32::try_from((base_def + save_add).max(0)).ok()
+    } else {
+        None
+    };
+    let max_durability = if info.nodurability {
+        Some(0)
+    } else if info.durability > 0 {
+        u32::try_from(info.durability).ok()
+    } else {
+        None
+    };
+    let mut property_list = PropertyList::new(version);
+    if paladin_shield_res > 0 {
+        for stat_id in [StatId(39), StatId(41), StatId(43), StatId(45)] {
+            property_list.properties.push(RawProperty {
+                stat_id,
+                layer: 0,
+                value: i64::from(paladin_shield_res),
+            });
+        }
+    }
+    D2Item {
+        version,
+        flags,
+        item_version: 101,
+        location: ItemLocation::Stored,
+        position: 0,
+        column: 0,
+        row: 0,
+        stored_in: StoredIn::Stash,
+        payload: ItemPayload::Item(Box::new(ItemInfo {
+            code: ItemCode::from_str_padded(&info.code),
+            ext_info: Some(ExtItemInfo {
+                gems: 0,
+                guid: 0,
+                drop_level: 85,
+                quality: ItemQuality::Normal,
+                var_gfx: None,
+                item_class: None,
+                quality_data: QualityData::None,
+                rune_id: None,
+                person_name: Vec::new(),
+                monster_id: None,
+                spell_id: None,
+            }),
+            gold: None,
+            has_rand: false,
+            timestamp_flag: Vec::new(),
+            realm_data: Vec::new(),
+            stash_stack_size: None,
+            quest_difficulty: 0,
+            type_specific_info: Some(TypeSpecificInfo {
+                defence,
+                max_durability,
+                current_durability: max_durability,
+                sockets_count: Some(sockets),
+                quantity: None,
+                property_list,
+                set_properties: [None, None, None, None, None],
+                runeword_property_list: None,
+            }),
+        })),
+        chronicle: None,
+        gem_items: Vec::new(),
+    }
+}
+
+/// Precompute the Pareto-optimal theoretical white/grey base items across all applicable runewords.
+///
+/// For each active runeword matching `ctx.char_level` (and affordable when `!theoretical_runes`),
+/// selects only non-dominated bases along the relevant stat frontier (defense/block/smite/damage/
+/// speed vs Str/Dex requirements) and deduplicates the resulting `(code, sockets, ethereal)` set.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn synthesize_theoretical_bases(
+    resolver: GameDataResolver<'_>,
+    version: SaveVersion,
+    ctx: &ExtractionContext,
+    kept_slots: &BTreeSet<&'static str>,
+    rune_counts: &HashMap<String, usize>,
+    gem_counts: &HashMap<String, usize>,
+    theoretical_runes: bool,
+    ignore_reqs: bool,
+) -> Vec<SyntheticBase> {
+    struct BaseEntry<'a> {
+        info: &'a ItemTypeInfo,
+        item_type: String,
+        slot: &'static str,
+        max_sock: u8,
+        is_paladin_shield: bool,
+    }
+
+    let mut all_bases: Vec<BaseEntry<'_>> = Vec::new();
+    for info in resolver.data().items.values() {
+        if !info.spawnable
+            || info.quest != 0
+            || info.gemsockets < 2
+            || info.levelreq > ctx.char_level
+        {
+            continue;
+        }
+        let raw_type = info.item_class.trim();
+        if raw_type.is_empty() {
+            continue;
+        }
+        let Some((slot, _, _)) = (if ctx.is_act2_merc {
+            classify_act2_merc_slot_by_code(&info.code, &resolver)
+        } else {
+            classify_slot_by_code(&info.code, &resolver, ctx.char_class)
+        }) else {
+            continue;
+        };
+        if !SOCKETABLE_SLOTS.contains(&slot) || kept_slots.contains(slot) {
+            continue;
+        }
+        let max_sock = resolver
+            .get_max_sockets(&info.code, 85)
+            .min(info.gemsockets);
+        if max_sock < 2 {
+            continue;
+        }
+        let item_type = raw_type.to_ascii_lowercase();
+        let is_paladin_shield = slot == "shield" && resolver.is_descendant(&item_type, "ashd");
+        all_bases.push(BaseEntry {
+            info,
+            item_type,
+            slot,
+            max_sock,
+            is_paladin_shield,
+        });
+    }
+    all_bases.sort_by(|a, b| a.info.code.cmp(&b.info.code));
+
+    let is_caster = !ctx.is_act2_merc
+        && (ctx.char_class == CharClass::Sorceress || ctx.pal_offense == "caster");
+    let is_smite =
+        !ctx.is_act2_merc && ctx.char_class == CharClass::Paladin && ctx.pal_offense == "smite";
+
+    // Key: (base_code, sockets, is_ethereal) -> (info, slot, is_paladin_shield)
+    let mut selected: BTreeMap<(String, u8, bool), (&ItemTypeInfo, &'static str, bool)> =
+        BTreeMap::new();
+
+    for rw in &resolver.data().active_runewords {
+        let Ok(n_sock) = u8::try_from(rw.rune_codes.len()) else {
+            continue;
+        };
+        if n_sock < 2 || rw.itypes.is_empty() {
+            continue;
+        }
+        let rw_lvlreq = rw
+            .rune_codes
+            .iter()
+            .map(|rc| {
+                resolver
+                    .data()
+                    .get_item(rc.as_str())
+                    .map_or(0, |info| info.levelreq)
+            })
+            .max()
+            .unwrap_or(0);
+        if rw_lvlreq > ctx.char_level {
+            continue;
+        }
+        if !theoretical_runes && !rw_is_affordable(rw, rune_counts, gem_counts) {
+            continue;
+        }
+
+        let eth_modes: &[bool] = if ctx.is_act2_merc {
+            &[true]
+        } else if rw_is_eth_safe(rw, &resolver) {
+            &[false, true]
+        } else {
+            &[false]
+        };
+
+        for &want_eth in eth_modes {
+            type BaseGroupMap<'a, 'b> =
+                BTreeMap<(&'static str, String), Vec<(&'b BaseEntry<'a>, [i32; 5])>>;
+            let mut groups: BaseGroupMap<'_, '_> = BTreeMap::new();
+            for base in &all_bases {
+                if base.max_sock < n_sock
+                    || (want_eth && base.info.nodurability)
+                    || !rw_matches_base_type(rw, &base.item_type, &resolver)
+                {
+                    continue;
+                }
+                let info = base.info;
+                let eff_reqstr = if ignore_reqs {
+                    0
+                } else {
+                    (info.reqstr - if want_eth { 10 } else { 0 }).max(0)
+                };
+                let eff_reqdex = if ignore_reqs {
+                    0
+                } else {
+                    (info.reqdex - if want_eth { 10 } else { 0 }).max(0)
+                };
+                let eff_def = if want_eth {
+                    (info.maxac * 3) / 2
+                } else {
+                    info.maxac
+                };
+
+                let (group_key, score) = match base.slot {
+                    "armor" | "helm" => (String::new(), [eff_def, -eff_reqstr, 0, 0, 0]),
+                    "shield" => {
+                        let smite_2x = if is_smite {
+                            info.mindam + info.maxdam
+                        } else {
+                            0
+                        };
+                        (
+                            String::new(),
+                            [
+                                eff_def,
+                                info.block,
+                                smite_2x,
+                                i32::from(base.is_paladin_shield),
+                                -eff_reqstr,
+                            ],
+                        )
+                    }
+                    _ => {
+                        if is_caster {
+                            (String::new(), [-eff_reqstr, -eff_reqdex, 0, 0, 0])
+                        } else if is_smite {
+                            // Smite requires a shield and ignores weapon base damage; only WSM and reqs matter.
+                            if base.slot == "weapon2h" {
+                                continue;
+                            }
+                            (String::new(), [-info.speed, -eff_reqstr, -eff_reqdex, 0, 0])
+                        } else {
+                            // Skip bows/crossbows for melee Paladin.
+                            if !ctx.is_act2_merc
+                                && (resolver.is_descendant(&base.item_type, "bow")
+                                    || resolver.is_descendant(&base.item_type, "xbw"))
+                            {
+                                continue;
+                            }
+                            let avg_dmg_2x = if base.slot == "weapon2h" {
+                                info.two_hand_mindam + info.two_hand_maxdam
+                            } else {
+                                info.mindam + info.maxdam
+                            };
+                            let eff_dmg_2x = if want_eth {
+                                (avg_dmg_2x * 3) / 2
+                            } else {
+                                avg_dmg_2x
+                            };
+                            let wclass = if ctx.is_act2_merc {
+                                String::new()
+                            } else if base.slot == "weapon2h" && !info.two_handed_wclass.is_empty()
+                            {
+                                info.two_handed_wclass.clone()
+                            } else {
+                                info.wclass.clone()
+                            };
+                            (
+                                wclass,
+                                [eff_dmg_2x, -info.speed, -eff_reqstr, -eff_reqdex, 0],
+                            )
+                        }
+                    }
+                };
+                groups
+                    .entry((base.slot, group_key))
+                    .or_default()
+                    .push((base, score));
+            }
+
+            // Pareto-prune each group: keep only bases not dominated by another base in the group.
+            for ((_slot, _gk), mut entries) in groups {
+                entries.sort_by(|(ba, sa), (bb, sb)| {
+                    sb.cmp(sa)
+                        .then_with(|| ba.info.reqstr.cmp(&bb.info.reqstr))
+                        .then_with(|| ba.info.reqdex.cmp(&bb.info.reqdex))
+                        .then_with(|| ba.info.code.cmp(&bb.info.code))
+                });
+                let mut frontier: Vec<(&BaseEntry<'_>, [i32; 5])> = Vec::new();
+                for (base, score) in entries {
+                    let dominated = frontier
+                        .iter()
+                        .any(|(_, fs)| fs.iter().zip(score.iter()).all(|(a, b)| a >= b));
+                    if !dominated {
+                        frontier.push((base, score));
+                    }
+                }
+                for (base, _) in frontier {
+                    selected
+                        .entry((base.info.code.clone(), n_sock, want_eth))
+                        .or_insert((base.info, base.slot, base.is_paladin_shield));
+                }
+            }
+        }
+    }
+
+    selected
+        .into_iter()
+        .map(
+            |((code, sockets, is_eth), (info, slot, is_paladin_shield))| {
+                let pal_res = if is_paladin_shield {
+                    THEORETICAL_PALADIN_SHIELD_ALL_RES
+                } else {
+                    0
+                };
+                let item =
+                    build_synthetic_base_item(info, sockets, is_eth, pal_res, &resolver, version);
+                let base_name = resolver
+                    .get_localized_item_name(&code, &info.name)
+                    .to_owned();
+                let loc = match (is_eth, is_paladin_shield) {
+                    (true, true) => format!("Theoretical Eth Base, +{pal_res} Res"),
+                    (false, true) => format!("Theoretical Base, +{pal_res} Res"),
+                    (true, false) => "Theoretical Eth Base".to_owned(),
+                    (false, false) => "Theoretical Base".to_owned(),
+                };
+                SyntheticBase {
+                    item,
+                    base_name,
+                    loc,
+                    slot,
+                    sockets,
+                }
+            },
+        )
+        .collect()
 }
 
 #[cfg(test)]
@@ -794,5 +1239,96 @@ mod tests {
         rw.flags |= ItemFlags::RUNEWORD;
         assert_eq!(get_larzuk_socket_range(&rw, &resolver), (0, 0));
         assert_eq!(get_open_socket_info(&rw), (0, 0));
+    }
+
+    #[test]
+    fn synthesizes_pareto_optimal_theoretical_bases() {
+        let root = workspace_root();
+        let src = FsDataSource::new(root.join("data"));
+        let game_data = GameData::load(&src).expect("load game data");
+        let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);
+
+        let (pal, _) = load_d2s(
+            root.join("tests/fixtures/paladin_snapshot/smite.d2s"),
+            &game_data,
+        )
+        .expect("load smite.d2s");
+
+        // Smite paladin with --theoretical --theoretical-bases (lvl 99, ignore_reqs).
+        let ctx = resolve_extraction_context(&pal, Some("smite"), None, None, 1, Some(99));
+        let bases = synthesize_theoretical_bases(
+            resolver,
+            SaveVersion::D2R_3X,
+            &ctx,
+            &BTreeSet::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            true,
+            true,
+        );
+        assert!(
+            bases.len() < 80,
+            "expected compact Pareto-pruned base set, got {}",
+            bases.len()
+        );
+        // Must include a 4os Paladin shield with +45 All Res (e.g. Sacred Targe / Vortex Shield)
+        // and an ethereal 4os Paladin shield for Exile (rep-dur).
+        assert!(
+            bases.iter().any(|b| b.slot == "shield"
+                && b.sockets == 4
+                && b.loc.contains("+45 Res")
+                && !b.item.is_ethereal()),
+            "expected non-eth 4os Paladin shield with +45 Res"
+        );
+        assert!(
+            bases.iter().any(|b| b.slot == "shield"
+                && b.sockets == 4
+                && b.loc.contains("Eth Base")
+                && b.loc.contains("+45 Res")),
+            "expected ethereal 4os Paladin shield with +45 Res for Exile"
+        );
+        // Must include 5os Phase Blade for Grief.
+        assert!(
+            bases
+                .iter()
+                .any(|b| b.item.code_str().trim() == "7cr" && b.sockets == 5),
+            "expected 5os Phase Blade (7cr)"
+        );
+
+        // Owned-runes-only mode with empty rune counts yields zero theoretical bases.
+        let empty = synthesize_theoretical_bases(
+            resolver,
+            SaveVersion::D2R_3X,
+            &ctx,
+            &BTreeSet::new(),
+            &HashMap::new(),
+            &HashMap::new(),
+            false,
+            false,
+        );
+        assert!(
+            empty.is_empty(),
+            "owned-runes-only with no runes should synthesize no bases"
+        );
+
+        // Owned-runes-only with Spirit runes (Tal+Thul+Ort+Amn) synthesizes 4os bases.
+        let mut spirit_runes = HashMap::new();
+        for rc in ["r07", "r10", "r09", "r11"] {
+            spirit_runes.insert(rc.to_owned(), 1);
+        }
+        let spirit_bases = synthesize_theoretical_bases(
+            resolver,
+            SaveVersion::D2R_3X,
+            &ctx,
+            &BTreeSet::new(),
+            &spirit_runes,
+            &HashMap::new(),
+            false,
+            false,
+        );
+        assert!(
+            !spirit_bases.is_empty() && spirit_bases.iter().all(|b| b.sockets == 4),
+            "only 4os bases should be synthesized for Spirit runes"
+        );
     }
 }

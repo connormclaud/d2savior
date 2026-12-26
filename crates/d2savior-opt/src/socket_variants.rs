@@ -9,7 +9,9 @@ use d2savior_core::resolver::GameDataResolver;
 use engine::ItemSpec;
 
 use crate::cube::plan_runeword_cube_up;
-use crate::extract::{ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, item_to_spec};
+use crate::extract::{
+    ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, has_eth_safe_prop, item_to_spec,
+};
 use crate::extract_props::ExtractionContext;
 use crate::skill_tables::SkillFormulas;
 use crate::socket_candidates::{CandidateItem, SocketableKind, SocketableOption};
@@ -548,10 +550,11 @@ pub fn build_runeword_variants(
         } else {
             plan_runeword_cube_up(&req_order, rune_counts, gem_counts)
         };
-        let owned = has_runes || cube_plan.is_some();
-        if !owned && !theoretical {
+        let runes_available = has_runes || cube_plan.is_some();
+        if !runes_available && !theoretical {
             continue;
         }
+        let owned = !cand.is_theoretical_base && runes_available;
 
         let mut extra_props: Vec<ParsedProperty> = Vec::new();
         for m in &rw.mods {
@@ -559,6 +562,14 @@ pub fn build_runeword_variants(
         }
         for rc in &rw.rune_codes {
             extra_props.extend(ver_res.get_socket_properties_for_code(Some(code.as_ref()), rc));
+        }
+        if cand.is_theoretical_base
+            && cand.item.is_ethereal()
+            && !env.ctx.is_act2_merc
+            && !item_info.nodurability
+            && !has_eth_safe_prop(&extra_props)
+        {
+            continue;
         }
 
         let loc_rw = ver_res.get_localized_runeword_name(rw.runeword_id);
@@ -925,6 +936,13 @@ pub fn build_candidate_groups<'a>(
 ) -> Vec<(&'a CandidateItem<'a>, Vec<SocketCandidateVariant>)> {
     let mut candidate_groups = Vec::new();
     for cand in eligible {
+        if cand.is_theoretical_base {
+            let rw_vars = build_runeword_variants(cand, rune_counts, gem_counts, theoretical, env);
+            if !rw_vars.is_empty() {
+                candidate_groups.push((cand, rw_vars));
+            }
+            continue;
+        }
         let q = cand.item.quality(Some(cand.resolver.data()));
         let is_base_quality = matches!(
             q,
