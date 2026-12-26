@@ -2026,3 +2026,72 @@ fn non_smite_melee_applies_aura_ed_and_ias() {
         stack_ring.dps / stack_base.dps
     );
 }
+
+#[test]
+fn test_cth_level_factor_and_itd() {
+    let wep = ItemSpec {
+        name: "Test Sword".into(),
+        slot: Slot::Weapon,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wep_phys_2x: Half::from_whole(100),
+        wep_str_pct: 100,
+        can_zeal: true,
+        ..Default::default()
+    };
+    let hw = equipped_hand_weapon(&[&wep]);
+
+    let make_c = |clvl: i32, mlvl: i32, tdef: i32, ttype: TargetType| BuildConstraints {
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Melee,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: clvl,
+            base_ar: 2000,
+            base_dex: 3, // 5*3 - 15 = 0 dex AR -> total_ar = 2000
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: ttype,
+            target_def: tdef,
+            target_lvl: mlvl,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![1],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    // Equal level (clvl == mlvl == 85): 2*85/(85+85) = 1.0 -> 2000/(2000+2000) = 50%.
+    let c_eq = make_c(85, 85, 2000, TargetType::Boss);
+    let s_eq = eval_build_summary(Stats::default(), 0, hw, false, &[], &c_eq);
+    assert_eq!(s_eq.cth, 50);
+
+    // Lower clvl vs Uber (clvl=85, mlvl=110): 2*85/195 * 0.5 = 43.59% -> 44%.
+    let c_uber = make_c(85, 110, 2000, TargetType::Boss);
+    let s_uber = eval_build_summary(Stats::default(), 0, hw, false, &[], &c_uber);
+    assert_eq!(s_uber.cth, 44);
+    assert!(s_uber.dps < s_eq.dps);
+
+    // Higher clvl vs Hell Andy (clvl=90, mlvl=75): 2*90/165 * 0.5 = 54.55% -> 55%.
+    let c_andy = make_c(90, 75, 2000, TargetType::Boss);
+    let s_andy = eval_build_summary(Stats::default(), 0, hw, false, &[], &c_andy);
+    assert_eq!(s_andy.cth, 55);
+    assert!(s_andy.dps > s_eq.dps);
+
+    // ITD vs Trash with clvl < mlvl (clvl=70, mlvl=85): 2*70/155 = 90.32% -> 90% (not 95%).
+    let c_itd = make_c(70, 85, 5000, TargetType::Trash);
+    let itd_stats = Stats {
+        itd: 1,
+        ..Default::default()
+    };
+    let s_itd = eval_build_summary(itd_stats, 0, hw, false, &[], &c_itd);
+    assert_eq!(s_itd.cth, 90);
+
+    // target_lvl == 0 defaults to lvl_mult = 1.0 (equal-level fallback).
+    let c_zero = make_c(85, 0, 2000, TargetType::Boss);
+    let s_zero = eval_build_summary(Stats::default(), 0, hw, false, &[], &c_zero);
+    assert_eq!(s_zero.cth, 50);
+}

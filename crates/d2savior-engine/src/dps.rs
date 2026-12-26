@@ -710,6 +710,13 @@ impl OffenseProfile {
         } else {
             f64::from(c.target.target_def.max(0)) * conv_mult * gear_mult
         };
+        let cth_lvl_mult = if is_smite || c.target.target_lvl <= 0 {
+            1.0
+        } else {
+            let clvl_f = f64::from(c.character.char_level.max(1));
+            let mlvl_f = f64::from(c.target.target_lvl);
+            2.0 * clvl_f / (clvl_f + mlvl_f)
+        };
 
         let p_dec = f64::from(leaf.ctc_decrep_pct.clamp(0, 100)) / 100.0;
         let d_aura_hit = if is_smite || aura_hit_tbl.is_empty() {
@@ -865,8 +872,10 @@ impl OffenseProfile {
             leaf_ar: if is_smite { 0 } else { leaf.ar },
             total_ar_pct,
             eff_dr,
+            cth_lvl_mult,
             itd_active,
             cth_is_const: false,
+            const_cth: 1.0,
             p_dec,
             p_ow,
             ow_base_dps,
@@ -966,8 +975,10 @@ pub(crate) struct FastLeafDps {
     pub(crate) leaf_ar: i32,
     pub(crate) total_ar_pct: i32,
     pub(crate) eff_dr: f64,
+    pub(crate) cth_lvl_mult: f64,
     pub(crate) itd_active: bool,
     pub(crate) cth_is_const: bool,
+    pub(crate) const_cth: f64,
     pub(crate) p_dec: f64,
     pub(crate) p_ow: f64,
     pub(crate) ow_base_dps: f64,
@@ -1161,13 +1172,15 @@ impl FastLeafDps {
     }
 
     fn init_cth_const(&mut self) {
-        self.cth_is_const = self.is_smite
-            || self.itd_active
-            || self.eff_dr <= 0.0
-            || self.cth_for_add_ar(0) >= 0.95;
+        let cth0 = if self.is_smite {
+            1.0
+        } else {
+            self.cth_for_add_ar(0)
+        };
+        self.cth_is_const = self.is_smite || self.itd_active || self.eff_dr <= 0.0 || cth0 >= 0.95;
         if self.cth_is_const {
-            let cth = if self.is_smite { 1.0 } else { 0.95_f64 };
-            let land_prob = cth * self.hit_block_mult;
+            self.const_cth = cth0;
+            let land_prob = cth0 * self.hit_block_mult;
             let (
                 decrep_mult,
                 cb_r_eff,
@@ -1177,7 +1190,7 @@ impl FastLeafDps {
                 lifetap_mult,
                 pierce_mult,
                 d_ow_dps,
-            ) = self.compute_cth_multipliers(cth);
+            ) = self.compute_cth_multipliers(cth0);
             self.const_decrep_mult = decrep_mult;
             self.const_cb_r_eff = cb_r_eff;
             self.const_cb_neg_ln = cb_neg_ln;
@@ -1231,15 +1244,15 @@ impl FastLeafDps {
 
     #[inline]
     pub(crate) fn cth_for_add_ar(&self, add_ar: i32) -> f64 {
-        if self.itd_active {
-            return 0.95;
+        if self.itd_active || self.eff_dr <= 0.0 {
+            return self.cth_lvl_mult.clamp(0.05, 0.95);
         }
         let total_ar = self.total_ar_for_add_ar(add_ar);
         let denom = f64::from(total_ar) + self.eff_dr;
         if denom <= 0.0 {
-            0.95
+            self.cth_lvl_mult.clamp(0.05, 0.95)
         } else {
-            (f64::from(total_ar) / denom).clamp(0.05, 0.95)
+            (self.cth_lvl_mult * (f64::from(total_ar) / denom)).clamp(0.05, 0.95)
         }
     }
 
@@ -1368,7 +1381,7 @@ impl FastLeafDps {
     #[inline]
     pub(crate) fn const_cth_eval(&self) -> CthEval {
         CthEval {
-            cth: if self.is_smite { 1.0 } else { 0.95 },
+            cth: self.const_cth,
             decrep_mult: self.const_decrep_mult,
             cb_r_eff: self.const_cb_r_eff,
             cb_neg_ln: self.const_cb_neg_ln,
