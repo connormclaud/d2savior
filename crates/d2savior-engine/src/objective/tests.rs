@@ -120,7 +120,7 @@ fn score_upper_bound_dominates_score_for_all_modes() {
             let score = mode.score(&sum, &cm);
             let (max_hand_dps, max_hand_phys_dps) = if cm.offense.uses_dps_tables(&cm) {
                 let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
-                (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps)
+                (OffenseProfile::dps_score(det.eff_dps), det.phys_dps)
             } else {
                 (0, 0.0)
             };
@@ -453,7 +453,7 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
         let sum = eval_build_summary(gear_stats, all_sk_non_wep, hw, false, &[], &cm);
         let score = mode.score(&sum, &cm);
         let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
-        let max_hand = (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps);
+        let max_hand = (OffenseProfile::dps_score(det.eff_dps), det.phys_dps);
         for hand_opt in [Some(hw), None] {
             let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, (0, 0), None, &cm);
             assert!(

@@ -2005,7 +2005,7 @@ fn run_search_pass<'a, 'b, 's>(
                 let det = c
                     .offense
                     .compute_dps_detailed(h.first.hand_weapon(), ub_h, c);
-                (OffenseProfile::dps_bucket(det.eff_dps), det.phys_dps)
+                (OffenseProfile::dps_score(det.eff_dps), det.phys_dps)
             })
             .collect();
         if matches!(c.mode, SearchMode::Leveling | SearchMode::LevelingRes) {

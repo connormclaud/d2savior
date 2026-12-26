@@ -4258,8 +4258,8 @@ fn test_ar_charms_brute_force_parity_all_cases() {
     let opt4_itd_champ =
         assert_bf_parity(&[sword_itd], &charms_case4, &c_1slot, SearchMode::Leveling);
     assert_eq!(opt4_itd_champ[0].charms[0].name, "Fine SC 18");
-    // Same-bucket test without ITD: at high AR (ar=1000, target_def=100 -> cth ~ 91%), +18 AR (<0.2% DPS)
-    // stays in the same 2% dps_bucket so Vita SC 20 wins.
+    // High-AR non-ITD case: at ar=1000 vs target_def=100, +18 AR (<0.2% DPS) stays in the same
+    // integer `dps_score` (floor) so Vita SC 20 wins on life_bo tiebreak.
     let mut sword_high_ar = sword.clone();
     sword_high_ar.stats.ar = 1000;
     let c_high_ar = BuildConstraints {
@@ -4628,7 +4628,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
     assert_eq!(sc_80.0 - sc_75.0, 5);
     assert!(sc_80 > sc_75);
 
-    // 4. DPS table mode uses OffenseProfile::dps_bucket, while Smite uses OffenseProfile::score.
+    // 4. DPS table mode uses exact monotone OffenseProfile::dps_score, while Smite uses OffenseProfile::score.
     let mut smite_wep = mk_item("Scepter", "weapon", 0, 0, 1, 0, 0);
     smite_wep.stats.ias = 20;
     smite_wep.stats.cb = 25;
@@ -4689,7 +4689,7 @@ fn test_score_of_result_core_parity_and_no_locality() {
     let r_zeal = eval(&[&zeal_wep], &c_zeal);
     let sc_zeal = score_of_result_core(&r_zeal, &c_zeal).unwrap();
     assert!(r_zeal.dps > 0.0);
-    assert_eq!(sc_zeal.0, OffenseProfile::dps_bucket(r_zeal.dps));
+    assert_eq!(sc_zeal.0, OffenseProfile::dps_score(r_zeal.dps));
 
     // 5. Power mode: caster DPS vs non-DPS eff_primary and pr >= base_max_pr tertiary (only when min_pr >= base_max_pr).
     let mut blizz_orb = mk_item("Orb", "weapon", 37, 0, 1, 75, 0);

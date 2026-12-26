@@ -3,20 +3,20 @@ Socket Quests (smite): Normal: Locked | Nightmare: Locked | Hell: Locked
 Socketables (owned only): 23 runes, 31 gem types, 34 jewels | Eligible items: 37
 
 --- Paladin Leveling (lvl 30, Normal) ---
-Baseline: DPS: 1249 | Skills: +3 | IAS: 55% (BP 54%) | CB: 0% | FHR: 90% (BP 86%) | MF: 40% | Normal Res: F:76 L:75 C:75 P:75 | Life: 680
-  #1 Superior Rondache [smite Stash] (shield, 4 sockets) -> Spirit (Tal+Thul+Ort+Amn)
-     Gain  : DPS 1249->1406, MF 40%->30%, Life 680->639
+Baseline: DPS: 1269 | Skills: +3 | IAS: 55% (BP 54%) | CB: 0% | FHR: 90% (BP 86%) | MF: 40% | Normal Res: F:76 L:75 C:75 P:75 | Life: 669
+  #1 The Face of Horror (Mask) [smite Merc Equipped] (helm, 1 socket) + Shael Rune [Stash Tab 6]
+     Gain  : Skills +3->+1, DPS 1269->1406, IAS BP 54%->58%, CBF lost, MF 40%->82%, Normal Res F:76->86, Life 669->528
+     Result: DPS: 1406 | Skills: +1 | IAS: 60% (BP 58%) | CB: 0% | FHR: 87% (BP 86%) | MF: 82% | Normal Res: F:86 L:75 C:75 P:75 | Life: 528
+     Gear changes: weapon2h: (empty) -> Insight (Bill); shield: Rhyme (Kite Shield) -> (empty); amulet: Angelic Wings (Amulet) -> Nokozan Relic (Amulet); belt: Immortal King's Detail (War Belt) -> Beast Buckle (Rare Sharkskin Belt); gloves: Immortal King's Forge (War Gauntlets) -> Sigon's Gage (Gauntlets); boots: Sander's Riprap (Heavy Boots) -> Sigon's Sabot (Greaves)
+  #2 Silks of the Victor (Ancient Armor) [mule_unique Inv] (armor, 1 socket) + Shael Rune [Stash Tab 6]
+     Gain  : Skills +3->+1, DPS 1269->1406, IAS BP 54%->58%, CBF lost, MF 40%->82%, Normal Res F:76->86, Life 669->528
+     Result: DPS: 1406 | Skills: +1 | IAS: 60% (BP 58%) | CB: 0% | FHR: 87% (BP 86%) | MF: 82% | Normal Res: F:86 L:75 C:75 P:75 | Life: 528
+     Gear changes: weapon2h: (empty) -> Insight (Bill); shield: Rhyme (Kite Shield) -> (empty); amulet: Angelic Wings (Amulet) -> Nokozan Relic (Amulet); belt: Immortal King's Detail (War Belt) -> Beast Buckle (Rare Sharkskin Belt); gloves: Immortal King's Forge (War Gauntlets) -> Sigon's Gage (Gauntlets); boots: Sander's Riprap (Heavy Boots) -> Sigon's Sabot (Greaves)
+  #3 Superior Rondache [smite Stash] (shield, 4 sockets) -> Spirit (Tal+Thul+Ort+Amn)
+     Gain  : DPS 1269->1406, MF 40%->30%, Life 669->639
      Result: DPS: 1406 | Skills: +3 | IAS: 60% (BP 54%) | CB: 25% | FHR: 90% (BP 86%) | MF: 30% | Normal Res: F:76 L:75 C:75 P:75 | Life: 639
      Gear changes: weapon: Spirit (Broad Sword) -> Bloodletter (Gladius); shield: replaces Rhyme (Kite Shield); helm: The Face of Horror (Mask) -> Sigon's Visor (Great Helm); armor: Silks of the Victor (Ancient Armor) -> The Spirit Shroud (Ghost Armor); belt: Immortal King's Detail (War Belt) -> Goldwrap (Heavy Belt); gloves: Immortal King's Forge (War Gauntlets) -> Sigon's Gage (Gauntlets); boots: Sander's Riprap (Heavy Boots) -> Goblin Toe (Light Plated Boots)
-  #2 The Face of Horror (Mask) [smite Merc Equipped] (helm, 1 socket) + Shael Rune [Stash Tab 6]
-     Gain  : Skills +3->+1, DPS 1249->1406, IAS BP 54%->58%, CBF lost, MF 40%->82%, Normal Res F:76->86, Life 680->528
-     Result: DPS: 1406 | Skills: +1 | IAS: 60% (BP 58%) | CB: 0% | FHR: 87% (BP 86%) | MF: 82% | Normal Res: F:86 L:75 C:75 P:75 | Life: 528
-     Gear changes: weapon2h: (empty) -> Insight (Bill); shield: Rhyme (Kite Shield) -> (empty); amulet: Angelic Wings (Amulet) -> Nokozan Relic (Amulet); belt: Immortal King's Detail (War Belt) -> Beast Buckle (Rare Sharkskin Belt); gloves: Immortal King's Forge (War Gauntlets) -> Sigon's Gage (Gauntlets); boots: Sander's Riprap (Heavy Boots) -> Sigon's Sabot (Greaves)
-  #3 Silks of the Victor (Ancient Armor) [mule_unique Inv] (armor, 1 socket) + Shael Rune [Stash Tab 6]
-     Gain  : Skills +3->+1, DPS 1249->1406, IAS BP 54%->58%, CBF lost, MF 40%->82%, Normal Res F:76->86, Life 680->528
-     Result: DPS: 1406 | Skills: +1 | IAS: 60% (BP 58%) | CB: 0% | FHR: 87% (BP 86%) | MF: 82% | Normal Res: F:86 L:75 C:75 P:75 | Life: 528
-     Gear changes: weapon2h: (empty) -> Insight (Bill); shield: Rhyme (Kite Shield) -> (empty); amulet: Angelic Wings (Amulet) -> Nokozan Relic (Amulet); belt: Immortal King's Detail (War Belt) -> Beast Buckle (Rare Sharkskin Belt); gloves: Immortal King's Forge (War Gauntlets) -> Sigon's Gage (Gauntlets); boots: Sander's Riprap (Heavy Boots) -> Sigon's Sabot (Greaves)
   #4 The Spirit Shroud (Ghost Armor) [smite Equipped] (armor, 1 socket) + Shael Rune [Stash Tab 6]
-     Gain  : Skills +3->+1, DPS 1249->1273, IAS BP 54%->26%, MF 40%->67%, Normal Res F:76->86, Life 680->528
+     Gain  : Skills +3->+1, DPS 1269->1273, IAS BP 54%->26%, MF 40%->67%, Normal Res F:76->86, Life 669->528
      Result: DPS: 1273 | Skills: +1 | IAS: 30% (BP 26%) | CB: 0% | FHR: 87% (BP 86%) | MF: 67% | Normal Res: F:86 L:75 C:75 P:75 | Life: 528
      Gear changes: weapon2h: (empty) -> Insight (Bill); shield: Rhyme (Kite Shield) -> (empty); armor: replaces Silks of the Victor (Ancient Armor); amulet: Angelic Wings (Amulet) -> Nokozan Relic (Amulet); belt: Immortal King's Detail (War Belt) -> Beast Buckle (Rare Sharkskin Belt); gloves: Immortal King's Forge (War Gauntlets) -> Sigon's Gage (Gauntlets); boots: Sander's Riprap (Heavy Boots) -> Sigon's Sabot (Greaves)

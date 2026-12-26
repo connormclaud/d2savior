@@ -738,7 +738,7 @@ impl SearchMode {
                 } else {
                     sum.dps
                 };
-            OffenseProfile::dps_bucket(eff_dps)
+            OffenseProfile::dps_score(eff_dps)
         } else {
             offense.score(eff_primary, sum.ias_bp, sum.cb)
         };
@@ -1038,13 +1038,13 @@ impl SearchMode {
                             ucr,
                             c,
                         );
-                        OffenseProfile::dps_bucket(eff_dps_ub)
+                        OffenseProfile::dps_score(eff_dps_ub)
                     } else {
-                        OffenseProfile::dps_bucket(offense.compute_dps(hw, ub_ch, c).0)
+                        OffenseProfile::dps_score(offense.compute_dps(hw, ub_ch, c).0)
                     }
                 })
             } else if offense.uses_caster_dps(c) {
-                OffenseProfile::dps_bucket(offense.compute_caster_dps(ub_ch, c))
+                OffenseProfile::dps_score(offense.compute_caster_dps(ub_ch, c))
             } else {
                 let ub_ias = hand.map_or(ub_ch.ias, |hw| {
                     offense.attack_speed(hw.wclass, hw.wsm, ub_ch.ias).0

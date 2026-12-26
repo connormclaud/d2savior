@@ -176,19 +176,6 @@ impl fmt::Display for OffenseProfile {
     }
 }
 
-const DPS_BUCKET_TABLE_LEN: usize = 1024;
-const DPS_BUCKET_MIN_TABLE: [f64; DPS_BUCKET_TABLE_LEN] = {
-    let mut tbl = [0.0f64; DPS_BUCKET_TABLE_LEN];
-    let mut p = 1.0f64;
-    let mut i = 1usize;
-    while i < DPS_BUCKET_TABLE_LEN {
-        p *= 1.02;
-        tbl[i] = p * (1.0 - 1e-12);
-        i += 1;
-    }
-    tbl
-};
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct WeaponAnimKey {
     can_zeal: bool,
@@ -556,23 +543,13 @@ impl OffenseProfile {
         }
     }
 
-    /// Quantize continuous DPS into ~2% logarithmic buckets (monotone in `dps`).
-    pub(crate) fn dps_bucket(dps: f64) -> i32 {
+    /// Convert continuous DPS to an exact strictly-monotone integer score.
+    #[inline]
+    pub(crate) fn dps_score(dps: f64) -> i32 {
         if dps <= 0.0 || !dps.is_finite() {
             0
         } else {
-            (dps.ln() / 1.02_f64.ln()).floor().max(0.0) as i32
-        }
-    }
-
-    #[inline]
-    pub(crate) fn dps_bucket_safe_min_dps(bucket: i32) -> f64 {
-        if bucket <= 0 {
-            0.0
-        } else if (bucket as usize) < DPS_BUCKET_TABLE_LEN {
-            DPS_BUCKET_MIN_TABLE[bucket as usize]
-        } else {
-            1.02_f64.powi(bucket) * (1.0 - 1e-12)
+            dps.floor().clamp(0.0, f64::from(i32::MAX)) as i32
         }
     }
 
