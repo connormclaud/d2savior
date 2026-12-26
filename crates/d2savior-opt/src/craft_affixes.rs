@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use d2savior_core::enums::{CharClass, StatId};
+use d2savior_core::enums::StatId;
 use d2savior_core::models::{ItemTypeInfo, MagicAffixInfo, SetBonusMod};
 use d2savior_core::property_list::ParsedProperty;
 use d2savior_core::resolver::GameDataResolver;
@@ -584,14 +584,9 @@ pub fn build_crafted_item_spec(
         acc.defense += base_def;
     }
 
-    // Base shield block chance.
+    // Base shield block chance (raw Armor.txt value; engine adds class_block_bonus).
     if slot == CraftSlot::Shield {
-        let class_bonus = match ctx.char_class {
-            CharClass::Paladin => 10,
-            CharClass::Amazon | CharClass::Assassin | CharClass::Barbarian => 5,
-            _ => 0,
-        };
-        acc.block_pct += base.block + class_bonus;
+        acc.block_pct += base.block;
     }
 
     // Weapon physical damage scaling.
@@ -1728,6 +1723,7 @@ fn pareto_prune_craft_candidates(mut candidates: Vec<CraftCandidate>) -> Vec<Cra
 mod tests {
     use std::path::PathBuf;
 
+    use d2savior_core::enums::CharClass;
     use d2savior_core::loader::{FsDataSource, GameData};
     use d2savior_core::versions::SaveVersion;
 
@@ -2165,5 +2161,45 @@ mod tests {
         let boot_cands_20 = generate_craft_candidates(blood_boots, base_boots, &env_boots_20);
         assert!(boot_cands_20.iter().all(|c| c.spec.stats.frw >= 20));
         assert!(boot_cands_20.iter().any(|c| c.spec.stats.frw == 20));
+    }
+
+    #[test]
+    fn crafted_paladin_shield_block_matches_raw_armor_txt_without_double_count() {
+        let data_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let source = FsDataSource::new(&data_dir);
+        let gd = GameData::load(&source).expect("game data");
+        let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
+        let formulas = SkillFormulas::load(&source).expect("skill formulas");
+        let thresholds = CraftThresholds::default();
+
+        // Monarch (`uit`) has Armor.txt block = 22. Engine adds class_block_bonus (+30 Pal / +20 Sorc),
+        // so build_crafted_item_spec must store raw base.block (22) without adding +10 for Paladin.
+        let base_monarch = resolver.get_item("uit").expect("Monarch base");
+        assert_eq!(base_monarch.block, 22);
+
+        let pal_ctx = ExtractionContext {
+            char_class: CharClass::Paladin,
+            char_level: 85,
+            ..Default::default()
+        };
+        let env = CraftSynthEnv {
+            resolver: &resolver,
+            formulas: &formulas,
+            ctx: &pal_ctx,
+            thresholds: &thresholds,
+            char_level: 85,
+            crafter_level: 85,
+            gambler_level: 85,
+            theoretical: true,
+            p_min: 0.005,
+        };
+        let spec = build_crafted_item_spec(
+            "Test Crafted Monarch".to_owned(),
+            base_monarch,
+            CraftSlot::Shield,
+            &[],
+            &env,
+        );
+        assert_eq!(spec.stats.block_pct, 22);
     }
 }
