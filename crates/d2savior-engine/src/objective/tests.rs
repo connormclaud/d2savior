@@ -1447,14 +1447,53 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         &c,
     );
     assert!(
-        grief_exile > grief_phoenix
-            && grief_phoenix > grief_dracs
+        grief_phoenix > grief_exile
+            && grief_exile > grief_dracs
             && grief_dracs > grief_spirit
             && grief_spirit > last_wish
             && last_wish > kingslayer,
-        "unexpected Uber Mephisto ranking: exile={grief_exile:.1}, phoenix={grief_phoenix:.1}, \
+        "unexpected Uber Mephisto ranking: phoenix={grief_phoenix:.1}, exile={grief_exile:.1}, \
          dracs={grief_dracs:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
          kingslayer={kingslayer:.1}"
+    );
+
+    // On a fast fight finishing well within the 21.2s precast Lv4 wand window (80k DPS, ~11s TTK),
+    // CtC Life Tap adds zero speed/sustain bonus when all other stats are equal.
+    let fast_no_ctc = uber_effective_dps(
+        80_000.0,
+        25_000.0,
+        4.167,
+        0,
+        1935,
+        15,
+        3_500,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    let fast_with_ctc = uber_effective_dps(
+        80_000.0,
+        25_000.0,
+        4.167,
+        15,
+        1935,
+        15,
+        3_500,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    assert!(
+        (fast_with_ctc - fast_no_ctc).abs() < 1e-9,
+        "fast fight (<21.2s) with precast wand should give 0 CtC bonus: ctc={fast_with_ctc:.2}, no_ctc={fast_no_ctc:.2}"
     );
 
     // On a slower budget fight (22k DPS, 29.8s > 21.2s wand window, 1500 life),

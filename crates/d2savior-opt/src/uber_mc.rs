@@ -322,12 +322,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
         let mut max_frame_dmg = 0.0f64;
         let mut rem_fight = ttk_frames;
 
-        let mut lt_rem = if p_lt <= 0.0 {
-            (WAND_LV4_DURATION_FRAMES - WAND_PRECAST_DELAY_FRAMES).max(0)
-        } else {
-            0
-        };
-        let mut no_lt_opener = if p_lt > 0.0 { 50 } else { 0 };
+        // All setups precast the Lv4 Life Tap wand at safe range before engaging Uber Mephisto.
+        let mut lt_rem = (WAND_LV4_DURATION_FRAMES - WAND_PRECAST_DELAY_FRAMES).max(0);
         let mut swap_rem = 0i32;
         let mut did_recast = false;
 
@@ -384,16 +380,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                     lt_rem = WAND_LV4_DURATION_FRAMES;
                 }
             } else if lt_rem == 0 {
-                if p_lt <= 0.0 {
-                    swap_rem = WAND_SWAP_FRAMES;
-                    did_recast = true;
-                } else if no_lt_opener > 0 {
-                    no_lt_opener -= 1;
-                } else {
-                    swap_rem = WAND_SWAP_FRAMES;
-                    did_recast = true;
-                    no_lt_opener = 50;
-                }
+                swap_rem = WAND_SWAP_FRAMES;
+                did_recast = true;
             }
 
             let cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
@@ -407,8 +395,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                     smite_cd = attack_frames;
                     rem_fight -= attack_frames;
                     if p_lt > 0.0 && rng.f64() < p_lt {
-                        lt_rem = proc_lt_frames;
-                        no_lt_opener = 50;
+                        lt_rem = lt_rem.max(proc_lt_frames);
                     }
                     if lt_rem > 0 {
                         hp = (hp + heal_per_hit).min(max_hp);

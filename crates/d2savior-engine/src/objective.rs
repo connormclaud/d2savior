@@ -681,13 +681,13 @@ pub(crate) fn uber_effective_dps(
     let d_burst_act = (2.0 * (880.0 * m_phys_act + 1100.0 * m_res)).max(1.0);
     let d_burst_swap = (2.0 * (880.0 * m_phys_swap + 1100.0 * m_res)).max(1.0);
     let p_lt = f64::from(ctc_lifetap_pct.clamp(0, 100)) / 100.0;
-    let p_open = (1.0 - p_lt).powf((2.0 * land_rate).max(1.0));
     let p_drop = (1.0 - p_lt).powf((23.2 * land_rate).max(1.0));
-    // Lv4 Life Tap wand lasts 23.2s (~21.2s effective after ~2s walk-in); fights finishing within
-    // 21.2s pay only the 1.5s safe-range precast opener (no melee swap death risk), while slower
-    // fights pay (ttk - 21.2) / 23.2 expiry recasts (2.0s cast time + melee swap death risk each).
+    // All setups precast a Lv4 Life Tap wand at safe range (1.5s cast, 23.2s duration / ~21.2s
+    // effective after ~2s walk-in). Fights finishing within 21.2s never see wand expiry (so CtC
+    // Life Tap adds no speed/sustain bonus on short kills); slower fights pay (ttk - 21.2) / 23.2
+    // expiry recasts (2.0s cast time + melee swap death risk each) unless CtC refreshes Life Tap.
     let n_recast = (ttk_combat - 21.2).max(0.0) / 23.2;
-    let t_wand_loss = 1.5 * p_open + 2.0 * n_recast * p_drop;
+    let t_wand_loss = 1.5 + 2.0 * n_recast * p_drop;
     let n_gap = n_recast * p_drop;
     let life = f64::from(life_bo.max(0));
     let lt_hps = 0.5 * phys_dps.max(0.0);
