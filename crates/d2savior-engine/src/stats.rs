@@ -247,7 +247,7 @@ impl Stats {
             self.cold_dmg_pct = 0;
             self.cold_pierce = 0;
         }
-        if !(need_caster_dps && c.target.target_cold_res >= 100) {
+        if !(need_caster_dps && (c.target.target_cold_res >= 100 || c.target.cold_immune_pct > 0)) {
             self.cold_sunder = 0;
         }
         if !(matches!(mode, SearchMode::Power | SearchMode::MfSpeed)

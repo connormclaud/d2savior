@@ -279,6 +279,12 @@ pub fn select_sorc_presets(
         if let Some(r) = mf_route {
             c.mf_route = Some(r);
             c.target.target_type = eff_target_type;
+        } else if mode == engine::SearchMode::Power
+            && diff == d2savior_core::constants::Difficulty::Hell
+        {
+            // Hell Terror Zones / general power farming includes ~25% Cold Immune packs,
+            // so Cold Sunder, Cold Mastery above Lv24, and gear -Cold Res (Doom/Facets) matter.
+            c.target.cold_immune_pct = 25;
         }
         if mode == engine::SearchMode::Lk {
             c.lk_profile = Some(crate::monsters::lk_monster_stats(diff, opts.monsters));

@@ -798,6 +798,75 @@ fn cold_sunder_breaks_immune_with_one_fifth_cm() {
 }
 
 #[test]
+fn cold_immune_pct_harmonic_mix_rewards_sunder_and_cold_pierce() {
+    use crate::types::{CasterSkillModel, SkillModel};
+    let c = BuildConstraints {
+        mode: SearchMode::Power,
+        offense: OffenseProfile::Caster,
+        target: crate::types::TargetProfile {
+            target_cold_res: 33,
+            cold_immune_pct: 25,
+            ..Default::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_dmg: vec![1000.0, 1200.0],
+            cm_base_lvl: 35, // -190% CM: already overcaps 33% CR, leaves sundered CI at 57% CR
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let no_sunder_0 = Stats::default();
+    let no_sunder_1 = Stats {
+        all_skills: 1,
+        ..Stats::default()
+    };
+    let sunder = Stats {
+        cold_sunder: 1,
+        ..Stats::default()
+    };
+    let sunder_doom = Stats {
+        cold_sunder: 1,
+        cold_pierce: 50,
+        ..Stats::default()
+    };
+
+    let d0 = OffenseProfile::Caster.compute_caster_dps(no_sunder_0, &c);
+    let d1 = OffenseProfile::Caster.compute_caster_dps(no_sunder_1, &c);
+    let ds = OffenseProfile::Caster.compute_caster_dps(sunder, &c);
+    let dd = OffenseProfile::Caster.compute_caster_dps(sunder_doom, &c);
+
+    // Without Sunder, builds still rank cleanly by Blizzard damage.
+    assert!(d0 > 0.0 && d1 > d0);
+    // Equipping Cold Sunder dramatically improves TZ harmonic clear speed.
+    assert!(
+        ds > d1 * 5.0,
+        "expected Sunder to boost TZ DPS: {ds} vs {d1}"
+    );
+    // Gear -50% Cold Res (Doom) boosts sundered CI damage (~48.5% overall TZ speedup).
+    assert!(
+        dd > ds * 1.45,
+        "expected -50% cold_pierce to boost TZ DPS by >45%: {dd} vs {ds}"
+    );
+
+    // min_charm_main_needed must account for ch.cold_sunder so B&B never over-prunes.
+    let ch_with_sunder = Stats {
+        cold_sunder: 1,
+        ..Stats::default()
+    };
+    assert_eq!(
+        SearchMode::Power.min_charm_main_needed(
+            no_sunder_0,
+            ch_with_sunder,
+            ds.floor() as i32,
+            0,
+            &c
+        ),
+        0
+    );
+}
+
+#[test]
 fn lk_physics_order_monotonicity_and_ehp_before_fhr() {
     // Exact D2R order: flat DR before %PDR, %PDR capped at 50%.
     assert!((lk_post_mitigation_dmg(200.0, 20, 50, 0) - 90.0).abs() < 1e-9);

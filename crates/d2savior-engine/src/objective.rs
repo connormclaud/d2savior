@@ -1261,6 +1261,7 @@ impl SearchMode {
                         .find(|&k| {
                             let s = Stats {
                                 all_skills: leaf.all_skills + k,
+                                cold_sunder: leaf.cold_sunder.max(ch.cold_sunder),
                                 ..leaf
                             };
                             offense.compute_caster_dps(s, c).floor() as i32 >= cut_primary

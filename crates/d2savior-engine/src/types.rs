@@ -1299,6 +1299,10 @@ pub struct TargetProfile {
     /// Target cold resistance % (e.g. Hell Mephisto 75%, Andariel 66%, Diablo/Baal 50%).
     /// Pierced by Cold Mastery when `< 100`. Default 0.
     pub target_cold_res: i32,
+    /// Fraction (0..=100%) of target packs that are Cold Immune (`>= 100%` CR, broken to 95% by
+    /// Cold Sunder with 1/5 Cold Mastery and 100% gear `-Cold Res`). When `> 0`, caster cold DPS
+    /// uses the harmonic mean (`1 / E[TTK]`) across non-immune and cold-immune targets. Default 0.
+    pub cold_immune_pct: i32,
     /// Target lightning resistance % (e.g. Uber Mephisto 110% immune, Uber Diablo/Baal 75%).
     /// Scales Static Field (`>= 100` = immune). Default 0.
     pub target_light_res: i32,
@@ -1322,6 +1326,7 @@ impl Default for TargetProfile {
             leech_eff_pct: 17,
             target_phys_res: 0,
             target_cold_res: 0,
+            cold_immune_pct: 0,
             target_light_res: 0,
             target_block_pct: 0,
             boss_dmg_mult_pct: 100,
