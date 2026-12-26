@@ -10,7 +10,7 @@ use d2savior_core::item::{
     D2Item, ExtItemInfo, ItemFlags, ItemInfo, ItemPayload, QualityData, TypeSpecificInfo,
 };
 use d2savior_core::item_formatter::{format_summary_properties, get_item_display_name};
-use d2savior_core::models::{ItemCode, ItemTypeInfo, RuneWordInfo};
+use d2savior_core::models::{ItemCode, ItemTypeInfo, RuneWordInfo, SetBonusMod, UniqueItemInfo};
 use d2savior_core::property_list::{ParsedProperty, PropertyList, RawProperty};
 use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stash::SharedStash;
@@ -217,6 +217,8 @@ pub struct CandidateItem<'a> {
     pub open_sockets: u8,
     pub total_sockets: u8,
     pub is_theoretical_base: bool,
+    pub is_theoretical_unique: bool,
+    pub extra_props: &'a [ParsedProperty],
 }
 
 /// Owned metadata + synthetic [`D2Item`] for a theoretical runeword base.
@@ -250,6 +252,52 @@ impl SyntheticBase {
             open_sockets: self.sockets,
             total_sockets: self.sockets,
             is_theoretical_base: true,
+            is_theoretical_unique: false,
+            extra_props: &[],
+        }
+    }
+}
+
+/// Owned metadata + synthetic [`D2Item`] and resolved properties for a theoretical unique item.
+#[derive(Debug, Clone)]
+pub struct SyntheticUnique {
+    pub item: D2Item,
+    pub base_name: String,
+    pub loc: String,
+    pub slot: &'static str,
+    pub open_sockets: u8,
+    pub max_larzuk_sockets: u8,
+    pub extra_props: Vec<ParsedProperty>,
+}
+
+impl SyntheticUnique {
+    /// Borrow this synthetic unique as a [`CandidateItem`] for standalone + socket evaluation.
+    #[must_use]
+    pub fn as_candidate<'a>(
+        &'a self,
+        version: SaveVersion,
+        resolver: GameDataResolver<'a>,
+    ) -> CandidateItem<'a> {
+        let sockets_range = if self.open_sockets > 0 {
+            (self.open_sockets, self.open_sockets)
+        } else {
+            (self.max_larzuk_sockets, self.max_larzuk_sockets)
+        };
+        CandidateItem {
+            item: &self.item,
+            base_name: self.base_name.clone(),
+            loc: self.loc.clone(),
+            slot: self.slot,
+            version,
+            resolver,
+            sockets_range,
+            locality_rank: 10_001,
+            base_spec: None,
+            open_sockets: self.open_sockets,
+            total_sockets: self.open_sockets.max(self.max_larzuk_sockets),
+            is_theoretical_base: false,
+            is_theoretical_unique: true,
+            extra_props: &self.extra_props,
         }
     }
 }
@@ -682,6 +730,8 @@ pub fn collect_eligible_items<'a>(
                 open_sockets: open_s,
                 total_sockets: total_s,
                 is_theoretical_base: false,
+                is_theoretical_unique: false,
+                extra_props: &[],
             },
         );
     }
@@ -1099,6 +1149,238 @@ pub fn synthesize_theoretical_bases(
         .collect()
 }
 
+fn roll_unique_mod_value(min_val: i32, max_val: i32, max_rolls: bool) -> i32 {
+    let lo = min_val.min(max_val);
+    let hi = min_val.max(max_val);
+    if max_rolls { hi } else { lo + (hi - lo) / 2 }
+}
+
+fn is_fixed_range_unique_mod(code: &str, resolver: GameDataResolver<'_>) -> bool {
+    if matches!(
+        code,
+        "dmg-fire" | "dmg-ltng" | "dmg-cold" | "dmg-pois" | "dmg-norm" | "dmg-elem" | "dmg-mag"
+    ) {
+        return true;
+    }
+    resolver
+        .data()
+        .get_property_by_code(code)
+        .and_then(|p| p.slots.first())
+        .is_some_and(|s0| matches!(s0.func, 11 | 17 | 19))
+}
+
+fn build_synthetic_unique_item(
+    u: &UniqueItemInfo,
+    info: &ItemTypeInfo,
+    max_sock: u8,
+    max_rolls: bool,
+    resolver: GameDataResolver<'_>,
+    version: SaveVersion,
+) -> (D2Item, u8, Vec<ParsedProperty>) {
+    let mut is_ethereal = false;
+    let mut has_ed_def = false;
+    let mut open_sockets = 0u8;
+    let mut props: Vec<ParsedProperty> = Vec::new();
+
+    for m in &u.mods {
+        match m.code.as_str() {
+            "ethereal" => {
+                is_ethereal = true;
+            }
+            "sock" => {
+                let rolled = roll_unique_mod_value(m.min_val, m.max_val, max_rolls);
+                open_sockets = u8::try_from(rolled.clamp(0, i32::from(max_sock))).unwrap_or(0);
+            }
+            _ => {
+                if m.code == "ac%" {
+                    has_ed_def = true;
+                }
+                let rolled_mod = if is_fixed_range_unique_mod(&m.code, resolver) {
+                    m.clone()
+                } else {
+                    let v = roll_unique_mod_value(m.min_val, m.max_val, max_rolls);
+                    SetBonusMod {
+                        min_val: v,
+                        max_val: v,
+                        ..m.clone()
+                    }
+                };
+                props.extend(resolver.set_mod_to_properties(&rolled_mod));
+            }
+        }
+    }
+
+    let mut flags = ItemFlags::IDENTIFIED;
+    if is_ethereal {
+        flags |= ItemFlags::ETHEREAL;
+    }
+    if open_sockets > 0 {
+        flags |= ItemFlags::SOCKETED;
+    }
+
+    let defence = if info.maxac > 0 {
+        // D2R rule: unique/set/rare armor with +% Enhanced Defense rolls maxac + 1 base defense.
+        let base_ac = if has_ed_def {
+            info.maxac + 1
+        } else if max_rolls {
+            info.maxac
+        } else {
+            info.minac + (info.maxac - info.minac) / 2
+        };
+        let eff_ac = if is_ethereal {
+            (base_ac * 3) / 2
+        } else {
+            base_ac
+        };
+        let save_add = resolver
+            .data()
+            .get_stat(StatId::ARMOR_CLASS)
+            .map_or(10, |s| s.save_add);
+        u32::try_from((eff_ac + save_add).max(0)).ok()
+    } else {
+        None
+    };
+
+    let max_durability = if info.nodurability {
+        Some(0)
+    } else if info.durability > 0 {
+        u32::try_from(info.durability).ok()
+    } else {
+        None
+    };
+
+    let item = D2Item {
+        version,
+        flags,
+        item_version: 101,
+        location: ItemLocation::Stored,
+        position: 0,
+        column: 0,
+        row: 0,
+        stored_in: StoredIn::Stash,
+        payload: ItemPayload::Item(Box::new(ItemInfo {
+            code: ItemCode::from_str_padded(&info.code),
+            ext_info: Some(ExtItemInfo {
+                gems: 0,
+                guid: 0,
+                drop_level: 85,
+                quality: ItemQuality::Unique,
+                var_gfx: None,
+                item_class: None,
+                quality_data: QualityData::Unique(u.unique_id),
+                rune_id: None,
+                person_name: Vec::new(),
+                monster_id: None,
+                spell_id: None,
+            }),
+            gold: None,
+            has_rand: false,
+            timestamp_flag: Vec::new(),
+            realm_data: Vec::new(),
+            stash_stack_size: None,
+            quest_difficulty: 0,
+            type_specific_info: Some(TypeSpecificInfo {
+                defence,
+                max_durability,
+                current_durability: max_durability,
+                sockets_count: (open_sockets > 0).then_some(open_sockets),
+                quantity: None,
+                property_list: PropertyList::new(version),
+                set_properties: [None, None, None, None, None],
+                runeword_property_list: None,
+            }),
+        })),
+        chronicle: None,
+        gem_items: Vec::new(),
+    };
+
+    (item, open_sockets, props)
+}
+
+/// Synthesize all spawnable unique items applicable to `ctx` with either average (midpoint) or
+/// maximum rolls (`max_rolls == true`).
+///
+/// Includes both socketable slots (helms, armors, shields, weapons) and non-socketable equipment
+/// slots (amulets, rings, belts, gloves, boots), skipping charms, jewels, and `kept_slots`.
+#[must_use]
+pub fn synthesize_theoretical_uniques(
+    resolver: GameDataResolver<'_>,
+    version: SaveVersion,
+    ctx: &ExtractionContext,
+    kept_slots: &BTreeSet<&'static str>,
+    max_rolls: bool,
+) -> Vec<SyntheticUnique> {
+    let mut uniques: Vec<&UniqueItemInfo> = resolver
+        .data()
+        .unique_items
+        .values()
+        .filter(|u| {
+            u.spawnable && !u.disabled && !u.code.is_empty() && u.levelreq <= ctx.char_level
+        })
+        .collect();
+    uniques.sort_by_key(|u| u.unique_id);
+
+    let loc = if max_rolls {
+        "Theoretical Unique (max)".to_owned()
+    } else {
+        "Theoretical Unique".to_owned()
+    };
+
+    let mut out = Vec::new();
+    for u in uniques {
+        let Some(info) = resolver.data().get_item(u.code.as_str()) else {
+            continue;
+        };
+        if info.quest != 0 {
+            continue;
+        }
+        let Some((slot, _, _)) = (if ctx.is_act2_merc {
+            classify_act2_merc_slot_by_code(&info.code, &resolver)
+        } else {
+            classify_slot_by_code(&info.code, &resolver, ctx.char_class)
+        }) else {
+            continue;
+        };
+        if kept_slots.contains(slot) {
+            continue;
+        }
+        let max_sock = if SOCKETABLE_SLOTS.contains(&slot) {
+            resolver
+                .get_max_sockets(&info.code, 85)
+                .min(info.gemsockets)
+        } else {
+            0
+        };
+        let (item, open_sockets, extra_props) =
+            build_synthetic_unique_item(u, info, max_sock, max_rolls, resolver, version);
+        let max_larzuk_sockets = if open_sockets == 0 && max_sock > 0 {
+            1
+        } else {
+            0
+        };
+        let unique_name = resolver.get_localized_unique_name(u.unique_id);
+        let unique_display = if unique_name.is_empty() {
+            u.index.as_str()
+        } else {
+            unique_name
+        };
+        let base_type_name = resolver
+            .get_localized_item_name(&info.code, &info.name)
+            .to_owned();
+        let base_name = format!("{unique_display} ({base_type_name})");
+        out.push(SyntheticUnique {
+            item,
+            base_name,
+            loc: loc.clone(),
+            slot,
+            open_sockets,
+            max_larzuk_sockets,
+            extra_props,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -1330,5 +1612,84 @@ mod tests {
             !spirit_bases.is_empty() && spirit_bases.iter().all(|b| b.sockets == 4),
             "only 4os bases should be synthesized for Spirit runes"
         );
+    }
+
+    #[test]
+    fn synthesizes_theoretical_uniques_avg_and_max_rolls() {
+        let root = workspace_root();
+        let src = FsDataSource::new(root.join("data"));
+        let gd = GameData::load(&src).expect("load data");
+        let (sork, _) = load_d2s(root.join("tests/fixtures/sork.d2s"), &gd).expect("load sork");
+        let ver = sork.version.or_default_d2r();
+        let res = GameDataResolver::new(&gd, None, ver);
+
+        let ctx = resolve_extraction_context(&sork, None, None, None, 1, Some(99));
+        let kept = BTreeSet::new();
+
+        let avg = synthesize_theoretical_uniques(res, ver, &ctx, &kept, false);
+        let max = synthesize_theoretical_uniques(res, ver, &ctx, &kept, true);
+        assert!(
+            avg.len() > 200,
+            "expected >200 spawnable uniques, got {}",
+            avg.len()
+        );
+        assert_eq!(avg.len(), max.len());
+
+        // Check Death's Fathom (+15-30% cold skill dmg: avg 22%, max 30%).
+        let fathom_avg = avg
+            .iter()
+            .find(|u| {
+                u.base_name.starts_with("Death's Fathom") || u.base_name.starts_with("Fathom")
+            })
+            .expect("Death's Fathom synthesized");
+        let fathom_max = max
+            .iter()
+            .find(|u| {
+                u.base_name.starts_with("Death's Fathom") || u.base_name.starts_with("Fathom")
+            })
+            .expect("Death's Fathom (max) synthesized");
+        assert_eq!(fathom_avg.slot, "weapon");
+        assert_eq!(fathom_avg.loc, "Theoretical Unique");
+        assert_eq!(fathom_max.loc, "Theoretical Unique (max)");
+        let cold_avg = fathom_avg
+            .extra_props
+            .iter()
+            .find(|p| p.stat_id == StatId(331))
+            .map_or(0, |p| p.value);
+        let cold_max = fathom_max
+            .extra_props
+            .iter()
+            .find(|p| p.stat_id == StatId(331))
+            .map_or(0, |p| p.value);
+        assert_eq!(cold_avg, 22, "expected midpoint 22% cold dmg on avg Fathom");
+        assert_eq!(cold_max, 30, "expected max 30% cold dmg on max Fathom");
+
+        // Check non-socketable slots are included (e.g. Thundergod's Vigor / Arachnid Mesh belt, Dracul's Grasp gloves).
+        assert!(
+            avg.iter()
+                .any(|u| u.slot == "belt" && u.base_name.contains("Arachnid Mesh")),
+            "expected Arachnid Mesh in belt slot"
+        );
+        assert!(
+            avg.iter().any(|u| u.slot == "belt"
+                && (u.base_name.contains("Thundergod") || u.base_name.contains("Thudergod"))),
+            "expected Thundergod's Vigor in belt slot"
+        );
+        assert!(
+            avg.iter()
+                .any(|u| u.slot == "gloves" && u.base_name.contains("Dracul")),
+            "expected Dracul's Grasp in gloves slot"
+        );
+        // Check innate sockets on Crown of Ages (1-2 sockets: avg 1, max 2).
+        let coa_avg = avg
+            .iter()
+            .find(|u| u.base_name.contains("Crown of Ages"))
+            .expect("Crown of Ages synthesized");
+        let coa_max = max
+            .iter()
+            .find(|u| u.base_name.contains("Crown of Ages"))
+            .expect("Crown of Ages (max) synthesized");
+        assert_eq!(coa_avg.open_sockets, 1);
+        assert_eq!(coa_max.open_sockets, 2);
     }
 }

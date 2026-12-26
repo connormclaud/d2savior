@@ -50,6 +50,7 @@ pub struct SocketQuestReport {
     pub owned_jewel_count: usize,
     pub theoretical: bool,
     pub theoretical_base_count: usize,
+    pub theoretical_unique_count: usize,
     pub eligible_item_count: usize,
     pub presets: Vec<PresetSocketReport>,
     pub no_quest: bool,
@@ -534,10 +535,23 @@ pub fn format_socket_report_with_options(
     } else {
         "owned only".to_owned()
     };
-    let bases_suffix = if report.theoretical_base_count > 0 {
-        format!(" (+ {} theoretical bases)", report.theoretical_base_count)
-    } else {
+    let mut synth_parts: Vec<String> = Vec::new();
+    if report.theoretical_base_count > 0 {
+        synth_parts.push(format!(
+            "{} theoretical bases",
+            report.theoretical_base_count
+        ));
+    }
+    if report.theoretical_unique_count > 0 {
+        synth_parts.push(format!(
+            "{} theoretical uniques",
+            report.theoretical_unique_count
+        ));
+    }
+    let bases_suffix = if synth_parts.is_empty() {
         String::new()
+    } else {
+        format!(" (+ {})", synth_parts.join(", "))
     };
     lines.push(format!(
         "Socketables ({mode_tag}): {} runes, {} gem types, {} jewels | Eligible items: {}{bases_suffix}",
@@ -598,11 +612,6 @@ pub fn format_socket_report_with_options(
 
         for (idx, cand) in p.candidates.iter().enumerate() {
             let v = &cand.variant;
-            let sock_tag = format_socket_tag(v, report.no_quest);
-            let arrow = match v.kind {
-                SocketVariantKind::Runeword => "->",
-                SocketVariantKind::Socket => "+",
-            };
             let missing_note = if let Some(cube_note) = &v.cube_note
                 && !cube_note.is_empty()
             {
@@ -612,7 +621,9 @@ pub fn format_socket_report_with_options(
                 let txt = format!("[need: {}]", v.missing_runes.join(", "));
                 format!(" {}", palette.paint(palette.warn, &txt))
             } else if !v.owned {
-                let tag = if v.item_loc.starts_with("Theoretical") {
+                let tag = if v.item_loc.starts_with("Theoretical Unique") {
+                    "[theoretical unique]"
+                } else if v.item_loc.starts_with("Theoretical") {
                     "[theoretical base]"
                 } else {
                     "[theoretical]"
@@ -628,14 +639,29 @@ pub fn format_socket_report_with_options(
             } else {
                 String::new()
             };
-            lines.push(format!(
-                "  {} {} {}{id_suffix} {} {arrow} {}{missing_note}",
-                palette.paint(palette.option_header, &rank),
-                format_target_item_name(v, palette),
-                palette.loc_brackets(&v.item_loc),
-                palette.paint(palette.muted, &format!("({}, {sock_tag})", v.slot)),
-                format_socket_action(v, palette)
-            ));
+            if v.kind == SocketVariantKind::Standalone {
+                lines.push(format!(
+                    "  {} {} {}{id_suffix} {}",
+                    palette.paint(palette.option_header, &rank),
+                    format_target_item_name(v, palette),
+                    palette.loc_brackets(&v.item_loc),
+                    palette.paint(palette.muted, &format!("({})", v.slot)),
+                ));
+            } else {
+                let sock_tag = format_socket_tag(v, report.no_quest);
+                let arrow = match v.kind {
+                    SocketVariantKind::Runeword => "->",
+                    SocketVariantKind::Socket | SocketVariantKind::Standalone => "+",
+                };
+                lines.push(format!(
+                    "  {} {} {}{id_suffix} {} {arrow} {}{missing_note}",
+                    palette.paint(palette.option_header, &rank),
+                    format_target_item_name(v, palette),
+                    palette.loc_brackets(&v.item_loc),
+                    palette.paint(palette.muted, &format!("({}, {sock_tag})", v.slot)),
+                    format_socket_action(v, palette)
+                ));
+            }
             let (delta_str, has_loss) =
                 format_delta_summary(cand, &p.diff_name, &p.offense, palette);
             let delta_styled = if cand.unlocked_feasibility || cand.baseline.is_none() {
@@ -867,6 +893,7 @@ mod tests {
             owned_jewel_count: 0,
             theoretical: true,
             theoretical_base_count: 0,
+            theoretical_unique_count: 0,
             eligible_item_count: 1,
             presets: vec![
                 PresetSocketReport {
@@ -955,6 +982,7 @@ mod tests {
             owned_jewel_count: 0,
             theoretical: true,
             theoretical_base_count: 0,
+            theoretical_unique_count: 0,
             eligible_item_count: 1,
             presets: vec![PresetSocketReport {
                 title: "Uber Mephisto".to_owned(),

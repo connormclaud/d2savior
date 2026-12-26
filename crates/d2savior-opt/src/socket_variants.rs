@@ -26,6 +26,7 @@ const NUM_COMPARE_STATS: usize = 68;
 pub enum SocketVariantKind {
     Socket,
     Runeword,
+    Standalone,
 }
 
 /// Structured segment of a socket variant action label for semantic coloring.
@@ -668,7 +669,7 @@ fn synthesize_combo_variant(
     base_vec: Option<&[i32; NUM_COMPARE_STATS]>,
     base_reqs: Option<(i32, i32)>,
 ) -> Option<SocketCandidateVariant> {
-    let mut extra_props: Vec<ParsedProperty> = Vec::new();
+    let mut extra_props: Vec<ParsedProperty> = cand.extra_props.to_vec();
     let mut extra_levelreq = 0i32;
     let mut label_parts: Vec<(&SocketableOption, usize)> = Vec::with_capacity(combo_parts.len());
     for &(basis, qty) in combo_parts {
@@ -717,9 +718,10 @@ fn synthesize_combo_variant(
         return None;
     }
 
-    let owned = combo_parts
-        .iter()
-        .all(|&(basis, qty)| qty <= basis.option.count);
+    let owned = !cand.is_theoretical_unique
+        && combo_parts
+            .iter()
+            .all(|&(basis, qty)| qty <= basis.option.count);
     let action_parts = label_parts
         .iter()
         .map(|&(opt, qty)| SocketActionPart::Socketable {
@@ -923,6 +925,49 @@ pub fn build_gear_socket_variants(
     pareto_prune_variants(all_variants)
 }
 
+fn build_standalone_unique_variant(
+    cand: &CandidateItem<'_>,
+    env: &mut VariantBuildEnv<'_>,
+) -> Option<SocketCandidateVariant> {
+    let item_opts = ItemToSpecOptions {
+        skip_useful_check: true,
+        extra_props: cand.extra_props,
+        name_override: Some(&cand.base_name),
+        ignore_reqs: env.ignore_reqs,
+        ..ItemToSpecOptions::default()
+    };
+    let extract_env = ExtractEnv {
+        resolver: &cand.resolver,
+        formulas: env.formulas,
+        version: cand.version,
+        ctx: env.ctx,
+    };
+    let Some(ExtractedSpec::Item(spec)) = item_to_spec(
+        cand.item,
+        &cand.loc,
+        &extract_env,
+        Some(env.set_group_ids),
+        Some(env.global_set_cache),
+        &item_opts,
+    ) else {
+        return None;
+    };
+    Some(SocketCandidateVariant {
+        item_name: cand.base_name.clone(),
+        item_loc: cand.loc.clone(),
+        slot: cand.slot,
+        kind: SocketVariantKind::Standalone,
+        action_label: String::new(),
+        action_parts: Vec::new(),
+        sockets_range: (0, 0),
+        owned: false,
+        missing_runes: Vec::new(),
+        cube_note: None,
+        spec: *spec,
+        total_sockets: cand.open_sockets,
+    })
+}
+
 /// Synthesize and Pareto-prune runeword and socket variants for all eligible candidates.
 #[must_use]
 pub fn build_candidate_groups<'a>(
@@ -935,11 +980,46 @@ pub fn build_candidate_groups<'a>(
     env: &mut VariantBuildEnv<'_>,
 ) -> Vec<(&'a CandidateItem<'a>, Vec<SocketCandidateVariant>)> {
     let mut candidate_groups = Vec::new();
+    let mut standalone_unique_by_slot: BTreeMap<
+        &'static str,
+        Vec<(&'a CandidateItem<'a>, SocketCandidateVariant)>,
+    > = BTreeMap::new();
+
     for cand in eligible {
         if cand.is_theoretical_base {
             let rw_vars = build_runeword_variants(cand, rune_counts, gem_counts, theoretical, env);
             if !rw_vars.is_empty() {
                 candidate_groups.push((cand, rw_vars));
+            }
+            continue;
+        }
+        if cand.is_theoretical_unique {
+            let standalone = build_standalone_unique_variant(cand, env);
+            let sock_slots = if no_quest {
+                usize::from(cand.open_sockets)
+            } else {
+                usize::from(cand.open_sockets.max(cand.sockets_range.1))
+            };
+            let mut vars = if sock_slots > 0 {
+                build_gear_socket_variants(cand, socketables, env, sock_slots, theoretical)
+            } else {
+                Vec::new()
+            };
+            if vars.is_empty() {
+                if let Some(sv) = standalone {
+                    standalone_unique_by_slot
+                        .entry(cand.slot)
+                        .or_default()
+                        .push((cand, sv));
+                }
+            } else {
+                if let Some(sv) = standalone {
+                    vars.push(sv);
+                }
+                let pruned = pareto_prune_variants(vars);
+                if !pruned.is_empty() {
+                    candidate_groups.push((cand, pruned));
+                }
             }
             continue;
         }
@@ -978,6 +1058,23 @@ pub fn build_candidate_groups<'a>(
             }
         }
     }
+
+    // Pareto-prune standalone-only theoretical uniques per slot to drop strictly dominated
+    // low-tier uniques before running the full B&B optimizer on each surviving candidate.
+    for (_slot, entries) in standalone_unique_by_slot {
+        let mut by_name: HashMap<String, &'a CandidateItem<'a>> = HashMap::new();
+        let mut variants = Vec::with_capacity(entries.len());
+        for (cand, v) in entries {
+            by_name.entry(v.item_name.clone()).or_insert(cand);
+            variants.push(v);
+        }
+        for v in pareto_prune_variants(variants) {
+            if let Some(&cand) = by_name.get(&v.item_name) {
+                candidate_groups.push((cand, vec![v]));
+            }
+        }
+    }
+
     candidate_groups
 }
 

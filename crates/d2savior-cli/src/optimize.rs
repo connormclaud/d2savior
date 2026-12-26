@@ -439,6 +439,14 @@ struct OptimizeSocketArgs {
     #[arg(long = "theoretical-bases")]
     theoretical_bases: bool,
 
+    /// Also synthesize theoretical unique items across all slots (avg rolls by default; combine with --max-rolls)
+    #[arg(long = "theoretical-unique", alias = "theoretical-uniques")]
+    theoretical_unique: bool,
+
+    /// Use perfect (maximum) rolls when synthesizing theoretical uniques
+    #[arg(long = "max-rolls")]
+    max_rolls: bool,
+
     /// Target character (or merc) level for equippable rlvl and build stats (default: current level)
     #[arg(long, value_name = "N")]
     level: Option<i32>,
@@ -1438,6 +1446,8 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             overrides: prep.overrides.as_ref(),
             theoretical: args.theoretical,
             theoretical_bases: args.theoretical_bases,
+            theoretical_unique: args.theoretical_unique,
+            max_rolls: args.max_rolls,
             level: args.level,
             respec,
             no_quest: args.no_quest,

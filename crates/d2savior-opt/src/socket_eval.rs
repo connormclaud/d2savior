@@ -33,7 +33,7 @@ use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
     CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
     extract_socketables_excluding, find_unclaimed_socket_quests, get_socket_quest_status,
-    synthesize_theoretical_bases,
+    synthesize_theoretical_bases, synthesize_theoretical_uniques,
 };
 use crate::socket_report::{PresetSocketReport, SocketQuestReport, SocketUpgradeResult};
 use crate::socket_variants::{
@@ -58,6 +58,8 @@ pub struct SocketQuestOptions<'a> {
     pub overrides: Option<&'a ConstraintOverrides>,
     pub theoretical: bool,
     pub theoretical_bases: bool,
+    pub theoretical_unique: bool,
+    pub max_rolls: bool,
     pub level: Option<i32>,
     pub respec: Option<RespecBudget>,
     pub no_quest: bool,
@@ -87,6 +89,8 @@ impl Default for SocketQuestOptions<'_> {
             overrides: None,
             theoretical: false,
             theoretical_bases: false,
+            theoretical_unique: false,
+            max_rolls: false,
             level: None,
             respec: None,
             no_quest: false,
@@ -333,7 +337,7 @@ fn win_dedup_key(v: &SocketCandidateVariant) -> Option<WinDedupKey<'_>> {
                 fillers,
             })
         }
-        SocketVariantKind::Socket => None,
+        SocketVariantKind::Socket | SocketVariantKind::Standalone => None,
     }
 }
 
@@ -564,6 +568,16 @@ pub fn optimize_socket_quests(
         eligible.push(sb.as_candidate(primary_ver, primary_res));
     }
 
+    let synthetic_uniques = if opts.theoretical_unique {
+        synthesize_theoretical_uniques(primary_res, primary_ver, &ctx, &kept_slots, opts.max_rolls)
+    } else {
+        Vec::new()
+    };
+    let theoretical_unique_count = synthetic_uniques.len();
+    for su in &synthetic_uniques {
+        eligible.push(su.as_candidate(primary_ver, primary_res));
+    }
+
     let mut variant_env = VariantBuildEnv {
         formulas,
         ctx: &ctx,
@@ -699,6 +713,7 @@ pub fn optimize_socket_quests(
         owned_jewel_count: sock.jewel_count,
         theoretical: opts.theoretical,
         theoretical_base_count,
+        theoretical_unique_count,
         eligible_item_count: owned_eligible_count,
         presets: preset_reports,
         no_quest: opts.no_quest,
