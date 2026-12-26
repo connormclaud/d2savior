@@ -679,11 +679,11 @@ pub(crate) fn uber_effective_dps(
     let p_open = (1.0 - p_lt).powf((2.0 * land_rate).max(1.0));
     let p_drop = (1.0 - p_lt).powf((23.2 * land_rate).max(1.0));
     // Lv4 Life Tap wand lasts 23.2s (~21.2s effective after ~2s walk-in); fights finishing within
-    // 21.2s pay only the 1.5s precast opener (no mid-fight expiry recast), while slower fights
-    // pay (ttk - 21.2) / 23.2 expiry recasts (2.0s cast time + swap death risk each).
+    // 21.2s pay only the 1.5s safe-range precast opener (no melee swap death risk), while slower
+    // fights pay (ttk - 21.2) / 23.2 expiry recasts (2.0s cast time + melee swap death risk each).
     let n_recast = (ttk_combat - 21.2).max(0.0) / 23.2;
     let t_wand_loss = 1.5 * p_open + 2.0 * n_recast * p_drop;
-    let n_gap = 0.25 * p_open + n_recast * p_drop;
+    let n_gap = n_recast * p_drop;
     let life = f64::from(life_bo.max(0));
     let lt_hps = 0.5 * phys_dps.max(0.0);
     // Capped Life Tap recovery factors in [0, 1): leech cannot overheal above max life,
