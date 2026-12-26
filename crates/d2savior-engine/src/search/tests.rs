@@ -8441,7 +8441,7 @@ fn test_uber_grief_beats_higher_cb_kingslayer_at_75_lr_and_matches_brute_force()
         character: CharacterStats {
             char_class: CharClass::Paladin,
             char_level: 89,
-            base_str: 103,
+            base_str: 150,
             base_dex: 150,
             base_life: 1200,
             base_defense: 800,
@@ -8463,10 +8463,12 @@ fn test_uber_grief_beats_higher_cb_kingslayer_at_75_lr_and_matches_brute_force()
         },
         skills: SkillModel::Melee(MeleeSkillModel {
             action_hits: vec![1],
-            action_ed: (0..=10).map(|b| 15 + b * 15).collect(),
+            // Realistic slvl 20 Smite (+300% ED) + slvl 20 Holy Shield so Kingslayer has ~2.5k
+            // phys_dps (where e_deaths_sustain is negligible and rec_pb in e_deaths_pb is decisive).
+            action_ed: (0..=10).map(|b| 300 + b * 15).collect(),
             aura_ed: vec![0; 11],
             aura_ias: vec![0; 11],
-            holy_shield_base_lvl: 10,
+            holy_shield_base_lvl: 20,
             ..Default::default()
         }),
         min_fcr: 0,
