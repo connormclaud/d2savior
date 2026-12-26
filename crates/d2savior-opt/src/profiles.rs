@@ -95,6 +95,7 @@ pub struct OptimizeRunOptions<'a> {
     pub primary_inv_loc: Option<&'a str>,
     pub palette: crate::palette::Palette,
     pub show_id: bool,
+    pub monte_carlo_trials: usize,
 }
 
 impl Default for OptimizeRunOptions<'_> {
@@ -116,6 +117,7 @@ impl Default for OptimizeRunOptions<'_> {
             primary_inv_loc: None,
             palette: crate::palette::Palette::plain(),
             show_id: false,
+            monte_carlo_trials: 0,
         }
     }
 }
@@ -419,6 +421,8 @@ fn run_sorc_optimize(
             }),
             palette: opts.palette,
             show_id: opts.show_id,
+            monte_carlo_trials: opts.monte_carlo_trials,
+            char_level: constraints.character.char_level,
         };
         if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
             let options = optimize_speed_fhr_probe(
@@ -534,6 +538,11 @@ fn run_paladin_optimize(
                 lk_report: None,
                 palette: opts.palette,
                 show_id: opts.show_id,
+                monte_carlo_trials: opts.monte_carlo_trials,
+                char_level: opts.respec.map_or_else(
+                    || crate::common::effective_char_level(primary),
+                    |r| r.char_level,
+                ),
             };
             format_paladin_leveling_report(
                 &leveling.title,
@@ -561,6 +570,11 @@ fn run_paladin_optimize(
                 lk_report: None,
                 palette: opts.palette,
                 show_id: opts.show_id,
+                monte_carlo_trials: opts.monte_carlo_trials,
+                char_level: opts.respec.map_or_else(
+                    || crate::common::effective_char_level(primary),
+                    |r| r.char_level,
+                ),
             };
             if preset_out.constraints.mode == engine::SearchMode::Power
                 && preset_out.constraints.limit > 1

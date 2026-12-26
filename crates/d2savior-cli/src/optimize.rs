@@ -176,6 +176,16 @@ struct SharedOptimizeArgs {
     #[arg(long = "show-id")]
     show_id: bool,
 
+    /// Run frame-level Uber Mephisto Monte Carlo simulation on Paladin results (default: 10000 trials; --monte-carlo=50000)
+    #[arg(
+        long = "monte-carlo",
+        value_name = "N",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "10000"
+    )]
+    monte_carlo: Option<usize>,
+
     /// Exclude specific item(s) by GUID (hex, e.g. 0x1234ABCD; comma-separated or repeatable)
     #[arg(
         long = "ignore-ids",
@@ -1151,6 +1161,7 @@ fn run_profile_optimize(
             primary_inv_loc: Some(&primary_inv_loc),
             palette: Palette::for_color(resolve_use_color(shared)),
             show_id: shared.show_id,
+            monte_carlo_trials: shared.monte_carlo.unwrap_or(0),
         },
     ) {
         Ok(r) => r,

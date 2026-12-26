@@ -35,6 +35,8 @@ pub struct ReportContext<'a> {
     pub lk_report: Option<LkReportContext<'a>>,
     pub palette: Palette,
     pub show_id: bool,
+    pub monte_carlo_trials: usize,
+    pub char_level: i32,
 }
 
 impl Default for ReportContext<'_> {
@@ -53,6 +55,8 @@ impl Default for ReportContext<'_> {
             lk_report: None,
             palette: Palette::plain(),
             show_id: false,
+            monte_carlo_trials: 0,
+            char_level: 89,
         }
     }
 }
@@ -500,6 +504,11 @@ fn write_common_option_body(
         p,
         ctx.show_id,
     );
+    if ctx.monte_carlo_trials > 0 && ctx.char_class == CharClass::Paladin {
+        let mc_inp = crate::uber_mc::UberMcInput::from_build_result(res, ctx.char_level);
+        let mc_rep = crate::uber_mc::simulate_uber_mephisto(&mc_inp, ctx.monte_carlo_trials);
+        out.push_str(&crate::uber_mc::format_uber_mc_report(&mc_rep, p));
+    }
 }
 
 fn write_paladin_option(
