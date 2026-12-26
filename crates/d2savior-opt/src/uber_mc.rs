@@ -343,7 +343,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                     1.0
                 } else if hit_dmg >= max_hp * 0.125 {
                     0.75
-                } else if hit_dmg >= max_hp / 12.0 {
+                } else if hit_dmg >= max_hp / 16.0 {
                     0.375
                 } else {
                     0.0
@@ -354,7 +354,9 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                 }
             };
 
-        while rem_fight > 0 {
+        let mut elapsed_frames = 0i32;
+        while rem_fight > 0 && elapsed_frames < MAX_TTK_FRAMES * 4 {
+            elapsed_frames += 1;
             let mut hp_start_of_frame = hp;
             let mut frame_dmg = 0.0f64;
             let mut last_source = DamageSource::PrimeBolt;
@@ -400,6 +402,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                 smite_cd -= 1;
                 if smite_cd <= 0 {
                     smite_cd = attack_frames;
+                    rem_fight -= attack_frames;
                     if p_lt > 0.0 && rng.f64() < p_lt {
                         lt_rem = proc_lt_frames;
                         no_lt_opener = 50;
@@ -408,7 +411,6 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                         hp = (hp + heal_per_hit).min(max_hp);
                     }
                 }
-                rem_fight -= 1;
             }
 
             // Uber Mephisto AI action (aidel=6 + ~14f anim = 18-22 frames = 0.72-0.88s)
@@ -438,7 +440,6 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                     // point-blank melee hitbox catches 8-24 bolts in 1 frame, each 1-482 light.
                     let bolts = rng.range_i32(4, 12) + rng.range_i32(4, 12);
                     let mut bolt_dmg = 0.0f64;
-                    let mut max_bolt = 0.0f64;
                     for _ in 0..bolts {
                         let raw = rng.range_f64(1.0, 482.0);
                         let bd = apply_elem_hit(
@@ -450,12 +451,9 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                             inp.light_abs_pct,
                             light_abs_flat,
                         );
+                        trigger_fhr(bd, &mut rng, &mut recovery_rem, &mut smite_cd);
                         bolt_dmg += bd;
-                        if bd > max_bolt {
-                            max_bolt = bd;
-                        }
                     }
-                    trigger_fhr(max_bolt, &mut rng, &mut recovery_rem, &mut smite_cd);
                     frame_dmg += bolt_dmg;
                     last_source = DamageSource::PrimeBolt;
                 } else if roll < 0.75 {
