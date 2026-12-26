@@ -151,17 +151,31 @@ fn format_delta_summary(
             sign_cmp(b.ias_bp, r.ias_bp),
         );
     }
-    if offense == "jab" {
-        if r.pdr_pct != b.pdr_pct {
-            let t = format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct);
+    if (offense == "jab" || offense == "smite") && r.pdr_pct != b.pdr_pct {
+        let t = format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct);
+        push_delta(
+            &mut deltas,
+            &mut has_loss,
+            palette,
+            &t,
+            sign_cmp(b.pdr_pct, r.pdr_pct),
+        );
+    }
+    if offense == "smite" {
+        let b_lt: i32 = b.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
+        let r_lt: i32 = r.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
+        if r_lt != b_lt {
+            let t = format!("LT {}%->{}%", b_lt, r_lt);
             push_delta(
                 &mut deltas,
                 &mut has_loss,
                 palette,
                 &t,
-                sign_cmp(b.pdr_pct, r.pdr_pct),
+                sign_cmp(b_lt, r_lt),
             );
         }
+    }
+    if offense == "jab" {
         if r.life_leech != b.life_leech {
             let t = format!("LL {}%->{}%", b.life_leech, r.life_leech);
             push_delta(
