@@ -222,8 +222,7 @@ impl<'a> CharmSolver<'a> {
             };
             let life_bo = life_bo_upper_bound(gear_life_ub_stats, max_inv_vit, self.c);
             let (defense, block_pct) = uber_ref_defense_and_block_ub(ub_leaf, has_shield, self.c);
-            let pdr_pct =
-                (self.c.character.base_pdr_pct + ub_leaf.pdr_pct).clamp(0, HARD_MAX_PDR_PCT);
+            let pdr_pct = ub_leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
             let aura_ele = if self.c.skills.has_aura_ele_res() {
                 self.c.skills.aura_ele_res(
                     ub_leaf.all_skills + ub_leaf.class_skills + ub_leaf.aura_skill_bonus,
