@@ -1005,9 +1005,9 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
     );
 
     // 6-setup Uber Mephisto ranking (shared belt/boots/charms baseline: 75/85/75 res, 2200 life):
-    // Under MC-calibrated Lv4 wand duration (21.2s effective), high-DPS Grief+Phoenix (34k, 19.3s)
-    // finishes inside a single wand cast (~0 deaths) ahead of Grief+Exile (33k) > Grief+Dracul's
-    // (31.5k) > Grief+Spirit (30.5k) > Last Wish (19.5k) > Kingslayer (16k).
+    // Under unified wand-cast time + MC-calibrated death-cost:
+    // Grief+Exile (33k, 15% CtC) > Grief+Phoenix (34k, 0% CtC) > Grief+Dracul's (31.5k, 5% CtC)
+    // > Grief+Spirit (30.5k, 0% CtC) > Last Wish (19.5k, 10% CtC) > Kingslayer (16k, 0% CtC).
     c.character.enemy_def_pct = -90;
     let grief_exile = uber_effective_dps(
         33_000.0, 20_000.0, 4.16, 15, 2200, 15, 20_000, 75, 75, 85, 75, &c,
@@ -1028,12 +1028,12 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         16_000.0, 4_500.0, 4.16, 0, 2000, 15, 7_500, 75, 75, 85, 75, &c,
     );
     assert!(
-        grief_phoenix > grief_exile
-            && grief_exile > grief_dracs
+        grief_exile > grief_phoenix
+            && grief_phoenix > grief_dracs
             && grief_dracs > grief_spirit
             && grief_spirit > last_wish
             && last_wish > kingslayer,
-        "unexpected Uber Mephisto ranking: phoenix={grief_phoenix:.1}, exile={grief_exile:.1}, \
+        "unexpected Uber Mephisto ranking: exile={grief_exile:.1}, phoenix={grief_phoenix:.1}, \
          dracs={grief_dracs:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
          kingslayer={kingslayer:.1}"
     );

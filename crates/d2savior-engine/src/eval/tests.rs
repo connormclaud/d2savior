@@ -1682,39 +1682,16 @@ fn test_cb_ttk_uber_mephisto_grief_vs_kingslayer_and_edge_cases() {
     let imm = eval_build_summary(s_no_ow, 3, pb, true, &[], &c_immune);
     assert_eq!(imm.dps, 0.0);
 
-    // Life Tap wand-expiry downtime penalty under `no_life_tap_override = true`:
-    // Exile (15% CtC) > Dracul's (5% CtC) > Wand-only (0% CtC), while `no_life_tap_override = false`
-    // applies no penalty.
+    // `dps.rs` reports pure combat DPS (wand-cast time and Life Tap gap deaths are modeled
+    // in `objective::uber_effective_dps` so `ttk_combat` is not double-taxed).
     let mut c_uber = base_c;
     c_uber.no_life_tap_override = true;
     let wand_only = eval_build_summary(grief_60, 3, pb, true, &[], &c_uber);
-    let mut grief_drac = grief_60;
-    grief_drac.ctc_lifetap_pct = 5;
-    let drac = eval_build_summary(grief_drac, 3, pb, true, &[], &c_uber);
     let mut grief_exile = grief_60;
     grief_exile.ctc_lifetap_pct = 15;
     let exile = eval_build_summary(grief_exile, 3, pb, true, &[], &c_uber);
-    assert!(wand_only.dps < gr.dps * 0.90);
-    assert!(drac.dps > wand_only.dps * 1.08);
-    assert!(exile.dps > drac.dps * 1.015);
-    assert!(exile.dps < gr.dps);
-    // Non-uber (`no_life_tap_override = false`) ignores CtC Life Tap downtime.
-    assert!(
-        (gr.dps
-            - eval_build_summary(grief_exile, 3, pb, true, &[], &{
-                let mut c_non_uber = c_uber.clone();
-                c_non_uber.no_life_tap_override = false;
-                c_non_uber
-            })
-            .dps)
-            .abs()
-            < 1e-9
-    );
-    // Edge case: p_lifetap = 100% yields lifetap_mult == 1.0 (no NaN) and raw_dps is unaffected.
-    let mut grief_lt100 = grief_60;
-    grief_lt100.ctc_lifetap_pct = 100;
-    let lt100 = eval_build_summary(grief_lt100, 3, pb, true, &[], &c_uber);
-    assert!((lt100.dps - gr.dps).abs() < 1e-9);
+    assert!((wand_only.dps - gr.dps).abs() < 1e-9);
+    assert!((exile.dps - gr.dps).abs() < 1e-9);
     assert!((wand_only.raw_dps - gr.raw_dps).abs() < 1e-9);
 
     // Static Field respects Lightning Immunity (Uber Mephisto LR=110% -> 0 Static gain)

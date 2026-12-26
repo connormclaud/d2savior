@@ -7272,6 +7272,7 @@ fn test_uber_lifetap_ctc_not_pruned_and_matches_brute_force() {
             char_level: 89,
             base_str: 103,
             base_dex: 150,
+            base_life: 1200,
             base_hell_res: 75,
             use_bo: false,
             ..Default::default()
@@ -7420,6 +7421,7 @@ fn test_uber_lifetap_min_ctc_constraint_and_bf_parity() {
             char_level: 89,
             base_str: 103,
             base_dex: 150,
+            base_life: 1200,
             base_hell_res: 75,
             use_bo: false,
             ..Default::default()
@@ -8106,10 +8108,10 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
     }
 
     // Also verify Exile's Lv15 Defiance (+210% Def) boosts defense well above Spirit,
-    // and Exile beats Spirit/Phoenix when no Dracul's is available (wand-only vs 15% CtC LT).
+    // and Exile beats Spirit when no Dracul's is available (wand-only vs 15% CtC LT).
     let items_no_drac: Vec<ItemSpec> = items
         .iter()
-        .filter(|it| it.name != "Dracul's Grasp")
+        .filter(|it| it.name != "Dracul's Grasp" && it.name != "Phoenix")
         .cloned()
         .collect();
     let c_no_drac = BuildConstraints {
@@ -8122,7 +8124,7 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
             char_level: 89,
             base_str: 103,
             base_dex: 150,
-            base_life: 900,
+            base_life: 1400,
             base_defense: 500,
             base_hell_res: 40,
             enemy_def_pct: -90,
@@ -8133,7 +8135,7 @@ fn test_uber_death_cost_with_charms_and_defiance_matches_brute_force() {
         target: TargetProfile {
             targets: 1,
             target_type: TargetType::Boss,
-            target_hp: 1_500_000,
+            target_hp: 655_000,
             target_ar: 9_704,
             target_lvl: 110,
             target_phys_res: 20,

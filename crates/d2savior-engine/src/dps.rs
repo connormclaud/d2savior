@@ -860,8 +860,6 @@ impl OffenseProfile {
         let eff_rate = rate * chill_mult * fhr_uptime;
         let mut fast = FastLeafDps {
             is_smite,
-            model_lifetap_downtime: c.no_life_tap_override,
-            p_lifetap: f64::from(leaf.ctc_lifetap_pct.clamp(0, 100)) / 100.0,
             rate,
             eff_rate,
             ias_bp,
@@ -889,7 +887,6 @@ impl OffenseProfile {
             const_cb_neg_ln: 0.0,
             const_top_r_eff: 0.0,
             const_top_neg_ln: 0.0,
-            const_lifetap_mult: 1.0,
             const_pierce_mult: 1.0,
             const_ow_dps: 0.0,
             const_psn_prob: 0.0,
@@ -963,8 +960,6 @@ pub(crate) const NO_CBF_CHILL_RATE_MULT: f64 = 0.85;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FastLeafDps {
     pub(crate) is_smite: bool,
-    pub(crate) model_lifetap_downtime: bool,
-    pub(crate) p_lifetap: f64,
     pub(crate) rate: f64,
     pub(crate) eff_rate: f64,
     pub(crate) ias_bp: i32,
@@ -992,7 +987,6 @@ pub(crate) struct FastLeafDps {
     pub(crate) const_cb_neg_ln: f64,
     pub(crate) const_top_r_eff: f64,
     pub(crate) const_top_neg_ln: f64,
-    pub(crate) const_lifetap_mult: f64,
     pub(crate) const_pierce_mult: f64,
     pub(crate) const_ow_dps: f64,
     pub(crate) const_psn_prob: f64,
@@ -1044,7 +1038,6 @@ pub(crate) struct CthEval {
     pub(crate) cb_neg_ln: f64,
     pub(crate) top_r_eff: f64,
     pub(crate) top_neg_ln: f64,
-    pub(crate) lifetap_mult: f64,
     pub(crate) pierce_mult: f64,
     pub(crate) d_ow_dps: f64,
     pub(crate) psn_prob: f64,
@@ -1096,7 +1089,7 @@ impl FastLeafDps {
     }
 
     #[inline(always)]
-    fn compute_cth_multipliers(&self, cth: f64) -> (f64, f64, f64, f64, f64, f64, f64, f64) {
+    fn compute_cth_multipliers(&self, cth: f64) -> (f64, f64, f64, f64, f64, f64, f64) {
         let land_prob = cth * self.hit_block_mult;
         let land_rate = self.rate * land_prob;
         let p_dec_up = if self.p_dec > 0.0 {
@@ -1127,22 +1120,6 @@ impl FastLeafDps {
             } else {
                 (cb_r_eff, cb_neg_ln)
             };
-        // For Uber fights (`no_life_tap_override`), model effective attack-time loss from wand
-        // Life Tap swap/recast when lacking reliable CtC Life Tap (e.g. Dracul's 5%, Exile 15%):
-        // - `p_drop`: probability Lv5 Life Tap (25.6s) expires without refreshing -> 2.0s recast gap.
-        // - `p_open`: probability Life Tap fails to self-proc in opening 2.0s -> 1.5s wand opener.
-        // Strictly increasing in `p_lifetap`, `rate`, and `land_prob` (preserves B&B monotonicity).
-        let lifetap_mult = if self.model_lifetap_downtime {
-            const T_WAND: f64 = 25.6;
-            const T_RECAST: f64 = 2.0;
-            const T_OPEN_WINDOW: f64 = 2.0;
-            const T_OPEN_COST: f64 = 1.5;
-            let p_drop = (1.0 - self.p_lifetap).powf((T_WAND * land_rate).max(1.0));
-            let p_open = (1.0 - self.p_lifetap).powf((T_OPEN_WINDOW * land_rate).max(1.0));
-            T_WAND / (T_WAND + T_RECAST * p_drop + T_OPEN_COST * p_open)
-        } else {
-            1.0
-        };
         let pierce_mult = if !self.is_smite && self.max_extra_pierce > 0 && self.pierce_p > 0.0 {
             let mut eff_m = 1.0;
             let mut eff_pow = 1.0;
@@ -1167,7 +1144,6 @@ impl FastLeafDps {
             cb_neg_ln,
             top_r_eff,
             top_neg_ln,
-            lifetap_mult,
             pierce_mult,
             d_ow_dps,
         )
@@ -1183,22 +1159,13 @@ impl FastLeafDps {
         if self.cth_is_const {
             self.const_cth = cth0;
             let land_prob = cth0 * self.hit_block_mult;
-            let (
-                decrep_mult,
-                cb_r_eff,
-                cb_neg_ln,
-                top_r_eff,
-                top_neg_ln,
-                lifetap_mult,
-                pierce_mult,
-                d_ow_dps,
-            ) = self.compute_cth_multipliers(cth0);
+            let (decrep_mult, cb_r_eff, cb_neg_ln, top_r_eff, top_neg_ln, pierce_mult, d_ow_dps) =
+                self.compute_cth_multipliers(cth0);
             self.const_decrep_mult = decrep_mult;
             self.const_cb_r_eff = cb_r_eff;
             self.const_cb_neg_ln = cb_neg_ln;
             self.const_top_r_eff = top_r_eff;
             self.const_top_neg_ln = top_neg_ln;
-            self.const_lifetap_mult = lifetap_mult;
             self.const_pierce_mult = pierce_mult;
             self.const_ow_dps = d_ow_dps;
             self.const_psn_prob = if self.is_smite {
@@ -1267,7 +1234,7 @@ impl FastLeafDps {
         add_fire_2x: Half,
         add_psn_2x: Half,
     ) -> EvalCore {
-        let eff_rate = self.eff_rate * c.lifetap_mult;
+        let eff_rate = self.eff_rate;
         if self.is_smite {
             let phys_avg = self.phys_2x_0.max_zero().to_f64();
             let direct_hit = (phys_avg * self.phys_scale * c.decrep_mult
@@ -1389,7 +1356,6 @@ impl FastLeafDps {
             cb_neg_ln: self.const_cb_neg_ln,
             top_r_eff: self.const_top_r_eff,
             top_neg_ln: self.const_top_neg_ln,
-            lifetap_mult: self.const_lifetap_mult,
             pierce_mult: self.const_pierce_mult,
             d_ow_dps: self.const_ow_dps,
             psn_prob: self.const_psn_prob,
@@ -1402,16 +1368,8 @@ impl FastLeafDps {
             return self.const_cth_eval();
         }
         let cth = self.cth_for_add_ar(add_ar);
-        let (
-            decrep_mult,
-            cb_r_eff,
-            cb_neg_ln,
-            top_r_eff,
-            top_neg_ln,
-            lifetap_mult,
-            pierce_mult,
-            d_ow_dps,
-        ) = self.compute_cth_multipliers(cth);
+        let (decrep_mult, cb_r_eff, cb_neg_ln, top_r_eff, top_neg_ln, pierce_mult, d_ow_dps) =
+            self.compute_cth_multipliers(cth);
         CthEval {
             cth,
             decrep_mult,
@@ -1419,7 +1377,6 @@ impl FastLeafDps {
             cb_neg_ln,
             top_r_eff,
             top_neg_ln,
-            lifetap_mult,
             pierce_mult,
             d_ow_dps,
             psn_prob: -1.0,
@@ -1447,7 +1404,6 @@ impl FastLeafDps {
             cb_neg_ln_raw,
             top_r_eff_raw,
             top_neg_ln_raw,
-            _,
             raw_pierce_mult,
             d_ow_dps_raw,
         ) = self.compute_cth_multipliers(1.0);

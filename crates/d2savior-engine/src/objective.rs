@@ -627,10 +627,10 @@ pub(crate) fn uber_ele_res_ub(
     (out[0], out[1], out[2])
 }
 
-/// Death-cost effective DPS (`H0 / TTK_eff`) for Uber fights, penalizing expected death-recovery
-/// time from Life Tap opener/expiry gaps and active-combat burst spikes.
+/// Death-cost effective DPS (`H0 / TTK_eff`) for Uber fights, penalizing wand-cast time and
+/// expected death-recovery time from Life Tap opener/expiry gaps and active-combat burst spikes.
 ///
-/// Strictly monotone non-decreasing in all combat, sustain, and defensive inputs.
+/// Monotone non-decreasing in all combat, sustain, and defensive inputs.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uber_effective_dps(
     dps_combat: f64,
@@ -679,8 +679,10 @@ pub(crate) fn uber_effective_dps(
     let p_open = (1.0 - p_lt).powf((2.0 * land_rate).max(1.0));
     let p_drop = (1.0 - p_lt).powf((23.2 * land_rate).max(1.0));
     // Lv4 Life Tap wand lasts 23.2s (~21.2s effective after ~2s walk-in); fights finishing within
-    // 21.2s do not suffer a mid-fight expiry recast, while slower fights pay (ttk - 21.2) / 23.2.
+    // 21.2s pay only the 1.5s precast opener (no mid-fight expiry recast), while slower fights
+    // pay (ttk - 21.2) / 23.2 expiry recasts (2.0s cast time + swap death risk each).
     let n_recast = (ttk_combat - 21.2).max(0.0) / 23.2;
+    let t_wand_loss = 1.5 * p_open + 2.0 * n_recast * p_drop;
     let n_gap = 0.25 * p_open + n_recast * p_drop;
     let life = f64::from(life_bo.max(0));
     let lt_hps = 0.5 * phys_dps.max(0.0);
@@ -693,7 +695,7 @@ pub(crate) fn uber_effective_dps(
     let rec_sustain = lt_hps / (lt_hps + 0.75 * d_burst_act);
     let z_sustain = (life * rec_sustain) / d_burst_act;
     let e_deaths_sustain = (ttk_combat / 2.0) * (-5.0 * z_sustain * z_sustain).exp();
-    let ttk_eff = ttk_combat + (e_deaths_gap + e_deaths_sustain) * 45.0;
+    let ttk_eff = ttk_combat + t_wand_loss + (e_deaths_gap + e_deaths_sustain) * 45.0;
     h0 / ttk_eff
 }
 
