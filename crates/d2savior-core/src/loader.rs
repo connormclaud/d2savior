@@ -605,11 +605,25 @@ fn load_rare_affix(content: &str, offset: u16) -> HashMap<u16, String> {
 fn load_unique_items(content: &str) -> HashMap<u16, UniqueItemInfo> {
     let mut map = HashMap::new();
     for row in TsvTable::parse(content, true, true, None).rows() {
-        let raw_id = row.get_int("*ID", 0);
-        if raw_id <= 0 {
+        let raw_id = row.get_int("*ID", -1);
+        if raw_id < 0 {
             continue;
         }
         if let Ok(unique_id) = u16::try_from(raw_id) {
+            let mods: Vec<SetBonusMod> = (1..=12)
+                .filter_map(|i| {
+                    let code = row.get(&format!("prop{i}"));
+                    if code.is_empty() || code.starts_with('*') {
+                        return None;
+                    }
+                    Some(SetBonusMod {
+                        code: code.to_owned(),
+                        param: row.get(&format!("par{i}")).to_owned(),
+                        min_val: row.get_int(&format!("min{i}"), 0),
+                        max_val: row.get_int(&format!("max{i}"), 0),
+                    })
+                })
+                .collect();
             map.insert(
                 unique_id,
                 UniqueItemInfo {
@@ -617,6 +631,9 @@ fn load_unique_items(content: &str) -> HashMap<u16, UniqueItemInfo> {
                     unique_id,
                     code: row.get("code").to_owned(),
                     levelreq: row.get_int("lvl req", 0),
+                    spawnable: row.get_bool("spawnable"),
+                    disabled: row.get_bool("disabled"),
+                    mods,
                 },
             );
         }

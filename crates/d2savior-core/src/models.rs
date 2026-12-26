@@ -403,6 +403,9 @@ pub struct UniqueItemInfo {
     pub unique_id: u16,
     pub code: String,
     pub levelreq: i32,
+    pub spawnable: bool,
+    pub disabled: bool,
+    pub mods: Vec<SetBonusMod>,
 }
 
 /// Entry from `setitems.txt`.
