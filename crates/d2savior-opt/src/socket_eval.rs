@@ -1,8 +1,8 @@
 //! Multi-threaded evaluation and preset orchestration for Larzuk Socket Quest optimization.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,7 +36,9 @@ use crate::socket_candidates::{
     extract_socketables, find_unclaimed_socket_quests, get_socket_quest_status,
 };
 use crate::socket_report::{PresetSocketReport, SocketQuestReport, SocketUpgradeResult};
-use crate::socket_variants::{SocketCandidateVariant, VariantBuildEnv, build_candidate_groups};
+use crate::socket_variants::{
+    SocketCandidateVariant, SocketVariantKind, VariantBuildEnv, build_candidate_groups,
+};
 
 /// Options for [`optimize_socket_quests`].
 #[derive(Debug, Clone)]
@@ -350,6 +352,21 @@ fn evaluate_candidate_groups(
     Ok(out)
 }
 
+fn select_top_wins<K: Ord, R>(
+    mut wins: Vec<(K, &SocketCandidateVariant, R)>,
+    limit: usize,
+) -> Vec<(K, &SocketCandidateVariant, R)> {
+    wins.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut seen_runewords: HashSet<(&'static str, &str)> = HashSet::new();
+    wins.into_iter()
+        .filter(|(_, v, _)| {
+            v.kind != SocketVariantKind::Runeword
+                || seen_runewords.insert((v.slot, v.action_label.as_str()))
+        })
+        .take(limit)
+        .collect()
+}
+
 /// Evaluate every candidate item's socketed variants for a single build preset.
 pub fn evaluate_socket_candidates_for_preset(
     title: String,
@@ -424,10 +441,8 @@ pub fn evaluate_socket_candidates_for_preset(
         wins.push((rank_key, chosen_variant, res));
     }
 
-    wins.sort_by_key(|a| Reverse(a.0));
-    let top_wins: Vec<SocketUpgradeResult> = wins
+    let top_wins: Vec<SocketUpgradeResult> = select_top_wins(wins, limit)
         .into_iter()
-        .take(limit)
         .map(|(rank_key, chosen_variant, res)| SocketUpgradeResult {
             variant: chosen_variant.clone(),
             baseline: baseline.clone(),
@@ -724,5 +739,83 @@ mod tests {
         let text = format_socket_report(&report);
         assert!(text.contains("=== Socket Quest Optimizer: Sorc"));
         assert_eq!(report.presets.len(), 1);
+    }
+
+    #[test]
+    fn deduplicates_runewords_per_slot_keeping_best_base() {
+        let make_var = |item_name: &str,
+                        slot: &'static str,
+                        kind: SocketVariantKind,
+                        action_label: &str| SocketCandidateVariant {
+            item_name: item_name.to_owned(),
+            item_loc: "Stash Tab 1".to_owned(),
+            slot,
+            kind,
+            action_label: action_label.to_owned(),
+            action_parts: Vec::new(),
+            sockets_range: (4, 4),
+            owned: false,
+            missing_runes: Vec::new(),
+            cube_note: None,
+            spec: ItemSpec::default(),
+            total_sockets: 4,
+        };
+
+        let exile_best = make_var(
+            "Sacred Rondache",
+            "shield",
+            SocketVariantKind::Runeword,
+            "Exile (Vex+Ohm+Ist+Dol)",
+        );
+        let exile_worse = make_var(
+            "Superior Sacred Rondache",
+            "shield",
+            SocketVariantKind::Runeword,
+            "Exile (Vex+Ohm+Ist+Dol)",
+        );
+        let spirit_shield = make_var(
+            "Sacred Targe",
+            "shield",
+            SocketVariantKind::Runeword,
+            "Spirit (Tal+Thul+Ort+Amn)",
+        );
+        let spirit_weapon = make_var(
+            "Crystal Sword",
+            "weapon",
+            SocketVariantKind::Runeword,
+            "Spirit (Tal+Thul+Ort+Amn)",
+        );
+        let shako_um = make_var("Harlequin Crest", "helm", SocketVariantKind::Socket, "Um");
+        let hoz_um = make_var(
+            "Herald of Zakarum",
+            "shield",
+            SocketVariantKind::Socket,
+            "Um",
+        );
+
+        let wins = vec![
+            (80, &exile_worse, ()),
+            (100, &exile_best, ()),
+            (70, &spirit_shield, ()),
+            (60, &spirit_weapon, ()),
+            (50, &shako_um, ()),
+            (40, &hoz_um, ()),
+        ];
+
+        let top = select_top_wins(wins, 5);
+        let names: Vec<(&str, &str)> = top
+            .iter()
+            .map(|(_, v, _)| (v.item_name.as_str(), v.action_label.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("Sacred Rondache", "Exile (Vex+Ohm+Ist+Dol)"),
+                ("Sacred Targe", "Spirit (Tal+Thul+Ort+Amn)"),
+                ("Crystal Sword", "Spirit (Tal+Thul+Ort+Amn)"),
+                ("Harlequin Crest", "Um"),
+                ("Herald of Zakarum", "Um"),
+            ]
+        );
     }
 }

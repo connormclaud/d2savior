@@ -455,6 +455,14 @@ fn runeword_matches_item(
         .any(|et_code| resolver.is_descendant(item_type, et_code))
 }
 
+fn format_missing_rune(name: &str, deficit: usize) -> String {
+    if deficit > 1 {
+        format!("{name} x {deficit}")
+    } else {
+        name.to_owned()
+    }
+}
+
 /// Synthesize and Pareto-prune runeword variants for an unsocketed base item.
 #[must_use]
 pub fn build_runeword_variants(
@@ -511,7 +519,10 @@ pub fn build_runeword_variants(
             .iter()
             .filter_map(|&(rc, needed)| {
                 let owned_cnt = rune_counts.get(rc).copied().unwrap_or(0);
-                (owned_cnt < needed).then(|| ver_res.get_localized_rune_short_name(rc).to_owned())
+                (owned_cnt < needed).then(|| {
+                    let name = ver_res.get_localized_rune_short_name(rc);
+                    format_missing_rune(name, needed - owned_cnt)
+                })
             })
             .collect();
         let has_runes = missing.is_empty();
@@ -1171,5 +1182,12 @@ mod tests {
             selected.iter().any(|b| b.option.label == "Mal Rune"),
             "flag-only socketable (Mal / PMH) must be retained in mixed basis"
         );
+    }
+
+    #[test]
+    fn format_missing_rune_shows_count_when_multiple_needed() {
+        assert_eq!(format_missing_rune("Ber", 1), "Ber");
+        assert_eq!(format_missing_rune("Jah", 2), "Jah x 2");
+        assert_eq!(format_missing_rune("Jah", 3), "Jah x 3");
     }
 }
