@@ -17,7 +17,7 @@ use crate::socket_candidates::{CandidateItem, SocketableKind, SocketableOption};
 const MAX_MIXED_SOCKETS: usize = 3;
 const MAX_MIXED_BASIS: usize = 24;
 const MAX_COMBO_FRONTIER: usize = 32;
-const NUM_COMPARE_STATS: usize = 62;
+const NUM_COMPARE_STATS: usize = 67;
 
 /// Kind of synthesized socket variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,6 +93,7 @@ const fn spec_stat_vec(spec: &ItemSpec) -> [i32; NUM_COMPARE_STATS] {
     [
         s.all_skills,
         s.class_skills,
+        s.full_class_skills,
         s.blizz_skills,
         s.cm_skills,
         s.primary_skill,
@@ -125,6 +126,7 @@ const fn spec_stat_vec(spec: &ItemSpec) -> [i32; NUM_COMPARE_STATS] {
         s.ias,
         s.cb,
         s.cbf,
+        s.slow_target_pct,
         s.pdr_pct,
         s.life_leech,
         s.fr,
@@ -150,6 +152,9 @@ const fn spec_stat_vec(spec: &ItemSpec) -> [i32; NUM_COMPARE_STATS] {
         s.str_bonus,
         s.dex_bonus,
         s.defense,
+        s.block_pct,
+        s.fbr,
+        s.def_skill,
         s.item_defiance_lvl,
         s.belt_slots,
         spec.wep_phys_2x.raw(),
@@ -162,10 +167,11 @@ struct PreparedEntry<T> {
     cap: usize,
     exclusion_flags: u8,
     gear_flags: u32,
+    aura_mask: u32,
     pvec: Vec<i32>,
     reqs: (i32, i32),
     vsum: i64,
-    mask: u64,
+    mask: u128,
 }
 
 impl<T> PreparedEntry<T> {
@@ -176,10 +182,15 @@ impl<T> PreparedEntry<T> {
         if self.reqs.0 > other.reqs.0 || self.reqs.1 > other.reqs.1 {
             return false;
         }
-        if (self.gear_flags & other.gear_flags) != other.gear_flags {
+        if (self.gear_flags & other.gear_flags) != other.gear_flags
+            || (self.aura_mask & other.aura_mask) != other.aura_mask
+        {
             return false;
         }
-        if self.pvec == other.pvec && self.reqs == other.reqs && self.gear_flags == other.gear_flags
+        if self.pvec == other.pvec
+            && self.reqs == other.reqs
+            && self.gear_flags == other.gear_flags
+            && self.aura_mask == other.aura_mask
         {
             return false;
         }
@@ -194,7 +205,7 @@ fn pareto_prune_entries<T>(
     entries: Vec<(T, SocketCandidateVariant, usize)>,
 ) -> Vec<(T, SocketCandidateVariant)> {
     const {
-        assert!(NUM_COMPARE_STATS <= u64::BITS as usize);
+        assert!(NUM_COMPARE_STATS <= u128::BITS as usize);
     }
     if entries.len() <= 1 {
         return entries.into_iter().map(|(p, v, _)| (p, v)).collect();
@@ -231,14 +242,15 @@ fn pareto_prune_entries<T>(
         .map(|((payload, variant, cap), full_vec)| {
             let pvec: Vec<i32> = active_cols.iter().map(|&c| full_vec[c]).collect();
             let vsum: i64 = pvec.iter().map(|&x| i64::from(x)).sum();
-            let mut mask = 0u64;
+            let mut mask = 0u128;
             for (bit, (&val, &cmin)) in pvec.iter().zip(col_mins.iter()).enumerate() {
                 if val > cmin {
-                    mask |= 1u64 << bit;
+                    mask |= 1u128 << bit;
                 }
             }
             let exclusion_flags = variant.spec.exclusion_flags();
             let gear_flags = variant.spec.stats.gear_flags;
+            let aura_mask = variant.spec.stats.aura_mask;
             let reqs = (variant.spec.req_str, variant.spec.req_dex);
             PreparedEntry {
                 payload,
@@ -246,6 +258,7 @@ fn pareto_prune_entries<T>(
                 cap,
                 exclusion_flags,
                 gear_flags,
+                aura_mask,
                 pvec,
                 reqs,
                 vsum,
@@ -264,13 +277,15 @@ fn pareto_prune_entries<T>(
             .then_with(|| b.vsum.cmp(&a.vsum))
     });
 
+    type IdenticalSig = (u8, u32, u32, Vec<i32>, i32, i32, usize);
     let mut buckets: BTreeMap<u8, Vec<PreparedEntry<T>>> = BTreeMap::new();
-    let mut seen_identical: HashSet<(u8, u32, Vec<i32>, i32, i32, usize)> = HashSet::new();
+    let mut seen_identical: HashSet<IdenticalSig> = HashSet::new();
 
     for entry in prepared {
         let sig = (
             entry.exclusion_flags,
             entry.gear_flags,
+            entry.aura_mask,
             entry.pvec.clone(),
             entry.reqs.0,
             entry.reqs.1,
@@ -284,7 +299,8 @@ fn pareto_prune_entries<T>(
             (k.dominates(&entry)
                 || (k.pvec == entry.pvec
                     && k.reqs == entry.reqs
-                    && (k.gear_flags & entry.gear_flags) == entry.gear_flags))
+                    && (k.gear_flags & entry.gear_flags) == entry.gear_flags
+                    && (k.aura_mask & entry.aura_mask) == entry.aura_mask))
                 && k.variant.availability_rank() >= entry.variant.availability_rank()
                 && k.cap >= entry.cap
         });
@@ -679,9 +695,12 @@ fn synthesize_combo_variant(
         return None;
     };
 
-    if let (Some(bvec), Some(breqs)) = (base_vec, base_reqs)
+    if let (Some(bvec), Some(breqs), Some(base_spec)) =
+        (base_vec, base_reqs, cand.base_spec.as_ref())
         && spec_stat_vec(&spec) == *bvec
         && (spec.req_str, spec.req_dex) == breqs
+        && spec.stats.gear_flags == base_spec.stats.gear_flags
+        && spec.stats.aura_mask == base_spec.stats.aura_mask
     {
         return None;
     }
@@ -1154,6 +1173,27 @@ mod tests {
             names_pmh.contains(&"Mal (PMH)"),
             "flag-only variant must survive pareto pruning"
         );
+
+        // Block-only (Eld rune), aura-only (Cure/Insight), and slow-only variants must survive.
+        let mut eld_var = make_var("Eld (+7% Block)", true, 0, 0, 50);
+        eld_var.spec.stats.block_pct = 7;
+        let mut aura_var = make_var("Cure (Cleansing)", true, 0, 0, 50);
+        aura_var.spec.stats.aura_mask = engine::merc_aura::CLEANSING;
+        let mut slow_var = make_var("Slow (+20%)", true, 0, 0, 50);
+        slow_var.spec.stats.slow_target_pct = 20;
+        let pruned_special = pareto_prune_variants(vec![
+            make_var("Ral (owned)", true, 30, 0, 50),
+            eld_var,
+            aura_var,
+            slow_var,
+        ]);
+        let names_special: Vec<&str> = pruned_special
+            .iter()
+            .map(|v| v.action_label.as_str())
+            .collect();
+        assert!(names_special.contains(&"Eld (+7% Block)"));
+        assert!(names_special.contains(&"Cure (Cleansing)"));
+        assert!(names_special.contains(&"Slow (+20%)"));
     }
 
     #[test]
