@@ -37,7 +37,8 @@ use crate::socket_candidates::{
 };
 use crate::socket_report::{PresetSocketReport, SocketQuestReport, SocketUpgradeResult};
 use crate::socket_variants::{
-    SocketCandidateVariant, SocketVariantKind, VariantBuildEnv, build_candidate_groups,
+    SocketActionPart, SocketCandidateVariant, SocketVariantKind, VariantBuildEnv,
+    build_candidate_groups,
 };
 
 /// Options for [`optimize_socket_quests`].
@@ -352,17 +353,65 @@ fn evaluate_candidate_groups(
     Ok(out)
 }
 
+#[derive(PartialEq, Eq, Hash)]
+enum WinDedupKey<'a> {
+    Runeword {
+        slot: &'static str,
+        action_label: &'a str,
+    },
+    BaseSocket {
+        slot: &'static str,
+        /// `(label, qty)` pairs; `qty` is `0` for single-filler fills so `4x Um` collapses `3x Um`,
+        /// while multi-filler combos retain their counts (`2x Um + 1x Shael` != `1x Um + 2x Shael`).
+        fillers: Vec<(&'a str, usize)>,
+    },
+}
+
+fn win_dedup_key(v: &SocketCandidateVariant) -> Option<WinDedupKey<'_>> {
+    match v.kind {
+        SocketVariantKind::Runeword => Some(WinDedupKey::Runeword {
+            slot: v.slot,
+            action_label: v.action_label.as_str(),
+        }),
+        SocketVariantKind::Socket
+            if matches!(
+                v.spec.rarity,
+                engine::ItemRarity::Low | engine::ItemRarity::Normal | engine::ItemRarity::High
+            ) && !v.spec.is_runeword =>
+        {
+            let keep_qty = v.action_parts.len() > 1;
+            let mut fillers: Vec<(&str, usize)> = if v.action_parts.is_empty() {
+                vec![(v.action_label.as_str(), 0)]
+            } else {
+                v.action_parts
+                    .iter()
+                    .map(|p| match p {
+                        SocketActionPart::Socketable { qty, label, .. } => {
+                            (label.as_str(), if keep_qty { *qty } else { 0 })
+                        }
+                        SocketActionPart::Runeword { name, .. } => (name.as_str(), 0),
+                    })
+                    .collect()
+            };
+            fillers.sort_unstable();
+            fillers.dedup();
+            Some(WinDedupKey::BaseSocket {
+                slot: v.slot,
+                fillers,
+            })
+        }
+        SocketVariantKind::Socket => None,
+    }
+}
+
 fn select_top_wins<K: Ord, R>(
     mut wins: Vec<(K, &SocketCandidateVariant, R)>,
     limit: usize,
 ) -> Vec<(K, &SocketCandidateVariant, R)> {
     wins.sort_by(|a, b| b.0.cmp(&a.0));
-    let mut seen_runewords: HashSet<(&'static str, &str)> = HashSet::new();
+    let mut seen: HashSet<WinDedupKey<'_>> = HashSet::new();
     wins.into_iter()
-        .filter(|(_, v, _)| {
-            v.kind != SocketVariantKind::Runeword
-                || seen_runewords.insert((v.slot, v.action_label.as_str()))
-        })
+        .filter(|(_, v, _)| win_dedup_key(v).is_none_or(|key| seen.insert(key)))
         .take(limit)
         .collect()
 }
@@ -742,67 +791,150 @@ mod tests {
     }
 
     #[test]
-    fn deduplicates_runewords_per_slot_keeping_best_base() {
-        let make_var = |item_name: &str,
-                        slot: &'static str,
-                        kind: SocketVariantKind,
-                        action_label: &str| SocketCandidateVariant {
-            item_name: item_name.to_owned(),
-            item_loc: "Stash Tab 1".to_owned(),
-            slot,
-            kind,
-            action_label: action_label.to_owned(),
-            action_parts: Vec::new(),
-            sockets_range: (4, 4),
-            owned: false,
-            missing_runes: Vec::new(),
-            cube_note: None,
-            spec: ItemSpec::default(),
-            total_sockets: 4,
+    fn deduplicates_runewords_and_white_base_socket_fills_per_slot() {
+        let make_var =
+            |item_name: &str,
+             slot: &'static str,
+             kind: SocketVariantKind,
+             rarity: engine::ItemRarity,
+             action_label: &str,
+             action_parts: Vec<SocketActionPart>| SocketCandidateVariant {
+                item_name: item_name.to_owned(),
+                item_loc: "Stash Tab 1".to_owned(),
+                slot,
+                kind,
+                action_label: action_label.to_owned(),
+                action_parts,
+                sockets_range: (4, 4),
+                owned: false,
+                missing_runes: Vec::new(),
+                cube_note: None,
+                spec: ItemSpec {
+                    rarity,
+                    ..ItemSpec::default()
+                },
+                total_sockets: 4,
+            };
+
+        let um_part = |qty: usize| {
+            vec![SocketActionPart::Socketable {
+                qty,
+                label: "Um Rune".to_owned(),
+                loc: "Stash Tab 6".to_owned(),
+                kind: crate::socket_candidates::SocketableKind::Rune,
+            }]
         };
 
         let exile_best = make_var(
             "Sacred Rondache",
             "shield",
             SocketVariantKind::Runeword,
+            engine::ItemRarity::Normal,
             "Exile (Vex+Ohm+Ist+Dol)",
+            Vec::new(),
         );
         let exile_worse = make_var(
             "Superior Sacred Rondache",
             "shield",
             SocketVariantKind::Runeword,
+            engine::ItemRarity::High,
             "Exile (Vex+Ohm+Ist+Dol)",
+            Vec::new(),
         );
-        let spirit_shield = make_var(
-            "Sacred Targe",
+        let sr_4um = make_var(
+            "Sacred Rondache",
             "shield",
-            SocketVariantKind::Runeword,
-            "Spirit (Tal+Thul+Ort+Amn)",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::Normal,
+            "4x Um Rune [Stash Tab 6]",
+            um_part(4),
+        );
+        let sr_3um = make_var(
+            "Sacred Rondache (3os)",
+            "shield",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::Normal,
+            "3x Um Rune [Stash Tab 6]",
+            um_part(3),
+        );
+        let royal_3um = make_var(
+            "Superior Royal Shield",
+            "shield",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::High,
+            "3x Um Rune [Stash Tab 6]",
+            um_part(3),
         );
         let spirit_weapon = make_var(
             "Crystal Sword",
             "weapon",
             SocketVariantKind::Runeword,
+            engine::ItemRarity::Normal,
             "Spirit (Tal+Thul+Ort+Amn)",
+            Vec::new(),
         );
-        let shako_um = make_var("Harlequin Crest", "helm", SocketVariantKind::Socket, "Um");
+        let shako_um = make_var(
+            "Harlequin Crest",
+            "helm",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::Unique,
+            "Um Rune [Stash Tab 6]",
+            um_part(1),
+        );
         let hoz_um = make_var(
             "Herald of Zakarum",
             "shield",
             SocketVariantKind::Socket,
-            "Um",
+            engine::ItemRarity::Unique,
+            "Um Rune [Stash Tab 6]",
+            um_part(1),
+        );
+        let shael_part = |qty: usize| SocketActionPart::Socketable {
+            qty,
+            label: "Shael Rune".to_owned(),
+            loc: "Stash Tab 6".to_owned(),
+            kind: crate::socket_candidates::SocketableKind::Rune,
+        };
+        let mixed_2um_1shael = make_var(
+            "Sacred Rondache (mix A)",
+            "shield",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::Normal,
+            "2x Um Rune + Shael Rune",
+            vec![um_part(2).pop().unwrap(), shael_part(1)],
+        );
+        let mixed_2um_1shael_reordered = make_var(
+            "Royal Shield (mix A dup)",
+            "shield",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::High,
+            "Shael Rune + 2x Um Rune",
+            vec![shael_part(1), um_part(2).pop().unwrap()],
+        );
+        let mixed_1um_2shael = make_var(
+            "Sacred Targe (mix B)",
+            "shield",
+            SocketVariantKind::Socket,
+            engine::ItemRarity::Normal,
+            "Um Rune + 2x Shael Rune",
+            vec![um_part(1).pop().unwrap(), shael_part(2)],
         );
 
         let wins = vec![
             (80, &exile_worse, ()),
             (100, &exile_best, ()),
-            (70, &spirit_shield, ()),
+            (75, &sr_4um, ()),
+            (70, &sr_3um, ()),
+            (65, &royal_3um, ()),
             (60, &spirit_weapon, ()),
+            (55, &mixed_2um_1shael, ()),
+            (54, &mixed_2um_1shael_reordered, ()),
+            (53, &mixed_1um_2shael, ()),
             (50, &shako_um, ()),
             (40, &hoz_um, ()),
         ];
 
-        let top = select_top_wins(wins, 5);
+        let top = select_top_wins(wins, 8);
         let names: Vec<(&str, &str)> = top
             .iter()
             .map(|(_, v, _)| (v.item_name.as_str(), v.action_label.as_str()))
@@ -811,10 +943,12 @@ mod tests {
             names,
             vec![
                 ("Sacred Rondache", "Exile (Vex+Ohm+Ist+Dol)"),
-                ("Sacred Targe", "Spirit (Tal+Thul+Ort+Amn)"),
+                ("Sacred Rondache", "4x Um Rune [Stash Tab 6]"),
                 ("Crystal Sword", "Spirit (Tal+Thul+Ort+Amn)"),
-                ("Harlequin Crest", "Um"),
-                ("Herald of Zakarum", "Um"),
+                ("Sacred Rondache (mix A)", "2x Um Rune + Shael Rune"),
+                ("Sacred Targe (mix B)", "Um Rune + 2x Shael Rune"),
+                ("Harlequin Crest", "Um Rune [Stash Tab 6]"),
+                ("Herald of Zakarum", "Um Rune [Stash Tab 6]"),
             ]
         );
     }

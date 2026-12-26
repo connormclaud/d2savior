@@ -1,6 +1,6 @@
 //! Socket Quest report models and human-readable text formatting.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use d2savior_core::constants::Difficulty;
 use engine::{BuildResult, TargetType};
@@ -600,10 +600,14 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
         let mut target_stats: HashMap<(&str, &str, &str), (usize, usize, &SocketCandidateVariant)> =
             HashMap::new();
         for p in &report.presets {
+            let mut seen_in_preset: HashSet<(&str, &str, &str)> = HashSet::new();
             for (idx, cand) in p.candidates.iter().enumerate() {
                 let rank = idx + 1;
                 let v = &cand.variant;
                 let key = (v.item_name.as_str(), v.item_loc.as_str(), v.slot);
+                if !seen_in_preset.insert(key) {
+                    continue;
+                }
                 target_stats
                     .entry(key)
                     .and_modify(|(count, best_rank, best_var)| {
@@ -655,4 +659,175 @@ pub fn format_socket_report_styled(report: &SocketQuestReport, palette: &Palette
     }
 
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dummy_variant(
+        item_name: &str,
+        kind: SocketVariantKind,
+        action_label: &str,
+    ) -> SocketCandidateVariant {
+        SocketCandidateVariant {
+            item_name: item_name.to_owned(),
+            item_loc: "Stash Tab 1".to_owned(),
+            slot: "shield",
+            kind,
+            action_label: action_label.to_owned(),
+            action_parts: Vec::new(),
+            sockets_range: (4, 4),
+            owned: false,
+            missing_runes: Vec::new(),
+            cube_note: None,
+            spec: engine::ItemSpec::default(),
+            total_sockets: 4,
+        }
+    }
+
+    fn dummy_upgrade(variant: SocketCandidateVariant) -> SocketUpgradeResult {
+        SocketUpgradeResult {
+            variant,
+            baseline: None,
+            result: BuildResult {
+                skills: 0,
+                primary_skill_bonus: 0,
+                action_skill_bonus: 0,
+                aura_skill_bonus: 0,
+                dps: 0.0,
+                used_zeal: false,
+                blizz_avg: 0.0,
+                cm_pierce: 0,
+                fcr: 0,
+                fcr_bp: 0,
+                fhr: 0,
+                fhr_bp: 0,
+                frw: 0,
+                ias: 0,
+                ias_bp: 0,
+                ias_frames: 0,
+                ias_last_frames: 0,
+                cb: 0,
+                ow: 0,
+                cbf: false,
+                gear_flags: 0,
+                slow_target_pct: 0,
+                pdr_pct: 0,
+                dr_flat: 0,
+                fire_abs_pct: 0,
+                life_leech: 0,
+                mf: 0,
+                fr: 0,
+                fr_raw: 0,
+                max_fr: 75,
+                lr: 0,
+                lr_raw: 0,
+                max_lr: 75,
+                cr: 0,
+                cr_raw: 0,
+                max_cr: 75,
+                pr: 0,
+                pr_raw: 0,
+                max_pr: 75,
+                life_no_bo: 0,
+                life_bo: 0,
+                mana_bo: 0,
+                bo_lvl: 0,
+                charm_slots: 0,
+                ar: 0,
+                cth: 0,
+                raw_dps: 0.0,
+                phys_dps: 0.0,
+                leech_hps: 0.0,
+                regen_hps: 0.0,
+                gear_defense: 0,
+                defense: 0,
+                enemy_cth: 0,
+                block_pct: 0,
+                fbr: 0,
+                fbr_bp: 0,
+                fbr_frames: 0,
+                has_shield: false,
+                hs_active: false,
+                alloc_str: 0,
+                alloc_dex: 0,
+                alloc_vit: 0,
+                alloc_ene: 0,
+                gear_str: 0,
+                gear_dex: 0,
+                charm_str: 0,
+                charm_dex: 0,
+                respec_stat_budget: 0,
+                items: Vec::new(),
+                charms: Vec::new(),
+                evaluated_candidates: 0,
+            },
+            unlocked_feasibility: true,
+            score_key: [0; 11],
+            extra_key: [0; 9],
+        }
+    }
+
+    #[test]
+    fn cross_preset_summary_counts_each_base_once_per_preset() {
+        let exile = dummy_variant(
+            "Sacred Rondache",
+            SocketVariantKind::Runeword,
+            "Exile (Vex+Ohm+Ist+Dol)",
+        );
+        let um4 = dummy_variant(
+            "Sacred Rondache",
+            SocketVariantKind::Socket,
+            "4x Um Rune [Stash Tab 6]",
+        );
+        let report = SocketQuestReport {
+            char_name: "smite".to_owned(),
+            char_class_name: "Paladin".to_owned(),
+            char_level: 89,
+            diff_name: "Hell".to_owned(),
+            quest_status: [
+                (Difficulty::Normal, SocketQuestStatus::Used),
+                (Difficulty::Nightmare, SocketQuestStatus::Used),
+                (Difficulty::Hell, SocketQuestStatus::Used),
+            ],
+            other_unclaimed: Vec::new(),
+            owned_rune_types: 0,
+            owned_gem_types: 0,
+            owned_jewel_count: 0,
+            theoretical: true,
+            eligible_item_count: 1,
+            presets: vec![
+                PresetSocketReport {
+                    title: "Preset A".to_owned(),
+                    mode: "leveling".to_owned(),
+                    offense: "smite".to_owned(),
+                    target_type: TargetType::Boss,
+                    has_aura: true,
+                    diff_name: "Hell".to_owned(),
+                    baseline: None,
+                    candidates: vec![dummy_upgrade(exile), dummy_upgrade(um4)],
+                },
+                PresetSocketReport {
+                    title: "Preset B".to_owned(),
+                    mode: "leveling".to_owned(),
+                    offense: "smite".to_owned(),
+                    target_type: TargetType::Boss,
+                    has_aura: true,
+                    diff_name: "Hell".to_owned(),
+                    baseline: None,
+                    candidates: Vec::new(),
+                },
+            ],
+            no_quest: true,
+        };
+
+        let text = format_socket_report(&report);
+        assert!(
+            text.contains(
+                "Sacred Rondache [Stash Tab 1] (shield): top-2 in 1/2 presets (best #1 with Exile (Vex+Ohm+Ist+Dol))"
+            ),
+            "expected base to be counted once per preset, got:\n{text}"
+        );
+    }
 }

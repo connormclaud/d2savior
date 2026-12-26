@@ -910,33 +910,34 @@ pub fn build_candidate_groups<'a>(
             q,
             ItemQuality::Low | ItemQuality::Normal | ItemQuality::High
         );
-        let variants = if no_quest {
-            let mut v = Vec::new();
+        if no_quest {
             if is_base_quality && cand.open_sockets == cand.total_sockets && cand.total_sockets >= 2
             {
-                v.extend(build_runeword_variants(
-                    cand,
-                    rune_counts,
-                    gem_counts,
-                    theoretical,
-                    env,
-                ));
+                let rw_vars =
+                    build_runeword_variants(cand, rune_counts, gem_counts, theoretical, env);
+                if !rw_vars.is_empty() {
+                    candidate_groups.push((cand, rw_vars));
+                }
             }
-            v.extend(build_gear_socket_variants(
+            let sock_vars = build_gear_socket_variants(
                 cand,
                 socketables,
                 env,
                 usize::from(cand.open_sockets.max(1)),
                 theoretical,
-            ));
-            pareto_prune_variants(v)
-        } else if is_base_quality {
-            build_runeword_variants(cand, rune_counts, gem_counts, theoretical, env)
+            );
+            if !sock_vars.is_empty() {
+                candidate_groups.push((cand, sock_vars));
+            }
         } else {
-            build_gear_socket_variants(cand, socketables, env, 1, theoretical)
-        };
-        if !variants.is_empty() {
-            candidate_groups.push((cand, variants));
+            let variants = if is_base_quality {
+                build_runeword_variants(cand, rune_counts, gem_counts, theoretical, env)
+            } else {
+                build_gear_socket_variants(cand, socketables, env, 1, theoretical)
+            };
+            if !variants.is_empty() {
+                candidate_groups.push((cand, variants));
+            }
         }
     }
     candidate_groups
@@ -1024,6 +1025,50 @@ mod tests {
             !groups.is_empty(),
             "expected at least one candidate group with socket/runeword variants"
         );
+
+        let open_eligible = collect_eligible_items(
+            &sorc,
+            &[],
+            std::slice::from_ref(&stash),
+            resolver,
+            &mut CollectEligibleOptions {
+                kept_slots: &kept,
+                ctx: &ctx,
+                formulas: &formulas,
+                set_group_ids: &mut sg,
+                global_set_cache: &mut gsc,
+                ignore_reqs: true,
+                no_quest: true,
+                exclude_equipped: &[],
+            },
+        );
+        let theo_sock =
+            extract_socketables(&sorc, &[], std::slice::from_ref(&stash), resolver, true);
+        let mut theo_env = VariantBuildEnv {
+            formulas: &formulas,
+            ctx: &ctx,
+            set_group_ids: &mut sg,
+            global_set_cache: &mut gsc,
+            ignore_reqs: true,
+        };
+        let open_groups = build_candidate_groups(
+            &open_eligible,
+            &theo_sock.rune_counts,
+            &theo_sock.gem_counts,
+            &theo_sock.options,
+            true,
+            true,
+            &mut theo_env,
+        );
+        // Every group in no_quest mode should be homogeneous in SocketVariantKind so white bases
+        // evaluate runewords and socket fillers independently.
+        for (_, vars) in &open_groups {
+            let first_kind = vars[0].kind;
+            assert!(
+                vars.iter().all(|v| v.kind == first_kind),
+                "expected homogeneous variant kind per candidate group in no_quest mode"
+            );
+        }
     }
 
     #[test]
