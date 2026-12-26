@@ -712,9 +712,19 @@ pub(crate) fn uber_effective_dps(
             0.0
         } else {
             let d_pb_mean = 16.0 * d_bolt;
-            let z_pb = ((life - d_pb_mean) / (0.28 * d_pb_mean)).max(0.0);
+            // Use steady-state combat HP (`life * rec_pb`) so low-phys CB sticks (e.g.
+            // Kingslayer) that cannot top off via Life Tap between bursts pay the PrimeBolt
+            // deletion risk observed in MC, while high-phys Grief stays near full HP (~97%).
+            let rec_pb = lt_hps / (lt_hps + 0.35 * d_burst_act);
+            let life_pb = life * rec_pb;
+            let z_pb = (life_pb - d_pb_mean) / (0.28 * d_pb_mean);
+            let p_pb = if z_pb >= 0.0 {
+                (-0.65 * z_pb * z_pb).exp()
+            } else {
+                2.0 - (-0.25 * z_pb * z_pb).exp()
+            };
             let n_pb = 0.3125 * ttk_combat;
-            n_pb * (-0.65 * z_pb * z_pb).exp()
+            n_pb * p_pb
         }
     } else {
         0.0

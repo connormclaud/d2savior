@@ -8340,6 +8340,167 @@ fn test_uber_light_abs_not_pruned_and_matches_brute_force() {
 }
 
 #[test]
+fn test_uber_grief_beats_higher_cb_kingslayer_at_75_lr_and_matches_brute_force() {
+    // Regression: low-phys high-CB Kingslayer (+more Life) must NOT beat high-phys Grief
+    // at 75% LR under Uber Mephisto Conviction, and B&B must match brute force.
+    let mut grief = ItemSpec::empty(Slot::Weapon);
+    grief.name = "Grief PB".to_string();
+    grief.is_empty = false;
+    grief.wclass = Some(WeaponClass::OneHandSwing);
+    grief.wsm = -30;
+    grief.stats = Stats {
+        ias: 35,
+        flat_phys_2x: Half::from_whole(389),
+        ..Default::default()
+    };
+
+    let mut kingslayer = ItemSpec::empty(Slot::Weapon);
+    kingslayer.name = "Kingslayer PB".to_string();
+    kingslayer.is_empty = false;
+    kingslayer.wclass = Some(WeaponClass::OneHandSwing);
+    kingslayer.wsm = -30;
+    kingslayer.stats = Stats {
+        ias: 30,
+        cb: 33,
+        ow: 50,
+        life: 60,
+        ..Default::default()
+    };
+
+    let mut spirit = ItemSpec::empty(Slot::Shield);
+    spirit.name = "Spirit ST".to_string();
+    spirit.is_empty = false;
+    spirit.stats = Stats {
+        all_skills: 2,
+        flat_phys_2x: Half::from_whole(46),
+        fhr: 55,
+        vit: 22,
+        defense: 170,
+        block_pct: 60,
+        fr: 80,
+        lr: 80,
+        cr: 80,
+        pr: 80,
+        ..Default::default()
+    };
+
+    let mut gface = ItemSpec::empty(Slot::Helm);
+    gface.name = "Guillaume's Face".to_string();
+    gface.is_empty = false;
+    gface.stats = Stats {
+        cb: 35,
+        fhr: 30,
+        ias: 15,
+        cbf: 1,
+        ..Default::default()
+    };
+
+    let mut gore = ItemSpec::empty(Slot::Boots);
+    gore.name = "Gore Rider".to_string();
+    gore.is_empty = false;
+    gore.stats = Stats {
+        cb: 15,
+        ow: 10,
+        ..Default::default()
+    };
+
+    let mut goblin = ItemSpec::empty(Slot::Boots);
+    goblin.name = "Goblin Toe".to_string();
+    goblin.is_empty = false;
+    goblin.stats = Stats {
+        cb: 25,
+        ..Default::default()
+    };
+
+    let items = vec![grief, kingslayer, spirit, gface, gore, goblin];
+    let charms = vec![
+        CharmSpec {
+            name: "LifeSC".into(),
+            size: 1,
+            life: 20,
+            ..Default::default()
+        },
+        CharmSpec {
+            name: "ResSC".into(),
+            size: 1,
+            fr: 5,
+            lr: 5,
+            cr: 5,
+            pr: 5,
+            ..Default::default()
+        },
+    ];
+
+    let c = BuildConstraints {
+        mode: SearchMode::Leveling,
+        offense: OffenseProfile::Smite,
+        no_life_tap_override: true,
+        min_cb: 50,
+        min_ow: 10,
+        min_ll: 0,
+        character: CharacterStats {
+            char_class: CharClass::Paladin,
+            char_level: 89,
+            base_str: 103,
+            base_dex: 150,
+            base_life: 1200,
+            base_defense: 800,
+            base_hell_res: 20,
+            enemy_def_pct: -90,
+            use_bo: true,
+            bo_base_bonus: 8,
+            ..Default::default()
+        },
+        target: TargetProfile {
+            targets: 1,
+            target_type: TargetType::Boss,
+            target_hp: 655_000,
+            target_ar: 13_064,
+            target_lvl: 110,
+            target_phys_res: 20,
+            target_light_res: 110,
+            ..Default::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_hits: vec![1],
+            action_ed: (0..=10).map(|b| 15 + b * 15).collect(),
+            aura_ed: vec![0; 11],
+            aura_ias: vec![0; 11],
+            holy_shield_base_lvl: 10,
+            ..Default::default()
+        }),
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: -100,
+        min_block: 0,
+        max_charm_slots: 2,
+        limit: 3,
+        ..Default::default()
+    };
+
+    let opt = optimize_builds_core(&items, &charms, &c).expect("uber grief vs kingslayer opt ok");
+    let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::Leveling);
+    assert!(!opt.is_empty());
+    assert_eq!(
+        score_of_result_core(&opt[0], &c).unwrap(),
+        bf[0].without_locality_tuple(),
+        "uber grief vs kingslayer B&B vs brute-force parity mismatch"
+    );
+    assert!(
+        opt[0].items.iter().any(|it| it.name == "Grief PB"),
+        "expected Grief PB to beat Kingslayer PB at 75% LR, got: {:?}",
+        opt[0]
+            .items
+            .iter()
+            .map(|it| it.name.as_str())
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn test_min_life_floor_prunes_and_matches_brute_force() {
     let mut c = BuildConstraints {
         mode: SearchMode::Power,

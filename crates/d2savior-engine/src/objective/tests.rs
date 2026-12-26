@@ -1748,6 +1748,45 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         spirit_4f > alma_5f,
         "Spirit ST 4f/1933HP ({spirit_4f:.1}) must beat Alma Negra 5f/1855HP ({alma_5f:.1})"
     );
+    // Regression: on Salvation + Enigma at 75% LR, Grief (55.1k DPS, ~17k phys, 2030 HP, 0.02% MC
+    // deaths) must decisively beat low-phys Kingslayer (55.9k DPS, ~2.5k phys, 2125 HP, 4.92% MC
+    // deaths) because low Life Tap sustain leaves steady-state HP vulnerable to PrimeBolt.
+    let grief_salv_75 = uber_effective_dps(
+        55_079.0,
+        17_000.0,
+        4.167,
+        0,
+        2030,
+        23,
+        4_556,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    let kingslayer_salv_75 = uber_effective_dps(
+        55_943.0,
+        2_500.0,
+        4.167,
+        0,
+        2125,
+        23,
+        4_620,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    assert!(
+        grief_salv_75 > kingslayer_salv_75 * 1.15,
+        "Grief 75LR ({grief_salv_75:.1}) must decisively beat Kingslayer 75LR ({kingslayer_salv_75:.1})"
+    );
     // Zero physical DPS edge case must remain finite and strictly positive.
     let zero_phys = uber_effective_dps(
         20_000.0,

@@ -2,24 +2,24 @@
 Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 26 runes, 30 gem types, 27 jewels | Eligible items: 4 (+ 47 theoretical bases)
 
 --- Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ---
-Baseline: DPS: 34789 | Skills: +4 | IAS: 30% (BP 24%) | CB: 68% | FHR: 85% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:79 L:80 C:78 P:90 | Life: 1567
+Baseline: DPS: 30904 | Skills: +4 | IAS: 30% (BP 24%) | CB: 58% | FHR: 85% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:81 L:90 C:84 P:90 | Life: 1547
   #1 Griswold's Redemption (Caduceus) [mule_sets Stash] (weapon, 4 open sockets) + 4x Ber Rune [Theoretical] [theoretical]
-     Gain  : Skills +4->+3, DPS 34789->45093, IAS BP 24%->60%, PDR 25%->15%, PMH lost, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->90 C:78->90, Life 1567->1424
+     Gain  : Skills +4->+3, DPS 30904->45093, IAS BP 24%->60%, PDR 25%->15%, PMH lost, Hell (Conviction Lv20, Fade Lv15) Res F:81->90 C:84->90, Life 1547->1424
      Result: DPS: 45093 | Skills: +3 | IAS: 60% (BP 60%) | CB: 95% | FHR: 55% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:90 C:90 P:90 | Life: 1424
-     Gear changes: weapon: replaces Kingslayer (Phase Blade); helm: Rockstopper (Sallet) -> Natalya's Totem (Grim Helm); amulet: Storm Collar (Rare Amulet) -> Storm Necklace (Rare Amulet); gloves: Horazon's Hold (Demonhide Gloves) -> Laying of Hands (Bramble Mitts); boots: Goblin Toe (Light Plated Boots) -> Gore Rider (War Boots)
+     Gear changes: weapon: replaces Kingslayer (Phase Blade); helm: Rockstopper (Sallet) -> Natalya's Totem (Grim Helm); gloves: Immortal King's Forge (War Gauntlets) -> Laying of Hands (Bramble Mitts); boots: Goblin Toe (Light Plated Boots) -> Gore Rider (War Boots)
   #2 Sacred Rondache [Theoretical Base, +45 Res] (shield, 3 open sockets) -> Sanctuary (Ko+Ko+Mal) [theoretical base]
-     Gain  : Skills +4->+2, DPS 34789->44178, PDR 25%->15%, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->90 C:78->90, Life 1567->1465
+     Gain  : Skills +4->+2, DPS 30904->44178, PDR 25%->15%, Hell (Conviction Lv20, Fade Lv15) Res F:81->90 C:84->90, Life 1547->1465
      Result: DPS: 44178 | Skills: +2 | IAS: 40% (BP 24%) | CB: 93% | FHR: 50% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:90 C:90 P:90 | Life: 1465
-     Gear changes: shield: replaces Spirit (Sacred Targe); helm: Rockstopper (Sallet) -> Guillaume's Face (Winged Helm); amulet: Storm Collar (Rare Amulet) -> Grim Eye (Rare Amulet); gloves: Horazon's Hold (Demonhide Gloves) -> Cruel Hold (Rare Chain Gloves)
+     Gear changes: shield: replaces Spirit (Sacred Targe); helm: Rockstopper (Sallet) -> Guillaume's Face (Winged Helm); amulet: Storm Necklace (Rare Amulet) -> Grim Eye (Rare Amulet); gloves: Immortal King's Forge (War Gauntlets) -> Cruel Hold (Rare Chain Gloves)
   #3 Sacred Rondache [Theoretical Base, +45 Res] (shield, 2 open sockets) -> Rhyme (Shael+Eth) [theoretical base]
-     Gain  : Skills +4->+1, DPS 34789->43559, FHR BP 48%->27%, PDR 25%->15%, MF 7%->32%, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->90 C:78->90, Life 1567->1368
+     Gain  : Skills +4->+1, DPS 30904->43559, FHR BP 48%->27%, PDR 25%->15%, MF 7%->32%, Hell (Conviction Lv20, Fade Lv15) Res F:81->90 C:84->90, Life 1547->1368
      Result: DPS: 43559 | Skills: +1 | IAS: 30% (BP 24%) | CB: 93% | FHR: 30% (BP 27%) | MF: 32% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:90 C:90 P:90 | Life: 1368
-     Gear changes: shield: replaces Spirit (Sacred Targe); helm: Rockstopper (Sallet) -> Guillaume's Face (Winged Helm); amulet: Storm Collar (Rare Amulet) -> Grim Eye (Rare Amulet); belt: Death's Guard (Demonhide Sash) -> Credendum (Mithril Coil); gloves: Horazon's Hold (Demonhide Gloves) -> Rune Claw (Rare Bramble Mitts)
+     Gear changes: shield: replaces Spirit (Sacred Targe); helm: Rockstopper (Sallet) -> Guillaume's Face (Winged Helm); amulet: Storm Necklace (Rare Amulet) -> Grim Eye (Rare Amulet); belt: Death's Guard (Demonhide Sash) -> Credendum (Mithril Coil); gloves: Immortal King's Forge (War Gauntlets) -> Rune Claw (Rare Bramble Mitts)
   #4 Corona [Theoretical Base] (helm, 3 open sockets) -> Metamorphosis (Io+Cham+Fal) [need: Cham]
-     Gain  : Skills +4->+3, DPS 34789->44564, PDR 25%->15%, Hell (Conviction Lv20, Fade Lv15) Res F:79->78 L:80->88 C:78->85, Life 1567->1498
+     Gain  : Skills +4->+3, DPS 30904->44564, PDR 25%->15%, Hell (Conviction Lv20, Fade Lv15) Res F:81->78 L:90->88 C:84->85, Life 1547->1498
      Result: DPS: 44564 | Skills: +3 | IAS: 30% (BP 24%) | CB: 93% | FHR: 55% (BP 48%) | MF: 7% | Hell (Conviction Lv20, Fade Lv15) Res: F:78 L:88 C:85 P:90 | Life: 1498
-     Gear changes: helm: replaces Rockstopper (Sallet); amulet: Storm Collar (Rare Amulet) -> Storm Necklace (Rare Amulet); belt: Death's Guard (Demonhide Sash) -> Credendum (Mithril Coil)
+     Gear changes: helm: replaces Rockstopper (Sallet); belt: Death's Guard (Demonhide Sash) -> Credendum (Mithril Coil); gloves: Immortal King's Forge (War Gauntlets) -> Horazon's Hold (Demonhide Gloves)
   #5 Phase Blade [Theoretical Base] (weapon, 6 open sockets) -> Last Wish (Jah+Mal+Jah+Sur+Jah+Ber) [need: Jah x 3, Sur, Ber]
-     Gain  : Skills +4->+3, DPS 34789->32646, IAS BP 24%->5%, PDR 25%->15%, LT 0%->10%, MF 7%->56%, Hell (Conviction Lv20, Fade Lv15) Res F:79->90 L:80->90 C:78->90, Life 1567->1424
+     Gain  : Skills +4->+3, DPS 30904->32646, IAS BP 24%->5%, PDR 25%->15%, LT 0%->10%, MF 7%->56%, Hell (Conviction Lv20, Fade Lv15) Res F:81->90 C:84->90, Life 1547->1424
      Result: DPS: 32646 | Skills: +3 | IAS: 20% (BP 5%) | CB: 75% | FHR: 55% (BP 48%) | MF: 56% | Hell (Conviction Lv20, Fade Lv15) Res: F:90 L:90 C:90 P:90 | Life: 1424
-     Gear changes: weapon: replaces Kingslayer (Phase Blade); helm: Rockstopper (Sallet) -> Natalya's Totem (Grim Helm); amulet: Storm Collar (Rare Amulet) -> Storm Necklace (Rare Amulet); gloves: Horazon's Hold (Demonhide Gloves) -> Laying of Hands (Bramble Mitts); boots: Goblin Toe (Light Plated Boots) -> Gore Rider (War Boots)
+     Gear changes: weapon: replaces Kingslayer (Phase Blade); helm: Rockstopper (Sallet) -> Natalya's Totem (Grim Helm); gloves: Immortal King's Forge (War Gauntlets) -> Laying of Hands (Bramble Mitts); boots: Goblin Toe (Light Plated Boots) -> Gore Rider (War Boots)
