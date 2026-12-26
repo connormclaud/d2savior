@@ -32,7 +32,7 @@ pub(crate) const fn map_item_rarity(quality: ItemQuality) -> ItemRarity {
 
 use crate::common::{
     ALL_GEAR_SLOTS, CommonError, KeepGearSpec, collect_merc_pool_items,
-    collect_pool_items_excluding, effective_char_level, item_levelreq, parse_keep_gear,
+    collect_pool_items_with_options, effective_char_level, item_levelreq, parse_keep_gear,
 };
 use crate::extract_props::{
     ExtractionContext, ItemSpecMeta, PalAuraMode, PropAcc, apply_props_to_acc,
@@ -144,6 +144,7 @@ pub struct ExtractPoolOptions<'a> {
     pub char_level_override: Option<i32>,
     pub ignore_reqs: bool,
     pub exclude_equipped: &'a [String],
+    pub include_merc_equipped: bool,
 }
 
 impl Default for ExtractPoolOptions<'_> {
@@ -159,6 +160,7 @@ impl Default for ExtractPoolOptions<'_> {
             char_level_override: None,
             ignore_reqs: false,
             exclude_equipped: &[],
+            include_merc_equipped: true,
         }
     }
 }
@@ -937,13 +939,14 @@ pub fn extract_pool_with_context(
             opts.exclude_equipped,
         )
     } else {
-        collect_pool_items_excluding(
+        collect_pool_items_with_options(
             Some(primary_char),
             extra_chars,
             stashes,
             resolver,
             true,
             opts.exclude_equipped,
+            opts.include_merc_equipped,
         )
     };
     for entry in pool_entries {

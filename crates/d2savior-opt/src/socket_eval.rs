@@ -63,6 +63,7 @@ pub struct SocketQuestOptions<'a> {
     pub required_auras: u32,
     pub include_merc_procs: bool,
     pub exclude_equipped: &'a [String],
+    pub include_merc_equipped: bool,
     pub user_presets_dir: Option<&'a Path>,
 }
 
@@ -89,6 +90,7 @@ impl Default for SocketQuestOptions<'_> {
             required_auras: 0,
             include_merc_procs: true,
             exclude_equipped: &[],
+            include_merc_equipped: true,
             user_presets_dir: None,
         }
     }
@@ -499,6 +501,7 @@ pub fn optimize_socket_quests(
             keep_equipped: opts.keep_equipped.clone(),
             ignore_reqs,
             exclude_equipped: opts.exclude_equipped,
+            include_merc_equipped: opts.include_merc_equipped,
             ..ExtractPoolOptions::default()
         },
     )?;
@@ -525,6 +528,7 @@ pub fn optimize_socket_quests(
             ignore_reqs,
             no_quest: opts.no_quest,
             exclude_equipped: opts.exclude_equipped,
+            include_merc_equipped: opts.include_merc_equipped,
         },
     );
 

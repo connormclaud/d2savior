@@ -1,6 +1,6 @@
 === Socket Quest Optimizer: sork (Sorceress lvl 74, Nightmare) ===
 Socket Quests (sork): Normal: Used | Nightmare: Unclaimed | Hell: Locked
-Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 17 runes, 29 gem types, 22 jewels | Eligible items: 50
+Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 17 runes, 29 gem types, 22 jewels | Eligible items: 51
 
 --- 1. 0% MF Base Hunting (105% FCR, 86% FHR, 75% All Res) ---
 Baseline: No loadout found matching all constraints.
@@ -69,14 +69,14 @@ Baseline: DPS: 8056 | Skills: +3 | FCR: 70% (BP 63%) | FHR: 60% (BP 60%) | MF: 5
   #3 Wall of the Eyeless (Bone Shield) [mule_unique Stash] (shield, 1 socket) + Vex Rune [Theoretical] [theoretical]
      Gain  : Nightmare Res F:75->80
      Result: DPS: 8056 | Skills: +3 | FCR: 70% (BP 63%) | FHR: 60% (BP 60%) | MF: 50% | Nightmare Res: F:80 L:75 C:90 P:75 | Life: 1023
-  #4 Undead Crown (Crown) [sork Stash] (helm, 1 socket) + Lo Rune [Theoretical] [theoretical]
+  #4 Tal Rasha's Horadric Crest (Death Mask) [sork Merc Equipped] (helm, 1 socket) + Vex Rune [Theoretical] [theoretical]
+     Gain  : Skills +3->+2, DPS 8056->7491, MF 50%->0%, Nightmare Res F:75->80, Life 1023->1041
+     Result: DPS: 7491 | Skills: +2 | FCR: 64% (BP 63%) | FHR: 65% (BP 60%) | Nightmare Res: F:80 L:75 C:90 P:75 | Life: 1041
+     Gear changes: weapon: The Oculus (Swirling Crystal) -> Spirit (Broad Sword); shield: Wall of the Eyeless (Bone Shield) -> Ancients' Pledge (Large Shield); helm: replaces Rockstopper (Sallet); amulet: Storm Beads (Rare Amulet) -> Amulet of the Apprentice; belt: Bitter Buckle (Rare Belt) -> Eagle Harness (Rare Belt)
+  #5 Undead Crown (Crown) [sork Stash] (helm, 1 socket) + Lo Rune [Theoretical] [theoretical]
      Gain  : Skills +3->+2, DPS 8056->7491, MF 50%->0%, Nightmare Res L:75->80, Life 1023->957
      Result: DPS: 7491 | Skills: +2 | FCR: 64% (BP 63%) | FHR: 60% (BP 60%) | Nightmare Res: F:75 L:80 C:90 P:75 | Life: 957
      Gear changes: weapon: The Oculus (Swirling Crystal) -> Spirit (Broad Sword); shield: Wall of the Eyeless (Bone Shield) -> Ancients' Pledge (Large Shield); helm: replaces Rockstopper (Sallet); amulet: Storm Beads (Rare Amulet) -> Amulet of the Apprentice; belt: Bitter Buckle (Rare Belt) -> Coral Belt of the Mammoth; gloves: Horazon's Hold (Demonhide Gloves) -> Iratha's Cuff (Light Gauntlets); boots: Sapphire Chain Boots of Thawing -> Rune Nails (Rare Chain Boots)
-  #5 The Face of Horror (Mask) [Stash Tab 1] (helm, 1 socket) + Vex Rune [Theoretical] [theoretical]
-     Gain  : Skills +3->+2, DPS 8056->7491, MF 50%->0%, Nightmare Res F:75->80, Life 1023->921
-     Result: DPS: 7491 | Skills: +2 | FCR: 64% (BP 63%) | FHR: 60% (BP 60%) | Nightmare Res: F:80 L:75 C:90 P:75 | Life: 921
-     Gear changes: weapon: The Oculus (Swirling Crystal) -> Spirit (Broad Sword); shield: Wall of the Eyeless (Bone Shield) -> Ancients' Pledge (Large Shield); helm: replaces Rockstopper (Sallet); amulet: Storm Beads (Rare Amulet) -> Amulet of the Apprentice; belt: Bitter Buckle (Rare Belt) -> Lenymo (Sash); gloves: Horazon's Hold (Demonhide Gloves) -> Shadow Claw (Rare Heavy Gloves)
 
 === Overall Best Socket Quest Targets ===
   - Rockstopper (Sallet) [mule_unique Stash] (helm): top-5 in 5/5 presets (best #2 with Um Rune [Theoretical])

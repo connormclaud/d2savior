@@ -1,62 +1,62 @@
 === Paladin Leveling — Holy Fire (lvl 30, Normal) ===
-Option #1: High Breakpoint (86% FHR, 4f) (evaluated 1675 pruned sets):
-  DPS: 1412 (Attack) | AR: 1011 (82%) | Skills: +4 (Holy Fire lvl 24) | CBF: Yes | IAS: 40% (BP 32%, 11f) | CB: 0% | DR: 0% | LL: 17%
-  FHR: 90% (BP 86%, 4f) | FCR: 34% (BP 30%, 12f) | FRW: 40% | MF: 30%
-  Normal Res: F:76%(80) L:75%(79) C:75%(103) P:75%(83)
-  Def: 587 (57% hit) | Block: 14% (FBR 0%, 5f)
-  Life: 730 | Mana: 181 | Charm slots: 23
+Option #1: High Breakpoint (86% FHR, 4f) (evaluated 3526 pruned sets):
+  DPS: 1472 (Attack) | AR: 1161 (84%) | Skills: +3 (Holy Fire lvl 23) | CBF: Yes | IAS: 55% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 7%
+  FHR: 90% (BP 86%, 4f) | FCR: 34% (BP 30%, 12f) | FRW: 60% | MF: 40%
+  Normal Res: F:76%(81) L:75%(84) C:75%(81) P:75%(78)
+  Def: 871 (47% hit) | Block: 43% (FBR 40%, 3f)
+  Life: 680 | Mana: 151 | Charm slots: 23
     - weapon  : Spirit (Broad Sword) (smite Stash)
-    - shield  : The Ward (Gothic Shield) (mule_leveling Stash)
-    - helm    : Peasant Crown (War Hat) (smite Equipped)
-    - armor   : The Spirit Shroud (Ghost Armor) (smite Equipped)
+    - shield  : Rhyme (Kite Shield) (Stash Tab 4)
+    - helm    : The Face of Horror (Mask) (smite Merc Equipped)
+    - armor   : Silks of the Victor (Ancient Armor) (mule_unique Inv)
     - amulet  : Angelic Wings (Amulet) (smite Equipped)
-    - belt    : Goldwrap (Heavy Belt) (mule_unique Inv)
-    - gloves  : Sigon's Gage (Gauntlets) (smite Equipped)
-    - boots   : Sigon's Sabot (Greaves) (Stash Tab 1)
+    - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
+    - gloves  : Immortal King's Forge (War Gauntlets) (Stash Tab 2)
+    - boots   : Sander's Riprap (Heavy Boots) (mule_sets Stash)
     - ring    : Angelic Halo (Ring) (smite Equipped)
     - ring    : Angelic Halo (Ring) (smite Stash)
     - Charms  :
-      - remove: Lapis Small Charm, Russet Grand Charm, Sapphire Grand Charm, Lapis Small Charm
-      - keep  : Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Ocher Small Charm of Sustenance, Shimmering Large Charm, Shimmering Large Charm, Bronze Small Charm of Balance, Grand Charm of Balance
-      - add   : Jade Small Charm [smite Stash], Crimson Small Charm of Shock [smite Stash], Crimson Small Charm of Flame [smite Stash], Fine Small Charm [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Fine Small Charm [mule_charms Inv], Fine Small Charm [mule_charms Stash]
-Option #2: Lower FHR BP (48%, 5f) — More Life / FRW (evaluated 586 pruned sets):
-  DPS: 1428 (Attack) | AR: 1070 (83%) | Skills: +4 (Holy Fire lvl 24) | CBF: Yes | IAS: 40% (BP 32%, 11f) | CB: 0% | DR: 0% | LL: 17%
-  FHR: 55% (BP 48%, 5f) | FCR: 34% (BP 30%, 12f) | FRW: 43% | MF: 30%
-  Normal Res: F:76%(80) L:75%(76) C:75%(112) P:75%(76)
-  Def: 589 (57% hit) | Block: 19% (FBR 0%, 5f)
-  Life: 740 | Mana: 181 | Charm slots: 23
+      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Lapis Small Charm, Shimmering Large Charm, Russet Grand Charm, Lapis Small Charm
+      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm of Sustenance, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Grand Charm of Balance
+      - add   : Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Crimson Small Charm of Flame [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5]
+Option #2: Lower FHR BP (48%, 5f) — Higher DPS (evaluated 384 pruned sets):
+  DPS: 1518 (Attack) | AR: 1258 (85%) | Skills: +3 (Holy Fire lvl 23) | CBF: Yes | IAS: 55% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 7%
+  FHR: 55% (BP 48%, 5f) | FCR: 34% (BP 30%, 12f) | FRW: 65% | MF: 40%
+  Normal Res: F:76%(81) L:75%(81) C:75%(81) P:75%(76)
+  Def: 871 (47% hit) | Block: 43% (FBR 40%, 3f)
+  Life: 680 | Mana: 151 | Charm slots: 23
     - weapon  : Spirit (Broad Sword) (smite Stash)
-    - shield  : The Ward (Gothic Shield) (mule_leveling Stash)
-    - helm    : Peasant Crown (War Hat) (smite Equipped)
-    - armor   : The Spirit Shroud (Ghost Armor) (smite Equipped)
+    - shield  : Rhyme (Kite Shield) (Stash Tab 4)
+    - helm    : The Face of Horror (Mask) (smite Merc Equipped)
+    - armor   : Silks of the Victor (Ancient Armor) (mule_unique Inv)
     - amulet  : Angelic Wings (Amulet) (smite Equipped)
-    - belt    : Goldwrap (Heavy Belt) (mule_unique Inv)
-    - gloves  : Sigon's Gage (Gauntlets) (smite Equipped)
-    - boots   : Sigon's Sabot (Greaves) (Stash Tab 1)
+    - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
+    - gloves  : Immortal King's Forge (War Gauntlets) (Stash Tab 2)
+    - boots   : Sander's Riprap (Heavy Boots) (mule_sets Stash)
     - ring    : Angelic Halo (Ring) (smite Equipped)
     - ring    : Angelic Halo (Ring) (smite Stash)
     - Charms  :
-      - remove: Tangerine Small Charm of Balance, Small Charm of Balance, Lapis Small Charm, Russet Grand Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Lapis Small Charm, Grand Charm of Balance
-      - keep  : Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Ocher Small Charm of Sustenance, Shimmering Large Charm, Shimmering Large Charm
-      - add   : Beryl Grand Charm of Dexterity [smite Stash], Small Charm of Inertia [smite Stash], Crimson Small Charm of Shock [smite Stash], Crimson Small Charm of Flame [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Fine Small Charm [Stash Tab 5], Fine Grand Charm of Greed [mule_charms Inv], Fine Small Charm [mule_charms Inv], Fiery Small Charm of Greed [mule_charms Stash], Fine Small Charm [mule_charms Stash]
-Option #3: Lower FHR BP (27%, 6f) — Higher DPS (evaluated 1094 pruned sets):
-  DPS: 1519 (Attack) | AR: 1099 (83%) | Skills: +2 (Holy Fire lvl 22) | CBF: Yes | IAS: 60% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 18%
-  FHR: 27% (BP 27%, 6f) | FCR: 0% (BP 0%, 15f) | FRW: 40% | MF: 30%
-  Normal Res: F:76%(77) L:75%(89) C:75%(89) P:75%(82)
-  Def: 485 (62% hit) | Block: 14% (FBR 0%, 5f)
-  Life: 604 | Mana: 73 | Charm slots: 23
+      - remove: Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Lapis Small Charm, Shimmering Large Charm, Russet Grand Charm, Bronze Small Charm of Balance, Lapis Small Charm, Grand Charm of Balance
+      - keep  : Iron Large Charm of Inertia, Ocher Small Charm of Sustenance, Shimmering Large Charm, Sapphire Grand Charm
+      - add   : Jade Small Charm [smite Stash], Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Crimson Small Charm of Flame [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Fine Grand Charm of Greed [mule_charms Inv], Fine Small Charm [mule_charms Inv], Fine Small Charm [mule_charms Stash]
+Option #3: Lower FHR BP (27%, 6f) — Higher DPS (evaluated 811 pruned sets):
+  DPS: 1614 (Attack) | AR: 1269 (85%) | Skills: +1 (Holy Fire lvl 21) | CBF: Yes | IAS: 75% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 8%
+  FHR: 27% (BP 27%, 6f) | FCR: 0% (BP 0%, 15f) | FRW: 80% | MF: 40%
+  Normal Res: F:76%(81) L:75%(84) C:75%(81) P:75%(76)
+  Def: 871 (47% hit) | Block: 43% (FBR 40%, 3f)
+  Life: 614 | Mana: 58 | Charm slots: 23
     - weapon  : Bloodletter (Gladius) (Stash Tab 2)
-    - shield  : The Ward (Gothic Shield) (mule_leveling Stash)
-    - helm    : Lore (Cap) (Stash Tab 2)
-    - armor   : The Spirit Shroud (Ghost Armor) (smite Equipped)
+    - shield  : Rhyme (Kite Shield) (Stash Tab 4)
+    - helm    : The Face of Horror (Mask) (smite Merc Equipped)
+    - armor   : Silks of the Victor (Ancient Armor) (mule_unique Inv)
     - amulet  : Angelic Wings (Amulet) (smite Equipped)
-    - belt    : Goldwrap (Heavy Belt) (mule_unique Inv)
-    - gloves  : Sigon's Gage (Gauntlets) (smite Equipped)
-    - boots   : Sigon's Sabot (Greaves) (Stash Tab 1)
+    - belt    : Immortal King's Detail (War Belt) (mule_leveling Stash)
+    - gloves  : Immortal King's Forge (War Gauntlets) (Stash Tab 2)
+    - boots   : Sander's Riprap (Heavy Boots) (mule_sets Stash)
     - ring    : Angelic Halo (Ring) (smite Equipped)
     - ring    : Angelic Halo (Ring) (smite Stash)
     - Charms  :
-      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Lapis Small Charm, Shimmering Large Charm, Shimmering Large Charm, Russet Grand Charm, Sapphire Grand Charm, Lapis Small Charm
-      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Russet Small Charm, Ocher Small Charm of Sustenance, Bronze Small Charm of Balance, Grand Charm of Balance
-      - add   : Crimson Small Charm of Greed [smite Stash], Jade Small Charm [smite Stash], Russet Small Charm [smite Stash], Crimson Small Charm of Shock [smite Stash], Crimson Small Charm of Flame [smite Stash], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Fine Small Charm [Stash Tab 5], Fine Grand Charm of Greed [mule_charms Inv], Fine Small Charm [mule_charms Inv], Fine Small Charm [mule_charms Stash]
+      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Lapis Small Charm, Shimmering Large Charm, Russet Grand Charm, Lapis Small Charm
+      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm of Sustenance, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Grand Charm of Balance
+      - add   : Jade Small Charm [smite Stash], Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Crimson Small Charm of Flame [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Fine Small Charm [mule_charms Stash]
 

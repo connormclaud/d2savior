@@ -167,6 +167,10 @@ struct SharedOptimizeArgs {
     #[arg(long = "exclude-equipped", value_name = "CHAR")]
     exclude_equipped: Vec<String>,
 
+    /// Exclude mercenary-equipped gear from character optimization pools
+    #[arg(long = "no-merc-gear")]
+    no_merc_gear: bool,
+
     /// Override left-click active skill (e.g. ice-blast, glacial-spike, zeal, attack, none)
     #[arg(long)]
     left_skill: Option<String>,
@@ -1077,6 +1081,7 @@ fn run_profile_optimize(
             targets: shared.targets.unwrap_or(1),
             char_level_override: respec.map(|r| r.char_level),
             exclude_equipped: &shared.exclude_equipped,
+            include_merc_equipped: !shared.no_merc_gear,
             ..ExtractPoolOptions::default()
         },
     ) {
@@ -1401,6 +1406,7 @@ fn run_optimize_socket(args: &OptimizeSocketArgs) -> Result<ExitCode> {
             required_auras,
             include_merc_procs: !args.no_procs,
             exclude_equipped: &args.shared.exclude_equipped,
+            include_merc_equipped: !args.shared.no_merc_gear,
             user_presets_dir: prep.user_presets_dir.as_deref(),
         },
     ) {
@@ -1559,6 +1565,7 @@ fn run_optimize_craft(args: &OptimizeCraftArgs) -> Result<ExitCode> {
             required_auras,
             include_merc_procs: !args.no_procs,
             exclude_equipped: &args.shared.exclude_equipped,
+            include_merc_equipped: !args.shared.no_merc_gear,
             user_presets_dir: prep.user_presets_dir.as_deref(),
             craft_config_path: craft_config_path.as_deref(),
         },

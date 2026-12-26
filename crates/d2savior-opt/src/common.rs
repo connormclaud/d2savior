@@ -489,8 +489,7 @@ pub fn collect_pool_items<'a>(
 /// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear from
 /// any *extra* character matching `exclude_equipped` (case-insensitive name or `"all"`).
 ///
-/// `primary_char`'s own equipped gear is never excluded here so target character optimization
-/// keeps its active loadout (and `"self"` only applies to mercenary optimization).
+/// Includes mercenary-equipped gear by default (`include_merc_equipped = true`).
 #[must_use]
 pub fn collect_pool_items_excluding<'a>(
     primary_char: Option<&'a D2SStruct>,
@@ -500,9 +499,45 @@ pub fn collect_pool_items_excluding<'a>(
     skip_swap_cta: bool,
     exclude_equipped: &[String],
 ) -> Vec<PoolItem<'a>> {
+    collect_pool_items_with_options(
+        primary_char,
+        extra_chars,
+        stashes,
+        resolver,
+        skip_swap_cta,
+        exclude_equipped,
+        true,
+    )
+}
+
+/// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear from
+/// any *extra* character matching `exclude_equipped` (case-insensitive name or `"all"`), and
+/// optionally including mercenary-equipped gear (`include_merc_equipped`, marked non-active for
+/// character `--keep-gear` and ordered behind character-owned gear on locality ties).
+///
+/// `primary_char`'s own equipped gear is never excluded here so target character optimization
+/// keeps its active loadout (and `"self"` only applies to mercenary optimization).
+#[must_use]
+pub fn collect_pool_items_with_options<'a>(
+    primary_char: Option<&'a D2SStruct>,
+    extra_chars: &'a [D2SStruct],
+    stashes: &'a [SharedStash],
+    resolver: GameDataResolver<'a>,
+    skip_swap_cta: bool,
+    exclude_equipped: &[String],
+    include_merc_equipped: bool,
+) -> Vec<PoolItem<'a>> {
     let mut out = Vec::new();
     if let Some(primary) = primary_char {
         collect_char_pool_items(&mut out, primary, true, 0, resolver, skip_swap_cta, false);
+        if include_merc_equipped {
+            let start = out.len();
+            collect_merc_equipped_items(&mut out, primary, true, 0, resolver);
+            for pi in &mut out[start..] {
+                pi.is_active_primary = false;
+                pi.locality_rank = 5;
+            }
+        }
     }
 
     for (stash_idx, stash) in stashes.iter().enumerate() {
@@ -550,6 +585,13 @@ pub fn collect_pool_items_excluding<'a>(
             skip_swap_cta,
             skip_ch_eq,
         );
+        if include_merc_equipped && !skip_ch_eq {
+            let start = out.len();
+            collect_merc_equipped_items(&mut out, ch, false, extra_base_idx + i, resolver);
+            for pi in &mut out[start..] {
+                pi.locality_rank = 105;
+            }
+        }
     }
     out
 }
@@ -754,14 +796,7 @@ pub fn has_fade_proc_item(
     resolver: GameDataResolver<'_>,
     max_level: Option<i32>,
 ) -> bool {
-    let mut pool = collect_pool_items(primary_char, extra_chars, stashes, resolver, false);
-    if let Some(ch) = primary_char {
-        collect_merc_equipped_items(&mut pool, ch, true, 0, resolver);
-    }
-    let extra_base_idx = 1 + stashes.len();
-    for (i, ch) in extra_chars.iter().enumerate() {
-        collect_merc_equipped_items(&mut pool, ch, false, extra_base_idx + i, resolver);
-    }
+    let pool = collect_pool_items(primary_char, extra_chars, stashes, resolver, false);
     pool.into_iter().any(|entry| {
         max_level.is_none_or(|ml| item_levelreq(entry.item, &entry.resolver) <= ml)
             && item_has_fade_proc(entry.item, &entry.resolver, entry.version)
@@ -1092,6 +1127,34 @@ mod tests {
             !excl_all
                 .iter()
                 .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
+        );
+
+        // Mercenary-equipped items are included by default (non-active for character --keep-gear)
+        // and omitted when `include_merc_equipped = false` or when the extra char is excluded.
+        assert!(
+            baseline
+                .iter()
+                .any(|p| p.loc.ends_with("Merc Equipped") && !p.is_active_primary),
+            "expected mercenary-equipped items in default character pool"
+        );
+        let no_merc = collect_pool_items_with_options(
+            Some(&smite),
+            std::slice::from_ref(&sork),
+            &[],
+            res,
+            true,
+            &[],
+            false,
+        );
+        assert!(
+            !no_merc.iter().any(|p| p.loc.ends_with("Merc Equipped")),
+            "include_merc_equipped=false must exclude all merc-equipped items"
+        );
+        assert!(
+            !excl_sork
+                .iter()
+                .any(|p| !p.is_primary && p.loc.ends_with("Merc Equipped")),
+            "excluding extra char must also exclude its merc-equipped items"
         );
     }
 }

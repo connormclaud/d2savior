@@ -1,6 +1,6 @@
 === Socket Quest Optimizer: smite (Paladin lvl 30, Normal) ===
 Socket Quests (smite): Normal: Locked | Nightmare: Locked | Hell: Locked
-Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 23 runes, 31 gem types, 34 jewels | Eligible items: 71
+Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 23 runes, 31 gem types, 34 jewels | Eligible items: 73
 
 --- Paladin Leveling (lvl 99, Normal) ---
 Baseline: DPS: 1087 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 200%) | MF: 36% | Normal Res: F:86 L:75 C:75 P:75 | Life: 565

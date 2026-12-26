@@ -17,7 +17,7 @@ use d2savior_core::versions::SaveVersion;
 use engine::{ItemRarity, ItemSpec};
 
 use crate::common::{
-    ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, collect_pool_items_excluding,
+    ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, collect_pool_items_with_options,
     item_levelreq,
 };
 use crate::extract::{
@@ -494,6 +494,7 @@ pub struct CollectEligibleOptions<'a> {
     pub ignore_reqs: bool,
     pub no_quest: bool,
     pub exclude_equipped: &'a [String],
+    pub include_merc_equipped: bool,
 }
 
 /// Find deduplicated, class-equippable items eligible for Larzuk or open-socket filling.
@@ -517,13 +518,14 @@ pub fn collect_eligible_items<'a>(
             opts.exclude_equipped,
         )
     } else {
-        collect_pool_items_excluding(
+        collect_pool_items_with_options(
             Some(primary_char),
             extra_chars,
             stashes,
             resolver,
             true,
             opts.exclude_equipped,
+            opts.include_merc_equipped,
         )
     };
     for entry in pool_entries {
@@ -690,6 +692,7 @@ mod tests {
                 ignore_reqs: false,
                 no_quest: false,
                 exclude_equipped: &[],
+                include_merc_equipped: true,
             },
         );
         assert!(!cands.is_empty(), "expected Larzuk-eligible candidates");

@@ -114,7 +114,9 @@ fn item_locality_score(loc: &str) -> i32 {
         0
     } else if loc.starts_with("Stash Tab ") || loc.eq_ignore_ascii_case("Shared Stash") {
         2
-    } else if loc.len() >= 4 && loc[..4].eq_ignore_ascii_case("mule") {
+    } else if (loc.len() >= 4 && loc[..4].eq_ignore_ascii_case("mule"))
+        || loc.ends_with(" Merc Equipped")
+    {
         1
     } else if loc.ends_with(" Equipped") || loc.eq_ignore_ascii_case("Equipped") {
         6
