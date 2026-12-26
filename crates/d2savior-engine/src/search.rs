@@ -1904,18 +1904,51 @@ pub fn score_of_result_core(
     Ok(build_score_of_result(res, c).without_locality_tuple())
 }
 
-fn run_search_pass<'b, 's>(
-    pool: &SearchPool<'_>,
-    c: &BuildConstraints,
+/// Reusable prebuilt charm solver and shared L2 caches for evaluating many item pools against the
+/// same `(charms, BuildConstraints)` (e.g. socket or craft candidate sweeps).
+pub struct SharedCharmContext<'a> {
+    solver: CharmSolver<'a>,
+    caches: SharedCharmCaches,
+}
+
+impl<'a> SharedCharmContext<'a> {
+    /// Build a reusable charm solver and shared L2 cache for `(charms, c)`.
+    pub fn new(charms: &'a [CharmSpec], c: &'a BuildConstraints) -> Result<Self, EngineError> {
+        c.validate()?;
+        let class = c.character.char_class;
+        let raw_pool: Vec<&CharmSpec> = charms
+            .iter()
+            .filter(|ch| {
+                (c.allow_mf || ch.mf == 0)
+                    && (!class.excludes_light_skill_charms() || ch.light_skills == 0)
+            })
+            .collect();
+        let solver = CharmSolver::new(&raw_pool, c);
+        let caches = SharedCharmCaches::for_solver(&solver);
+        Ok(Self { solver, caches })
+    }
+}
+
+fn run_search_pass<'a, 'b, 's>(
+    pool: &SearchPool<'a>,
+    c: &'a BuildConstraints,
     score_floor: Option<BuildScore>,
     stop_on_first_hit: bool,
     should_stop: Option<&'b mut (dyn FnMut() -> bool + 's)>,
+    shared_charms: Option<&SharedCharmContext<'a>>,
 ) -> Result<(Vec<BuildResult>, bool), EngineError> {
-    let charm_solver = CharmSolver::new(pool.raw_pool, c);
-    let has_cold_sunder = charm_solver.has_cold_sunder();
-    let ch = charm_solver.charm_ub_stats();
-    let ch_ele_res_total = charm_solver.charm_ele_res_total_ub();
-    let ch_all_res_total = charm_solver.charm_all_res_total_ub();
+    let owned_solver: Option<CharmSolver<'a>> = shared_charms
+        .is_none()
+        .then(|| CharmSolver::new(pool.raw_pool, c));
+    let charm_solver_ref: &CharmSolver<'a> = match (shared_charms, owned_solver.as_ref()) {
+        (Some(ctx), _) => &ctx.solver,
+        (None, Some(s)) => s,
+        (None, None) => unreachable!(),
+    };
+    let has_cold_sunder = charm_solver_ref.has_cold_sunder();
+    let ch = charm_solver_ref.charm_ub_stats();
+    let ch_ele_res_total = charm_solver_ref.charm_ele_res_total_ub();
+    let ch_all_res_total = charm_solver_ref.charm_all_res_total_ub();
 
     let init_acc = c.character.init_acc();
 
@@ -1993,7 +2026,8 @@ fn run_search_pass<'b, 's>(
     if can_parallel
         && let Some(res) = run_parallel_search_pass(
             pool,
-            &charm_solver,
+            charm_solver_ref,
+            shared_charms.map(|ctx| &ctx.caches),
             &hand_order,
             max_hand_ub_dps,
             max_hand_ub_phys_dps,
@@ -2009,6 +2043,12 @@ fn run_search_pass<'b, 's>(
     {
         return Ok((res, has_cold_sunder));
     }
+
+    let charm_solver = match (shared_charms, owned_solver) {
+        (Some(ctx), _) => ctx.solver.fork(&ctx.caches),
+        (None, Some(s)) => s,
+        (None, None) => unreachable!(),
+    };
 
     let mut state = SearchState {
         hands: pool.hands,
@@ -2183,6 +2223,7 @@ impl Drop for AbortQueueGuard<'_> {
 fn run_parallel_search_pass(
     pool: &SearchPool<'_>,
     template_solver: &CharmSolver<'_>,
+    shared_caches_opt: Option<&SharedCharmCaches>,
     hand_order: &[usize],
     max_hand_ub_dps: i32,
     max_hand_ub_phys_dps: f64,
@@ -2276,7 +2317,12 @@ fn run_parallel_search_pass(
     let work_queue = WorkQueue::new(tasks, workers);
     let shared_cutoff = (c.limit > 0).then(|| Mutex::new(SharedCutoff::new(c.limit, score_floor)));
     let shared_cut_ver = (c.limit > 0).then(|| AtomicU64::new(0));
-    let shared_caches = SharedCharmCaches::for_solver(template_solver);
+    let owned_caches = shared_caches_opt
+        .is_none()
+        .then(|| SharedCharmCaches::for_solver(template_solver));
+    let shared_caches = shared_caches_opt
+        .or(owned_caches.as_ref())
+        .expect("shared caches initialized");
     let mut worker_results: Vec<(usize, TopResults)> = Vec::with_capacity(workers);
     let mut panic_payload: Option<Box<dyn std::any::Any + Send>> = None;
 
@@ -2290,7 +2336,7 @@ fn run_parallel_search_pass(
             let wq_ref = &work_queue;
             let shared_ref = shared_cutoff.as_ref();
             let ver_ref = shared_cut_ver.as_ref();
-            let caches_ref = &shared_caches;
+            let caches_ref = shared_caches;
             handles.push(scope.spawn(move || {
                 let mut abort_guard = AbortQueueGuard {
                     wq: wq_ref,
@@ -2403,7 +2449,19 @@ pub fn optimize_builds_with_baseline(
     c: &BuildConstraints,
     baseline: Option<&BuildResult>,
 ) -> Result<Vec<BuildResult>, EngineError> {
-    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, None)
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, None, None)
+}
+
+/// Like [`optimize_builds_with_baseline`], reusing a prebuilt [`SharedCharmContext`] (and its
+/// thread-safe L2 charm cache) across multiple candidate evaluations for the same constraints.
+pub fn optimize_builds_with_baseline_and_charms(
+    items: &[ItemSpec],
+    charms: &[CharmSpec],
+    c: &BuildConstraints,
+    baseline: Option<&BuildResult>,
+    shared_charms: &SharedCharmContext<'_>,
+) -> Result<Vec<BuildResult>, EngineError> {
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, None, Some(shared_charms))
 }
 
 /// Like [`optimize_builds_with_baseline`], but exits the DFS immediately upon finding any single
@@ -2414,7 +2472,7 @@ pub fn optimize_builds_first_improvement(
     c: &BuildConstraints,
     baseline: Option<&BuildResult>,
 ) -> Result<Vec<BuildResult>, EngineError> {
-    optimize_builds_with_baseline_impl(items, charms, c, baseline, true, None)
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, true, None, None)
 }
 
 /// Like [`optimize_builds_first_improvement`], but periodically checks `should_stop` and returns
@@ -2426,7 +2484,7 @@ pub fn optimize_builds_first_improvement_until<'s>(
     baseline: Option<&BuildResult>,
     should_stop: &mut (dyn FnMut() -> bool + 's),
 ) -> Result<Vec<BuildResult>, EngineError> {
-    optimize_builds_with_baseline_impl(items, charms, c, baseline, true, Some(should_stop))
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, true, Some(should_stop), None)
 }
 
 #[cfg(test)]
@@ -2437,7 +2495,7 @@ pub(crate) fn optimize_builds_with_baseline_interruptible<'s>(
     baseline: Option<&BuildResult>,
     should_stop: Option<&mut (dyn FnMut() -> bool + 's)>,
 ) -> Result<Vec<BuildResult>, EngineError> {
-    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, should_stop)
+    optimize_builds_with_baseline_impl(items, charms, c, baseline, false, should_stop, None)
 }
 
 fn optimize_builds_with_baseline_impl<'s>(
@@ -2447,6 +2505,7 @@ fn optimize_builds_with_baseline_impl<'s>(
     baseline: Option<&BuildResult>,
     stop_on_first_hit: bool,
     mut should_stop: Option<&mut (dyn FnMut() -> bool + 's)>,
+    shared_charms: Option<&SharedCharmContext<'_>>,
 ) -> Result<Vec<BuildResult>, EngineError> {
     c.validate()?;
     let class = c.character.char_class;
@@ -2629,6 +2688,7 @@ fn optimize_builds_with_baseline_impl<'s>(
         strict_floor,
         stop_on_first_hit,
         should_stop.as_deref_mut(),
+        shared_charms,
     )?;
     if results.is_empty() && strict_floor.is_none() && has_cold_sunder && c.min_cr > RELAXED_MIN_CR
     {
@@ -2641,6 +2701,7 @@ fn optimize_builds_with_baseline_impl<'s>(
             relaxed_floor,
             stop_on_first_hit,
             should_stop,
+            None,
         )?
         .0);
     }

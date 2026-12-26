@@ -5,15 +5,14 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stash::SharedStash;
 use d2savior_core::stats::current_difficulty;
 use engine::{
-    BuildConstraints, BuildResult, CharmSpec, ItemSpec, optimize_builds_core,
-    optimize_builds_with_baseline, score_of_result_core,
+    BuildConstraints, BuildResult, CharmSpec, ItemSpec, SharedCharmContext,
+    optimize_builds_with_baseline_and_charms, score_of_result_core,
 };
 
 use crate::common::{
@@ -248,6 +247,7 @@ fn evaluate_candidate_groups(
     charms: &[CharmSpec],
     c1: &BuildConstraints,
     baseline: Option<&BuildResult>,
+    charm_ctx: &SharedCharmContext<'_>,
     active_groups: &[(&CandidateItem<'_>, &[SocketCandidateVariant])],
 ) -> Result<Vec<Vec<BuildResult>>, ProfileError> {
     let mut filtered_base_by_slot: HashMap<&'static str, Vec<ItemSpec>> = HashMap::new();
@@ -261,93 +261,19 @@ fn evaluate_candidate_groups(
         });
     }
 
-    let eval_one = |cand: &CandidateItem<'_>,
-                    variants: &[SocketCandidateVariant]|
-     -> Result<Vec<BuildResult>, engine::EngineError> {
+    // Run every candidate group with full inner WorkQueue parallelism across all cores and a
+    // shared charm solver/L2 cache. Even low-variant runeword groups (e.g. 4-12 variants) can
+    // dominate search time, so routing them to single-threaded outer workers causes multi-minute
+    // straggler tails.
+    let mut out = Vec::with_capacity(active_groups.len());
+    for &(cand, variants) in active_groups {
         let base_slice = &filtered_base_by_slot[cand.slot];
         let mut trial_items = Vec::with_capacity(base_slice.len() + variants.len());
         trial_items.extend_from_slice(base_slice);
         trial_items.extend(variants.iter().map(|v| v.spec.clone()));
-        optimize_builds_with_baseline(&trial_items, charms, c1, baseline)
-    };
-
-    const HEAVY_VARIANT_THRESHOLD: usize = 16;
-
-    let mut slots: Vec<Option<Result<Vec<BuildResult>, engine::EngineError>>> =
-        (0..active_groups.len()).map(|_| None).collect();
-
-    let mut heavy_indices = Vec::new();
-    let mut light_indices = Vec::new();
-    for (idx, &(_, vars)) in active_groups.iter().enumerate() {
-        if vars.len() >= HEAVY_VARIANT_THRESHOLD {
-            heavy_indices.push(idx);
-        } else {
-            light_indices.push(idx);
-        }
-    }
-    if light_indices.len() <= 1 {
-        heavy_indices.append(&mut light_indices);
-    }
-
-    // Phase 1: run heavy candidate groups with full inner WorkQueue parallelism across all cores,
-    // avoiding single-threaded straggler tails.
-    for idx in heavy_indices {
-        let (cand, vars) = active_groups[idx];
-        slots[idx] = Some(eval_one(cand, vars));
-    }
-
-    // Phase 2: run remaining lightweight groups in parallel across outer workers in LPT order
-    // (most variants first) to minimize thread-spawn overhead on tiny searches.
-    if !light_indices.is_empty() {
-        light_indices.sort_by_key(|&idx| Reverse(active_groups[idx].1.len()));
-        let max_workers = std::thread::available_parallelism()
-            .map(usize::from)
-            .unwrap_or(4)
-            .min(light_indices.len());
-        let next_pos = AtomicUsize::new(0);
-        let mut worker_panicked = false;
-        std::thread::scope(|scope| {
-            let mut handles = Vec::with_capacity(max_workers);
-            for _ in 0..max_workers {
-                let next_ref = &next_pos;
-                let light_ref = &light_indices;
-                let eval_ref = &eval_one;
-                handles.push(scope.spawn(move || {
-                    let _seq = engine::sequential_search_guard();
-                    let mut local = Vec::new();
-                    loop {
-                        let pos = next_ref.fetch_add(1, Ordering::Relaxed);
-                        if pos >= light_ref.len() {
-                            break;
-                        }
-                        let idx = light_ref[pos];
-                        let (cand, vars) = active_groups[idx];
-                        local.push((idx, eval_ref(cand, vars)));
-                    }
-                    local
-                }));
-            }
-            for handle in handles {
-                match handle.join() {
-                    Ok(local) => {
-                        for (idx, res) in local {
-                            slots[idx] = Some(res);
-                        }
-                    }
-                    Err(_) => {
-                        worker_panicked = true;
-                    }
-                }
-            }
-        });
-        if worker_panicked {
-            return Err(ProfileError::WorkerPanicked);
-        }
-    }
-
-    let mut out = Vec::with_capacity(active_groups.len());
-    for slot in slots {
-        let res = slot.ok_or(ProfileError::WorkerPanicked)??;
+        let res =
+            optimize_builds_with_baseline_and_charms(&trial_items, charms, c1, baseline, charm_ctx)
+                .map_err(ProfileError::Engine)?;
         out.push(res);
     }
     Ok(out)
@@ -429,8 +355,10 @@ pub fn evaluate_socket_candidates_for_preset(
     let mut c1 = constraints.clone();
     c1.limit = 1;
 
+    let charm_ctx = SharedCharmContext::new(charms, &c1).map_err(ProfileError::Engine)?;
     let base_res_list =
-        optimize_builds_core(base_items, charms, &c1).map_err(ProfileError::Engine)?;
+        optimize_builds_with_baseline_and_charms(base_items, charms, &c1, None, &charm_ctx)
+            .map_err(ProfileError::Engine)?;
     let baseline = base_res_list.into_iter().next();
 
     let mode = c1.mode;
@@ -453,8 +381,14 @@ pub fn evaluate_socket_candidates_for_preset(
             .collect(),
     );
 
-    let group_results =
-        evaluate_candidate_groups(base_items, charms, &c1, baseline.as_ref(), &active_groups)?;
+    let group_results = evaluate_candidate_groups(
+        base_items,
+        charms,
+        &c1,
+        baseline.as_ref(),
+        &charm_ctx,
+        &active_groups,
+    )?;
 
     type SocketRankKey = (u8, [i64; 11], [i64; 9], u8, Reverse<i32>);
     let mut wins: Vec<(SocketRankKey, &SocketCandidateVariant, BuildResult)> = Vec::new();
