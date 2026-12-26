@@ -143,7 +143,6 @@ pub struct SidePool<'a> {
     pub affixes: Vec<&'a MagicAffixInfo>,
     pub group_weights: HashMap<i32, f64>,
     pub total_weight: f64,
-    pub avg_group_weight: f64,
 }
 
 impl<'a> SidePool<'a> {
@@ -166,16 +165,10 @@ impl<'a> SidePool<'a> {
             *group_weights.entry(a.group).or_insert(0.0) += w;
             total_weight += w;
         }
-        let avg_group_weight = if group_weights.is_empty() {
-            0.0
-        } else {
-            total_weight / group_weights.len() as f64
-        };
         Self {
             affixes,
             group_weights,
             total_weight,
-            avg_group_weight,
         }
     }
 
@@ -334,7 +327,6 @@ impl<'a> SidePool<'a> {
         SidePoolWeights {
             group_weights: self.group_weights.clone(),
             total_weight: self.total_weight,
-            avg_group_weight: self.avg_group_weight,
         }
     }
 }
@@ -344,7 +336,6 @@ impl<'a> SidePool<'a> {
 pub struct SidePoolWeights {
     pub group_weights: HashMap<i32, f64>,
     pub total_weight: f64,
-    pub avg_group_weight: f64,
 }
 
 impl SidePoolWeights {
@@ -354,7 +345,6 @@ impl SidePoolWeights {
             affixes: Vec::new(),
             group_weights: self.group_weights.clone(),
             total_weight: self.total_weight,
-            avg_group_weight: self.avg_group_weight,
         };
         pool.prob_hit_targets(targets, n_draws)
     }
@@ -1780,7 +1770,6 @@ mod tests {
             affixes: Vec::new(),
             group_weights,
             total_weight: 100.0,
-            avg_group_weight: 100.0 / 3.0,
         };
 
         // 1 draw, 1 target: 10/100 = 0.1.
@@ -2222,7 +2211,6 @@ mod tests {
             affixes: Vec::new(),
             group_weights: weights.into_iter().collect(),
             total_weight: w,
-            avg_group_weight: w / weights.len() as f64,
         };
 
         // Brute-force enumerate all ordered 3-tuples of distinct groups.
