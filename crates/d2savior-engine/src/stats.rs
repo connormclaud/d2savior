@@ -66,6 +66,10 @@ macro_rules! with_stat_fields {
             mdr: i32 => add,
             dr_flat: i32 => add,
             fire_abs_pct: i32 => add,
+            light_abs_pct: i32 => add,
+            light_abs_flat: i32 => add,
+            cold_abs_pct: i32 => add,
+            cold_abs_flat: i32 => add,
             str_bonus: i32 => add,
             dex_bonus: i32 => add,
             defense: i32 => add,
@@ -391,6 +395,10 @@ impl Stats {
         if c.min_fire_abs <= 0 {
             self.fire_abs_pct = 0;
         }
+        self.light_abs_pct = 0;
+        self.light_abs_flat = 0;
+        self.cold_abs_pct = 0;
+        self.cold_abs_flat = 0;
         let mut keep_auras = c.required_auras;
         if is_survival && c.skills.has_prayer_heal() {
             keep_auras |= merc_aura::CLEANSING | merc_aura::MEDITATION;
