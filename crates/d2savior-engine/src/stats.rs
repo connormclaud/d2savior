@@ -221,17 +221,13 @@ impl Stats {
         let is_mf_speed = mode == SearchMode::MfSpeed;
         let is_lk = mode == SearchMode::Lk;
         let caster_dps = offense.uses_caster_dps(c);
-        let need_caster_dps = (matches!(mode, SearchMode::Power | SearchMode::MaxLife)
+        let need_caster_dps = (mode == SearchMode::Power
             || is_mf_speed
             || is_leveling
             || is_survival
             || c.min_dps > 0)
             && caster_dps;
-        let need_melee_dps = (mode == SearchMode::MaxLife
-            || is_mf_speed
-            || is_leveling
-            || is_survival
-            || c.min_dps > 0)
+        let need_melee_dps = (is_mf_speed || is_leveling || is_survival || c.min_dps > 0)
             && offense.uses_dps_tables(c);
         let is_uber_death_cost = is_leveling && crate::objective::uses_uber_death_cost(c);
         if !(c.min_fcr > 0
@@ -324,7 +320,11 @@ impl Stats {
                 self.target_def_pct = 0;
             }
         }
-        if matches!(mode, SearchMode::Speed | SearchMode::Lk) && c.min_dps <= 0 {
+        if matches!(
+            mode,
+            SearchMode::Speed | SearchMode::Lk | SearchMode::MaxLife
+        ) && c.min_dps <= 0
+        {
             self.blizz_skills = 0;
             self.primary_skill = 0;
         }

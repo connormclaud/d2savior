@@ -1253,7 +1253,14 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             } else {
                 0
             };
-            if life_bo_upper_bound(ub_ch, max_inv_vit, self.c) < self.c.min_life {
+            let mut life_ub_stats = ub_ch;
+            if hand.is_some() {
+                let h = &self.hands[self.chosen_hand];
+                let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
+                life_ub_stats.all_skills =
+                    (ub.all_skills - wep_shield_all).max(0) + self.ch.all_skills;
+            }
+            if life_bo_upper_bound(life_ub_stats, max_inv_vit, self.c) < self.c.min_life {
                 return true;
             }
         }
@@ -1421,6 +1428,20 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             } else {
                 return true;
             }
+        }
+        if self.c.mode == SearchMode::MaxLife {
+            if let Some(cutoff) = self.top_results.kth_cutoff() {
+                let mut life_ub_stats = ub_ch_score;
+                if hand.is_some() {
+                    let h = &self.hands[self.chosen_hand];
+                    let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
+                    life_ub_stats.all_skills =
+                        (ub.all_skills - wep_shield_all).max(0) + self.ch.all_skills;
+                }
+                let life_ub = life_bo_upper_bound(life_ub_stats, max_inv_vit, self.c);
+                return life_ub < cutoff.primary;
+            }
+            return false;
         }
         if self.c.mode == SearchMode::Lk {
             if let Some(cutoff) = self.top_results.kth_cutoff() {
