@@ -1693,7 +1693,9 @@ fn build_dps_refiner<'a>(
     let order_mf = sorted_ub_entries(&dps_groups, pool, &[], |ch| ch.mf);
     let non_dps_mode = match c.mode {
         SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival => {
-            if crate::objective::uses_uber_death_cost(c) {
+            if crate::objective::uses_uber_death_cost(c)
+                && !crate::objective::is_phys_poison_uber(c)
+            {
                 SearchMode::MaxRes
             } else {
                 SearchMode::LevelingRes

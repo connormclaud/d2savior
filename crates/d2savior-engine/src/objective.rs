@@ -590,7 +590,7 @@ pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
 /// active poison resist floor (`>= 75%`), so the boss deals physical + poison damage rather
 /// than Fire/Lightning/Cold spell bursts.
 #[inline]
-fn is_phys_poison_uber(c: &BuildConstraints) -> bool {
+pub(crate) fn is_phys_poison_uber(c: &BuildConstraints) -> bool {
     c.character.enemy_def_pct >= 0 && !c.ignore_pr && c.min_pr >= 75
 }
 
