@@ -713,8 +713,8 @@ pub fn item_to_spec(
         &code,
     );
 
-    let keep_slot =
-        opts.skip_useful_check || opts.skip_useful_slots.is_some_and(|s| s.contains(slot));
+    let keep_kept_slot = opts.skip_useful_slots.is_some_and(|s| s.contains(slot));
+    let keep_slot = opts.skip_useful_check || keep_kept_slot;
     let item_info = resolver.data().get_item(code.as_str());
 
     if is_weapon
@@ -727,7 +727,7 @@ pub fn item_to_spec(
         acc.ed_undead += 50;
     }
 
-    if !keep_slot
+    if !keep_kept_slot
         && !ctx.is_act2_merc
         && let Some(info) = item_info
         && is_eth_breakable(item, info, &props)

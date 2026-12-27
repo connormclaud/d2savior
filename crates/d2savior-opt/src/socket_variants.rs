@@ -1410,4 +1410,134 @@ mod tests {
         assert_eq!(format_missing_rune("Jah", 2), "Jah x 2");
         assert_eq!(format_missing_rune("Jah", 3), "Jah x 3");
     }
+
+    #[test]
+    fn owned_ethereal_shield_rejects_breakable_runewords_and_fillers() {
+        use d2savior_core::enums::{CharClass, ItemLocation, ItemQuality, StoredIn};
+        use d2savior_core::item::{
+            D2Item, ExtItemInfo, ItemFlags, ItemInfo, ItemPayload, QualityData, TypeSpecificInfo,
+        };
+        use d2savior_core::models::ItemCode;
+        use d2savior_core::property_list::PropertyList;
+
+        let root = workspace_root();
+        let src = FsDataSource::new(root.join("data"));
+        let game_data = GameData::load(&src).expect("load game data");
+        let formulas = SkillFormulas::load(&src).expect("load skill formulas");
+        let resolver = GameDataResolver::new(&game_data, None, SaveVersion::D2R_3X);
+
+        let (pal, _) =
+            load_d2s(root.join("tests/fixtures/Sorc.d2s"), &game_data).expect("load fixture");
+        let mut ctx = resolve_extraction_context(&pal, None, None, None, 1, Some(89));
+        ctx.char_class = CharClass::Paladin;
+        ctx.pal_offense = "smite".to_owned();
+
+        let item = D2Item {
+            version: SaveVersion::D2R_3X,
+            flags: ItemFlags::IDENTIFIED | ItemFlags::SOCKETED | ItemFlags::ETHEREAL,
+            item_version: 101,
+            location: ItemLocation::Stored,
+            position: 0,
+            column: 0,
+            row: 0,
+            stored_in: StoredIn::Stash,
+            payload: ItemPayload::Item(Box::new(ItemInfo {
+                code: ItemCode::from_str_padded("pac"),
+                ext_info: Some(ExtItemInfo {
+                    gems: 0,
+                    guid: 0,
+                    drop_level: 85,
+                    quality: ItemQuality::Normal,
+                    var_gfx: None,
+                    item_class: None,
+                    quality_data: QualityData::None,
+                    rune_id: None,
+                    person_name: Vec::new(),
+                    monster_id: None,
+                    spell_id: None,
+                }),
+                gold: None,
+                has_rand: false,
+                timestamp_flag: Vec::new(),
+                realm_data: Vec::new(),
+                stash_stack_size: None,
+                quest_difficulty: 0,
+                type_specific_info: Some(TypeSpecificInfo {
+                    defence: Some(245),
+                    max_durability: Some(35),
+                    current_durability: Some(35),
+                    sockets_count: Some(4),
+                    quantity: None,
+                    property_list: PropertyList::new(SaveVersion::D2R_3X),
+                    set_properties: [None, None, None, None, None],
+                    runeword_property_list: None,
+                }),
+            })),
+            chronicle: None,
+            gem_items: Vec::new(),
+        };
+        let cand = CandidateItem {
+            item: &item,
+            loc: "Stash Tab 1".to_owned(),
+            slot: "shield",
+            base_name: "Sacred Rondache".to_owned(),
+            base_spec: None,
+            extra_props: &[],
+            sockets_range: (4, 4),
+            total_sockets: 4,
+            open_sockets: 4,
+            locality_rank: 0,
+            is_theoretical_base: false,
+            is_theoretical_unique: false,
+            version: SaveVersion::D2R_3X,
+            resolver,
+        };
+
+        let mut sg = HashMap::new();
+        let mut gsc = GlobalSetCache::new();
+        let mut env = VariantBuildEnv {
+            formulas: &formulas,
+            ctx: &ctx,
+            set_group_ids: &mut sg,
+            global_set_cache: &mut gsc,
+            ignore_reqs: true,
+        };
+
+        let rw_vars =
+            build_runeword_variants(&cand, &HashMap::new(), &HashMap::new(), true, &mut env);
+        assert!(
+            rw_vars
+                .iter()
+                .any(|v| v.action_label.starts_with("Exile (")),
+            "owned eth 4os Sacred Rondache must allow Exile (rep-dur)"
+        );
+        assert!(
+            !rw_vars
+                .iter()
+                .any(|v| v.action_label.starts_with("Phoenix (")
+                    || v.action_label.starts_with("Spirit (")),
+            "owned eth 4os Sacred Rondache must reject breakable runewords (Phoenix/Spirit)"
+        );
+
+        let ber_opt = SocketableOption {
+            label: "Ber Rune".into(),
+            code: "r30".into(),
+            loc: "Theoretical".into(),
+            levelreq: 63,
+            owned: false,
+            is_jewel: false,
+            kind: SocketableKind::Rune,
+            jewel_props: Vec::new(),
+            count: 0,
+        };
+        let sock_vars = build_gear_socket_variants(&cand, &[ber_opt], &mut env, 4, true);
+        assert!(
+            sock_vars.is_empty(),
+            "owned eth 4os Sacred Rondache must reject non-Zod fillers like 4x Ber, got: {:?}",
+            sock_vars
+                .iter()
+                .map(|v| &v.action_label)
+                .collect::<Vec<_>>()
+        );
+    }
 }
