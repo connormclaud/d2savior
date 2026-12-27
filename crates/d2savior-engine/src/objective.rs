@@ -695,13 +695,19 @@ pub(crate) fn uber_effective_dps(
     let lt_hps = 0.5 * phys_dps.max(0.0);
     // All setups precast a Lv4 Life Tap wand at safe range (1.5s cast, 23.2s duration / ~21.2s
     // effective after ~2s walk-in). Fights finishing within 21.2s never see wand expiry (so CtC
-    // Life Tap adds no speed/sustain bonus on short kills); slower fights pay (ttk - 21.2) / 23.2
-    // expiry recasts (2.0s cast time + melee swap death risk each) unless CtC refreshes Life Tap.
-    let n_recast = (ttk_combat - 21.2).max(0.0) / 23.2;
+    // Life Tap adds no speed/sustain bonus on short kills); once a fight runs past 21.2s, each
+    // 23.2s cycle costs a full 2.0s mid-fight wand swap (ramped smoothly over the first 2.0s past
+    // expiry so kills finishing <2s after expiry aren't forced to swap), while the MC-calibrated
+    // swap death-risk term scales smoothly with `(ttk - 21.2) / 23.2` unless CtC refreshes.
+    let rem_after_wand = (ttk_combat - 21.2).max(0.0);
+    let full_recasts = (rem_after_wand / 23.2).floor();
+    let tail_after_wand = rem_after_wand - full_recasts * 23.2;
+    let n_recast_time = full_recasts + (tail_after_wand / 2.0).clamp(0.0, 1.0);
+    let n_recast_risk = rem_after_wand / 23.2;
     // Capped Life Tap recovery factors in [0, 1): leech cannot overheal above max life,
     // while low physical DPS erodes steady-state HP between bursts and slows post-swap recovery.
     // Squared-ratio Gaussian tail calibrated against frame-level Uber Mephisto Monte Carlo.
-    let (t_wand_loss, e_deaths_gap) = if n_recast > 0.0 {
+    let (t_wand_loss, e_deaths_gap) = if rem_after_wand > 0.0 {
         let p_drop = if ctc_lifetap_pct <= 0 {
             1.0
         } else if ctc_lifetap_pct >= 100 {
@@ -710,7 +716,7 @@ pub(crate) fn uber_effective_dps(
             let p_lt = f64::from(ctc_lifetap_pct) / 100.0;
             (1.0 - p_lt).powf((23.2 * land_rate).max(1.0))
         };
-        let n_gap = n_recast * p_drop;
+        let n_gap = n_recast_risk * p_drop;
         let e_gap = if n_gap > 0.0 {
             let m_phys_swap = p_hit * (1.0 - 0.5 * b) * (1.0 - pdr);
             let d_burst_swap = (2.0 * (880.0 * m_phys_swap + ele_burst)).max(1.0);
@@ -720,7 +726,7 @@ pub(crate) fn uber_effective_dps(
         } else {
             0.0
         };
-        (1.5 + 2.0 * n_gap, e_gap)
+        (1.5 + 2.0 * n_recast_time * p_drop, e_gap)
     } else {
         (1.5, 0.0)
     };

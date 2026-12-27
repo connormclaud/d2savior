@@ -1447,12 +1447,12 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         &c,
     );
     assert!(
-        grief_phoenix > grief_exile
-            && grief_exile > grief_dracs
+        grief_exile > grief_phoenix
+            && grief_phoenix > grief_dracs
             && grief_dracs > grief_spirit
             && grief_spirit > last_wish
             && last_wish > kingslayer,
-        "unexpected Uber Mephisto ranking: phoenix={grief_phoenix:.1}, exile={grief_exile:.1}, \
+        "unexpected Uber Mephisto ranking: exile={grief_exile:.1}, phoenix={grief_phoenix:.1}, \
          dracs={grief_dracs:.1}, spirit={grief_spirit:.1}, lw={last_wish:.1}, \
          kingslayer={kingslayer:.1}"
     );
@@ -1638,6 +1638,57 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         lilith_spirit_75 > lilith_4ber,
         "Lilith Spirit ({lilith_spirit_75:.1}) must beat 4x Ber ({lilith_4ber:.1})"
     );
+    let lilith_exile = uber_effective_dps(
+        33_673.0,
+        13_000.0,
+        4.167,
+        15,
+        1737,
+        15,
+        9_000,
+        75,
+        80,
+        75,
+        80,
+        (0, 0),
+        5,
+        &c_lilith,
+    );
+    assert!(
+        lilith_exile > lilith_spirit_75,
+        "Lilith Exile ({lilith_exile:.1}) must beat Spirit ({lilith_spirit_75:.1}) when Spirit exceeds the 21.2s wand window"
+    );
+
+    // Piecewise wand-recast ramp must remain strictly monotone in dps_combat across cycle
+    // boundaries (21.2s, 23.2s, 44.4s, 46.4s) for ctc_lifetap_pct in {0, 5, 15, 100}.
+    for lt_pct in [0, 5, 15, 100] {
+        let mut prev = 0.0f64;
+        for step in 0..=60 {
+            let ttk_target = 50.0 - 0.5 * f64::from(step);
+            let dps = (650_000.0 * 1.31) / ttk_target;
+            let eff = uber_effective_dps(
+                dps,
+                13_000.0,
+                4.167,
+                lt_pct,
+                2000,
+                15,
+                5_000,
+                75,
+                75,
+                75,
+                75,
+                (0, 0),
+                4,
+                &c_lilith,
+            );
+            assert!(
+                eff > prev,
+                "non-monotone uber_effective_dps at lt={lt_pct}, ttk={ttk_target:.1}: {eff:.2} <= {prev:.2}"
+            );
+            prev = eff;
+        }
+    }
 
     // MC-calibrated PrimeBolt 1-frame burst ranking on 75% LR vs Thundergod's Vigor (85% LR + 20 Abs):
     // 1938 HP (0.05% death) > 1791 HP (0.61% death) > 1728 HP (1.36% death), and TGods (0.00% death)
