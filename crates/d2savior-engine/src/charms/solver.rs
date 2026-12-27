@@ -113,6 +113,8 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) lk: Option<Arc<super::lk::LkIndex>>,
     pub(super) apply_salv_res: bool,
     pub(super) salv_split: Option<Box<SalvSkillSplit<'a>>>,
+    pub(super) filler_rem: Vec<bool>,
+    pub(super) filler_idxs: Vec<usize>,
 }
 
 impl<'a> CharmSolver<'a> {
@@ -219,6 +221,8 @@ impl<'a> CharmSolver<'a> {
             lk: self.lk.as_ref().map(Arc::clone),
             apply_salv_res: self.apply_salv_res,
             salv_split,
+            filler_rem: Vec::new(),
+            filler_idxs: Vec::new(),
         }
     }
 
@@ -306,6 +310,8 @@ impl<'a> CharmSolver<'a> {
             lk,
             apply_salv_res,
             salv_split,
+            filler_rem: Vec::new(),
+            filler_idxs: Vec::new(),
         }
     }
 }

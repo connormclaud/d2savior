@@ -70,11 +70,47 @@ impl<'a, 'b> CharmState<'a, 'b> {
             cur_dex: leaf.dex_bonus,
             cur_frw: leaf.frw,
             cur_mf: leaf.mf,
-            chosen_indices: Vec::new(),
+            chosen_indices: Vec::with_capacity(max_slots.max(0) as usize),
             unique_ids: [0; 16],
             unique_len: 0,
             unique_overflow: Vec::new(),
         }
+    }
+
+    pub(super) fn from_buffers(
+        pool: &'b [&'a CharmSpec],
+        max_slots: i32,
+        leaf: Stats,
+        mut rem: Vec<bool>,
+        mut chosen_indices: Vec<usize>,
+    ) -> Self {
+        rem.clear();
+        rem.resize(pool.len(), true);
+        chosen_indices.clear();
+        let cap = max_slots.max(0) as usize;
+        if chosen_indices.capacity() < cap {
+            chosen_indices.reserve(cap - chosen_indices.len());
+        }
+        Self {
+            pool,
+            rem,
+            used: 0,
+            max_slots,
+            cur_fhr: leaf.fhr,
+            cur_res: [leaf.fr, leaf.lr, leaf.cr, leaf.pr],
+            cur_str: leaf.str_bonus,
+            cur_dex: leaf.dex_bonus,
+            cur_frw: leaf.frw,
+            cur_mf: leaf.mf,
+            chosen_indices,
+            unique_ids: [0; 16],
+            unique_len: 0,
+            unique_overflow: Vec::new(),
+        }
+    }
+
+    pub(super) fn into_buffers(self) -> (Vec<bool>, Vec<usize>) {
+        (self.rem, self.chosen_indices)
     }
 
     #[inline]

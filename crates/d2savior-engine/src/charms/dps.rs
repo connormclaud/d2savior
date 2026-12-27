@@ -355,6 +355,7 @@ impl<'a> CharmSolver<'a> {
         struct DpsMut<'b, 'a> {
             non_dps_solver: &'b mut CharmSolver<'a>,
             cur_indices: Vec<usize>,
+            cand_charms: Vec<&'a CharmSpec>,
             pure_buf: Vec<(f64, u64)>,
             cth_cache: Vec<Option<CthEval>>,
             skill_fast_cache: Vec<([i32; 4], FastLeafDps)>,
@@ -1122,29 +1123,33 @@ impl<'a> CharmSolver<'a> {
                         }
                         prev_tested_bucket = Some(cand_bucket);
                     }
-                    let Some(mut cand_charms) =
-                        mut_ctx
-                            .non_dps_solver
-                            .solve_with_budget(leaf_d, (0, 0), rem_nd, 0)
-                    else {
+                    if !mut_ctx.non_dps_solver.solve_with_budget_into(
+                        leaf_d,
+                        (0, 0),
+                        rem_nd,
+                        0,
+                        &mut mut_ctx.cand_charms,
+                    ) {
                         continue;
-                    };
+                    }
                     if let Some(sunder) = st.prepicked_sunder {
-                        cand_charms.push(sunder);
+                        mut_ctx.cand_charms.push(sunder);
                     }
                     for &idx in &mut_ctx.cur_indices {
-                        cand_charms.push(st.pool[idx]);
+                        mut_ctx.cand_charms.push(st.pool[idx]);
                     }
                     if use_pure_str {
                         let lim = pure_s.min(dps.pure_str.best_picks.len() - 1);
                         for &idx in &dps.pure_str.best_picks[lim] {
-                            cand_charms.push(st.pool[idx]);
+                            mut_ctx.cand_charms.push(st.pool[idx]);
                         }
                     } else {
                         let mut mask = mut_ctx.pure_buf[pure_s].1;
                         while mask != 0 {
                             let b = mask.trailing_zeros() as usize;
-                            cand_charms.push(st.pool[dps.pure_dps.item_indices[b]]);
+                            mut_ctx
+                                .cand_charms
+                                .push(st.pool[dps.pure_dps.item_indices[b]]);
                             mask &= mask - 1;
                         }
                     }
@@ -1153,7 +1158,7 @@ impl<'a> CharmSolver<'a> {
                         st.all_sk_non_wep,
                         st.hw,
                         st.has_shield,
-                        &cand_charms,
+                        &mut_ctx.cand_charms,
                         st.reqs,
                         st.c,
                     );
@@ -1175,7 +1180,7 @@ impl<'a> CharmSolver<'a> {
                     let mut cand_score = score_eval_summary(&cand_sum, st.c);
                     cand_score.locality = mut_ctx.best_score.locality;
                     if cand_score > *mut_ctx.best_score {
-                        *mut_ctx.best_charms = cand_charms;
+                        mut_ctx.best_charms.clone_from(&mut_ctx.cand_charms);
                         *mut_ctx.best_sum = cand_sum;
                         *mut_ctx.best_score = cand_score;
                     }
@@ -1507,6 +1512,7 @@ impl<'a> CharmSolver<'a> {
         let mut mut_ctx = DpsMut {
             non_dps_solver,
             cur_indices: Vec::new(),
+            cand_charms: Vec::with_capacity((self.max_slots.max(0) as usize) + 8),
             pure_buf: Vec::with_capacity((self.max_slots.max(0) as usize) + 1),
             cth_cache: Vec::new(),
             skill_fast_cache: Vec::new(),
