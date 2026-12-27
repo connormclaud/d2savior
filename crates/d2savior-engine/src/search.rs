@@ -39,6 +39,7 @@ use crate::eval::{
 };
 use crate::objective::{
     BuildScore, ScoreTuple, life_bo_upper_bound, score_eval_summary, uber_ele_res_ub,
+    uses_uber_death_cost,
 };
 use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
@@ -1465,13 +1466,17 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
             return false;
         }
-        let uber_res_ub = Some(uber_ele_res_ub(
-            (g_fr, g_lr, g_cr),
-            (self.ch.fr.max(0), self.ch.lr.max(0), self.ch.cr.max(0)),
-            self.ch_ele_res_total,
-            (caps_ub.0, caps_ub.1, caps_ub.2),
-            self.c,
-        ));
+        let uber_res_ub = (matches!(self.c.mode, SearchMode::Leveling | SearchMode::LevelingRes)
+            && uses_uber_death_cost(self.c))
+        .then(|| {
+            uber_ele_res_ub(
+                (g_fr, g_lr, g_cr),
+                (self.ch.fr.max(0), self.ch.lr.max(0), self.ch.cr.max(0)),
+                self.ch_ele_res_total,
+                (caps_ub.0, caps_ub.1, caps_ub.2),
+                self.c,
+            )
+        });
         self.can_prune_by_score(ub_ch_score, hw_opt, caps_ub, max_inv_vit, uber_res_ub)
     }
 
