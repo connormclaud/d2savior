@@ -53,6 +53,7 @@ impl UberUbBounds {
     }
 
     #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
     fn bound_dps_with(
         self,
         dps_combat: f64,
@@ -60,6 +61,7 @@ impl UberUbBounds {
         fr: i32,
         lr: i32,
         cr: i32,
+        fhr_frames: i32,
         c: &BuildConstraints,
     ) -> f64 {
         // `(fr, lr, cr)` and `(self.fr, self.lr, self.cr)` are each LP-optimal resistance
@@ -93,7 +95,7 @@ impl UberUbBounds {
             eff_lr,
             eff_cr,
             self.light_abs,
-            self.fhr_frames,
+            fhr_frames.max(self.fhr_frames),
             c,
         )
     }
@@ -469,8 +471,12 @@ impl<'a> CharmSolver<'a> {
                 (best_l, best_v)
             };
             let class = st.c.character.char_class;
-            let bo_able_life = st.c.character.base_life + st.gear.life + cur_life + add_life;
-            let vit_life = class.life_per_vit(st.gear.vit) + cur_vit_life + add_vit_life;
+            let sunder_life = st.prepicked_sunder.map_or(0, |s| s.life);
+            let sunder_vit_life = st.prepicked_sunder.map_or(0, |s| class.life_per_vit(s.vit));
+            let bo_able_life =
+                st.c.character.base_life + st.gear.life + sunder_life + cur_life + add_life;
+            let vit_life =
+                class.life_per_vit(st.gear.vit) + sunder_vit_life + cur_vit_life + add_vit_life;
             let sunder_all_sk = st.prepicked_sunder.map_or(0, |s| s.all_skills);
             let mult_pct = if st.c.character.use_bo {
                 let bo_lvl = st.c.character.bo_base_bonus
@@ -898,7 +904,33 @@ impl<'a> CharmSolver<'a> {
                             b.caps,
                             st.c,
                         );
-                        b.bound_dps_with(leaf_ub_dps, b.life_bo, ufr, ulr, ucr, st.c)
+                        let leaf_life_ub = if st.c.character.is_respec() {
+                            b.life_bo
+                        } else {
+                            max_life_bo_ub(
+                                st,
+                                dps.groups.len(),
+                                rem_slots,
+                                cur_life,
+                                cur_vit_life,
+                                0,
+                                cur.all_skills,
+                            )
+                        };
+                        let leaf_fhr_frames =
+                            st.c.character
+                                .char_class
+                                .fhr_bp_and_frames(leaf_d.fhr + dps.nd_fhr_at[rs_idx])
+                                .1;
+                        b.bound_dps_with(
+                            leaf_ub_dps,
+                            leaf_life_ub,
+                            ufr,
+                            ulr,
+                            ucr,
+                            leaf_fhr_frames,
+                            st.c,
+                        )
                     });
                     if req_bkt > 0 && leaf_ub_score_dps < f64::from(req_bkt) {
                         return;
@@ -1020,7 +1052,33 @@ impl<'a> CharmSolver<'a> {
                                 b.caps,
                                 st.c,
                             );
-                            b.bound_dps_with(cand_dps, b.life_bo, ufr, ulr, ucr, st.c)
+                            let leaf_life_ub = if st.c.character.is_respec() {
+                                b.life_bo
+                            } else {
+                                max_life_bo_ub(
+                                    st,
+                                    dps.groups.len(),
+                                    rem_nd,
+                                    cur_life,
+                                    cur_vit_life,
+                                    0,
+                                    cur.all_skills,
+                                )
+                            };
+                            let leaf_fhr_frames =
+                                st.c.character
+                                    .char_class
+                                    .fhr_bp_and_frames(leaf_d.fhr + dps.nd_fhr_at[nd_idx])
+                                    .1;
+                            b.bound_dps_with(
+                                cand_dps,
+                                leaf_life_ub,
+                                ufr,
+                                ulr,
+                                ucr,
+                                leaf_fhr_frames,
+                                st.c,
+                            )
                         });
                         if req_bkt > 0 && cand_score_dps < f64::from(req_bkt) {
                             continue;
@@ -1288,7 +1346,28 @@ impl<'a> CharmSolver<'a> {
                         b.caps,
                         st.c,
                     );
-                    b.bound_dps_with(ub_dps, b.life_bo, ufr, ulr, ucr, st.c)
+                    let node_life_ub = if st.c.character.is_respec() {
+                        b.life_bo
+                    } else {
+                        max_life_bo_ub(
+                            st,
+                            g_idx,
+                            rem_slots,
+                            cur_life,
+                            cur_vit_life,
+                            rem_all_sk,
+                            cur.all_skills,
+                        )
+                    };
+                    let rem_fhr_node = ub_rem_at(g_idx, sp.fhr, &dps.order_fhr, dps_rem_slots);
+                    let node_fhr_frames =
+                        st.c.character
+                            .char_class
+                            .fhr_bp_and_frames(
+                                leaf.fhr + cur.fhr + dps.nd_fhr_at[rs_idx] + rem_fhr_node,
+                            )
+                            .1;
+                    b.bound_dps_with(ub_dps, node_life_ub, ufr, ulr, ucr, node_fhr_frames, st.c)
                 });
                 if req_bkt > 0 && ub_score_dps < f64::from(req_bkt) {
                     return;
@@ -1589,7 +1668,7 @@ mod tests {
             5,
             &c,
         );
-        let bounded = ub.bound_dps_with(30_000.0, 2000, b_fr, b_lr, b_cr, &c);
+        let bounded = ub.bound_dps_with(30_000.0, 2000, b_fr, b_lr, b_cr, 5, &c);
         assert!(
             bounded + 1e-9 >= actual,
             "bound_dps_with under-bounded valid branch: bounded={bounded} < actual={actual}"
