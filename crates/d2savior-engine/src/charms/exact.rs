@@ -54,8 +54,8 @@ struct SunderSolveReq<'a> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn top_off_filler_into<'a>(
-    pool: &[&'a CharmSpec],
+fn top_off_filler_into_buf(
+    pool: &[&CharmSpec],
     c: &BuildConstraints,
     mode: SearchMode,
     core: &[usize],
@@ -66,14 +66,13 @@ fn top_off_filler_into<'a>(
     filler: &GreedyFillerIndex,
     rem_buf: &mut Vec<bool>,
     idxs_buf: &mut Vec<usize>,
-    out: &mut Vec<&'a CharmSpec>,
 ) {
-    out.clear();
     let max_slots = slot_budget.max(0);
     if !filler.has_zero_size {
         let core_used: i32 = core.iter().map(|&idx| pool[idx].size).sum();
         if core_used >= max_slots {
-            out.extend(core.iter().map(|&idx| pool[idx]));
+            idxs_buf.clear();
+            idxs_buf.extend_from_slice(core);
             return;
         }
     }
@@ -92,41 +91,9 @@ fn top_off_filler_into<'a>(
     }
     let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.effective_min_pr()];
     greedy_fill_remaining(&mut state, c, mode, caps, res_targets, true, filler);
-    out.extend(state.chosen_indices.iter().map(|&idx| pool[idx]));
     let (rem, idxs) = state.into_buffers();
     *rem_buf = rem;
     *idxs_buf = idxs;
-}
-
-#[allow(clippy::too_many_arguments)]
-fn top_off_filler_with(
-    pool: &[&CharmSpec],
-    c: &BuildConstraints,
-    mode: SearchMode,
-    core: &[usize],
-    leaf: Stats,
-    caps: [i32; 4],
-    slot_budget: i32,
-    forbidden_uid: Option<i32>,
-    filler: &GreedyFillerIndex,
-) -> Vec<usize> {
-    let max_slots = slot_budget.max(0);
-    if !filler.has_zero_size {
-        let core_used: i32 = core.iter().map(|&idx| pool[idx].size).sum();
-        if core_used >= max_slots {
-            return core.to_vec();
-        }
-    }
-    let mut state = CharmState::new(pool, max_slots, leaf);
-    if let Some(uid) = forbidden_uid {
-        state.forbid_unique_id(uid);
-    }
-    for &idx in core {
-        state.pick(idx);
-    }
-    let res_targets = [c.min_fr, c.min_lr, c.min_cr, c.effective_min_pr()];
-    greedy_fill_remaining(&mut state, c, mode, caps, res_targets, true, filler);
-    state.chosen_indices
 }
 
 impl<'a> CharmSolver<'a> {
@@ -1066,122 +1033,23 @@ impl<'a> CharmSolver<'a> {
         req: SunderSolveReq<'a>,
         out: &mut Vec<&'a CharmSpec>,
     ) -> bool {
-        let SunderSolveReq {
-            leaf,
-            caps,
-            reqs,
-            sunder_idx,
-            slot_budget,
-            prepicked,
-            min_main_needed,
-        } = req;
-        let need_str = (reqs.0 - leaf.str_bonus).max(0);
-        let need_dex = (reqs.1 - leaf.dex_bonus).max(0);
-        let need_fhr = (self.c.min_fhr - leaf.fhr).max(0);
-        let need_frw = (self.c.min_frw - leaf.frw).max(0);
-        let need_mf = (self.c.min_mf - leaf.mf).max(0);
-        let leaf_res = [leaf.fr, leaf.lr, leaf.cr, leaf.pr];
-        let mins = [
-            self.c.min_fr,
-            self.c.min_lr,
-            self.c.min_cr,
-            self.c.effective_min_pr(),
-        ];
-        let delta_res = [
-            leaf_res[0].saturating_sub(mins[0]).min(-self.sum_neg[0]),
-            leaf_res[1].saturating_sub(mins[1]).min(-self.sum_neg[1]),
-            leaf_res[2].saturating_sub(mins[2]).min(-self.sum_neg[2]),
-            if self.c.ignore_pr {
-                0
-            } else {
-                leaf_res[3].saturating_sub(mins[3]).min(-self.sum_neg[3])
-            },
-        ];
-        let room = if is_res_mode(self.mode) {
-            let opt_caps = res_opt_caps(caps, self.mode, self.c);
-            [
-                (opt_caps[0] - leaf.fr).max(self.sum_neg[0]),
-                (opt_caps[1] - leaf.lr).max(self.sum_neg[1]),
-                (opt_caps[2] - leaf.cr).max(self.sum_neg[2]),
-                if self.res_main_axes() == 4 {
-                    (opt_caps[3] - leaf.pr).max(self.sum_neg[3])
-                } else {
-                    0
-                },
-            ]
-        } else {
-            [0; 4]
-        };
-
-        let key = CharmCacheKey {
-            sunder_idx,
-            slot_budget,
-            need_str,
-            need_dex,
-            need_fhr,
-            need_frw,
-            need_mf,
-            delta_res,
-            room,
-        };
-        let forbidden_uid = prepicked.and_then(|s| s.unique_id);
-        if let Some(cached) = self.cache.get(&key) {
-            return match cached {
-                None => false,
-                Some((cached_main, idxs)) if *cached_main < min_main_needed => false,
-                Some((_, idxs)) => {
-                    top_off_filler_into(
-                        &self.pool,
-                        self.c,
-                        self.mode,
-                        idxs,
-                        leaf,
-                        caps,
-                        slot_budget,
-                        forbidden_uid,
-                        &self.greedy_filler,
-                        &mut self.filler_rem,
-                        &mut self.filler_idxs,
-                        out,
-                    );
-                    true
-                }
-            };
+        if !self.solve_for_sunder_into_buf(req) {
+            return false;
         }
-        if let Some(shared) = self.shared_cache.as_ref()
-            && let Some(cached) = shared.get_cache(&key)
-        {
-            let ok = match &cached {
-                None => false,
-                Some((cached_main, _)) if *cached_main < min_main_needed => false,
-                Some((_, idxs)) => {
-                    top_off_filler_into(
-                        &self.pool,
-                        self.c,
-                        self.mode,
-                        idxs,
-                        leaf,
-                        caps,
-                        slot_budget,
-                        forbidden_uid,
-                        &self.greedy_filler,
-                        &mut self.filler_rem,
-                        &mut self.filler_idxs,
-                        out,
-                    );
-                    true
-                }
-            };
-            self.cache.insert(key, cached);
-            return ok;
-        }
-        self.solve_for_sunder(req).is_some_and(|idxs| {
-            out.extend(idxs.into_iter().map(|i| self.pool[i]));
-            true
-        })
+        out.clear();
+        out.extend(self.filler_idxs.iter().map(|&i| self.pool[i]));
+        true
     }
 
     fn solve_for_sunder(&mut self, req: SunderSolveReq<'a>) -> Option<Vec<usize>> {
+        self.solve_for_sunder_into_buf(req)
+            .then(|| self.filler_idxs.clone())
+    }
+
+    /// Solve `req` (with L1/L2 caching) and write the topped-off charm indices into
+    /// `self.filler_idxs`, returning `true` when a feasible solution meeting `min_main_needed`
+    /// exists.
+    fn solve_for_sunder_into_buf(&mut self, req: SunderSolveReq<'a>) -> bool {
         let SunderSolveReq {
             leaf,
             caps,
@@ -1247,35 +1115,53 @@ impl<'a> CharmSolver<'a> {
              c: &'a BuildConstraints,
              mode: SearchMode,
              filler: &GreedyFillerIndex,
+             rem_buf: &mut Vec<bool>,
+             idxs_buf: &mut Vec<usize>,
              cached: &Option<(i32, Vec<usize>)>| match cached {
-                None => None,
-                Some((cached_main, idxs)) => {
-                    if *cached_main < min_main_needed {
-                        None
-                    } else {
-                        Some(top_off_filler_with(
-                            pool,
-                            c,
-                            mode,
-                            idxs,
-                            leaf,
-                            caps,
-                            slot_budget,
-                            forbidden_uid,
-                            filler,
-                        ))
-                    }
+                None => false,
+                Some((cached_main, _)) if *cached_main < min_main_needed => false,
+                Some((_, idxs)) => {
+                    top_off_filler_into_buf(
+                        pool,
+                        c,
+                        mode,
+                        idxs,
+                        leaf,
+                        caps,
+                        slot_budget,
+                        forbidden_uid,
+                        filler,
+                        rem_buf,
+                        idxs_buf,
+                    );
+                    true
                 }
             };
         if let Some(cached) = self.cache.get(&key) {
-            return finish_cached(&self.pool, self.c, self.mode, &self.greedy_filler, cached);
+            return finish_cached(
+                &self.pool,
+                self.c,
+                self.mode,
+                &self.greedy_filler,
+                &mut self.filler_rem,
+                &mut self.filler_idxs,
+                cached,
+            );
         }
         if let Some(shared) = self.shared_cache.as_ref()
             && let Some(cached) = shared.get_cache(&key)
         {
-            let out = finish_cached(&self.pool, self.c, self.mode, &self.greedy_filler, &cached);
+            let ok = finish_cached(
+                &self.pool,
+                self.c,
+                self.mode,
+                &self.greedy_filler,
+                &mut self.filler_rem,
+                &mut self.filler_idxs,
+                &cached,
+            );
             self.cache.insert(key, cached);
-            return out;
+            return ok;
         }
         if min_main_needed > 0 {
             if self
@@ -1283,7 +1169,7 @@ impl<'a> CharmSolver<'a> {
                 .get(&key)
                 .is_some_and(|&f| min_main_needed >= f)
             {
-                return None;
+                return false;
             }
             if let Some(shared) = self.shared_cache.as_ref()
                 && let Some(f) = shared.get_failed_floor(&key)
@@ -1293,7 +1179,7 @@ impl<'a> CharmSolver<'a> {
                     .and_modify(|cur| *cur = (*cur).min(f))
                     .or_insert(f);
                 if min_main_needed >= f {
-                    return None;
+                    return false;
                 }
             }
         }
@@ -1316,7 +1202,7 @@ impl<'a> CharmSolver<'a> {
             || -delta_res[3] > self.ub.res[3]
         {
             insert_cache(self, None);
-            return None;
+            return false;
         }
 
         let init_delta = [
@@ -1332,7 +1218,7 @@ impl<'a> CharmSolver<'a> {
         ];
         if !self.non_dps.joint_feasible(0, slot_budget, init_delta) {
             insert_cache(self, None);
-            return None;
+            return false;
         }
 
         let record_failed_floor = |this: &mut Self| {
@@ -1361,7 +1247,7 @@ impl<'a> CharmSolver<'a> {
         };
         if ub_main < min_main_needed {
             record_failed_floor(self);
-            return None;
+            return false;
         }
 
         if is_res_mode(self.mode) && min_main_needed > 0 {
@@ -1380,7 +1266,7 @@ impl<'a> CharmSolver<'a> {
                 < min_main_needed
             {
                 record_failed_floor(self);
-                return None;
+                return false;
             }
         }
 
@@ -1401,9 +1287,21 @@ impl<'a> CharmSolver<'a> {
 
         let incumbent = if let Some((g_main, ref g_idxs)) = greedy_scored {
             if g_main >= ub_main {
-                let filled = self.top_off_filler(g_idxs, leaf, caps, slot_budget, forbidden_uid);
+                top_off_filler_into_buf(
+                    &self.pool,
+                    self.c,
+                    self.mode,
+                    g_idxs,
+                    leaf,
+                    caps,
+                    slot_budget,
+                    forbidden_uid,
+                    &self.greedy_filler,
+                    &mut self.filler_rem,
+                    &mut self.filler_idxs,
+                );
                 insert_cache(self, Some((g_main, g_idxs.clone())));
-                return Some(filled);
+                return true;
             }
             Some((g_main, g_idxs.clone()))
         } else {
@@ -1434,9 +1332,21 @@ impl<'a> CharmSolver<'a> {
 
         match winner {
             Some((win_main, win_idxs)) => {
-                let filled = self.top_off_filler(&win_idxs, leaf, caps, slot_budget, forbidden_uid);
+                top_off_filler_into_buf(
+                    &self.pool,
+                    self.c,
+                    self.mode,
+                    &win_idxs,
+                    leaf,
+                    caps,
+                    slot_budget,
+                    forbidden_uid,
+                    &self.greedy_filler,
+                    &mut self.filler_rem,
+                    &mut self.filler_idxs,
+                );
                 insert_cache(self, Some((win_main, win_idxs)));
-                Some(filled)
+                true
             }
             None => {
                 if min_main_needed <= 0 {
@@ -1444,30 +1354,9 @@ impl<'a> CharmSolver<'a> {
                 } else {
                     record_failed_floor(self);
                 }
-                None
+                false
             }
         }
-    }
-
-    fn top_off_filler(
-        &self,
-        core: &[usize],
-        leaf: Stats,
-        caps: [i32; 4],
-        slot_budget: i32,
-        forbidden_uid: Option<i32>,
-    ) -> Vec<usize> {
-        top_off_filler_with(
-            &self.pool,
-            self.c,
-            self.mode,
-            core,
-            leaf,
-            caps,
-            slot_budget,
-            forbidden_uid,
-            &self.greedy_filler,
-        )
     }
 
     fn solve_with_salv_skill_split(
