@@ -380,8 +380,9 @@ fn build_mf_speed_caster_frontier(
     sunder_opts: &[&CharmSpec],
     max_slots: i32,
 ) -> Vec<(i32, i32, i32)> {
-    let ch_sk =
-        |ch: &CharmSpec| (ch.all_skills + ch.skills + ch.action_skills.max(ch.aura_skills)).max(0);
+    let ch_sk = |ch: &CharmSpec| {
+        (ch.all_skills + ch.skills + ch.action_skills.max(ch.aura_skills).max(0)).max(0)
+    };
     let sunder_sk = sunder_opts.iter().map(|s| ch_sk(s)).max().unwrap_or(0);
     let sunder_mf = sunder_opts.iter().map(|s| s.mf.max(0)).max().unwrap_or(0);
     let sunder_frw = sunder_opts.iter().map(|s| s.frw.max(0)).max().unwrap_or(0);
@@ -909,9 +910,8 @@ fn build_non_dps_index(
             return None;
         }
         let zero_main = match mode {
-            SearchMode::Power | SearchMode::Leveling | SearchMode::Mf | SearchMode::MfSpeed => {
-                ch.skills_total() == 0
-            }
+            SearchMode::Power | SearchMode::Leveling => ch.skills_total() == 0,
+            SearchMode::Mf | SearchMode::MfSpeed => ch.mf == 0 && ch.skills_total() == 0,
             SearchMode::Speed => ch.frw == 0,
             SearchMode::Lk
             | SearchMode::MaxLife
