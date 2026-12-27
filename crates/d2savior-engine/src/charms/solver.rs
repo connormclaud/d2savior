@@ -111,6 +111,7 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) shared_cache: Option<Arc<SharedCharmCache>>,
     pub(super) dps: Option<Box<DpsRefiner<'a>>>,
     pub(super) lk: Option<Arc<super::lk::LkIndex>>,
+    pub(super) mf_speed_caster_frontier: Option<Arc<Vec<(i32, i32, i32)>>>,
     pub(super) apply_salv_res: bool,
     pub(super) salv_split: Option<Box<SalvSkillSplit<'a>>>,
     pub(super) filler_rem: Vec<bool>,
@@ -120,6 +121,47 @@ pub(crate) struct CharmSolver<'a> {
 impl<'a> CharmSolver<'a> {
     pub(crate) fn has_cold_sunder(&self) -> bool {
         !self.sunder_opts.is_empty()
+    }
+
+    /// Sound upper bound on `SearchMode::MfSpeed` score for a caster gear upper bound,
+    /// using the precomputed joint `(add_sk, add_mf, add_frw)` charm Pareto frontier so
+    /// skillers, MF charms, and FRW charms cannot simultaneously claim all `max_slots`.
+    pub(crate) fn mf_speed_caster_score_ub(&self, gear_ub: Stats, sunder_ub: i32) -> i32 {
+        let Some(frontier) = self.mf_speed_caster_frontier.as_deref() else {
+            let mut ub_ch = gear_ub;
+            ub_ch.add_assign(&self.charm_ub_stats());
+            let ub_dps = self.c.offense.compute_caster_dps(ub_ch, self.c);
+            return crate::objective::mf_speed_score_ub(
+                ub_ch.mf,
+                ub_dps,
+                ub_ch.fcr,
+                ub_ch.frw,
+                ub_ch.gear_flags,
+                self.c,
+            );
+        };
+        let mut best = 0i32;
+        let cold_sunder = gear_ub.cold_sunder.max(sunder_ub);
+        for &(add_sk, add_mf, add_frw) in frontier {
+            let s = Stats {
+                class_skills: gear_ub.class_skills + add_sk,
+                cold_sunder,
+                ..gear_ub
+            };
+            let dps = self.c.offense.compute_caster_dps(s, self.c);
+            let score = crate::objective::mf_speed_score_ub(
+                gear_ub.mf + add_mf,
+                dps,
+                gear_ub.fcr,
+                gear_ub.frw + add_frw,
+                gear_ub.gear_flags,
+                self.c,
+            );
+            if score > best {
+                best = score;
+            }
+        }
+        best
     }
 
     pub(crate) fn charm_ub_stats(&self) -> Stats {
@@ -219,6 +261,7 @@ impl<'a> CharmSolver<'a> {
             shared_cache: Some(outer_cache),
             dps,
             lk: self.lk.as_ref().map(Arc::clone),
+            mf_speed_caster_frontier: self.mf_speed_caster_frontier.as_ref().map(Arc::clone),
             apply_salv_res: self.apply_salv_res,
             salv_split,
             filler_rem: Vec::new(),
@@ -285,6 +328,18 @@ impl<'a> CharmSolver<'a> {
         } else {
             None
         };
+        let mf_speed_caster_frontier = if build_dps_refiner_flag
+            && mode == SearchMode::MfSpeed
+            && c.offense.uses_caster_dps(c)
+        {
+            Some(Arc::new(build_mf_speed_caster_frontier(
+                &pool,
+                &sunder_opts,
+                max_slots,
+            )))
+        } else {
+            None
+        };
         let apply_salv_res = build_dps_refiner_flag && c.skills.has_aura_ele_res();
         let salv_split = if apply_salv_res {
             build_salv_skill_split(&pool, c, mode, max_slots).map(Box::new)
@@ -308,12 +363,164 @@ impl<'a> CharmSolver<'a> {
             shared_cache: None,
             dps,
             lk,
+            mf_speed_caster_frontier,
             apply_salv_res,
             salv_split,
             filler_rem: Vec::new(),
             filler_idxs: Vec::new(),
         }
     }
+}
+
+fn build_mf_speed_caster_frontier(
+    pool: &[&CharmSpec],
+    sunder_opts: &[&CharmSpec],
+    max_slots: i32,
+) -> Vec<(i32, i32, i32)> {
+    let ch_sk =
+        |ch: &CharmSpec| (ch.all_skills + ch.skills + ch.action_skills.max(ch.aura_skills)).max(0);
+    let sunder_sk = sunder_opts.iter().map(|s| ch_sk(s)).max().unwrap_or(0);
+    let sunder_mf = sunder_opts.iter().map(|s| s.mf.max(0)).max().unwrap_or(0);
+    let sunder_frw = sunder_opts.iter().map(|s| s.frw.max(0)).max().unwrap_or(0);
+
+    // Group unique charms so at most one per `unique_id` can be chosen; non-unique charms are
+    // single-option groups. Handle any zero-size charms as unconditional base bonuses.
+    let mut base_sk = sunder_sk;
+    let mut base_mf = sunder_mf;
+    let mut base_frw = sunder_frw;
+    let mut unique_groups: BTreeMap<i32, Vec<(usize, i32, i32, i32)>> = BTreeMap::new();
+    let mut singles: Vec<(usize, i32, i32, i32)> = Vec::new();
+    for &ch in pool {
+        let sk = ch_sk(ch);
+        let mf = ch.mf.max(0);
+        let frw = ch.frw.max(0);
+        if sk == 0 && mf == 0 && frw == 0 {
+            continue;
+        }
+        let sz = ch.size.max(0) as usize;
+        if let Some(uid) = ch.unique_id {
+            unique_groups
+                .entry(uid)
+                .or_default()
+                .push((sz, sk, mf, frw));
+        } else if sz == 0 {
+            base_sk += sk;
+            base_mf += mf;
+            base_frw += frw;
+        } else {
+            singles.push((sz, sk, mf, frw));
+        }
+    }
+
+    let cap = max_slots.max(0) as usize;
+    let max_sk: usize = {
+        let s_sk: i32 = singles.iter().map(|x| x.1).sum();
+        let u_sk: i32 = unique_groups
+            .values()
+            .map(|opts| opts.iter().map(|x| x.1).max().unwrap_or(0))
+            .sum();
+        (s_sk + u_sk).max(0) as usize
+    };
+    let sk_len = max_sk + 1;
+    let neg_inf = i32::MIN / 4;
+    let mut dp_mf = vec![neg_inf; (cap + 1) * sk_len];
+    let mut dp_frw = vec![neg_inf; (cap + 1) * sk_len];
+    dp_mf[0] = 0;
+    dp_frw[0] = 0;
+
+    // 0/1 knapsack for non-unique charms.
+    for (sz, sk, mf, frw) in singles {
+        if sz > cap {
+            continue;
+        }
+        let sku = sk as usize;
+        for s in (sz..=cap).rev() {
+            let src_row = (s - sz) * sk_len;
+            let dst_row = s * sk_len;
+            for k in (sku..=max_sk).rev() {
+                let pm = dp_mf[src_row + k - sku];
+                if pm > neg_inf {
+                    let cand = pm + mf;
+                    if cand > dp_mf[dst_row + k] {
+                        dp_mf[dst_row + k] = cand;
+                    }
+                }
+                let pf = dp_frw[src_row + k - sku];
+                if pf > neg_inf {
+                    let cand = pf + frw;
+                    if cand > dp_frw[dst_row + k] {
+                        dp_frw[dst_row + k] = cand;
+                    }
+                }
+            }
+        }
+    }
+
+    // Multi-choice knapsack for unique charm groups (at most 1 per `unique_id`).
+    if !unique_groups.is_empty() {
+        let mut next_mf = vec![neg_inf; (cap + 1) * sk_len];
+        let mut next_frw = vec![neg_inf; (cap + 1) * sk_len];
+        for opts in unique_groups.values() {
+            next_mf.copy_from_slice(&dp_mf);
+            next_frw.copy_from_slice(&dp_frw);
+            for &(sz, sk, mf, frw) in opts {
+                if sz > cap {
+                    continue;
+                }
+                let sku = sk as usize;
+                for s in sz..=cap {
+                    let src_row = (s - sz) * sk_len;
+                    let dst_row = s * sk_len;
+                    for k in sku..=max_sk {
+                        let pm = dp_mf[src_row + k - sku];
+                        if pm > neg_inf {
+                            let cand = pm + mf;
+                            if cand > next_mf[dst_row + k] {
+                                next_mf[dst_row + k] = cand;
+                            }
+                        }
+                        let pf = dp_frw[src_row + k - sku];
+                        if pf > neg_inf {
+                            let cand = pf + frw;
+                            if cand > next_frw[dst_row + k] {
+                                next_frw[dst_row + k] = cand;
+                            }
+                        }
+                    }
+                }
+            }
+            std::mem::swap(&mut dp_mf, &mut next_mf);
+            std::mem::swap(&mut dp_frw, &mut next_frw);
+        }
+    }
+
+    // Collapse across `s in 0..=cap` for each `k` and drop Pareto-dominated points.
+    let mut raw: Vec<(i32, i32, i32)> = Vec::with_capacity(sk_len);
+    for k in 0..=max_sk {
+        let mut best_mf = neg_inf;
+        let mut best_frw = neg_inf;
+        for s in 0..=cap {
+            let idx = s * sk_len + k;
+            best_mf = best_mf.max(dp_mf[idx]);
+            best_frw = best_frw.max(dp_frw[idx]);
+        }
+        if best_mf > neg_inf {
+            raw.push((base_sk + k as i32, base_mf + best_mf, base_frw + best_frw));
+        }
+    }
+    let mut frontier: Vec<(i32, i32, i32)> = Vec::with_capacity(raw.len());
+    for &(sk, mf, frw) in &raw {
+        let dominated = raw.iter().any(|&(sk2, mf2, frw2)| {
+            sk2 >= sk && mf2 >= mf && frw2 >= frw && (sk2 > sk || mf2 > mf || frw2 > frw)
+        });
+        if !dominated {
+            frontier.push((sk, mf, frw));
+        }
+    }
+    if frontier.is_empty() {
+        frontier.push((base_sk, base_mf, base_frw));
+    }
+    frontier
 }
 
 fn build_salv_skill_split<'a>(

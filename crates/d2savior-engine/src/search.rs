@@ -1466,6 +1466,15 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
             return false;
         }
+        if self.c.mode == SearchMode::MfSpeed && self.c.offense.uses_caster_dps(self.c) {
+            if let Some(cutoff) = self.top_results.kth_cutoff() {
+                let ub_score = self
+                    .charm_solver
+                    .mf_speed_caster_score_ub(*ub, self.ch.cold_sunder);
+                return ub_score < cutoff.primary;
+            }
+            return false;
+        }
         let uber_res_ub = (matches!(self.c.mode, SearchMode::Leveling | SearchMode::LevelingRes)
             && uses_uber_death_cost(self.c))
         .then(|| {
