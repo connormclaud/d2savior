@@ -669,7 +669,6 @@ pub(crate) fn uber_effective_dps(
     let b = f64::from(block_pct.clamp(0, 75)) / 100.0;
     let pdr = f64::from(pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
     let m_phys_act = p_hit * (1.0 - b) * (1.0 - pdr);
-    let m_phys_swap = p_hit * (1.0 - 0.5 * b) * (1.0 - pdr);
     let (w_l, w_c, w_f) = if c.character.enemy_def_pct < 0 {
         (0.60, 0.25, 0.15)
     } else {
@@ -679,24 +678,39 @@ pub(crate) fn uber_effective_dps(
         + w_c * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
         + w_f * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
     let d_burst_act = (2.0 * (880.0 * m_phys_act + 1100.0 * m_res)).max(1.0);
-    let d_burst_swap = (2.0 * (880.0 * m_phys_swap + 1100.0 * m_res)).max(1.0);
-    let p_lt = f64::from(ctc_lifetap_pct.clamp(0, 100)) / 100.0;
-    let p_drop = (1.0 - p_lt).powf((23.2 * land_rate).max(1.0));
+    let life = f64::from(life_bo.max(0));
+    let lt_hps = 0.5 * phys_dps.max(0.0);
     // All setups precast a Lv4 Life Tap wand at safe range (1.5s cast, 23.2s duration / ~21.2s
     // effective after ~2s walk-in). Fights finishing within 21.2s never see wand expiry (so CtC
     // Life Tap adds no speed/sustain bonus on short kills); slower fights pay (ttk - 21.2) / 23.2
     // expiry recasts (2.0s cast time + melee swap death risk each) unless CtC refreshes Life Tap.
     let n_recast = (ttk_combat - 21.2).max(0.0) / 23.2;
-    let t_wand_loss = 1.5 + 2.0 * n_recast * p_drop;
-    let n_gap = n_recast * p_drop;
-    let life = f64::from(life_bo.max(0));
-    let lt_hps = 0.5 * phys_dps.max(0.0);
     // Capped Life Tap recovery factors in [0, 1): leech cannot overheal above max life,
     // while low physical DPS erodes steady-state HP between bursts and slows post-swap recovery.
     // Squared-ratio Gaussian tail calibrated against frame-level Uber Mephisto Monte Carlo.
-    let rec_gap = lt_hps / (lt_hps + d_burst_swap);
-    let z_gap = (life * rec_gap) / d_burst_swap;
-    let e_deaths_gap = n_gap * (-2.2 * z_gap * z_gap).exp();
+    let (t_wand_loss, e_deaths_gap) = if n_recast > 0.0 {
+        let p_drop = if ctc_lifetap_pct <= 0 {
+            1.0
+        } else if ctc_lifetap_pct >= 100 {
+            0.0
+        } else {
+            let p_lt = f64::from(ctc_lifetap_pct) / 100.0;
+            (1.0 - p_lt).powf((23.2 * land_rate).max(1.0))
+        };
+        let n_gap = n_recast * p_drop;
+        let e_gap = if n_gap > 0.0 {
+            let m_phys_swap = p_hit * (1.0 - 0.5 * b) * (1.0 - pdr);
+            let d_burst_swap = (2.0 * (880.0 * m_phys_swap + 1100.0 * m_res)).max(1.0);
+            let rec_gap = lt_hps / (lt_hps + d_burst_swap);
+            let z_gap = (life * rec_gap) / d_burst_swap;
+            n_gap * (-2.2 * z_gap * z_gap).exp()
+        } else {
+            0.0
+        };
+        (1.5 + 2.0 * n_gap, e_gap)
+    } else {
+        (1.5, 0.0)
+    };
     let rec_sustain = lt_hps / (lt_hps + 0.75 * d_burst_act);
     let z_sustain = (life * rec_sustain) / d_burst_act;
     let e_deaths_sustain = (ttk_combat / 2.0) * (-5.0 * z_sustain * z_sustain).exp();
