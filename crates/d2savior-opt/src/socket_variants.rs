@@ -758,6 +758,7 @@ fn expand_mixed_socket_combos(
     cand: &CandidateItem<'_>,
     basis_list: &[SocketBasis<'_>],
     max_sockets: usize,
+    prefix: Option<&SocketBasis<'_>>,
     env: &mut VariantBuildEnv<'_>,
     base_vec: Option<&[i32; NUM_COMPARE_STATS]>,
     base_reqs: Option<(i32, i32)>,
@@ -781,10 +782,12 @@ fn expand_mixed_socket_combos(
                 if !seen.insert(new_combo.clone()) {
                     continue;
                 }
-                let parts: Vec<(&SocketBasis<'_>, usize)> = new_combo
-                    .iter()
-                    .map(|&(i, q)| (&basis_list[i], q))
-                    .collect();
+                let mut parts: Vec<(&SocketBasis<'_>, usize)> =
+                    Vec::with_capacity(new_combo.len() + usize::from(prefix.is_some()));
+                if let Some(pref) = prefix {
+                    parts.push((pref, 1));
+                }
+                parts.extend(new_combo.iter().map(|&(i, q)| (&basis_list[i], q)));
                 if let Some(variant) =
                     synthesize_combo_variant(cand, &parts, env, base_vec, base_reqs)
                 {
@@ -818,6 +821,7 @@ fn expand_homogeneous_socket_combos(
     cand: &CandidateItem<'_>,
     basis_list: &[SocketBasis<'_>],
     theoretical: bool,
+    prefix: Option<&SocketBasis<'_>>,
     env: &mut VariantBuildEnv<'_>,
     base_vec: Option<&[i32; NUM_COMPARE_STATS]>,
     base_reqs: Option<(i32, i32)>,
@@ -832,8 +836,9 @@ fn expand_homogeneous_socket_combos(
             qtys.insert(basis.option.count);
         }
         for qty in qtys {
-            if let Some(variant) =
-                synthesize_combo_variant(cand, &[(basis, qty)], env, base_vec, base_reqs)
+            let parts: Vec<(&SocketBasis<'_>, usize)> =
+                prefix.map_or_else(|| vec![(basis, qty)], |pref| vec![(pref, 1), (basis, qty)]);
+            if let Some(variant) = synthesize_combo_variant(cand, &parts, env, base_vec, base_reqs)
             {
                 out.push(variant);
             }
@@ -853,16 +858,58 @@ pub fn build_gear_socket_variants(
 ) -> Vec<SocketCandidateVariant> {
     let base_vec = cand.base_spec.as_ref().map(spec_stat_vec);
     let base_reqs = cand.base_spec.as_ref().map(|s| (s.req_str, s.req_dex));
-    let mut single_entries: Vec<(SocketBasis<'_>, SocketCandidateVariant, usize)> = Vec::new();
 
+    // Breakable ethereal items (where unsocketed `base_spec` was filtered out) require at least
+    // one Zod rune (`r33`) to be equippable; seed multi-socket combos with a Zod prefix so
+    // `Zod + <other socketables>` combos are still discovered while non-Zod fills are rejected.
+    let zod_prefix = if cand.item.is_ethereal() && cand.base_spec.is_none() && !env.ctx.is_act2_merc
+    {
+        socketables
+            .iter()
+            .find(|s| {
+                s.code == "r33"
+                    && s.levelreq <= env.ctx.char_level
+                    && (theoretical || s.count > 0 || !s.owned)
+            })
+            .and_then(|sock| {
+                let s_props = sock.props_for_item(cand.item, &cand.resolver);
+                (!s_props.is_empty()).then_some(SocketBasis {
+                    option: sock,
+                    props: s_props,
+                    usable: 1,
+                })
+            })
+    } else {
+        None
+    };
+
+    let mut all_variants: Vec<SocketCandidateVariant> = Vec::new();
+    let eff_max = if let Some(ref zod) = zod_prefix {
+        if let Some(v) =
+            synthesize_combo_variant(cand, &[(zod, 1)], env, base_vec.as_ref(), base_reqs)
+        {
+            all_variants.push(v);
+        }
+        if max_sockets <= 1 {
+            return pareto_prune_variants(all_variants);
+        }
+        max_sockets - 1
+    } else {
+        max_sockets
+    };
+
+    let mut single_entries: Vec<(SocketBasis<'_>, SocketCandidateVariant, usize)> = Vec::new();
     for sock in socketables {
         if sock.levelreq > env.ctx.char_level {
             continue;
         }
+        if zod_prefix.is_some() && sock.code == "r33" {
+            continue;
+        }
         let usable = if (theoretical && !sock.is_jewel) || !sock.owned {
-            max_sockets
+            eff_max
         } else {
-            max_sockets.min(sock.count)
+            eff_max.min(sock.count)
         };
         if usable == 0 {
             continue;
@@ -876,32 +923,38 @@ pub fn build_gear_socket_variants(
             props: s_props,
             usable,
         };
+        let parts: Vec<(&SocketBasis<'_>, usize)> = zod_prefix
+            .as_ref()
+            .map_or_else(|| vec![(&basis, 1)], |zod| vec![(zod, 1), (&basis, 1)]);
         if let Some(variant) =
-            synthesize_combo_variant(cand, &[(&basis, 1)], env, base_vec.as_ref(), base_reqs)
+            synthesize_combo_variant(cand, &parts, env, base_vec.as_ref(), base_reqs)
         {
             single_entries.push((basis, variant, usable));
         }
     }
 
-    if max_sockets <= 1 {
-        return pareto_prune_variants(single_entries.into_iter().map(|(_, v, _)| v).collect());
+    if eff_max <= 1 {
+        all_variants.extend(single_entries.into_iter().map(|(_, v, _)| v));
+        return pareto_prune_variants(all_variants);
     }
 
     let frontier_1 = pareto_prune_entries(single_entries);
     if frontier_1.is_empty() {
-        return Vec::new();
+        return pareto_prune_variants(all_variants);
     }
 
-    let mixed_basis = (max_sockets <= MAX_MIXED_SOCKETS)
-        .then(|| select_mixed_basis(&frontier_1, MAX_MIXED_BASIS));
-    let (basis_list, mut all_variants): (Vec<SocketBasis<'_>>, Vec<SocketCandidateVariant>) =
+    let mixed_basis =
+        (eff_max <= MAX_MIXED_SOCKETS).then(|| select_mixed_basis(&frontier_1, MAX_MIXED_BASIS));
+    let (basis_list, seed_variants): (Vec<SocketBasis<'_>>, Vec<SocketCandidateVariant>) =
         frontier_1.into_iter().unzip();
+    all_variants.extend(seed_variants);
 
     if let Some(mixed) = mixed_basis {
         all_variants.extend(expand_mixed_socket_combos(
             cand,
             &mixed,
-            max_sockets,
+            eff_max,
+            zod_prefix.as_ref(),
             env,
             base_vec.as_ref(),
             base_reqs,
@@ -911,6 +964,7 @@ pub fn build_gear_socket_variants(
                 cand,
                 &basis_list,
                 theoretical,
+                zod_prefix.as_ref(),
                 env,
                 base_vec.as_ref(),
                 base_reqs,
@@ -921,6 +975,7 @@ pub fn build_gear_socket_variants(
             cand,
             &basis_list,
             theoretical,
+            zod_prefix.as_ref(),
             env,
             base_vec.as_ref(),
             base_reqs,
@@ -1530,7 +1585,8 @@ mod tests {
             jewel_props: Vec::new(),
             count: 0,
         };
-        let sock_vars = build_gear_socket_variants(&cand, &[ber_opt], &mut env, 4, true);
+        let sock_vars =
+            build_gear_socket_variants(&cand, std::slice::from_ref(&ber_opt), &mut env, 4, true);
         assert!(
             sock_vars.is_empty(),
             "owned eth 4os Sacred Rondache must reject non-Zod fillers like 4x Ber, got: {:?}",
@@ -1538,6 +1594,31 @@ mod tests {
                 .iter()
                 .map(|v| &v.action_label)
                 .collect::<Vec<_>>()
+        );
+
+        let zod_opt = SocketableOption {
+            label: "Zod Rune".into(),
+            code: "r33".into(),
+            loc: "Theoretical".into(),
+            levelreq: 69,
+            owned: false,
+            is_jewel: false,
+            kind: SocketableKind::Rune,
+            jewel_props: Vec::new(),
+            count: 0,
+        };
+        let zod_vars = build_gear_socket_variants(&cand, &[ber_opt, zod_opt], &mut env, 4, true);
+        assert!(
+            zod_vars
+                .iter()
+                .any(|v| v.action_label.contains("Zod Rune")
+                    && v.action_label.contains("3x Ber Rune")),
+            "owned eth 4os Sacred Rondache with Zod available must synthesize Zod + 3x Ber, got: {:?}",
+            zod_vars.iter().map(|v| &v.action_label).collect::<Vec<_>>()
+        );
+        assert!(
+            zod_vars.iter().all(|v| v.action_label.contains("Zod Rune")),
+            "all socket filler variants on a breakable eth shield must include Zod"
         );
     }
 }
