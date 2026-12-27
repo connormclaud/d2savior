@@ -1574,6 +1574,71 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         "Salvation Spirit ({salv_spirit:.1}) must beat 4x Ber ({salv_4ber:.1})"
     );
 
+    // Physical + poison Uber (Uber Lilith: enemy_def_pct == 0, ignore_pr == false, min_pr == 75)
+    // has no F/L/C spell burst: overcapping Fire Res (e.g. Nokozan Relic) gives 0 bonus, and
+    // Spirit (33.8k DPS, 2187 Life, 4f FHR) beats 4x Ber (33.6k DPS, 1924 Life, 5f FHR).
+    let mut c_lilith = c.clone();
+    c_lilith.character.enemy_def_pct = 0;
+    c_lilith.ignore_pr = false;
+    c_lilith.min_pr = 75;
+    c_lilith.target.target_ar = 47_000;
+    let lilith_spirit_75 = uber_effective_dps(
+        33_836.0,
+        13_000.0,
+        4.167,
+        0,
+        2187,
+        15,
+        5_339,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c_lilith,
+    );
+    let lilith_spirit_nokozan = uber_effective_dps(
+        33_836.0,
+        13_000.0,
+        4.167,
+        0,
+        2187,
+        15,
+        5_339,
+        75,
+        85,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c_lilith,
+    );
+    assert!(
+        (lilith_spirit_75 - lilith_spirit_nokozan).abs() < 1e-9,
+        "Lilith should not reward overcapping Fire Res: 75fr={lilith_spirit_75:.2}, 85fr={lilith_spirit_nokozan:.2}"
+    );
+    let lilith_4ber = uber_effective_dps(
+        33_607.0,
+        13_000.0,
+        4.167,
+        0,
+        1924,
+        47,
+        5_339,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        5,
+        &c_lilith,
+    );
+    assert!(
+        lilith_spirit_75 > lilith_4ber,
+        "Lilith Spirit ({lilith_spirit_75:.1}) must beat 4x Ber ({lilith_4ber:.1})"
+    );
+
     // MC-calibrated PrimeBolt 1-frame burst ranking on 75% LR vs Thundergod's Vigor (85% LR + 20 Abs):
     // 1938 HP (0.05% death) > 1791 HP (0.61% death) > 1728 HP (1.36% death), and TGods (0.00% death)
     // beats fragile 1728 HP 75% LR even with slightly lower raw DPS.

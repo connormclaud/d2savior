@@ -586,6 +586,14 @@ pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
     c.no_life_tap_override && c.target.target_hp > 0 && c.offense.uses_dps_tables(c)
 }
 
+/// Physical + poison Uber boss (e.g. Uber Lilith / `uberandariel`): no Conviction aura and
+/// active poison resist floor (`>= 75%`), so the boss deals physical + poison damage rather
+/// than Fire/Lightning/Cold spell bursts.
+#[inline]
+fn is_phys_poison_uber(c: &BuildConstraints) -> bool {
+    c.character.enemy_def_pct >= 0 && !c.ignore_pr && c.min_pr >= 75
+}
+
 /// Sound greedy LP upper bound on `(fr, lr, cr)` for [`uber_effective_dps`] given base
 /// resistances, per-axis charm UBs, a joint total elemental charm-res UB
 /// (`sum_{ch} (fr+ + lr+ + cr+)`), and per-axis caps.
@@ -669,15 +677,20 @@ pub(crate) fn uber_effective_dps(
     let b = f64::from(block_pct.clamp(0, 75)) / 100.0;
     let pdr = f64::from(pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
     let m_phys_act = p_hit * (1.0 - b) * (1.0 - pdr);
-    let (w_l, w_c, w_f) = if c.character.enemy_def_pct < 0 {
-        (0.60, 0.25, 0.15)
+    let ele_burst = if is_phys_poison_uber(c) {
+        0.0
     } else {
-        (0.45, 0.25, 0.30)
+        let (w_l, w_c, w_f) = if c.character.enemy_def_pct < 0 {
+            (0.60, 0.25, 0.15)
+        } else {
+            (0.45, 0.25, 0.30)
+        };
+        let m_res = w_l * (1.0 - f64::from(lr.clamp(-100, 95)) / 100.0)
+            + w_c * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
+            + w_f * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
+        1100.0 * m_res
     };
-    let m_res = w_l * (1.0 - f64::from(lr.clamp(-100, 95)) / 100.0)
-        + w_c * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
-        + w_f * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
-    let d_burst_act = (2.0 * (880.0 * m_phys_act + 1100.0 * m_res)).max(1.0);
+    let d_burst_act = (2.0 * (880.0 * m_phys_act + ele_burst)).max(1.0);
     let life = f64::from(life_bo.max(0));
     let lt_hps = 0.5 * phys_dps.max(0.0);
     // All setups precast a Lv4 Life Tap wand at safe range (1.5s cast, 23.2s duration / ~21.2s
@@ -700,7 +713,7 @@ pub(crate) fn uber_effective_dps(
         let n_gap = n_recast * p_drop;
         let e_gap = if n_gap > 0.0 {
             let m_phys_swap = p_hit * (1.0 - 0.5 * b) * (1.0 - pdr);
-            let d_burst_swap = (2.0 * (880.0 * m_phys_swap + 1100.0 * m_res)).max(1.0);
+            let d_burst_swap = (2.0 * (880.0 * m_phys_swap + ele_burst)).max(1.0);
             let rec_gap = lt_hps / (lt_hps + d_burst_swap);
             let z_gap = (life * rec_gap) / d_burst_swap;
             n_gap * (-2.2 * z_gap * z_gap).exp()
