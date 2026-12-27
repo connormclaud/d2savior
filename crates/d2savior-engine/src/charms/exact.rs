@@ -53,6 +53,13 @@ struct SunderSolveReq<'a> {
     min_main_needed: i32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct DfsMemoKey {
+    g_idx: u16,
+    rem_slots: u16,
+    delta: [i16; 9],
+}
+
 #[allow(clippy::too_many_arguments)]
 fn top_off_filler_into_buf(
     pool: &[&CharmSpec],
@@ -268,6 +275,7 @@ impl<'a> CharmSolver<'a> {
         per_res_ub.min(joint_ub)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn solve_exact(
         &self,
         mut init_delta: [i32; 9], // [str, dex, fhr, fr, lr, cr, pr, frw, mf] (signed: >=0 means met, <0 means shortfall)
@@ -276,6 +284,7 @@ impl<'a> CharmSolver<'a> {
         forbidden_uid: Option<i32>,
         incumbent: Option<(i32, Vec<usize>)>,
         min_main_needed: i32,
+        memo_buf: &mut FastHashMap<DfsMemoKey, i32>,
     ) -> Option<Vec<usize>> {
         if is_res_mode(self.mode) && min_main_needed > 0 {
             let room_sum: i32 = (0..4).map(|r| room[r].max(0)).sum();
@@ -288,13 +297,6 @@ impl<'a> CharmSolver<'a> {
                     init_delta[3 + r] = init_delta[3 + r].min(-(room[r] - slack));
                 }
             }
-        }
-
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-        struct DfsMemoKey {
-            g_idx: u16,
-            rem_slots: u16,
-            delta: [i16; 9],
         }
 
         const DFS_MEMO_START_NODES: u32 = 32;
@@ -340,6 +342,7 @@ impl<'a> CharmSolver<'a> {
             };
 
             let is_res = is_res_mode(s.mode);
+            let is_mf = matches!(s.mode, SearchMode::Mf | SearchMode::MfSpeed);
             let res_axes = s.res_main_axes();
             let node_can_improve = if is_res {
                 let rem_u = rem_slots.max(0) as usize;
@@ -351,6 +354,11 @@ impl<'a> CharmSolver<'a> {
                     })
                     .sum();
                 ctx.best_main.is_none_or(|b| max_node_main > b)
+            } else if is_mf {
+                let rem_u = rem_slots.max(0) as usize;
+                let pa = &nd.pure_axes[8];
+                let max_mf = cur_main + pa.best_gain[rem_u.min(pa.best_gain.len() - 1)];
+                ctx.best_main.is_none_or(|b| max_mf > b)
             } else {
                 ctx.best_main.is_none_or(|b| cur_main > b)
             };
@@ -429,6 +437,17 @@ impl<'a> CharmSolver<'a> {
                             }
                             best_res_main
                         }
+                    } else if is_mf {
+                        let extra = (rem_slots - total_pure_slots as i32) as usize;
+                        let pa = &nd.pure_axes[8];
+                        let max_s =
+                            (axis_slots[8] + extra).min(pa.best_gain.len().saturating_sub(1));
+                        let best_mf_gain = pa.best_gain[max_s];
+                        let best_s = (axis_slots[8]..=max_s)
+                            .find(|&s| pa.best_gain[s] == best_mf_gain)
+                            .unwrap_or(max_s);
+                        axis_slots[8] = best_s;
+                        cur_main + best_mf_gain
                     } else {
                         cur_main
                     };
@@ -469,6 +488,7 @@ impl<'a> CharmSolver<'a> {
             }
             let mut must_pure_slots = 0usize;
             let mut must_pure_non_res_slots = 0usize;
+            let mut must_pure_non_mf_slots = 0usize;
             for d in 0..9 {
                 if delta[d] < 0 {
                     let must_pure = -delta[d] - suf_vals[d];
@@ -480,6 +500,9 @@ impl<'a> CharmSolver<'a> {
                         if !(3..7).contains(&d) {
                             must_pure_non_res_slots += need_s;
                         }
+                        if d != 8 {
+                            must_pure_non_mf_slots += need_s;
+                        }
                         if must_pure_slots as i32 > rem_slots {
                             return;
                         }
@@ -490,6 +513,7 @@ impl<'a> CharmSolver<'a> {
             // Objective upper-bound pruning once an incumbent or floor exists.
             let rem_dfs_slots = rem_slots - must_pure_slots as i32;
             let rem_res_ub_slots = rem_slots - must_pure_non_res_slots as i32;
+            let rem_mf_ub_slots = rem_slots - must_pure_non_mf_slots as i32;
             if let Some(best) = ctx.best_main {
                 let can_beat = match s.mode {
                     SearchMode::Power | SearchMode::Leveling => {
@@ -501,7 +525,7 @@ impl<'a> CharmSolver<'a> {
                     SearchMode::Mf | SearchMode::MfSpeed => {
                         let need = best - cur_scalar + 1;
                         need <= 0
-                            || eval_sorted_ub_capped(&nd.order_mf, g_idx, rem_dfs_slots, need)
+                            || eval_sorted_ub_capped(&nd.order_mf, g_idx, rem_mf_ub_slots, need)
                                 >= need
                     }
                     SearchMode::Speed => {
@@ -801,6 +825,7 @@ impl<'a> CharmSolver<'a> {
         } else {
             0
         };
+        memo_buf.clear();
         let mut ctx = ExactCtx {
             solver: self,
             room,
@@ -814,9 +839,10 @@ impl<'a> CharmSolver<'a> {
             dp_next: vec![0; dp_cap],
             dp_choice: std::array::from_fn(|_| vec![0; dp_cap]),
             nodes: 0,
-            memo: FastHashMap::default(),
+            memo: std::mem::take(memo_buf),
         };
         dfs_charms(&mut ctx, 0, slot_budget.max(0), init_delta, [0; 4], 0);
+        *memo_buf = ctx.memo;
         ctx.best_indices
     }
 
@@ -1308,6 +1334,7 @@ impl<'a> CharmSolver<'a> {
             None
         };
 
+        let mut exact_memo = std::mem::take(&mut self.exact_memo);
         let best_exact = self
             .solve_exact(
                 init_delta,
@@ -1316,8 +1343,10 @@ impl<'a> CharmSolver<'a> {
                 forbidden_uid,
                 incumbent,
                 min_main_needed,
+                &mut exact_memo,
             )
             .map(|idxs| (self.main_score_of_indices(&idxs, room), idxs));
+        self.exact_memo = exact_memo;
 
         let winner = match (greedy_scored, best_exact) {
             (Some((g_main, _)), Some((e_main, e_idxs))) if e_main > g_main => {

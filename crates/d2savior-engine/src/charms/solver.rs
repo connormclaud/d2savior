@@ -116,6 +116,7 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) salv_split: Option<Box<SalvSkillSplit<'a>>>,
     pub(super) filler_rem: Vec<bool>,
     pub(super) filler_idxs: Vec<usize>,
+    pub(super) exact_memo: FastHashMap<super::exact::DfsMemoKey, i32>,
 }
 
 impl<'a> CharmSolver<'a> {
@@ -266,6 +267,7 @@ impl<'a> CharmSolver<'a> {
             salv_split,
             filler_rem: Vec::new(),
             filler_idxs: Vec::new(),
+            exact_memo: FastHashMap::default(),
         }
     }
 
@@ -368,6 +370,7 @@ impl<'a> CharmSolver<'a> {
             salv_split,
             filler_rem: Vec::new(),
             filler_idxs: Vec::new(),
+            exact_memo: FastHashMap::default(),
         }
     }
 }
@@ -906,8 +909,9 @@ fn build_non_dps_index(
             return None;
         }
         let zero_main = match mode {
-            SearchMode::Power | SearchMode::Leveling => ch.skills_total() == 0,
-            SearchMode::Mf | SearchMode::MfSpeed => ch.mf == 0 && ch.skills_total() == 0,
+            SearchMode::Power | SearchMode::Leveling | SearchMode::Mf | SearchMode::MfSpeed => {
+                ch.skills_total() == 0
+            }
             SearchMode::Speed => ch.frw == 0,
             SearchMode::Lk
             | SearchMode::MaxLife
