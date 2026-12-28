@@ -481,7 +481,10 @@ fn collect_char_pool_items<'a>(
     let rank_offset = if is_primary { 0 } else { 100 };
 
     for it in &ch.item_list.items {
-        if skip_equipped && it.location == ItemLocation::Equipped {
+        if skip_equipped
+            && (it.location == ItemLocation::Equipped
+                || (it.location == ItemLocation::Stored && it.stored_in == StoredIn::Inventory))
+        {
             continue;
         }
         let is_swap = it.location == ItemLocation::Equipped
@@ -524,8 +527,9 @@ pub fn collect_pool_items<'a>(
     )
 }
 
-/// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear from
-/// any *extra* character matching `exclude_equipped` (case-insensitive name or `"all"`).
+/// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear and
+/// inventory items from any *extra* character matching `exclude_equipped` (case-insensitive name
+/// or `"all"`).
 ///
 /// Includes mercenary-equipped gear by default (`include_merc_equipped = true`).
 #[must_use]
@@ -548,13 +552,14 @@ pub fn collect_pool_items_excluding<'a>(
     )
 }
 
-/// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear from
-/// any *extra* character matching `exclude_equipped` (case-insensitive name or `"all"`), and
-/// optionally including mercenary-equipped gear (`include_merc_equipped`, marked non-active for
-/// character `--keep-gear` and ordered behind character-owned gear on locality ties).
+/// Collect items across `primary_char`, `stashes`, and `extra_chars`, omitting equipped gear and
+/// inventory items from any *extra* character matching `exclude_equipped` (case-insensitive name
+/// or `"all"`), and optionally including mercenary-equipped gear (`include_merc_equipped`, marked
+/// non-active for character `--keep-gear` and ordered behind character-owned gear on locality
+/// ties).
 ///
-/// `primary_char`'s own equipped gear is never excluded here so target character optimization
-/// keeps its active loadout (and `"self"` only applies to mercenary optimization).
+/// `primary_char`'s own equipped gear and inventory are never excluded here so target character
+/// optimization keeps its active loadout (and `"self"` only applies to mercenary optimization).
 #[must_use]
 pub fn collect_pool_items_with_options<'a>(
     primary_char: Option<&'a D2SStruct>,
@@ -668,7 +673,8 @@ fn collect_merc_equipped_items<'a>(
     }
 }
 
-/// Return `true` if `char_name`'s equipped items should be excluded based on `exclude_equipped`.
+/// Return `true` if `char_name`'s equipped and inventory items should be excluded based on
+/// `exclude_equipped`.
 #[must_use]
 pub fn should_exclude_char_equipped(
     char_name: &str,
@@ -690,7 +696,8 @@ pub fn should_exclude_char_equipped(
 /// and `extra_chars` (including their mercenaries' gear) for mercenary optimization.
 ///
 /// Any character matching `exclude_equipped` (case-insensitive name, `"self"`, or `"all"`)
-/// has its own equipped gear omitted (its stash, inventory, and mercenary gear remain eligible).
+/// has its own equipped gear and inventory items omitted (its stash, cube, and mercenary gear
+/// remain eligible).
 #[must_use]
 pub fn collect_merc_pool_items<'a>(
     primary_char: &'a D2SStruct,
@@ -1122,6 +1129,11 @@ mod tests {
                 .iter()
                 .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
         );
+        assert!(baseline.iter().any(|p| {
+            !p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
 
         let excl_sork = collect_pool_items_excluding(
             Some(&smite),
@@ -1136,18 +1148,28 @@ mod tests {
                 .iter()
                 .any(|p| p.is_primary && p.item.location == ItemLocation::Equipped)
         );
+        assert!(excl_sork.iter().any(|p| {
+            p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
         assert!(
             !excl_sork
                 .iter()
                 .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
         );
-        assert!(
-            excl_sork
-                .iter()
-                .any(|p| !p.is_primary && p.item.location != ItemLocation::Equipped)
-        );
+        assert!(!excl_sork.iter().any(|p| {
+            !p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
+        assert!(excl_sork.iter().any(|p| {
+            !p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Stash
+        }));
 
-        // "all" excludes extra characters' equipped gear while keeping primary's own equipped gear.
+        // "all" excludes extra characters' equipped and inventory items while keeping primary's.
         let excl_all = collect_pool_items_excluding(
             Some(&smite),
             std::slice::from_ref(&sork),
@@ -1161,11 +1183,45 @@ mod tests {
                 .iter()
                 .any(|p| p.is_primary && p.item.location == ItemLocation::Equipped)
         );
+        assert!(excl_all.iter().any(|p| {
+            p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
         assert!(
             !excl_all
                 .iter()
                 .any(|p| !p.is_primary && p.item.location == ItemLocation::Equipped)
         );
+        assert!(!excl_all.iter().any(|p| {
+            !p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
+
+        // Merc pool: excluding "self" omits primary's equipped and inventory items too.
+        let merc_excl_self = collect_merc_pool_items(
+            &smite,
+            std::slice::from_ref(&sork),
+            &[],
+            res,
+            &["self".to_owned()],
+        );
+        assert!(!merc_excl_self.iter().any(|p| {
+            p.is_primary
+                && !p.loc.ends_with("Merc Equipped")
+                && p.item.location == ItemLocation::Equipped
+        }));
+        assert!(!merc_excl_self.iter().any(|p| {
+            p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
+        assert!(merc_excl_self.iter().any(|p| {
+            !p.is_primary
+                && p.item.location == ItemLocation::Stored
+                && p.item.stored_in == StoredIn::Inventory
+        }));
 
         // Mercenary-equipped items are included by default (non-active for character --keep-gear)
         // and omitted when `include_merc_equipped = false` or when the extra char is excluded.

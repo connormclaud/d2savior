@@ -164,7 +164,7 @@ struct SharedOptimizeArgs {
     #[arg(long, value_name = "ROUTE")]
     route: Option<MfRoutePreset>,
 
-    /// Exclude equipped gear from specified character(s) (name, comma-separated, 'all', or 'self' for --merc)
+    /// Exclude equipped gear and inventory items from specified character(s) (name, comma-separated, 'all', or 'self' for --merc)
     #[arg(long = "exclude-equipped", value_name = "CHAR")]
     exclude_equipped: Vec<String>,
 

@@ -12,7 +12,7 @@ use d2savior_core::models::ItemTypeInfo;
 use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stash::SharedStash;
 
-use crate::common::collect_pool_items;
+use crate::common::{collect_merc_pool_items, collect_pool_items_excluding};
 
 /// The four D2R Horadric Cube crafting families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1054,23 +1054,38 @@ pub struct OwnedCraftMats {
 }
 
 impl OwnedCraftMats {
-    /// Scan `primary_char`, `extra_chars`, and `stashes` for owned crafting materials.
+    /// Scan `primary_char`, `extra_chars`, and `stashes` for owned crafting materials,
+    /// omitting inventory items of characters matched by `exclude_equipped`.
     #[must_use]
     pub fn scan(
         primary_char: &D2SStruct,
         extra_chars: &[D2SStruct],
         stashes: &[SharedStash],
         resolver: GameDataResolver<'_>,
+        exclude_equipped: &[String],
+        is_merc: bool,
     ) -> Self {
         let mut mats = Self::default();
         let ver_resolver = resolver.for_version(primary_char.version.or_default_d2r());
-        for entry in collect_pool_items(
-            Some(primary_char),
-            extra_chars,
-            stashes,
-            ver_resolver,
-            false,
-        ) {
+        let pool_entries = if is_merc {
+            collect_merc_pool_items(
+                primary_char,
+                extra_chars,
+                stashes,
+                ver_resolver,
+                exclude_equipped,
+            )
+        } else {
+            collect_pool_items_excluding(
+                Some(primary_char),
+                extra_chars,
+                stashes,
+                ver_resolver,
+                false,
+                exclude_equipped,
+            )
+        };
+        for entry in pool_entries {
             if matches!(
                 entry.item.location,
                 ItemLocation::Equipped | ItemLocation::Socket

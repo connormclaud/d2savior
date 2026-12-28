@@ -1499,8 +1499,16 @@ pub fn optimize_crafts(
         },
     )?;
 
-    let owned_mats = (!opts.theoretical)
-        .then(|| OwnedCraftMats::scan(primary_char, extra_chars, stashes, resolver));
+    let owned_mats = (!opts.theoretical).then(|| {
+        OwnedCraftMats::scan(
+            primary_char,
+            extra_chars,
+            stashes,
+            resolver,
+            opts.exclude_equipped,
+            ctx.is_act2_merc,
+        )
+    });
 
     let rolls = opts.rolls.max(1);
     let confidence = opts.confidence.clamp(0.01, 0.999);

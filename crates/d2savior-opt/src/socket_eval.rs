@@ -31,9 +31,9 @@ use crate::profiles::{
 use crate::respec::RespecBudget;
 use crate::skill_tables::{SkillFormulas, SkillOverride};
 use crate::socket_candidates::{
-    CandidateItem, CollectEligibleOptions, THEORETICAL_CHAR_LEVEL, collect_eligible_items,
-    extract_socketables_excluding, find_unclaimed_socket_quests, get_socket_quest_status,
-    synthesize_theoretical_bases, synthesize_theoretical_uniques,
+    CandidateItem, CollectEligibleOptions, ExtractSocketablesOptions, THEORETICAL_CHAR_LEVEL,
+    collect_eligible_items, extract_socketables_excluding, find_unclaimed_socket_quests,
+    get_socket_quest_status, synthesize_theoretical_bases, synthesize_theoretical_uniques,
 };
 use crate::socket_report::{PresetSocketReport, SocketQuestReport, SocketUpgradeResult};
 use crate::socket_variants::{
@@ -523,8 +523,12 @@ pub fn optimize_socket_quests(
         extra_chars,
         stashes,
         resolver,
-        opts.theoretical,
-        opts.ignore_ids,
+        &ExtractSocketablesOptions {
+            theoretical: opts.theoretical,
+            ignore_ids: opts.ignore_ids,
+            exclude_equipped: opts.exclude_equipped,
+            is_merc: ctx.is_act2_merc,
+        },
     );
 
     let mut eligible = collect_eligible_items(

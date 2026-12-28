@@ -19,8 +19,8 @@ use d2savior_core::versions::SaveVersion;
 use engine::{ItemRarity, ItemSpec};
 
 use crate::common::{
-    ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items, collect_pool_items_with_options,
-    is_ignored_item, item_levelreq,
+    ALL_GEAR_SLOTS, collect_merc_pool_items, collect_pool_items_excluding,
+    collect_pool_items_with_options, is_ignored_item, item_levelreq,
 };
 use crate::cube::plan_runeword_cube_up;
 use crate::extract::{
@@ -330,6 +330,15 @@ fn format_jewel_label(
     }
 }
 
+/// Options controlling socketable extraction in [`extract_socketables_excluding`].
+#[derive(Debug, Default)]
+pub struct ExtractSocketablesOptions<'a> {
+    pub theoretical: bool,
+    pub ignore_ids: &'a [u32],
+    pub exclude_equipped: &'a [String],
+    pub is_merc: bool,
+}
+
 /// Collect owned (and optionally theoretical) gems, runes, and jewels from the pool.
 #[must_use]
 pub fn extract_socketables(
@@ -344,22 +353,28 @@ pub fn extract_socketables(
         extra_chars,
         stashes,
         resolver,
-        theoretical,
-        &[],
+        &ExtractSocketablesOptions {
+            theoretical,
+            ..ExtractSocketablesOptions::default()
+        },
     )
 }
 
 /// Collect owned (and optionally theoretical) gems, runes, and jewels from the pool,
-/// omitting any item (such as a jewel) whose GUID is in `ignore_ids`.
+/// omitting any item (such as a jewel) whose GUID is in `opts.ignore_ids` and omitting inventory
+/// items of characters matched by `opts.exclude_equipped`.
 #[must_use]
 pub fn extract_socketables_excluding(
     primary_char: &D2SStruct,
     extra_chars: &[D2SStruct],
     stashes: &[SharedStash],
     resolver: GameDataResolver<'_>,
-    theoretical: bool,
-    ignore_ids: &[u32],
+    opts: &ExtractSocketablesOptions<'_>,
 ) -> ExtractedSocketables {
+    let theoretical = opts.theoretical;
+    let ignore_ids = opts.ignore_ids;
+    let exclude_equipped = opts.exclude_equipped;
+    let is_merc = opts.is_merc;
     let resolver = resolver.for_version(primary_char.version.or_default_d2r());
     let mut rune_counts: HashMap<String, usize> = HashMap::new();
     let mut gem_counts: HashMap<String, usize> = HashMap::new();
@@ -376,7 +391,25 @@ pub fn extract_socketables_excluding(
         }
     };
 
-    for entry in collect_pool_items(Some(primary_char), extra_chars, stashes, resolver, false) {
+    let pool_entries = if is_merc {
+        collect_merc_pool_items(
+            primary_char,
+            extra_chars,
+            stashes,
+            resolver,
+            exclude_equipped,
+        )
+    } else {
+        collect_pool_items_excluding(
+            Some(primary_char),
+            extra_chars,
+            stashes,
+            resolver,
+            false,
+            exclude_equipped,
+        )
+    };
+    for entry in pool_entries {
         if matches!(
             entry.item.location,
             ItemLocation::Equipped | ItemLocation::Socket
