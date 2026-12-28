@@ -271,11 +271,6 @@ fn enemy_hit_prob_for(ar: f64, mlvl: f64, defense: i32, char_level: i32) -> f64 
     p.clamp(0.05, 0.95)
 }
 
-#[inline]
-fn enemy_hit_prob(defense: i32, char_level: i32) -> f64 {
-    enemy_hit_prob_for(UBER_MEPH_AR, UBER_MEPH_LVL, defense, char_level)
-}
-
 /// Apply exact D2R elemental damage order: `MDR -> Res% -> %Absorb (cap 40%) -> Flat Absorb`.
 ///
 /// In D2R, absorb heals *first* (capped at `max_life`) and then the remaining damage is applied.
@@ -321,17 +316,426 @@ fn apply_phys_hit(hp: &mut f64, raw_dmg: f64, dr_flat: f64, pdr_pct: i32) -> f64
     net
 }
 
-fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> UberMcPassStats {
+struct FrameCtx<'a> {
+    inp: &'a UberMcInput,
+    max_hp: f64,
+    attack_frames: i32,
+    fhr_frames: i32,
+    fbr_frames: i32,
+    p_hit: f64,
+    mdr: f64,
+    dr_flat: f64,
+    light_abs_flat: f64,
+    cold_abs_flat: f64,
+    pr_mult: f64,
+}
+
+impl FrameCtx<'_> {
+    #[inline]
+    fn trigger_fhr(&self, hit_dmg: f64, rng: &mut Rng, st: &mut TrialFrame) {
+        let prob = if hit_dmg >= self.max_hp * 0.25 {
+            1.0
+        } else if hit_dmg >= self.max_hp * 0.125 {
+            0.75
+        } else if hit_dmg >= self.max_hp / 16.0 {
+            0.375
+        } else {
+            0.0
+        };
+        if prob > 0.0 && (prob >= 1.0 || rng.f64() < prob) {
+            st.recovery_rem = st.recovery_rem.max(self.fhr_frames);
+            st.smite_cd = self.attack_frames;
+        }
+    }
+}
+
+struct TrialFrame {
+    hp: f64,
+    recovery_rem: i32,
+    smite_cd: i32,
+    cur_blk: f64,
+    frame_dmg: f64,
+    last_source: DamageSource,
+}
+
+enum BossState {
+    Mephisto {
+        meph_cd: i32,
+        mage_cd: i32,
+        phys_add_cd: i32,
+    },
+    Lilith {
+        lilith_cd: i32,
+        poison_rate: f64,
+        poison_rem: i32,
+    },
+}
+
+impl BossState {
+    fn new(boss: UberMcBoss, rng: &mut Rng) -> Self {
+        match boss {
+            UberMcBoss::Mephisto => Self::Mephisto {
+                meph_cd: rng.range_i32(1, 20),
+                mage_cd: rng.range_i32(8, 22),
+                phys_add_cd: rng.range_i32(10, 26),
+            },
+            UberMcBoss::Lilith => Self::Lilith {
+                lilith_cd: rng.range_i32(1, 22),
+                poison_rate: 0.0,
+                poison_rem: 0,
+            },
+        }
+    }
+
+    #[inline]
+    fn tick_dot(&mut self, ctx: &FrameCtx<'_>, st: &mut TrialFrame) {
+        if let Self::Lilith {
+            poison_rate,
+            poison_rem,
+            ..
+        } = self
+            && *poison_rem > 0
+        {
+            *poison_rem -= 1;
+            // In D2R, poison DoT cannot reduce player HP below 1 on its own.
+            let tick = (*poison_rate * ctx.pr_mult).max(0.0);
+            if st.hp > 1.0 && tick > 0.0 {
+                let before = st.hp;
+                st.hp = (st.hp - tick).max(1.0);
+                st.frame_dmg += before - st.hp;
+            }
+            if *poison_rem == 0 {
+                *poison_rate = 0.0;
+            }
+        }
+    }
+
+    fn step_actions(&mut self, ctx: &FrameCtx<'_>, st: &mut TrialFrame, rng: &mut Rng) {
+        match self {
+            Self::Mephisto {
+                meph_cd,
+                mage_cd,
+                phys_add_cd,
+            } => step_mephisto_actions(ctx, st, rng, meph_cd, mage_cd, phys_add_cd),
+            Self::Lilith {
+                lilith_cd,
+                poison_rate,
+                poison_rem,
+            } => step_lilith_actions(ctx, st, rng, lilith_cd, poison_rate, poison_rem),
+        }
+    }
+}
+
+fn step_mephisto_actions(
+    ctx: &FrameCtx<'_>,
+    st: &mut TrialFrame,
+    rng: &mut Rng,
+    meph_cd: &mut i32,
+    mage_cd: &mut i32,
+    phys_add_cd: &mut i32,
+) {
+    let inp = ctx.inp;
+    // Uber Mephisto AI action (aidel=6 + ~14f anim = 18-22 frames = 0.72-0.88s)
+    *meph_cd -= 1;
+    if *meph_cd <= 0 {
+        *meph_cd = rng.range_i32(18, 22);
+        let roll = rng.f64();
+        if roll < 0.35 {
+            // Melee A1: 487-572 phys (5% crit 2x), defense + block apply
+            if rng.f64() < ctx.p_hit {
+                if rng.f64() < st.cur_blk {
+                    st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                    st.smite_cd = ctx.attack_frames;
+                } else {
+                    let mut raw = rng.range_f64(487.0, 572.0);
+                    if rng.f64() < 0.05 {
+                        raw *= 2.0;
+                    }
+                    let dmg = apply_phys_hit(&mut st.hp, raw, ctx.dr_flat, inp.pdr_pct);
+                    ctx.trigger_fhr(dmg, rng, st);
+                    st.frame_dmg += dmg;
+                    st.last_source = DamageSource::Melee;
+                }
+            }
+        } else if roll < 0.60 {
+            // PrimeBolt (Hell slvl 27 = 29 bolts in forward cone, no NextDelay):
+            // point-blank melee hitbox catches 8-24 bolts in 1 frame, each 1-482 light.
+            let bolts = rng.range_i32(4, 12) + rng.range_i32(4, 12);
+            let mut bolt_dmg = 0.0f64;
+            for _ in 0..bolts {
+                let raw = rng.range_f64(1.0, 482.0);
+                let bd = apply_elem_hit(
+                    &mut st.hp,
+                    ctx.max_hp,
+                    raw,
+                    ctx.mdr,
+                    inp.lr,
+                    inp.light_abs_pct,
+                    ctx.light_abs_flat,
+                );
+                ctx.trigger_fhr(bd, rng, st);
+                bolt_dmg += bd;
+            }
+            st.frame_dmg += bolt_dmg;
+            st.last_source = DamageSource::PrimeBolt;
+        } else if roll < 0.75 {
+            // PrimeLightning (Hell slvl 13): 15-390 light, unblockable
+            let raw = rng.range_f64(15.0, 390.0);
+            let dmg = apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw,
+                ctx.mdr,
+                inp.lr,
+                inp.light_abs_pct,
+                ctx.light_abs_flat,
+            );
+            ctx.trigger_fhr(dmg, rng, st);
+            st.frame_dmg += dmg;
+            st.last_source = DamageSource::PrimeLightning;
+        } else if roll < 0.90 {
+            // MephistoMissile / Ice Ball (Hell slvl 12): 234-270 cold + 108-112 phys, blockable
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let raw_c = rng.range_f64(234.0, 270.0);
+                let raw_p = rng.range_f64(108.0, 112.0);
+                let dc = apply_elem_hit(
+                    &mut st.hp,
+                    ctx.max_hp,
+                    raw_c,
+                    ctx.mdr,
+                    inp.cr,
+                    inp.cold_abs_pct,
+                    ctx.cold_abs_flat,
+                );
+                let dp = apply_phys_hit(&mut st.hp, raw_p, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(dc + dp, rng, st);
+                st.frame_dmg += dc + dp;
+                st.last_source = DamageSource::Cold;
+            }
+        } else {
+            // MephFrostNova (Hell slvl 8: 180-200) / Blizzard shard (Hell slvl 12: 270-311)
+            let raw_c = if rng.f64() < 0.5 {
+                rng.range_f64(180.0, 200.0)
+            } else {
+                rng.range_f64(270.0, 311.0)
+            };
+            let dmg = apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw_c,
+                ctx.mdr,
+                inp.cr,
+                inp.cold_abs_pct,
+                ctx.cold_abs_flat,
+            );
+            ctx.trigger_fhr(dmg, rng, st);
+            st.frame_dmg += dmg;
+            st.last_source = DamageSource::Cold;
+        }
+    }
+
+    // Skeleton Mage background bolts (~1.5 bolts/s, 1/3 each F/L/C, 90-180 raw)
+    *mage_cd -= 1;
+    if *mage_cd <= 0 {
+        *mage_cd = rng.range_i32(12, 22);
+        let raw = rng.range_f64(90.0, 180.0);
+        let elem = rng.range_i32(0, 2);
+        let md = match elem {
+            0 => apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw,
+                ctx.mdr,
+                inp.fr,
+                inp.fire_abs_pct,
+                0.0,
+            ),
+            1 => apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw,
+                ctx.mdr,
+                inp.lr,
+                inp.light_abs_pct,
+                ctx.light_abs_flat,
+            ),
+            _ => apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw,
+                ctx.mdr,
+                inp.cr,
+                inp.cold_abs_pct,
+                ctx.cold_abs_flat,
+            ),
+        };
+        ctx.trigger_fhr(md, rng, st);
+        if md > st.frame_dmg {
+            st.last_source = DamageSource::SkeletonMage;
+        }
+        st.frame_dmg += md;
+    }
+
+    // Summoned Skeleton Warriors / Archers (~1.2 physical attacks/s, 160-240 raw, blockable)
+    *phys_add_cd -= 1;
+    if *phys_add_cd <= 0 {
+        *phys_add_cd = rng.range_i32(16, 26);
+        if rng.f64() < ctx.p_hit {
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let raw = rng.range_f64(160.0, 240.0);
+                let pd = apply_phys_hit(&mut st.hp, raw, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(pd, rng, st);
+                if pd > st.frame_dmg {
+                    st.last_source = DamageSource::Melee;
+                }
+                st.frame_dmg += pd;
+            }
+        }
+    }
+}
+
+fn step_lilith_actions(
+    ctx: &FrameCtx<'_>,
+    st: &mut TrialFrame,
+    rng: &mut Rng,
+    lilith_cd: &mut i32,
+    poison_rate: &mut f64,
+    poison_rem: &mut i32,
+) {
+    let inp = ctx.inp;
+    // Lilith AI action (aidel(H)=9 + ~9f Extra Fast anim = 16-20 frames = 0.64-0.80s)
+    *lilith_cd -= 1;
+    if *lilith_cd > 0 {
+        return;
+    }
+    *lilith_cd = rng.range_i32(16, 20);
+    let roll = rng.f64();
+    if roll < 0.55 {
+        // Melee A1: 520-572 phys (5% crit 2x -> 1040-1144), 30,700 AR + block apply,
+        // plus 100% on-hit poison (1.64 dmg/f over 450f = ~740 raw).
+        if rng.f64() < ctx.p_hit {
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let mut raw = rng.range_f64(520.0, 572.0);
+                let is_crit = rng.f64() < 0.05;
+                if is_crit {
+                    raw *= 2.0;
+                }
+                let dmg = apply_phys_hit(&mut st.hp, raw, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(dmg, rng, st);
+                if LILITH_MELEE_POIS_RATE >= *poison_rate || *poison_rem <= 0 {
+                    *poison_rate = LILITH_MELEE_POIS_RATE;
+                    *poison_rem = LILITH_MELEE_POIS_FRAMES;
+                }
+                st.frame_dmg += dmg;
+                st.last_source = if is_crit {
+                    DamageSource::MeleeCrit
+                } else {
+                    DamageSource::Melee
+                };
+            }
+        }
+    } else if roll < 0.85 {
+        // AndrialSpray (Hell, Multiple Shots -> 27-cloud fan, no NextDelay):
+        // point-blank melee hitbox catches 3-8 clouds in 1 frame; each cloud is
+        // blockable and deals 42-45 phys + refreshes poison (1.0..1.125 dmg/f, 470f).
+        let clouds = rng.range_i32(1, 4) + rng.range_i32(2, 4);
+        let mut spray_dmg = 0.0f64;
+        for _ in 0..clouds {
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let raw = rng.range_f64(42.0, 45.0);
+                let sd = apply_phys_hit(&mut st.hp, raw, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(sd, rng, st);
+                let rate = rng.range_f64(LILITH_SPRAY_POIS_MIN, LILITH_SPRAY_POIS_MAX);
+                if rate >= *poison_rate || *poison_rem <= 0 {
+                    *poison_rate = rate;
+                    *poison_rem = LILITH_SPRAY_POIS_FRAMES;
+                }
+                spray_dmg += sd;
+            }
+        }
+        if spray_dmg > 0.0 {
+            st.frame_dmg += spray_dmg;
+            st.last_source = DamageSource::PoisonSpray;
+        }
+    } else {
+        // AndyPoisonBolt (Hell, Multiple Shots -> 3 bolts): 1-3 point-blank hits,
+        // each blockable, 40-42 phys + long poison (1.164..1.289 dmg/f, 870f).
+        let bolts = rng.range_i32(1, 3);
+        let mut bolt_dmg = 0.0f64;
+        for _ in 0..bolts {
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let raw = rng.range_f64(40.0, 42.0);
+                let bd = apply_phys_hit(&mut st.hp, raw, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(bd, rng, st);
+                let rate = rng.range_f64(LILITH_BOLT_POIS_MIN, LILITH_BOLT_POIS_MAX);
+                if rate >= *poison_rate || *poison_rem <= 0 {
+                    *poison_rate = rate;
+                    *poison_rem = LILITH_BOLT_POIS_FRAMES;
+                }
+                bolt_dmg += bd;
+            }
+        }
+        if bolt_dmg > 0.0 {
+            st.frame_dmg += bolt_dmg;
+            st.last_source = DamageSource::PoisonBolt;
+        }
+    }
+}
+
+fn run_mc_pass(
+    boss: UberMcBoss,
+    inp: &UberMcInput,
+    trials: usize,
+    use_rejuv: bool,
+    seed: u64,
+) -> UberMcPassStats {
     const MAX_TTK_FRAMES: i32 = 15_000; // 10-minute safety cap against degenerate low-DPS inputs
     let n = trials.max(1);
     let mut rng = Rng::new(seed);
-    let max_hp = f64::from(inp.life_bo.max(1));
-    let attack_frames = inp.attack_frames.max(4);
-    let fhr_frames = inp.fhr_frames.clamp(1, 15);
-    let fbr_frames = inp.fbr_frames.clamp(1, 12);
+    let (boss_hp, boss_ar, boss_lvl, default_source) = match boss {
+        UberMcBoss::Mephisto => (
+            UBER_MEPH_HP,
+            UBER_MEPH_AR,
+            UBER_MEPH_LVL,
+            DamageSource::PrimeBolt,
+        ),
+        UberMcBoss::Lilith => (
+            UBER_LILITH_HP,
+            UBER_LILITH_AR,
+            UBER_LILITH_LVL,
+            DamageSource::Melee,
+        ),
+    };
+    let ctx = FrameCtx {
+        inp,
+        max_hp: f64::from(inp.life_bo.max(1)),
+        attack_frames: inp.attack_frames.max(4),
+        fhr_frames: inp.fhr_frames.clamp(1, 15),
+        fbr_frames: inp.fbr_frames.clamp(1, 12),
+        p_hit: enemy_hit_prob_for(boss_ar, boss_lvl, inp.defense, inp.char_level),
+        mdr: f64::from(inp.mdr.max(0)),
+        dr_flat: f64::from(inp.dr_flat.max(0)),
+        light_abs_flat: f64::from(inp.light_abs_flat.max(0)),
+        cold_abs_flat: f64::from(inp.cold_abs_flat.max(0)),
+        pr_mult: 1.0 - f64::from(inp.pr.clamp(-100, 95)) / 100.0,
+    };
     let dps_combat = inp.dps_combat.max(1.0);
     let phys_dps = inp.phys_dps.max(0.0);
-    let p_hit = enemy_hit_prob(inp.defense, inp.char_level);
     let blk_full = f64::from(inp.block_pct.clamp(0, 75)) / 100.0;
     // A 1H Life Tap wand keeps the swap shield + active Holy Shield (near-full block).
     let blk_swap = (blk_full - 0.05).max(0.0);
@@ -341,13 +745,9 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
         10 => PROC_LT_LV18_FRAMES, // Last Wish (Lv18)
         _ => PROC_LT_LV5_FRAMES,   // Exile (Lv5) or mixed
     };
-    let mdr = f64::from(inp.mdr.max(0));
-    let dr_flat = f64::from(inp.dr_flat.max(0));
-    let light_abs_flat = f64::from(inp.light_abs_flat.max(0));
-    let cold_abs_flat = f64::from(inp.cold_abs_flat.max(0));
 
-    let ttk_frames = (((UBER_MEPH_HP / dps_combat) * 25.0).round() as i32).clamp(1, MAX_TTK_FRAMES);
-    let attacks_per_sec = 25.0 / f64::from(attack_frames);
+    let ttk_frames = (((boss_hp / dps_combat) * 25.0).round() as i32).clamp(1, MAX_TTK_FRAMES);
+    let attacks_per_sec = 25.0 / f64::from(ctx.attack_frames);
     let heal_per_hit = 0.5 * (phys_dps / attacks_per_sec);
 
     let mut total_deaths = 0usize;
@@ -359,55 +759,44 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
     let mut deaths_prime_bolt = 0usize;
     let mut deaths_prime_lightning = 0usize;
     let mut deaths_melee = 0usize;
+    let mut deaths_melee_crit = 0usize;
     let mut deaths_cold = 0usize;
     let mut deaths_mages = 0usize;
+    let mut deaths_poison_spray = 0usize;
+    let mut deaths_poison_bolt = 0usize;
 
     let mut min_hps: Vec<i32> = Vec::with_capacity(n);
     let mut max_frame_dmgs: Vec<i32> = Vec::with_capacity(n);
 
     for _ in 0..n {
-        let mut hp = max_hp;
-        let mut min_hp = max_hp;
+        let mut st = TrialFrame {
+            hp: ctx.max_hp,
+            recovery_rem: 0,
+            smite_cd: ctx.attack_frames,
+            cur_blk: blk_full,
+            frame_dmg: 0.0,
+            last_source: default_source,
+        };
+        let mut min_hp = ctx.max_hp;
         let mut max_frame_dmg = 0.0f64;
         let mut rem_fight = ttk_frames;
 
-        // All setups precast the Lv4 Life Tap wand at safe range before engaging Uber Mephisto.
+        // All setups precast the Lv4 Life Tap wand at safe range before engaging.
         let mut lt_rem = (WAND_LV4_DURATION_FRAMES - WAND_PRECAST_DELAY_FRAMES).max(0);
         let mut swap_rem = 0i32;
         let mut did_recast = false;
 
-        let mut meph_cd = rng.range_i32(1, 20);
-        let mut mage_cd = rng.range_i32(8, 22);
-        let mut phys_add_cd = rng.range_i32(10, 26);
-        let mut smite_cd = attack_frames;
-        let mut recovery_rem = 0i32;
+        let mut boss_state = BossState::new(boss, &mut rng);
         let mut rejuvs_left = if use_rejuv { MAX_REJUVS } else { 0 };
         let mut rejuv_pending = -1i32;
         let mut died = false;
 
-        let trigger_fhr =
-            |hit_dmg: f64, rng: &mut Rng, recovery_rem: &mut i32, smite_cd: &mut i32| {
-                let prob = if hit_dmg >= max_hp * 0.25 {
-                    1.0
-                } else if hit_dmg >= max_hp * 0.125 {
-                    0.75
-                } else if hit_dmg >= max_hp / 16.0 {
-                    0.375
-                } else {
-                    0.0
-                };
-                if prob > 0.0 && (prob >= 1.0 || rng.f64() < prob) {
-                    *recovery_rem = (*recovery_rem).max(fhr_frames);
-                    *smite_cd = attack_frames;
-                }
-            };
-
         let mut elapsed_frames = 0i32;
         while rem_fight > 0 && elapsed_frames < MAX_TTK_FRAMES * 4 {
             elapsed_frames += 1;
-            let mut hp_start_of_frame = hp;
-            let mut frame_dmg = 0.0f64;
-            let mut last_source = DamageSource::PrimeBolt;
+            let mut hp_start_of_frame = st.hp;
+            st.frame_dmg = 0.0;
+            st.last_source = default_source;
 
             if lt_rem > 0 {
                 lt_rem -= 1;
@@ -415,8 +804,8 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
             if rejuv_pending > 0 {
                 rejuv_pending -= 1;
                 if rejuv_pending == 0 && rejuvs_left > 0 {
-                    hp = max_hp;
-                    hp_start_of_frame = hp;
+                    st.hp = ctx.max_hp;
+                    hp_start_of_frame = st.hp;
                     rejuvs_left -= 1;
                     total_rejuvs += 1;
                     rejuv_pending = -1;
@@ -433,207 +822,55 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                 did_recast = true;
             }
 
-            let cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
+            boss_state.tick_dot(&ctx, &mut st);
+            st.cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
 
             // Player attack frame (paused during wand swap, FHR hit recovery, or FBR block recovery)
-            if recovery_rem > 0 {
-                recovery_rem -= 1;
+            if st.recovery_rem > 0 {
+                st.recovery_rem -= 1;
             } else if swap_rem == 0 {
-                smite_cd -= 1;
-                if smite_cd <= 0 {
-                    smite_cd = attack_frames;
-                    rem_fight -= attack_frames;
+                st.smite_cd -= 1;
+                if st.smite_cd <= 0 {
+                    st.smite_cd = ctx.attack_frames;
+                    rem_fight -= ctx.attack_frames;
                     if p_lt > 0.0 && rng.f64() < p_lt {
                         lt_rem = lt_rem.max(proc_lt_frames);
                     }
                     if lt_rem > 0 {
-                        hp = (hp + heal_per_hit).min(max_hp);
+                        st.hp = (st.hp + heal_per_hit).min(ctx.max_hp);
                     }
                 }
             }
 
-            // Uber Mephisto AI action (aidel=6 + ~14f anim = 18-22 frames = 0.72-0.88s)
-            meph_cd -= 1;
-            if meph_cd <= 0 {
-                meph_cd = rng.range_i32(18, 22);
-                let roll = rng.f64();
-                if roll < 0.35 {
-                    // Melee A1: 487-572 phys (5% crit 2x), defense + block apply
-                    if rng.f64() < p_hit {
-                        if rng.f64() < cur_blk {
-                            recovery_rem = recovery_rem.max(fbr_frames);
-                            smite_cd = attack_frames;
-                        } else {
-                            let mut raw = rng.range_f64(487.0, 572.0);
-                            if rng.f64() < 0.05 {
-                                raw *= 2.0;
-                            }
-                            let dmg = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                            trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
-                            frame_dmg += dmg;
-                            last_source = DamageSource::Melee;
-                        }
-                    }
-                } else if roll < 0.60 {
-                    // PrimeBolt (Hell slvl 27 = 29 bolts in forward cone, no NextDelay):
-                    // point-blank melee hitbox catches 8-24 bolts in 1 frame, each 1-482 light.
-                    let bolts = rng.range_i32(4, 12) + rng.range_i32(4, 12);
-                    let mut bolt_dmg = 0.0f64;
-                    for _ in 0..bolts {
-                        let raw = rng.range_f64(1.0, 482.0);
-                        let bd = apply_elem_hit(
-                            &mut hp,
-                            max_hp,
-                            raw,
-                            mdr,
-                            inp.lr,
-                            inp.light_abs_pct,
-                            light_abs_flat,
-                        );
-                        trigger_fhr(bd, &mut rng, &mut recovery_rem, &mut smite_cd);
-                        bolt_dmg += bd;
-                    }
-                    frame_dmg += bolt_dmg;
-                    last_source = DamageSource::PrimeBolt;
-                } else if roll < 0.75 {
-                    // PrimeLightning (Hell slvl 13): 15-390 light, unblockable
-                    let raw = rng.range_f64(15.0, 390.0);
-                    let dmg = apply_elem_hit(
-                        &mut hp,
-                        max_hp,
-                        raw,
-                        mdr,
-                        inp.lr,
-                        inp.light_abs_pct,
-                        light_abs_flat,
-                    );
-                    trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
-                    frame_dmg += dmg;
-                    last_source = DamageSource::PrimeLightning;
-                } else if roll < 0.90 {
-                    // MephistoMissile / Ice Ball (Hell slvl 12): 234-270 cold + 108-112 phys, blockable
-                    if rng.f64() < cur_blk {
-                        recovery_rem = recovery_rem.max(fbr_frames);
-                        smite_cd = attack_frames;
-                    } else {
-                        let raw_c = rng.range_f64(234.0, 270.0);
-                        let raw_p = rng.range_f64(108.0, 112.0);
-                        let dc = apply_elem_hit(
-                            &mut hp,
-                            max_hp,
-                            raw_c,
-                            mdr,
-                            inp.cr,
-                            inp.cold_abs_pct,
-                            cold_abs_flat,
-                        );
-                        let dp = apply_phys_hit(&mut hp, raw_p, dr_flat, inp.pdr_pct);
-                        trigger_fhr(dc + dp, &mut rng, &mut recovery_rem, &mut smite_cd);
-                        frame_dmg += dc + dp;
-                        last_source = DamageSource::Cold;
-                    }
-                } else {
-                    // MephFrostNova (Hell slvl 8: 180-200) / Blizzard shard (Hell slvl 12: 270-311)
-                    let raw_c = if rng.f64() < 0.5 {
-                        rng.range_f64(180.0, 200.0)
-                    } else {
-                        rng.range_f64(270.0, 311.0)
-                    };
-                    let dmg = apply_elem_hit(
-                        &mut hp,
-                        max_hp,
-                        raw_c,
-                        mdr,
-                        inp.cr,
-                        inp.cold_abs_pct,
-                        cold_abs_flat,
-                    );
-                    trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
-                    frame_dmg += dmg;
-                    last_source = DamageSource::Cold;
-                }
+            boss_state.step_actions(&ctx, &mut st, &mut rng);
+
+            if st.frame_dmg > max_frame_dmg {
+                max_frame_dmg = st.frame_dmg;
+            }
+            if st.hp < min_hp {
+                min_hp = st.hp;
             }
 
-            // Skeleton Mage background bolts (~1.5 bolts/s, 1/3 each F/L/C, 90-180 raw)
-            mage_cd -= 1;
-            if mage_cd <= 0 {
-                mage_cd = rng.range_i32(12, 22);
-                let raw = rng.range_f64(90.0, 180.0);
-                let elem = rng.range_i32(0, 2);
-                let md = match elem {
-                    0 => apply_elem_hit(&mut hp, max_hp, raw, mdr, inp.fr, inp.fire_abs_pct, 0.0),
-                    1 => apply_elem_hit(
-                        &mut hp,
-                        max_hp,
-                        raw,
-                        mdr,
-                        inp.lr,
-                        inp.light_abs_pct,
-                        light_abs_flat,
-                    ),
-                    _ => apply_elem_hit(
-                        &mut hp,
-                        max_hp,
-                        raw,
-                        mdr,
-                        inp.cr,
-                        inp.cold_abs_pct,
-                        cold_abs_flat,
-                    ),
-                };
-                trigger_fhr(md, &mut rng, &mut recovery_rem, &mut smite_cd);
-                if md > frame_dmg {
-                    last_source = DamageSource::SkeletonMage;
-                }
-                frame_dmg += md;
-            }
-
-            // Summoned Skeleton Warriors / Archers (~1.2 physical attacks/s, 160-240 raw, blockable)
-            phys_add_cd -= 1;
-            if phys_add_cd <= 0 {
-                phys_add_cd = rng.range_i32(16, 26);
-                if rng.f64() < p_hit {
-                    if rng.f64() < cur_blk {
-                        recovery_rem = recovery_rem.max(fbr_frames);
-                        smite_cd = attack_frames;
-                    } else {
-                        let raw = rng.range_f64(160.0, 240.0);
-                        let pd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                        trigger_fhr(pd, &mut rng, &mut recovery_rem, &mut smite_cd);
-                        if pd > frame_dmg {
-                            last_source = DamageSource::Melee;
-                        }
-                        frame_dmg += pd;
-                    }
-                }
-            }
-
-            if frame_dmg > max_frame_dmg {
-                max_frame_dmg = frame_dmg;
-            }
-            if hp < min_hp {
-                min_hp = hp;
-            }
-
-            if hp <= 0.0 {
+            if st.hp <= 0.0 {
                 died = true;
                 total_deaths += 1;
-                if hp_start_of_frame >= 0.70 * max_hp {
+                if hp_start_of_frame >= 0.70 * ctx.max_hp {
                     one_frame_deaths += 1;
                 }
-                match last_source {
+                match st.last_source {
                     DamageSource::PrimeBolt => deaths_prime_bolt += 1,
                     DamageSource::PrimeLightning => deaths_prime_lightning += 1,
-                    DamageSource::Melee | DamageSource::MeleeCrit => deaths_melee += 1,
+                    DamageSource::Melee => deaths_melee += 1,
+                    DamageSource::MeleeCrit => deaths_melee_crit += 1,
                     DamageSource::Cold => deaths_cold += 1,
-                    DamageSource::SkeletonMage
-                    | DamageSource::PoisonSpray
-                    | DamageSource::PoisonBolt => deaths_mages += 1,
+                    DamageSource::SkeletonMage => deaths_mages += 1,
+                    DamageSource::PoisonSpray => deaths_poison_spray += 1,
+                    DamageSource::PoisonBolt => deaths_poison_bolt += 1,
                 }
                 break;
             }
 
-            if use_rejuv && rejuvs_left > 0 && rejuv_pending < 0 && hp < 0.35 * max_hp {
+            if use_rejuv && rejuvs_left > 0 && rejuv_pending < 0 && st.hp < 0.35 * ctx.max_hp {
                 rejuv_pending = REJUV_REACTION_FRAMES;
             }
         }
@@ -661,7 +898,7 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
     let mean_ttk_s = if survived_count > 0 {
         survived_frames_sum as f64 / (survived_count as f64 * 25.0)
     } else {
-        UBER_MEPH_HP / inp.dps_combat.max(1.0)
+        boss_hp / inp.dps_combat.max(1.0)
     };
     UberMcPassStats {
         mean_ttk_s,
@@ -674,319 +911,9 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
         deaths_prime_bolt,
         deaths_prime_lightning,
         deaths_melee,
-        deaths_melee_crit: 0,
+        deaths_melee_crit,
         deaths_cold,
         deaths_mages,
-        deaths_poison_spray: 0,
-        deaths_poison_bolt: 0,
-        total_deaths,
-    }
-}
-
-fn run_lilith_mc_pass(
-    inp: &UberMcInput,
-    trials: usize,
-    use_rejuv: bool,
-    seed: u64,
-) -> UberMcPassStats {
-    const MAX_TTK_FRAMES: i32 = 15_000; // 10-minute safety cap against degenerate low-DPS inputs
-    let n = trials.max(1);
-    let mut rng = Rng::new(seed);
-    let max_hp = f64::from(inp.life_bo.max(1));
-    let attack_frames = inp.attack_frames.max(4);
-    let fhr_frames = inp.fhr_frames.clamp(1, 15);
-    let fbr_frames = inp.fbr_frames.clamp(1, 12);
-    let dps_combat = inp.dps_combat.max(1.0);
-    let phys_dps = inp.phys_dps.max(0.0);
-    let p_hit = enemy_hit_prob_for(UBER_LILITH_AR, UBER_LILITH_LVL, inp.defense, inp.char_level);
-    let blk_full = f64::from(inp.block_pct.clamp(0, 75)) / 100.0;
-    let blk_swap = (blk_full - 0.05).max(0.0);
-    let p_lt = f64::from(inp.ctc_lifetap_pct.clamp(0, 100)) / 100.0;
-    let proc_lt_frames = match inp.ctc_lifetap_pct {
-        5 => PROC_LT_LV10_FRAMES,
-        10 => PROC_LT_LV18_FRAMES,
-        _ => PROC_LT_LV5_FRAMES,
-    };
-    let dr_flat = f64::from(inp.dr_flat.max(0));
-    let pr_mult = 1.0 - f64::from(inp.pr.clamp(-100, 95)) / 100.0;
-
-    let ttk_frames =
-        (((UBER_LILITH_HP / dps_combat) * 25.0).round() as i32).clamp(1, MAX_TTK_FRAMES);
-    let attacks_per_sec = 25.0 / f64::from(attack_frames);
-    let heal_per_hit = 0.5 * (phys_dps / attacks_per_sec);
-
-    let mut total_deaths = 0usize;
-    let mut one_frame_deaths = 0usize;
-    let mut total_rejuvs = 0usize;
-    let mut recast_fights = 0usize;
-    let mut survived_frames_sum = 0u64;
-    let mut survived_count = 0usize;
-    let mut deaths_melee = 0usize;
-    let mut deaths_melee_crit = 0usize;
-    let mut deaths_poison_spray = 0usize;
-    let mut deaths_poison_bolt = 0usize;
-
-    let mut min_hps: Vec<i32> = Vec::with_capacity(n);
-    let mut max_frame_dmgs: Vec<i32> = Vec::with_capacity(n);
-
-    for _ in 0..n {
-        let mut hp = max_hp;
-        let mut min_hp = max_hp;
-        let mut max_frame_dmg = 0.0f64;
-        let mut rem_fight = ttk_frames;
-
-        // Precast Lv4 Life Tap wand at safe range before engaging Lilith.
-        let mut lt_rem = (WAND_LV4_DURATION_FRAMES - WAND_PRECAST_DELAY_FRAMES).max(0);
-        let mut swap_rem = 0i32;
-        let mut did_recast = false;
-
-        let mut poison_rate = 0.0f64;
-        let mut poison_rem = 0i32;
-
-        let mut lilith_cd = rng.range_i32(1, 22);
-        let mut smite_cd = attack_frames;
-        let mut recovery_rem = 0i32;
-        let mut rejuvs_left = if use_rejuv { MAX_REJUVS } else { 0 };
-        let mut rejuv_pending = -1i32;
-        let mut died = false;
-
-        let trigger_fhr =
-            |hit_dmg: f64, rng: &mut Rng, recovery_rem: &mut i32, smite_cd: &mut i32| {
-                let prob = if hit_dmg >= max_hp * 0.25 {
-                    1.0
-                } else if hit_dmg >= max_hp * 0.125 {
-                    0.75
-                } else if hit_dmg >= max_hp / 16.0 {
-                    0.375
-                } else {
-                    0.0
-                };
-                if prob > 0.0 && (prob >= 1.0 || rng.f64() < prob) {
-                    *recovery_rem = (*recovery_rem).max(fhr_frames);
-                    *smite_cd = attack_frames;
-                }
-            };
-
-        let mut elapsed_frames = 0i32;
-        while rem_fight > 0 && elapsed_frames < MAX_TTK_FRAMES * 4 {
-            elapsed_frames += 1;
-            let mut hp_start_of_frame = hp;
-            let mut frame_dmg = 0.0f64;
-            let mut last_source = DamageSource::Melee;
-
-            if lt_rem > 0 {
-                lt_rem -= 1;
-            }
-            if rejuv_pending > 0 {
-                rejuv_pending -= 1;
-                if rejuv_pending == 0 && rejuvs_left > 0 {
-                    hp = max_hp;
-                    hp_start_of_frame = hp;
-                    rejuvs_left -= 1;
-                    total_rejuvs += 1;
-                    rejuv_pending = -1;
-                }
-            }
-
-            if swap_rem > 0 {
-                swap_rem -= 1;
-                if swap_rem == 0 {
-                    lt_rem = WAND_LV4_DURATION_FRAMES;
-                }
-            } else if lt_rem == 0 {
-                swap_rem = WAND_SWAP_FRAMES;
-                did_recast = true;
-            }
-
-            // Active poison DoT ticks every frame (in D2R, poison cannot reduce HP below 1).
-            if poison_rem > 0 {
-                poison_rem -= 1;
-                let tick = (poison_rate * pr_mult).max(0.0);
-                if hp > 1.0 && tick > 0.0 {
-                    let before = hp;
-                    hp = (hp - tick).max(1.0);
-                    frame_dmg += before - hp;
-                }
-                if poison_rem == 0 {
-                    poison_rate = 0.0;
-                }
-            }
-
-            let cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
-
-            // Player attack frame (paused during wand swap, FHR hit recovery, or FBR block recovery)
-            if recovery_rem > 0 {
-                recovery_rem -= 1;
-            } else if swap_rem == 0 {
-                smite_cd -= 1;
-                if smite_cd <= 0 {
-                    smite_cd = attack_frames;
-                    rem_fight -= attack_frames;
-                    if p_lt > 0.0 && rng.f64() < p_lt {
-                        lt_rem = lt_rem.max(proc_lt_frames);
-                    }
-                    if lt_rem > 0 {
-                        hp = (hp + heal_per_hit).min(max_hp);
-                    }
-                }
-            }
-
-            // Lilith AI action (aidel(H)=9 + ~9f Extra Fast anim = 16-20 frames = 0.64-0.80s)
-            lilith_cd -= 1;
-            if lilith_cd <= 0 {
-                lilith_cd = rng.range_i32(16, 20);
-                let roll = rng.f64();
-                if roll < 0.55 {
-                    // Melee A1: 520-572 phys (5% crit 2x -> 1040-1144), 30,700 AR + block apply,
-                    // plus 100% on-hit poison (1.64 dmg/f over 450f = ~740 raw).
-                    if rng.f64() < p_hit {
-                        if rng.f64() < cur_blk {
-                            recovery_rem = recovery_rem.max(fbr_frames);
-                            smite_cd = attack_frames;
-                        } else {
-                            let mut raw = rng.range_f64(520.0, 572.0);
-                            let is_crit = rng.f64() < 0.05;
-                            if is_crit {
-                                raw *= 2.0;
-                            }
-                            let dmg = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                            trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
-                            if LILITH_MELEE_POIS_RATE >= poison_rate || poison_rem <= 0 {
-                                poison_rate = LILITH_MELEE_POIS_RATE;
-                                poison_rem = LILITH_MELEE_POIS_FRAMES;
-                            }
-                            frame_dmg += dmg;
-                            last_source = if is_crit {
-                                DamageSource::MeleeCrit
-                            } else {
-                                DamageSource::Melee
-                            };
-                        }
-                    }
-                } else if roll < 0.85 {
-                    // AndrialSpray (Hell, Multiple Shots -> 27-cloud fan, no NextDelay):
-                    // point-blank melee hitbox catches 3-8 clouds in 1 frame; each cloud is
-                    // blockable and deals 42-45 phys + refreshes poison (1.0..1.125 dmg/f, 470f).
-                    let clouds = rng.range_i32(1, 4) + rng.range_i32(2, 4);
-                    let mut spray_dmg = 0.0f64;
-                    for _ in 0..clouds {
-                        if rng.f64() < cur_blk {
-                            recovery_rem = recovery_rem.max(fbr_frames);
-                            smite_cd = attack_frames;
-                        } else {
-                            let raw = rng.range_f64(42.0, 45.0);
-                            let sd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                            trigger_fhr(sd, &mut rng, &mut recovery_rem, &mut smite_cd);
-                            let rate = rng.range_f64(LILITH_SPRAY_POIS_MIN, LILITH_SPRAY_POIS_MAX);
-                            if rate >= poison_rate || poison_rem <= 0 {
-                                poison_rate = rate;
-                                poison_rem = LILITH_SPRAY_POIS_FRAMES;
-                            }
-                            spray_dmg += sd;
-                        }
-                    }
-                    if spray_dmg > 0.0 {
-                        frame_dmg += spray_dmg;
-                        last_source = DamageSource::PoisonSpray;
-                    }
-                } else {
-                    // AndyPoisonBolt (Hell, Multiple Shots -> 3 bolts): 1-3 point-blank hits,
-                    // each blockable, 40-42 phys + long poison (1.164..1.289 dmg/f, 870f).
-                    let bolts = rng.range_i32(1, 3);
-                    let mut bolt_dmg = 0.0f64;
-                    for _ in 0..bolts {
-                        if rng.f64() < cur_blk {
-                            recovery_rem = recovery_rem.max(fbr_frames);
-                            smite_cd = attack_frames;
-                        } else {
-                            let raw = rng.range_f64(40.0, 42.0);
-                            let bd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
-                            trigger_fhr(bd, &mut rng, &mut recovery_rem, &mut smite_cd);
-                            let rate = rng.range_f64(LILITH_BOLT_POIS_MIN, LILITH_BOLT_POIS_MAX);
-                            if rate >= poison_rate || poison_rem <= 0 {
-                                poison_rate = rate;
-                                poison_rem = LILITH_BOLT_POIS_FRAMES;
-                            }
-                            bolt_dmg += bd;
-                        }
-                    }
-                    if bolt_dmg > 0.0 {
-                        frame_dmg += bolt_dmg;
-                        last_source = DamageSource::PoisonBolt;
-                    }
-                }
-            }
-
-            if frame_dmg > max_frame_dmg {
-                max_frame_dmg = frame_dmg;
-            }
-            if hp < min_hp {
-                min_hp = hp;
-            }
-
-            if hp <= 0.0 {
-                died = true;
-                total_deaths += 1;
-                if hp_start_of_frame >= 0.70 * max_hp {
-                    one_frame_deaths += 1;
-                }
-                match last_source {
-                    DamageSource::MeleeCrit => deaths_melee_crit += 1,
-                    DamageSource::PoisonSpray => deaths_poison_spray += 1,
-                    DamageSource::PoisonBolt => deaths_poison_bolt += 1,
-                    DamageSource::Melee
-                    | DamageSource::PrimeBolt
-                    | DamageSource::PrimeLightning
-                    | DamageSource::Cold
-                    | DamageSource::SkeletonMage => deaths_melee += 1,
-                }
-                break;
-            }
-
-            if use_rejuv && rejuvs_left > 0 && rejuv_pending < 0 && hp < 0.35 * max_hp {
-                rejuv_pending = REJUV_REACTION_FRAMES;
-            }
-        }
-
-        if did_recast {
-            recast_fights += 1;
-        }
-        if !died {
-            survived_frames_sum += elapsed_frames.max(0) as u64;
-            survived_count += 1;
-            min_hps.push(min_hp.round() as i32);
-        }
-        max_frame_dmgs.push(max_frame_dmg.round() as i32);
-    }
-
-    min_hps.sort_unstable();
-    max_frame_dmgs.sort_unstable();
-    let p05_min_hp = if min_hps.is_empty() {
-        0
-    } else {
-        min_hps[(min_hps.len() * 5) / 100]
-    };
-    let p99_1frame_dmg = max_frame_dmgs[((max_frame_dmgs.len() * 99) / 100).min(n - 1)];
-
-    let mean_ttk_s = if survived_count > 0 {
-        survived_frames_sum as f64 / (survived_count as f64 * 25.0)
-    } else {
-        UBER_LILITH_HP / inp.dps_combat.max(1.0)
-    };
-    UberMcPassStats {
-        mean_ttk_s,
-        death_rate: total_deaths as f64 / n as f64,
-        one_frame_death_rate: one_frame_deaths as f64 / n as f64,
-        mean_rejuvs: total_rejuvs as f64 / n as f64,
-        wand_recast_rate: recast_fights as f64 / n as f64,
-        p05_min_hp,
-        p99_1frame_dmg,
-        deaths_prime_bolt: 0,
-        deaths_prime_lightning: 0,
-        deaths_melee,
-        deaths_melee_crit,
-        deaths_cold: 0,
-        deaths_mages: 0,
         deaths_poison_spray,
         deaths_poison_bolt,
         total_deaths,
@@ -1133,46 +1060,34 @@ fn generate_insights(
 /// Run the Uber Mephisto Monte Carlo simulation (`trials` each for no-rejuv and with-rejuv).
 #[must_use]
 pub fn simulate_uber_mephisto(inp: &UberMcInput, trials: usize) -> UberMcReport {
-    let n = trials.max(1);
-    let no_rejuv = run_mc_pass(inp, n, false, DEFAULT_SEED);
-    let with_rejuv = run_mc_pass(inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
-    let mean_ttk_s = with_rejuv.mean_ttk_s;
-    let insights = generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv);
-    UberMcReport {
-        boss: UberMcBoss::Mephisto,
-        trials: n,
-        mean_ttk_s,
-        no_rejuv,
-        with_rejuv,
-        insights,
-    }
+    simulate_uber_boss(UberMcBoss::Mephisto, inp, trials)
 }
 
 /// Run the Uber Lilith (`uberandariel`) Monte Carlo simulation (`trials` each for no-rejuv and
 /// with-rejuv).
 #[must_use]
 pub fn simulate_uber_lilith(inp: &UberMcInput, trials: usize) -> UberMcReport {
-    let n = trials.max(1);
-    let no_rejuv = run_lilith_mc_pass(inp, n, false, DEFAULT_SEED);
-    let with_rejuv = run_lilith_mc_pass(inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
-    let mean_ttk_s = with_rejuv.mean_ttk_s;
-    let insights = generate_lilith_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv);
-    UberMcReport {
-        boss: UberMcBoss::Lilith,
-        trials: n,
-        mean_ttk_s,
-        no_rejuv,
-        with_rejuv,
-        insights,
-    }
+    simulate_uber_boss(UberMcBoss::Lilith, inp, trials)
 }
 
 /// Dispatch Monte Carlo simulation to the requested [`UberMcBoss`].
 #[must_use]
 pub fn simulate_uber_boss(boss: UberMcBoss, inp: &UberMcInput, trials: usize) -> UberMcReport {
-    match boss {
-        UberMcBoss::Mephisto => simulate_uber_mephisto(inp, trials),
-        UberMcBoss::Lilith => simulate_uber_lilith(inp, trials),
+    let n = trials.max(1);
+    let no_rejuv = run_mc_pass(boss, inp, n, false, DEFAULT_SEED);
+    let with_rejuv = run_mc_pass(boss, inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
+    let mean_ttk_s = with_rejuv.mean_ttk_s;
+    let insights = match boss {
+        UberMcBoss::Mephisto => generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv),
+        UberMcBoss::Lilith => generate_lilith_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv),
+    };
+    UberMcReport {
+        boss,
+        trials: n,
+        mean_ttk_s,
+        no_rejuv,
+        with_rejuv,
+        insights,
     }
 }
 
