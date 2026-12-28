@@ -1457,20 +1457,72 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         {
             return true;
         }
-        let mut ub_ch = *ub;
-        ub_ch.add_assign(&self.ch);
-        let ub_res = ub_ch.with_aura_ele_res(&self.c.skills);
+        let aura_ele = if self.c.skills.has_aura_ele_res() {
+            self.c.skills.aura_ele_res(
+                ub.all_skills
+                    + self.ch.all_skills
+                    + ub.class_skills
+                    + self.ch.class_skills
+                    + ub.aura_skill_bonus
+                    + self.ch.aura_skill_bonus,
+            )
+        } else {
+            0
+        };
         let min_pr = self.c.effective_min_pr();
-        if ub_ch.fhr < self.c.min_fhr
-            || ub_res.fr < self.c.min_fr
-            || ub_res.lr < self.c.min_lr
-            || ub_res.cr < self.c.min_cr
-            || ub_res.pr < min_pr
-            || ub_ch.frw < self.c.min_frw
-            || ub_ch.mf < self.c.min_mf
+        if ub.fhr + self.ch.fhr < self.c.min_fhr
+            || ub.fr + self.ch.fr + aura_ele < self.c.min_fr
+            || ub.lr + self.ch.lr + aura_ele < self.c.min_lr
+            || ub.cr + self.ch.cr + aura_ele < self.c.min_cr
+            || ub.pr + self.ch.pr < min_pr
+            || ub.frw + self.ch.frw < self.c.min_frw
+            || ub.mf + self.ch.mf < self.c.min_mf
         {
             return true;
         }
+        let caps_ub = res_caps(*ub, self.c);
+        if caps_ub.0 < self.c.min_fr
+            || caps_ub.1 < self.c.min_lr
+            || caps_ub.2 < self.c.min_cr
+            || caps_ub.3 < min_pr
+        {
+            return true;
+        }
+        let g_fr = ub.fr + aura_ele;
+        let g_lr = ub.lr + aura_ele;
+        let g_cr = ub.cr + aura_ele;
+        let ele_def = (self.c.min_fr - g_fr).max(0)
+            + (self.c.min_lr - g_lr).max(0)
+            + (self.c.min_cr - g_cr).max(0);
+        if ele_def > self.ch_ele_res_total {
+            return true;
+        }
+        if !self.c.ignore_pr && ele_def + (min_pr - ub.pr).max(0) > self.ch_all_res_total {
+            return true;
+        }
+        if !self.c.character.is_respec()
+            && (ub.str_bonus + self.ch.str_bonus < reqs.0
+                || ub.dex_bonus + self.ch.dex_bonus < reqs.1)
+        {
+            return true;
+        }
+        if self.c.min_life == 0
+            && !self.c.character.is_respec()
+            && self.c.min_block == 0
+            && self.c.min_dps == 0
+            && self.c.mode == SearchMode::MfSpeed
+            && self.c.offense.uses_caster_dps(self.c)
+        {
+            if let Some(cutoff) = self.top_results.kth_cutoff() {
+                let ub_score = self
+                    .charm_solver
+                    .mf_speed_caster_score_ub(ub, self.ch.cold_sunder);
+                return ub_score < cutoff.primary;
+            }
+            return false;
+        }
+        let mut ub_ch = *ub;
+        ub_ch.add_assign(&self.ch);
         if self.c.min_life > 0 {
             let max_inv_vit = if self.c.character.is_respec() {
                 self.c.character.respec_stat_budget.max(0)
@@ -1487,33 +1539,6 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             if life_bo_upper_bound(life_ub_stats, max_inv_vit, self.c) < self.c.min_life {
                 return true;
             }
-        }
-        let caps_ub = res_caps(*ub, self.c);
-        if caps_ub.0 < self.c.min_fr
-            || caps_ub.1 < self.c.min_lr
-            || caps_ub.2 < self.c.min_cr
-            || caps_ub.3 < min_pr
-        {
-            return true;
-        }
-        let aura_ele = if self.c.skills.has_aura_ele_res() {
-            self.c
-                .skills
-                .aura_ele_res(ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus)
-        } else {
-            0
-        };
-        let g_fr = ub.fr + aura_ele;
-        let g_lr = ub.lr + aura_ele;
-        let g_cr = ub.cr + aura_ele;
-        let ele_def = (self.c.min_fr - g_fr).max(0)
-            + (self.c.min_lr - g_lr).max(0)
-            + (self.c.min_cr - g_cr).max(0);
-        if ele_def > self.ch_ele_res_total {
-            return true;
-        }
-        if !self.c.ignore_pr && ele_def + (min_pr - ub.pr).max(0) > self.ch_all_res_total {
-            return true;
         }
         let mut ub_ch_score = ub_ch;
         let mut max_inv_vit = 0i32;
@@ -1728,9 +1753,45 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             let rp = &self.ring_pairs[rp_idx];
             let (rp_one, rp_two) = self.global_sets.ring_pair_masks[rp_idx];
             let leaf_possible_g = cur.g_two | rp_two | (cur.g_one & rp_one);
+            let ub_has_set = leaf_possible_g != 0 || self.has_overflow_set_ub;
+            let ub_reqs = merge_reqs(cur.reqs, rp.reqs);
+            if !ub_has_set {
+                let rs = &rp.max_stats;
+                if cur.acc.fcr + rs.fcr < self.c.min_fcr
+                    || cur.acc.fhr + rs.fhr + self.ch.fhr < self.c.min_fhr
+                    || (self.c.require_cbf && (cur.acc.cbf + rs.cbf) <= 0)
+                    || cur.acc.ias + rs.ias < self.c.min_ias
+                    || cur.acc.cb + rs.cb < self.c.min_cb
+                    || cur.acc.ow + rs.ow < self.c.min_ow
+                    || cur.acc.frw + rs.frw + self.ch.frw < self.c.min_frw
+                    || cur.acc.mf + rs.mf + self.ch.mf < self.c.min_mf
+                    || (!self.c.character.is_respec()
+                        && (cur.acc.str_bonus + rs.str_bonus + self.ch.str_bonus < ub_reqs.0
+                            || cur.acc.dex_bonus + rs.dex_bonus + self.ch.dex_bonus < ub_reqs.1))
+                {
+                    continue;
+                }
+                if !self.c.skills.has_aura_ele_res() {
+                    let g_fr = cur.acc.fr + rs.fr;
+                    let g_lr = cur.acc.lr + rs.lr;
+                    let g_cr = cur.acc.cr + rs.cr;
+                    if g_fr + self.ch.fr < self.c.min_fr
+                        || g_lr + self.ch.lr < self.c.min_lr
+                        || g_cr + self.ch.cr < self.c.min_cr
+                        || cur.acc.pr + rs.pr + self.ch.pr < self.c.effective_min_pr()
+                    {
+                        continue;
+                    }
+                    let ele_def = (self.c.min_fr - g_fr).max(0)
+                        + (self.c.min_lr - g_lr).max(0)
+                        + (self.c.min_cr - g_cr).max(0);
+                    if ele_def > self.ch_ele_res_total {
+                        continue;
+                    }
+                }
+            }
             let mut leaf_ub = cur.acc;
             leaf_ub.add_assign(&rp.max_stats);
-            let ub_has_set = leaf_possible_g != 0 || self.has_overflow_set_ub;
             if ub_has_set {
                 self.global_sets.add_ub_for_mask(
                     &mut leaf_ub,
@@ -1738,7 +1799,6 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     self.has_overflow_set_ub,
                 );
             }
-            let ub_reqs = merge_reqs(cur.reqs, rp.reqs);
             let ub_max_reqs = merge_reqs(cur.max_reqs, rp.max_reqs);
             if self.can_prune_ub(&leaf_ub, ub_reqs, ub_max_reqs, hand_ctx) {
                 continue;
