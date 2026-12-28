@@ -122,6 +122,7 @@ pub struct PropAcc {
     pub cbf: i32,
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
+    pub clr_pct: i32,
     pub life_leech: i32,
     pub fr: i32,
     pub lr: i32,
@@ -202,6 +203,7 @@ impl PropAcc {
             || self.cbf != 0
             || self.slow_target_pct != 0
             || self.pdr_pct != 0
+            || self.clr_pct != 0
             || self.life_leech != 0
             || self.fr != 0
             || self.lr != 0
@@ -273,6 +275,7 @@ impl PropAcc {
             cbf: self.cbf,
             slow_target_pct: self.slow_target_pct,
             pdr_pct: self.pdr_pct,
+            clr_pct: self.clr_pct,
             life_leech: self.life_leech,
             fr: self.fr,
             lr: self.lr,
@@ -813,6 +816,10 @@ fn apply_act2_merc_prop(
                         acc.off_ed += 50 + 17 * (slvl - 1);
                         acc.ar_pct += 40 + 5 * (slvl - 1);
                     }
+                    SkillId::CLEANSING => {
+                        // Cleansing (skills.txt): dm34(30, 90) curse/poison length reduction.
+                        acc.clr_pct += 30 + (60 * ((110 * slvl) / (slvl + 6))) / 100;
+                    }
                     _ => {}
                 }
             }
@@ -839,13 +846,15 @@ fn apply_act2_merc_prop(
             let slvl = (params[0] as i32).max(1);
             match SkillId(sid) {
                 SkillId::FADE => {
-                    // Fade (skills.txt): dm12(10, 75) all res, ln78(1, 1) = slvl% PDR.
+                    // Fade (skills.txt): dm12(10, 75) all res, ln78(1, 1) = slvl% PDR,
+                    // dm34(40, 90) curse length reduction.
                     let fade_res = 10 + (65 * ((110 * slvl) / (slvl + 6))) / 100;
                     acc.fr += fade_res;
                     acc.lr += fade_res;
                     acc.cr += fade_res;
                     acc.pr += fade_res;
                     acc.pdr_pct += slvl;
+                    acc.clr_pct += 40 + (50 * ((110 * slvl) / (slvl + 6))) / 100;
                 }
                 SkillId::CHILLING_ARMOR => {
                     // Chilling Armor (skills.txt): 60 + 9*(slvl - 1)% defense.
@@ -1225,7 +1234,22 @@ mod tests {
             (60, 60, 60, 60)
         );
         assert_eq!(acc_on.pdr_pct, 15);
+        assert_eq!(acc_on.clr_pct, 79);
         assert_eq!(acc_on.def_skill, 15);
+
+        let cleansing_prop = prop(StatId(151), 0, vec![i64::from(SkillId::CLEANSING.raw()), 1]);
+        let mut acc_cure = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc_cure,
+            &[cleansing_prop],
+            &resolver,
+            &formulas,
+            &ctx_on,
+            false,
+            false,
+        );
+        assert_eq!(acc_cure.clr_pct, 39);
+        assert_eq!(acc_cure.to_stats(0).clr_pct, 39);
 
         let ctx_off = ExtractionContext {
             include_merc_procs: false,

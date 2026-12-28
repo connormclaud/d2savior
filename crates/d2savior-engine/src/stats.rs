@@ -45,6 +45,7 @@ macro_rules! with_stat_fields {
             cbf: i32 => add,
             slow_target_pct: i32 => add,
             pdr_pct: i32 => add,
+            clr_pct: i32 => add,
             life_leech: i32 => add,
             fr: i32 => add,
             lr: i32 => add,
@@ -384,6 +385,7 @@ impl Stats {
         }
         if !is_survival {
             self.mdr = 0;
+            self.clr_pct = 0;
         }
         if !(is_survival || is_lk) {
             self.dr_flat = 0;
