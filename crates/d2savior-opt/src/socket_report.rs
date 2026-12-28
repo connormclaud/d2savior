@@ -1,5 +1,6 @@
 //! Socket Quest report models and human-readable text formatting.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use d2savior_core::constants::Difficulty;
@@ -354,7 +355,7 @@ fn format_gear_diff_note(cand: &SocketUpgradeResult) -> Option<String> {
                 swaps.push(format!("weapon2h: replaces {prev_desc}"));
             } else {
                 let prev_name = b_map.get(it.slot.as_str()).copied().unwrap_or("(empty)");
-                if prev_name != cand.variant.item_name {
+                if prev_name != target_item_display_name(&cand.variant) {
                     swaps.push(format!("{}: replaces {prev_name}", it.slot));
                 }
             }
@@ -453,6 +454,14 @@ fn format_socket_action(v: &SocketCandidateVariant, palette: &Palette) -> String
     parts.join(" + ")
 }
 
+fn target_item_display_name(v: &SocketCandidateVariant) -> Cow<'_, str> {
+    if v.spec.is_ethereal && !v.item_name.ends_with(" (eth)") {
+        Cow::Owned(format!("{} (eth)", v.item_name))
+    } else {
+        Cow::Borrowed(v.item_name.as_str())
+    }
+}
+
 fn format_target_item_name(v: &SocketCandidateVariant, palette: &Palette) -> String {
     let rarity = if v.kind == SocketVariantKind::Runeword {
         engine::ItemRarity::Normal
@@ -460,7 +469,8 @@ fn format_target_item_name(v: &SocketCandidateVariant, palette: &Palette) -> Str
         v.spec.rarity
     };
     let is_runeword = v.kind != SocketVariantKind::Runeword && v.spec.is_runeword;
-    palette.item_name(&v.item_name, rarity, is_runeword, v.spec.is_ethereal)
+    let display_name = target_item_display_name(v);
+    palette.item_name(&display_name, rarity, is_runeword, v.spec.is_ethereal)
 }
 
 /// Format a [`SocketQuestReport`] into a concise, actionable human-readable report.
@@ -693,14 +703,20 @@ pub fn format_socket_report_with_options(
     }
 
     if report.presets.len() > 1 {
-        let mut target_stats: HashMap<(&str, &str, &str), (usize, usize, &SocketCandidateVariant)> =
-            HashMap::new();
+        type TargetKey<'a> = (&'a str, &'a str, &'a str, bool);
+        type TargetStats<'a> = (usize, usize, &'a SocketCandidateVariant);
+        let mut target_stats: HashMap<TargetKey<'_>, TargetStats<'_>> = HashMap::new();
         for p in &report.presets {
-            let mut seen_in_preset: HashSet<(&str, &str, &str)> = HashSet::new();
+            let mut seen_in_preset: HashSet<TargetKey<'_>> = HashSet::new();
             for (idx, cand) in p.candidates.iter().enumerate() {
                 let rank = idx + 1;
                 let v = &cand.variant;
-                let key = (v.item_name.as_str(), v.item_loc.as_str(), v.slot);
+                let key = (
+                    v.item_name.as_str(),
+                    v.item_loc.as_str(),
+                    v.slot,
+                    v.spec.is_ethereal,
+                );
                 if !seen_in_preset.insert(key) {
                     continue;
                 }
@@ -724,8 +740,6 @@ pub fn format_socket_report_with_options(
                 "=== Overall Best Socket Quest Targets ==="
             };
             lines.push(format!("{}", palette.paint(palette.header, summary_title)));
-            type TargetKey<'a> = (&'a str, &'a str, &'a str);
-            type TargetStats<'a> = (usize, usize, &'a SocketCandidateVariant);
             let mut ranked_targets: Vec<(TargetKey<'_>, TargetStats<'_>)> =
                 target_stats.into_iter().collect();
             ranked_targets.sort_by(|a, b| {
@@ -740,7 +754,7 @@ pub fn format_socket_report_with_options(
                 .map(|p| p.candidates.len())
                 .max()
                 .unwrap_or(0);
-            for ((_item_name, item_loc, slot), (count, best_rank, best_var)) in
+            for ((_item_name, item_loc, slot, _is_eth), (count, best_rank, best_var)) in
                 ranked_targets.into_iter().take(5)
             {
                 lines.push(format!(
@@ -1007,5 +1021,96 @@ mod tests {
         );
         assert!(text.contains("\n  Uber MC (200x):"));
         assert!(text.contains("\n     Uber MC (200x):"));
+    }
+
+    #[test]
+    fn socket_report_displays_eth_suffix_and_keeps_eth_separate_in_summary() {
+        let non_eth = dummy_variant(
+            "Sacred Rondache",
+            SocketVariantKind::Runeword,
+            "Exile (Vex+Ohm+Ist+Dol)",
+        );
+        let mut eth = dummy_variant(
+            "Sacred Rondache",
+            SocketVariantKind::Runeword,
+            "Exile (Vex+Ohm+Ist+Dol)",
+        );
+        eth.spec.is_ethereal = true;
+
+        let report = SocketQuestReport {
+            char_name: "smite".to_owned(),
+            char_class_name: "Paladin".to_owned(),
+            char_level: 89,
+            diff_name: "Hell".to_owned(),
+            quest_status: [
+                (Difficulty::Normal, SocketQuestStatus::Used),
+                (Difficulty::Nightmare, SocketQuestStatus::Used),
+                (Difficulty::Hell, SocketQuestStatus::Used),
+            ],
+            other_unclaimed: Vec::new(),
+            owned_rune_types: 0,
+            owned_gem_types: 0,
+            owned_jewel_count: 0,
+            theoretical: false,
+            theoretical_base_count: 0,
+            theoretical_unique_count: 0,
+            eligible_item_count: 2,
+            presets: vec![
+                PresetSocketReport {
+                    title: "Preset A".to_owned(),
+                    mode: "leveling".to_owned(),
+                    offense: "smite".to_owned(),
+                    target_type: TargetType::Boss,
+                    has_aura: true,
+                    diff_name: "Hell".to_owned(),
+                    char_level: 89,
+                    ele_res_penalty: -100,
+                    baseline: None,
+                    candidates: vec![dummy_upgrade(non_eth), dummy_upgrade(eth.clone())],
+                },
+                PresetSocketReport {
+                    title: "Preset B".to_owned(),
+                    mode: "leveling".to_owned(),
+                    offense: "smite".to_owned(),
+                    target_type: TargetType::Boss,
+                    has_aura: true,
+                    diff_name: "Hell".to_owned(),
+                    char_level: 89,
+                    ele_res_penalty: -100,
+                    baseline: None,
+                    candidates: vec![dummy_upgrade(eth)],
+                },
+            ],
+            no_quest: true,
+        };
+
+        let plain = format_socket_report(&report);
+        assert!(
+            plain.contains("#1 Sacred Rondache [Stash Tab 1]"),
+            "non-eth base should not have (eth), got:\n{plain}"
+        );
+        assert!(
+            plain.contains("#2 Sacred Rondache (eth) [Stash Tab 1]"),
+            "eth base should display (eth), got:\n{plain}"
+        );
+        assert!(
+            plain.contains(
+                "- Sacred Rondache (eth) [Stash Tab 1] (shield): top-2 in 2/2 presets (best #1 with Exile (Vex+Ohm+Ist+Dol))"
+            ),
+            "eth base should be tracked separately in overall summary, got:\n{plain}"
+        );
+        assert!(
+            plain.contains(
+                "- Sacred Rondache [Stash Tab 1] (shield): top-2 in 1/2 presets (best #1 with Exile (Vex+Ohm+Ist+Dol))"
+            ),
+            "non-eth base should be tracked separately in overall summary, got:\n{plain}"
+        );
+
+        let p = Palette::d2();
+        let styled = format_socket_report_styled(&report, &p);
+        assert!(
+            styled.contains(&format!("{} (eth){:#}", p.ethereal, p.ethereal)),
+            "styled report should highlight (eth) with ethereal style, got:\n{styled}"
+        );
     }
 }
