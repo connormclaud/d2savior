@@ -83,6 +83,34 @@ impl std::hash::Hash for DfsMemoKey {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct TailFeasKey([u64; 3]);
+
+impl TailFeasKey {
+    #[inline(always)]
+    fn pack(delta: [i16; 9]) -> Self {
+        let w0 = u64::from(delta[0] as u16)
+            | (u64::from(delta[1] as u16) << 16)
+            | (u64::from(delta[2] as u16) << 32)
+            | (u64::from(delta[3] as u16) << 48);
+        let w1 = u64::from(delta[4] as u16)
+            | (u64::from(delta[5] as u16) << 16)
+            | (u64::from(delta[6] as u16) << 32)
+            | (u64::from(delta[7] as u16) << 48);
+        let w2 = u64::from(delta[8] as u16);
+        Self([w0, w1, w2])
+    }
+}
+
+impl std::hash::Hash for TailFeasKey {
+    #[inline(always)]
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u64(self.0[0]);
+        state.write_u64(self.0[1]);
+        state.write_u64(self.0[2]);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn top_off_filler_into_buf(
     pool: &[&CharmSpec],
@@ -308,6 +336,7 @@ impl<'a> CharmSolver<'a> {
         incumbent: Option<(i32, Vec<usize>)>,
         min_main_needed: i32,
         memo_buf: &mut FastHashMap<DfsMemoKey, i32>,
+        tail_infeas_buf: &mut FastHashMap<TailFeasKey, u8>,
     ) -> Option<Vec<usize>> {
         if is_res_mode(self.mode) && min_main_needed > 0 {
             let room_sum: i32 = (0..4).map(|r| room[r].max(0)).sum();
@@ -324,6 +353,7 @@ impl<'a> CharmSolver<'a> {
 
         const DFS_MEMO_START_NODES: u32 = 32;
         const DFS_MEMO_MAX_ENTRIES: usize = 16_384;
+        const TAIL_INFEAS_MAX_ENTRIES: usize = 65_536;
 
         struct ExactCtx<'b, 'a> {
             solver: &'b CharmSolver<'a>,
@@ -338,6 +368,7 @@ impl<'a> CharmSolver<'a> {
             dp_choice: [Vec<usize>; 4],
             nodes: u32,
             memo: FastHashMap<DfsMemoKey, i32>,
+            tail_infeas: FastHashMap<TailFeasKey, u8>,
         }
 
         fn dfs_charms(
@@ -487,6 +518,50 @@ impl<'a> CharmSolver<'a> {
 
             if g_idx == nd.groups.len() || rem_slots == 0 {
                 return;
+            }
+
+            // Cross-call monotone infeasibility cache at the zero-main tail boundary:
+            // if `clamped_delta` was already proven infeasible in `<= max_infeas` slots
+            // using `groups[tail_start..] + pure_axes`, prune immediately in O(1).
+            let mut tail_record_key: Option<TailFeasKey> = None;
+            if !is_res
+                && g_idx == nd.tail_start
+                && nd.tail_start < nd.groups.len()
+                && ctx.forbidden_uid.is_none()
+                && rem_slots >= 0
+                && rem_slots <= i32::from(u8::MAX)
+            {
+                if ctx.best_main.is_some_and(|b| cur_scalar <= b) {
+                    return;
+                }
+                let suf_neg = nd.suf_neg_res[g_idx];
+                let clamped = [
+                    delta[0].min(0),
+                    delta[1].min(0),
+                    delta[2].min(0),
+                    delta[3].min(-suf_neg[0]),
+                    delta[4].min(-suf_neg[1]),
+                    delta[5].min(-suf_neg[2]),
+                    if s.c.ignore_pr {
+                        0
+                    } else {
+                        delta[6].min(-suf_neg[3])
+                    },
+                    delta[7].min(0),
+                    delta[8].min(0),
+                ];
+                if clamped
+                    .iter()
+                    .all(|&v| v >= i32::from(i16::MIN) && v <= i32::from(i16::MAX))
+                {
+                    let tkey = TailFeasKey::pack(clamped.map(|v| v as i16));
+                    if let Some(&max_infeas) = ctx.tail_infeas.get(&tkey)
+                        && rem_slots <= i32::from(max_infeas)
+                    {
+                        return;
+                    }
+                    tail_record_key = Some(tkey);
+                }
             }
 
             // O(1) exact per-axis UB feasibility & joint pure-slot lower bound over unmet axes.
@@ -791,6 +866,19 @@ impl<'a> CharmSolver<'a> {
                     }
                 }
             }
+
+            if let Some(tkey) = tail_record_key
+                && ctx.best_main.is_none_or(|b| b < cur_scalar)
+            {
+                let rs = rem_slots as u8;
+                if let Some(entry) = ctx.tail_infeas.get_mut(&tkey) {
+                    if rs > *entry {
+                        *entry = rs;
+                    }
+                } else if ctx.tail_infeas.len() < TAIL_INFEAS_MAX_ENTRIES {
+                    ctx.tail_infeas.insert(tkey, rs);
+                }
+            }
         }
 
         let floor_main = (min_main_needed > 0).then_some(min_main_needed - 1);
@@ -819,9 +907,11 @@ impl<'a> CharmSolver<'a> {
             dp_choice: std::array::from_fn(|_| vec![0; dp_cap]),
             nodes: 0,
             memo: std::mem::take(memo_buf),
+            tail_infeas: std::mem::take(tail_infeas_buf),
         };
         dfs_charms(&mut ctx, 0, slot_budget.max(0), init_delta, [0; 4], 0);
         *memo_buf = ctx.memo;
+        *tail_infeas_buf = ctx.tail_infeas;
         ctx.best_indices
     }
 
@@ -1310,6 +1400,7 @@ impl<'a> CharmSolver<'a> {
         };
 
         let mut exact_memo = std::mem::take(&mut self.exact_memo);
+        let mut tail_infeas_cache = std::mem::take(&mut self.tail_infeas_cache);
         let best_exact = self
             .solve_exact(
                 init_delta,
@@ -1319,9 +1410,11 @@ impl<'a> CharmSolver<'a> {
                 incumbent,
                 min_main_needed,
                 &mut exact_memo,
+                &mut tail_infeas_cache,
             )
             .map(|idxs| (self.main_score_of_indices(&idxs, room), idxs));
         self.exact_memo = exact_memo;
+        self.tail_infeas_cache = tail_infeas_cache;
 
         let winner = match (greedy_scored, best_exact) {
             (Some((g_main, _)), Some((e_main, e_idxs))) if e_main > g_main => {

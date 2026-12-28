@@ -117,6 +117,7 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) filler_rem: Vec<bool>,
     pub(super) filler_idxs: Vec<usize>,
     pub(super) exact_memo: FastHashMap<super::exact::DfsMemoKey, i32>,
+    pub(super) tail_infeas_cache: FastHashMap<super::exact::TailFeasKey, u8>,
 }
 
 impl<'a> CharmSolver<'a> {
@@ -265,6 +266,7 @@ impl<'a> CharmSolver<'a> {
             filler_rem: Vec::new(),
             filler_idxs: Vec::new(),
             exact_memo: FastHashMap::default(),
+            tail_infeas_cache: FastHashMap::default(),
         }
     }
 
@@ -368,6 +370,7 @@ impl<'a> CharmSolver<'a> {
             filler_rem: Vec::new(),
             filler_idxs: Vec::new(),
             exact_memo: FastHashMap::default(),
+            tail_infeas_cache: FastHashMap::default(),
         }
     }
 }
@@ -715,6 +718,7 @@ fn partition_sunder_pool<'a>(
 
 pub(super) struct NonDpsIndex {
     pub(super) groups: Vec<CharmGroup>,
+    pub(super) tail_start: usize,
     pub(super) pure_axes: [PureAxisDp; 9],
     pub(super) axis_w: [i64; 9],
     pub(super) joint_surplus_groups: Vec<GroupJointUb>,
@@ -1163,6 +1167,22 @@ fn build_non_dps_index(
     };
     groups.sort_by_key(|g| std::cmp::Reverse(group_sort_key(g)));
 
+    let tail_start = if is_res_mode(mode) || matches!(mode, SearchMode::Lk | SearchMode::MaxLife) {
+        groups.len()
+    } else {
+        groups
+            .iter()
+            .rposition(|g| match g {
+                CharmGroup::Unique { options, .. } => {
+                    options.iter().any(|&i| main_val_of(pool[i]) > 0)
+                }
+                CharmGroup::Multi { members, .. } => {
+                    members.first().is_some_and(|&i| main_val_of(pool[i]) > 0)
+                }
+            })
+            .map_or(0, |last_main| last_main + 1)
+    };
+
     let mut suf_pos_axes = vec![[0i32; 9]; groups.len() + 1];
     let mut suf_neg_res = vec![[0i32; 4]; groups.len() + 1];
     let mut suf_pos = StatTotals::default();
@@ -1436,6 +1456,7 @@ fn build_non_dps_index(
 
     NonDpsIndex {
         groups,
+        tail_start,
         pure_axes,
         axis_w,
         joint_surplus_groups,
