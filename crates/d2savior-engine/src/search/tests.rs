@@ -8615,3 +8615,83 @@ fn test_min_life_floor_prunes_and_matches_brute_force() {
     let res_900 = optimize_builds_core(&items, &charms, &c).expect("opt ok");
     assert!(res_900.is_empty());
 }
+
+#[test]
+fn test_power_mode_life_swap_refinement_replaces_suboptimal_greedy_res_charm() {
+    // Non-tie greedy scenario: gear leaves deficits [FR:13, LR:3, CR:0, PR:3].
+    // greedy_res_loop scores Ruby SC (+11 FR, +12 Life) = 16.74 > Shimmering SC (+5@) = 15.00,
+    // then still needs Shimmering SC for LR/PR, leaving +12 Life instead of Garnet SC (+8 FR, +18 Life).
+    // Cutoff-gated 1-for-1 charm refinement in search.rs must swap Ruby SC -> Garnet SC of Vita
+    // so the higher-life loadout wins and matches brute force.
+    let armor = ItemSpec {
+        name: "Test Armor".into(),
+        slot: Slot::Armor,
+        stats: Stats {
+            fr: 162, // 162 - 100 (Hell) = 62 -> FR deficit 13
+            lr: 172, // 172 - 100 = 72 -> LR deficit 3
+            cr: 200,
+            pr: 172, // 172 - 100 = 72 -> PR deficit 3
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+    let charms = vec![
+        CharmSpec {
+            name: "Ruby SC of Sustenance".into(),
+            size: 1,
+            fr: 11,
+            life: 12,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Shimmering SC".into(),
+            size: 1,
+            fr: 5,
+            lr: 5,
+            cr: 5,
+            pr: 5,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Garnet SC of Vita".into(),
+            size: 1,
+            fr: 8,
+            life: 18,
+            ..CharmSpec::default()
+        },
+    ];
+    let c = BuildConstraints {
+        mode: SearchMode::Power,
+        max_charm_slots: 2,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 75,
+        limit: 1,
+        character: CharacterStats {
+            base_hell_res: -100,
+            ..CharacterStats::default()
+        },
+        ..BuildConstraints::default()
+    };
+
+    let items = vec![armor];
+    let opt = optimize_builds_core(&items, &charms, &c).expect("opt ok");
+    let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::Power);
+    assert_eq!(opt.len(), 1);
+    let names: Vec<&str> = opt[0].charms.iter().map(|ch| ch.name.as_str()).collect();
+    assert!(
+        names.contains(&"Garnet SC of Vita"),
+        "expected 1-for-1 life refinement to pick Garnet SC of Vita, got {names:?}"
+    );
+    assert!(
+        !names.contains(&"Ruby SC of Sustenance"),
+        "unexpected Ruby SC of Sustenance in {names:?}"
+    );
+    assert_eq!(
+        validate_and_score_result(&opt[0], &c, SearchMode::Power).without_locality_tuple(),
+        bf[0].without_locality_tuple()
+    );
+}

@@ -34,8 +34,8 @@ use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
 use crate::eval::eval_build_summary;
 use crate::eval::{
-    compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs, min_dex_for_block,
-    res_caps,
+    EvalSummary, compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs,
+    min_dex_for_block, res_caps,
 };
 use crate::objective::{
     BuildScore, ScoreTuple, life_bo_upper_bound, score_eval_summary, uber_ele_res_ub,
@@ -1088,6 +1088,230 @@ struct DfsNode {
     has_set: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
+fn refine_charms_for_life<'a>(
+    pool: &[&'a CharmSpec],
+    gear: Stats,
+    all_sk_non_wep: i32,
+    hw: HandWeapon,
+    has_shield: bool,
+    leaf: Stats,
+    reqs: (i32, i32),
+    c: &BuildConstraints,
+    charms_sel: &mut [&'a CharmSpec],
+    sum: &mut EvalSummary,
+    score: &mut BuildScore,
+) {
+    if charms_sel.is_empty() || pool.is_empty() {
+        return;
+    }
+    let mut chosen_pool_idx: Vec<Option<usize>> = Vec::with_capacity(charms_sel.len());
+    let mut in_chosen = vec![false; pool.len()];
+    let mut used_slots = 0_i32;
+    let mut cur_str = leaf.str_bonus;
+    let mut cur_dex = leaf.dex_bonus;
+    let mut cur_fhr = leaf.fhr;
+    let mut cur_frw = leaf.frw;
+    let mut cur_mf = leaf.mf;
+    let mut cur_fr = leaf.fr;
+    let mut cur_lr = leaf.lr;
+    let mut cur_cr = leaf.cr;
+    let mut cur_pr = leaf.pr;
+    for &ch in charms_sel.iter() {
+        let p_idx = pool
+            .iter()
+            .enumerate()
+            .find(|&(i, &p)| !in_chosen[i] && std::ptr::eq(p, ch))
+            .map(|(i, _)| i);
+        if let Some(i) = p_idx {
+            in_chosen[i] = true;
+        }
+        chosen_pool_idx.push(p_idx);
+        used_slots += ch.size;
+        cur_str += ch.str_bonus;
+        cur_dex += ch.dex_bonus;
+        cur_fhr += ch.fhr;
+        cur_frw += ch.frw;
+        cur_mf += ch.mf;
+        cur_fr += ch.fr;
+        cur_lr += ch.lr;
+        cur_cr += ch.cr;
+        cur_pr += ch.pr;
+    }
+
+    let min_pr = c.effective_min_pr();
+    let has_aura_ele_res = c.skills.has_aura_ele_res();
+    let min_dps_f = f64::from(c.min_dps);
+    let max_passes = charms_sel.len().max(1);
+
+    for _ in 0..max_passes {
+        let mut best_swap: Option<(usize, usize, EvalSummary, BuildScore)> = None;
+
+        for pos in 0..charms_sel.len() {
+            if chosen_pool_idx[pos].is_none() {
+                continue;
+            }
+            let out = charms_sel[pos];
+            let base_slots = used_slots - out.size;
+            let base_str = cur_str - out.str_bonus;
+            let base_dex = cur_dex - out.dex_bonus;
+            let base_fhr = cur_fhr - out.fhr;
+            let base_frw = cur_frw - out.frw;
+            let base_mf = cur_mf - out.mf;
+            let base_fr = cur_fr - out.fr;
+            let base_lr = cur_lr - out.lr;
+            let base_cr = cur_cr - out.cr;
+            let base_pr = cur_pr - out.pr;
+
+            for (in_idx, &cand) in pool.iter().enumerate() {
+                if in_chosen[in_idx] {
+                    continue;
+                }
+                if base_slots + cand.size > c.max_charm_slots {
+                    continue;
+                }
+                if out.cold_sunder && !cand.cold_sunder {
+                    continue;
+                }
+                if !c.allow_mf && cand.mf > 0 {
+                    continue;
+                }
+                let is_respec = c.character.is_respec();
+                let may_improve_life = cand.life > out.life
+                    || cand.vit > out.vit
+                    || cand.all_skills > out.all_skills
+                    || (is_respec
+                        && (cand.str_bonus > out.str_bonus || cand.dex_bonus > out.dex_bonus));
+                if !may_improve_life {
+                    continue;
+                }
+                if (!has_aura_ele_res
+                    && (base_fr + cand.fr < c.min_fr
+                        || base_lr + cand.lr < c.min_lr
+                        || base_cr + cand.cr < c.min_cr))
+                    || base_pr + cand.pr < min_pr
+                    || base_fhr + cand.fhr < c.min_fhr
+                    || base_frw + cand.frw < c.min_frw
+                    || base_mf + cand.mf < c.min_mf
+                {
+                    continue;
+                }
+                if !is_respec
+                    && (base_str + cand.str_bonus < reqs.0 || base_dex + cand.dex_bonus < reqs.1)
+                {
+                    continue;
+                }
+                if let Some(uid) = cand.unique_id
+                    && out.unique_id != Some(uid)
+                    && charms_sel
+                        .iter()
+                        .enumerate()
+                        .any(|(j, ch)| j != pos && ch.unique_id == Some(uid))
+                {
+                    continue;
+                }
+
+                charms_sel[pos] = cand;
+                let cand_sum = eval_build_summary_with_reqs(
+                    gear,
+                    all_sk_non_wep,
+                    hw,
+                    has_shield,
+                    charms_sel,
+                    reqs,
+                    c,
+                );
+                charms_sel[pos] = out;
+
+                if !cand_sum.respec_feasible
+                    || (!c.allow_mf && cand_sum.mf > 0)
+                    || cand_sum.fcr < c.min_fcr
+                    || cand_sum.fhr < c.min_fhr
+                    || (c.require_cbf && !cand_sum.cbf)
+                    || cand_sum.ias < c.min_ias
+                    || cand_sum.cb < c.min_cb
+                    || cand_sum.ow < c.min_ow
+                    || (cand_sum.life_leech + cand_sum.ctc_lifetap_pct.clamp(0, 100) / 2) < c.min_ll
+                    || cand_sum.ctc_lifetap_pct < c.min_lifetap_ctc
+                    || cand_sum.pdr_pct < c.min_pdr
+                    || cand_sum.fire_abs_pct < c.min_fire_abs
+                    || (cand_sum.aura_mask & c.required_auras) != c.required_auras
+                    || (cand_sum.gear_flags & c.required_flags) != c.required_flags
+                    || cand_sum.frw < c.min_frw
+                    || cand_sum.mf < c.min_mf
+                    || cand_sum.fr < c.min_fr
+                    || cand_sum.lr < c.min_lr
+                    || cand_sum.cr < c.min_cr
+                    || cand_sum.pr < min_pr
+                    || cand_sum.block_pct < c.min_block
+                    || (c.min_dps > 0 && cand_sum.dps < min_dps_f)
+                {
+                    continue;
+                }
+
+                let mut cand_score = score_eval_summary(&cand_sum, c);
+                cand_score.locality = score.locality;
+                let is_improvement = if sum.life_bo < c.min_life {
+                    if cand_sum.life_bo >= c.min_life {
+                        true
+                    } else {
+                        cand_sum.life_bo > sum.life_bo
+                    }
+                } else {
+                    cand_sum.life_bo >= c.min_life && cand_score > *score
+                };
+                if !is_improvement {
+                    continue;
+                }
+                let beats_best = match &best_swap {
+                    None => true,
+                    Some((_, _, b_sum, b_score)) => {
+                        if sum.life_bo < c.min_life
+                            && cand_sum.life_bo < c.min_life
+                            && b_sum.life_bo < c.min_life
+                        {
+                            (cand_sum.life_bo, cand_score) > (b_sum.life_bo, *b_score)
+                        } else if b_sum.life_bo < c.min_life && cand_sum.life_bo >= c.min_life {
+                            true
+                        } else if b_sum.life_bo >= c.min_life && cand_sum.life_bo < c.min_life {
+                            false
+                        } else {
+                            cand_score > *b_score
+                        }
+                    }
+                };
+                if beats_best {
+                    best_swap = Some((pos, in_idx, cand_sum, cand_score));
+                }
+            }
+        }
+
+        let Some((pos, in_idx, next_sum, next_score)) = best_swap else {
+            break;
+        };
+        let out = charms_sel[pos];
+        let cand = pool[in_idx];
+        if let Some(old_idx) = chosen_pool_idx[pos] {
+            in_chosen[old_idx] = false;
+        }
+        in_chosen[in_idx] = true;
+        chosen_pool_idx[pos] = Some(in_idx);
+        charms_sel[pos] = cand;
+        used_slots += cand.size - out.size;
+        cur_str += cand.str_bonus - out.str_bonus;
+        cur_dex += cand.dex_bonus - out.dex_bonus;
+        cur_fhr += cand.fhr - out.fhr;
+        cur_frw += cand.frw - out.frw;
+        cur_mf += cand.mf - out.mf;
+        cur_fr += cand.fr - out.fr;
+        cur_lr += cand.lr - out.lr;
+        cur_cr += cand.cr - out.cr;
+        cur_pr += cand.pr - out.pr;
+        *sum = next_sum;
+        *score = next_score;
+    }
+}
+
 fn leaf_items_ref<'a>(
     hand: &'a ItemPair,
     groups: &'a [Vec<ItemSpec>],
@@ -1780,6 +2004,43 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 charms_sel = best.charms;
                 sum = best.sum;
                 score = best.score;
+            }
+            let allow_life_refine = mode != SearchMode::Lk
+                && !charms_sel.is_empty()
+                && (sum.life_bo < self.c.min_life
+                    || self.top_results.kth_cutoff().is_none_or(|cut| match mode {
+                        SearchMode::MaxLife => true,
+                        SearchMode::Leveling | SearchMode::LevelingRes
+                            if uses_uber_death_cost(self.c) =>
+                        {
+                            true
+                        }
+                        SearchMode::Speed => {
+                            (score.primary, score.secondary) >= (cut.primary, cut.secondary)
+                        }
+                        SearchMode::Power
+                        | SearchMode::Mf
+                        | SearchMode::MfSpeed
+                        | SearchMode::MaxRes
+                        | SearchMode::Leveling
+                        | SearchMode::LevelingRes
+                        | SearchMode::Survival => score.top3() >= cut.top3(),
+                        SearchMode::Lk => false,
+                    }));
+            if allow_life_refine {
+                refine_charms_for_life(
+                    &self.charm_solver.pool,
+                    gear,
+                    all_sk_non_wep,
+                    hw,
+                    has_shield,
+                    leaf,
+                    (final_req_str, final_req_dex),
+                    self.c,
+                    &mut charms_sel,
+                    &mut sum,
+                    &mut score,
+                );
             }
             if !sum.respec_feasible
                 || (self.c.min_dps > 0 && sum.dps < min_dps_f)

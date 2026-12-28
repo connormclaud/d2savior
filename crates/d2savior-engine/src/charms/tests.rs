@@ -215,13 +215,13 @@ fn test_shrink_charm_pool_respects_multiplicity_and_unique_ids() {
 
 #[test]
 fn test_charm_solver_recovers_when_greedy_misses_feasibility_or_main_score() {
-    // Case 1 (feasibility): Greedy picks Str GC (9/3 = 3.0 str/slot > 2.0), using all 3 slots
-    // and failing FHR + FR. Exact solver picks Str/FHR SC (1) + Str/Res LC (2) = 6 STR, 5 FHR, 15 FR.
+    // Case 1 (feasibility): Greedy picks Str LC (6/2 = 3.0 str/slot > 2.0), leaving only 1 slot
+    // so Str/Res LC (2 slots) cannot fit. Exact solver picks Str/FHR SC (1) + Str/Res LC (2) = 6 STR, 5 FHR, 15 FR.
     let charms_feas = [
         CharmSpec {
-            name: "Str GC".to_string(),
-            size: 3,
-            str_bonus: 9,
+            name: "Str LC".to_string(),
+            size: 2,
+            str_bonus: 6,
             ..Default::default()
         },
         CharmSpec {
@@ -3331,4 +3331,82 @@ fn test_dfs_charms_dominance_memo_matches_brute_force_with_overwrites_and_neg_re
         solver_mf, bf_best_mf,
         "memoized dfs_charms MF ({solver_mf}) must match brute force ({bf_best_mf})"
     );
+}
+
+#[test]
+fn test_greedy_res_loop_prefers_smaller_size_on_equal_density_tie_regardless_of_pool_order() {
+    // Regression test: Shimmering GC (+15@ / 3 slots = 5@/slot) and Shimmering SC (+5@ / 1 slot)
+    // tie on per-slot resistance score when deficits >= 15. Picking the 3-slot GC first drops
+    // LR/PR deficits to 3 so Ruby SC (+11 FR, +12 Life) outscores Shimmering SC, replacing
+    // Garnet SC of Vita (+8 FR, +18 Life). Tie-breaking by smaller size must pick Shimmering SC
+    // first regardless of whether GC or SC appears earlier in the pool.
+    let shim_gc = CharmSpec {
+        name: "Shimmering GC".into(),
+        size: 3,
+        fr: 15,
+        lr: 15,
+        cr: 15,
+        pr: 15,
+        ..CharmSpec::default()
+    };
+    let shim_sc = CharmSpec {
+        name: "Shimmering SC".into(),
+        size: 1,
+        fr: 5,
+        lr: 5,
+        cr: 5,
+        pr: 5,
+        ..CharmSpec::default()
+    };
+    let ruby_sc = CharmSpec {
+        name: "Ruby SC of Sustenance".into(),
+        size: 1,
+        fr: 11,
+        life: 12,
+        ..CharmSpec::default()
+    };
+    let garnet_sc = CharmSpec {
+        name: "Garnet SC of Vita".into(),
+        size: 1,
+        fr: 8,
+        life: 18,
+        ..CharmSpec::default()
+    };
+
+    let c = BuildConstraints {
+        mode: SearchMode::Power,
+        max_charm_slots: 5,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 75,
+        ..BuildConstraints::default()
+    };
+    let leaf = Stats {
+        fr: 47,
+        lr: 57,
+        cr: 120,
+        pr: 57,
+        ..Stats::default()
+    };
+
+    // Order A: SC before GC; Order B: GC before SC (e.g., GC moved to earlier Inv column).
+    for pool in [
+        vec![&shim_sc, &shim_gc, &ruby_sc, &garnet_sc],
+        vec![&shim_gc, &shim_sc, &ruby_sc, &garnet_sc],
+    ] {
+        let mut solver = new_solver(&pool, &c, SearchMode::Power);
+        let picked = solver.solve_with_min_main(leaf, (0, 0), 0).unwrap();
+        let names: Vec<&str> = picked.iter().map(|ch| ch.name.as_str()).collect();
+        assert!(
+            names.contains(&"Garnet SC of Vita"),
+            "expected Garnet SC of Vita (+18 Life), got {names:?}"
+        );
+        assert!(
+            !names.contains(&"Ruby SC of Sustenance"),
+            "unexpected Ruby SC of Sustenance (+12 Life) in {names:?}"
+        );
+    }
 }

@@ -179,10 +179,24 @@ impl<'a, 'b> CharmState<'a, 'b> {
     }
 }
 
+const SCORE_TIE_EPS: f64 = 1e-9;
+
+#[inline]
+fn score_better(score: f64, size: i32, best_score: f64, best_size: i32) -> bool {
+    if score > best_score + SCORE_TIE_EPS {
+        true
+    } else if best_size != i32::MAX && (score - best_score).abs() <= SCORE_TIE_EPS {
+        size < best_size
+    } else {
+        false
+    }
+}
+
 #[derive(Clone, Copy)]
 struct BaseFillerEntry {
     idx: usize,
     score: f64,
+    size: i32,
     has_neg_res: bool,
 }
 
@@ -190,6 +204,7 @@ struct BaseFillerEntry {
 struct ResFillerEntry {
     idx: usize,
     base_num: f64,
+    size: i32,
     size_f: f64,
     has_neg_res: bool,
 }
@@ -337,6 +352,7 @@ impl GreedyFillerIndex {
                 all_base_order.push(BaseFillerEntry {
                     idx,
                     score: capped_score,
+                    size: ch.size,
                     has_neg_res,
                 });
             }
@@ -344,6 +360,7 @@ impl GreedyFillerIndex {
                 pure_base_order.push(BaseFillerEntry {
                     idx,
                     score: base_score,
+                    size: ch.size,
                     has_neg_res,
                 });
             }
@@ -351,13 +368,18 @@ impl GreedyFillerIndex {
                 res_affecting.push(ResFillerEntry {
                     idx,
                     base_num,
+                    size: ch.size,
                     size_f,
                     has_neg_res,
                 });
             }
         }
         let sort_base = |a: &BaseFillerEntry, b: &BaseFillerEntry| {
-            b.score.total_cmp(&a.score).then_with(|| a.idx.cmp(&b.idx))
+            let qa = (a.score * 1e9).round() as i64;
+            let qb = (b.score * 1e9).round() as i64;
+            qb.cmp(&qa)
+                .then_with(|| a.size.cmp(&b.size))
+                .then_with(|| a.idx.cmp(&b.idx))
         };
         pure_base_order.sort_by(sort_base);
         all_base_order.sort_by(sort_base);
@@ -403,6 +425,7 @@ fn greedy_res_loop(
         }
         let mut best_idx = None;
         let mut best_score = 0.0_f64;
+        let mut best_size = i32::MAX;
         for (idx, c) in state.pool.iter().enumerate() {
             if !state.can_pick(idx) {
                 continue;
@@ -416,8 +439,9 @@ fn greedy_res_loop(
                     f64::from(c.mf) * mf_weight + f64::from(c.skills_total()) * skill_weight;
                 let score = (gain + tie_bonus + f64::from(charm_eff_life(c, class)) * 0.02)
                     / f64::from(c.size.max(1));
-                if score > best_score {
+                if score_better(score, c.size, best_score, best_size) {
                     best_score = score;
+                    best_size = c.size;
                     best_idx = Some(idx);
                 }
             }
@@ -491,17 +515,29 @@ fn greedy_stat_loop(
     while cur_of(state) < target {
         let need = target - cur_of(state);
         let mut best_idx = None;
-        let mut best_key = (-1.0_f64, -1, -1);
+        let mut best_eff = -1_i32;
+        let mut best_sz = 1_i32;
+        let mut best_sk = -1_i32;
+        let mut best_raw_size = i32::MAX;
+        let mut best_val = -1_i32;
         for (idx, c) in state.pool.iter().enumerate() {
             let val = stat_of(c);
             if state.can_pick(idx) && val > 0 {
-                let key = (
-                    f64::from(val.min(need)) / f64::from(c.size.max(1)),
-                    c.skills_total(),
-                    val,
-                );
-                if key > best_key {
-                    best_key = key;
+                let eff = val.min(need);
+                let sz = c.size.max(1);
+                let better = best_idx.is_none()
+                    || (i64::from(eff) * i64::from(best_sz))
+                        .cmp(&(i64::from(best_eff) * i64::from(sz)))
+                        .then_with(|| c.skills_total().cmp(&best_sk))
+                        .then_with(|| best_raw_size.cmp(&c.size))
+                        .then_with(|| val.cmp(&best_val))
+                        .is_gt();
+                if better {
+                    best_eff = eff;
+                    best_sz = sz;
+                    best_sk = c.skills_total();
+                    best_raw_size = c.size;
+                    best_val = val;
                     best_idx = Some(idx);
                 }
             }
@@ -579,6 +615,7 @@ pub(super) fn greedy_fill_remaining(
         while !is_full(state) && needs_any_cap(state) {
             let mut best_idx = None;
             let mut best_score = 0.0_f64;
+            let mut best_size = i32::MAX;
 
             // Advance past permanently unavailable pure-base charms.
             while pure_cursor < filler.pure_base_order.len()
@@ -598,6 +635,7 @@ pub(super) fn greedy_fill_remaining(
                 }
                 best_idx = Some(e.idx);
                 best_score = e.score;
+                best_size = e.size;
                 break;
             }
 
@@ -630,8 +668,16 @@ pub(super) fn greedy_fill_remaining(
                     s += f64::from(need_cr.min(ch.cr)) * 1.5;
                 }
                 s /= e.size_f;
-                if s > best_score || (s == best_score && best_idx.is_some_and(|bi| e.idx < bi)) {
+                let better = if s > best_score + SCORE_TIE_EPS {
+                    true
+                } else if (s - best_score).abs() <= SCORE_TIE_EPS {
+                    best_idx.is_some_and(|bi| (e.size, e.idx) < (best_size, bi))
+                } else {
+                    false
+                };
+                if better {
                     best_score = s;
+                    best_size = e.size;
                     best_idx = Some(e.idx);
                 }
             }
@@ -713,6 +759,7 @@ fn greedy_charms_pass_indices(
         let need_dex = (req_dex_target - state.cur_dex).max(0);
         let mut best_idx = None;
         let mut best_key = 0.0_f64;
+        let mut best_size = i32::MAX;
         for (idx, ch) in pool.iter().enumerate() {
             if !state.can_pick(idx) {
                 continue;
@@ -721,8 +768,9 @@ fn greedy_charms_pass_indices(
             if gain > 0 {
                 let score = (f64::from(gain) + f64::from(ch.skills_total()) * 0.1)
                     / f64::from(ch.size.max(1));
-                if score > best_key {
+                if score_better(score, ch.size, best_key, best_size) {
                     best_key = score;
+                    best_size = ch.size;
                     best_idx = Some(idx);
                 }
             }

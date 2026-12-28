@@ -1,5 +1,5 @@
 === Paladin Leveling — Holy Fire (lvl 30, Normal) ===
-Option #1: High Breakpoint (86% FHR, 4f) (evaluated 3919 pruned sets):
+Option #1: High Breakpoint (86% FHR, 4f) (evaluated 3888 pruned sets):
   DPS: 1492 (Attack) | AR: 1192 (84%) | Skills: +3 (Holy Fire lvl 23) | CBF: Yes | IAS: 55% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 7%
   FHR: 90% (BP 86%, 4f) | FCR: 34% (BP 30%, 12f) | FRW: 60% | MF: 40%
   Normal Res: F:76%(76) L:75%(77) C:75%(81) P:75%(78)
@@ -19,7 +19,7 @@ Option #1: High Breakpoint (86% FHR, 4f) (evaluated 3919 pruned sets):
       - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Russet Grand Charm, Lapis Small Charm
       - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Grand Charm of Balance
       - add   : Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Fine Small Charm [mule_charms Inv], Fine Small Charm [mule_charms Stash]
-Option #2: Lower FHR BP (48%, 5f) — Higher DPS (evaluated 398 pruned sets):
+Option #2: Lower FHR BP (48%, 5f) — Higher DPS (evaluated 407 pruned sets):
   DPS: 1561 (Attack) | AR: 1161 (84%) | Skills: +3 (Holy Fire lvl 23) | CBF: Yes | IAS: 55% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 7%
   FHR: 55% (BP 48%, 5f) | FCR: 34% (BP 30%, 12f) | FRW: 40% | MF: 40%
   Normal Res: F:76%(78) L:75%(76) C:75%(83) P:75%(78)
@@ -39,10 +39,10 @@ Option #2: Lower FHR BP (48%, 5f) — Higher DPS (evaluated 398 pruned sets):
       - remove: Iron Large Charm of Inertia, Tangerine Small Charm of Balance, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Shimmering Large Charm, Russet Grand Charm, Bronze Small Charm of Balance, Lapis Small Charm, Grand Charm of Balance
       - keep  : Sapphire Grand Charm
       - add   : Jade Small Charm [smite Stash], Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Fine Small Charm [Stash Tab 5], Fine Grand Charm of Greed [mule_charms Inv], Fine Small Charm [mule_charms Inv], Fine Large Charm [mule_charms Stash], Fine Grand Charm [mule_charms Stash], Fine Small Charm [mule_charms Stash]
-Option #3: Lower FHR BP (27%, 6f) — Higher DPS (evaluated 1026 pruned sets):
+Option #3: Lower FHR BP (27%, 6f) — Higher DPS (evaluated 1000 pruned sets):
   DPS: 1633 (Attack) | AR: 1294 (85%) | Skills: +1 (Holy Fire lvl 21) | CBF: Yes | IAS: 75% (BP 54%, 10f) | CB: 0% | DR: 0% | LL: 8%
-  FHR: 27% (BP 27%, 6f) | FCR: 0% (BP 0%, 15f) | FRW: 80% | MF: 40%
-  Normal Res: F:76%(76) L:75%(77) C:75%(81) P:75%(76)
+  FHR: 30% (BP 27%, 6f) | FCR: 0% (BP 0%, 15f) | FRW: 80% | MF: 40%
+  Normal Res: F:76%(76) L:75%(77) C:75%(81) P:75%(78)
   Def: 871 (47% hit) | Block: 43% (FBR 40%, 3f)
   Life: 603 | Mana: 58 | Charm slots: 23
     - weapon  : Bloodletter (Gladius) (Stash Tab 2)
@@ -56,7 +56,7 @@ Option #3: Lower FHR BP (27%, 6f) — Higher DPS (evaluated 1026 pruned sets):
     - ring    : Angelic Halo (Ring) (smite Equipped)
     - ring    : Angelic Halo (Ring) (smite Stash)
     - Charms  :
-      - remove: Iron Large Charm of Inertia, Ocher Small Charm, Russet Small Charm, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Russet Grand Charm, Lapis Small Charm
-      - keep  : Tangerine Small Charm of Balance, Small Charm of Balance, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Grand Charm of Balance
-      - add   : Jade Small Charm [smite Stash], Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Fine Small Charm [Stash Tab 5], Fine Small Charm [mule_charms Inv], Fine Small Charm [mule_charms Stash]
+      - remove: Iron Large Charm of Inertia, Small Charm of Balance, Ocher Small Charm, Russet Small Charm, Ocher Small Charm of Sustenance, Lapis Small Charm, Shimmering Large Charm, Russet Grand Charm, Lapis Small Charm
+      - keep  : Tangerine Small Charm of Balance, Shimmering Large Charm, Bronze Small Charm of Balance, Sapphire Grand Charm, Grand Charm of Balance
+      - add   : Crimson Small Charm of Shock [smite Stash], Large Charm of Strength [smite Stash], Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Jade Grand Charm of Thunder [Stash Tab 5], Fine Small Charm [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Fine Small Charm [mule_charms Inv], Fine Small Charm [mule_charms Stash]
 
