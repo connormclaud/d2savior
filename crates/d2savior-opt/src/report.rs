@@ -838,6 +838,9 @@ pub(crate) fn format_build_brief(
         palette.paint(palette.life, "Life:"),
         res.life_bo
     ));
+    if res.defense > 0 {
+        parts.push(format!("Def: {}", res.defense));
+    }
     parts.join(" | ")
 }
 

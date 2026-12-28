@@ -278,6 +278,16 @@ fn format_delta_summary(
             sign_cmp(b.life_bo, r.life_bo),
         );
     }
+    if r.defense != b.defense && (r.defense - b.defense).abs() >= 100 {
+        let t = format!("Def {}->{}", b.defense, r.defense);
+        push_delta(
+            &mut deltas,
+            &mut has_loss,
+            palette,
+            &t,
+            sign_cmp(b.defense, r.defense),
+        );
+    }
     if deltas.is_empty() {
         let raw_res_b = b.fr_raw + b.lr_raw + b.cr_raw + b.pr_raw;
         let raw_res_r = r.fr_raw + r.lr_raw + r.cr_raw + r.pr_raw;
@@ -309,6 +319,16 @@ fn format_delta_summary(
                 palette,
                 &t,
                 sign_cmp(b.mana_bo, r.mana_bo),
+            );
+        }
+        if r.defense != b.defense {
+            let t = format!("Def {}->{}", b.defense, r.defense);
+            push_delta(
+                &mut deltas,
+                &mut has_loss,
+                palette,
+                &t,
+                sign_cmp(b.defense, r.defense),
             );
         }
     }
