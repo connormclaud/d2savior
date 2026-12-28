@@ -4,8 +4,8 @@ use std::sync::{Arc, RwLock};
 
 use super::dp::{
     CharmCacheKey, CharmGroup, FastHashMap, FxHasher, GroupJointUb, JOINT_W, PureAxisDp,
-    PureDpsSolver, ResUbGroup, StatTotals, UbGroupEntry, div_floor_charm_size, eval_sorted_ub,
-    res_density_mul, sorted_ub_entries,
+    PureDpsSolver, ResUbGroup, StatTotals, SuffixUbTable, UbGroupEntry, div_floor_charm_size,
+    eval_sorted_ub, eval_sorted_ub_capped, res_density_mul, sorted_ub_entries,
 };
 use super::greedy::{
     GreedyFillerIndex, charm_eff_life, charm_eff_mana, charm_stat_ub, is_res_mode,
@@ -726,8 +726,10 @@ pub(super) struct NonDpsIndex {
     pub(super) joint_w_overflow: bool,
     pub(super) res_ub_groups: Vec<ResUbGroup>,
     pub(super) res_ub_start: Vec<usize>,
-    pub(super) suf_pos: Vec<StatTotals>,
+    pub(super) suf_pos_axes: Vec<[i32; 9]>,
     pub(super) suf_neg_res: Vec<[i32; 4]>,
+    pub(super) ub_axes: [SuffixUbTable; 9],
+    pub(super) ub_skills: SuffixUbTable,
     pub(super) order_str: Vec<UbGroupEntry>,
     pub(super) order_dex: Vec<UbGroupEntry>,
     pub(super) order_fhr: Vec<UbGroupEntry>,
@@ -741,31 +743,85 @@ pub(super) struct NonDpsIndex {
 }
 
 impl NonDpsIndex {
+    #[inline(always)]
+    pub(super) fn ub_axis(&self, d: usize, g_idx: usize, rem_slots: i32) -> i32 {
+        if let Some(v) = self.ub_axes[d].get_checked(g_idx, rem_slots) {
+            return v;
+        }
+        let order: &[UbGroupEntry] = match d {
+            0 => &self.order_str,
+            1 => &self.order_dex,
+            2 => &self.order_fhr,
+            3 => &self.order_res[0],
+            4 => &self.order_res[1],
+            5 => &self.order_res[2],
+            6 => &self.order_res[3],
+            7 => &self.order_frw,
+            _ => &self.order_mf,
+        };
+        eval_sorted_ub_capped(order, g_idx, rem_slots, i32::MAX)
+    }
+
+    #[inline(always)]
+    pub(super) fn ub_skills(&self, g_idx: usize, rem_slots: i32) -> i32 {
+        if let Some(v) = self.ub_skills.get_checked(g_idx, rem_slots) {
+            return v;
+        }
+        eval_sorted_ub_capped(&self.order_skills, g_idx, rem_slots, i32::MAX)
+    }
+
+    #[inline(always)]
+    pub(super) fn ub_scalar_main(&self, mode: SearchMode, g_idx: usize, rem_slots: i32) -> i32 {
+        match mode {
+            SearchMode::Power | SearchMode::Leveling => self.ub_skills(g_idx, rem_slots),
+            SearchMode::Mf | SearchMode::MfSpeed => self.ub_axis(8, g_idx, rem_slots),
+            SearchMode::Speed => self.ub_axis(7, g_idx, rem_slots),
+            SearchMode::Lk
+            | SearchMode::MaxLife
+            | SearchMode::MaxRes
+            | SearchMode::LevelingRes
+            | SearchMode::Survival => 0,
+        }
+    }
+
     /// Sound joint multi-axis feasibility check: any pure charm contributes at most
     /// `JOINT_W` weighted units per slot, so total weighted deficit across unmet axes
     /// can exceed `JOINT_W * rem_slots` only via positive surplus from remaining groups.
     #[inline]
     pub(super) fn joint_feasible(&self, g_idx: usize, rem_slots: i32, delta: [i32; 9]) -> bool {
-        if self.joint_w_overflow {
+        let mut unmet_mask: u16 = 0;
+        for (d, &v) in delta.iter().enumerate() {
+            if v < 0 {
+                unmet_mask |= 1 << d;
+            }
+        }
+        self.joint_feasible_masked(g_idx, rem_slots, delta, unmet_mask)
+    }
+
+    #[inline]
+    pub(super) fn joint_feasible_masked(
+        &self,
+        g_idx: usize,
+        rem_slots: i32,
+        delta: [i32; 9],
+        unmet_mask: u16,
+    ) -> bool {
+        if self.joint_w_overflow || unmet_mask.count_ones() < 2 {
             return true;
         }
         let mut req_w: i64 = 0;
-        let mut unmet_mask: u16 = 0;
         let mut def_w = [0u32; 9];
         let mut active_d = [0usize; 9];
         let mut n_active = 0usize;
-        for d in 0..9 {
-            if delta[d] < 0 {
-                let w = self.axis_w[d] * i64::from(-delta[d]);
-                def_w[d] = w.min(i64::from(u32::MAX)) as u32;
-                unmet_mask |= 1 << d;
-                active_d[n_active] = d;
-                n_active += 1;
-                req_w += w;
-            }
-        }
-        if n_active < 2 {
-            return true;
+        let mut m = unmet_mask;
+        while m != 0 {
+            let d = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let w = self.axis_w[d] * i64::from(-delta[d]);
+            def_w[d] = w.min(i64::from(u32::MAX)) as u32;
+            active_d[n_active] = d;
+            n_active += 1;
+            req_w += w;
         }
         let base_cap = JOINT_W * i64::from(rem_slots.max(0));
         if req_w <= base_cap {
@@ -1110,16 +1166,99 @@ fn build_non_dps_index(
     };
     groups.sort_by_key(|g| std::cmp::Reverse(group_sort_key(g)));
 
-    let mut suf_pos = vec![StatTotals::default(); groups.len() + 1];
+    let mut suf_pos_axes = vec![[0i32; 9]; groups.len() + 1];
     let mut suf_neg_res = vec![[0i32; 4]; groups.len() + 1];
+    let mut suf_pos = StatTotals::default();
     for i in (0..groups.len()).rev() {
         let gp = groups[i].max_pos_total();
-        suf_pos[i] = suf_pos[i + 1].add_scaled(gp, 1);
+        suf_pos = suf_pos.add_scaled(gp, 1);
+        suf_pos_axes[i] = [
+            suf_pos.str_bonus,
+            suf_pos.dex_bonus,
+            suf_pos.fhr,
+            suf_pos.res[0],
+            suf_pos.res[1],
+            suf_pos.res[2],
+            suf_pos.res[3],
+            suf_pos.frw,
+            suf_pos.mf,
+        ];
         let gn = groups[i].min_neg_res();
         for r in 0..4 {
             suf_neg_res[i][r] = suf_neg_res[i + 1][r] + gn[r];
         }
     }
+
+    let ub_axes: [SuffixUbTable; 9] = [
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[0].best_gain),
+            max_slots,
+            |ch| ch.str_bonus,
+        ),
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[1].best_gain),
+            max_slots,
+            |ch| ch.dex_bonus,
+        ),
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[2].best_gain),
+            max_slots,
+            |ch| ch.fhr,
+        ),
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[3].best_gain),
+            max_slots,
+            |ch| ch.fr,
+        ),
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[4].best_gain),
+            max_slots,
+            |ch| ch.lr,
+        ),
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[5].best_gain),
+            max_slots,
+            |ch| ch.cr,
+        ),
+        if active_pr {
+            SuffixUbTable::build(
+                &groups,
+                pool,
+                Some(&pure_axes[6].best_gain),
+                max_slots,
+                |ch| ch.pr,
+            )
+        } else {
+            SuffixUbTable::build(&groups, pool, None, max_slots, |_| 0)
+        },
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[7].best_gain),
+            max_slots,
+            |ch| ch.frw,
+        ),
+        SuffixUbTable::build(
+            &groups,
+            pool,
+            Some(&pure_axes[8].best_gain),
+            max_slots,
+            |ch| ch.mf,
+        ),
+    ];
+    let ub_skills = SuffixUbTable::build(&groups, pool, None, max_slots, |ch| ch.skills_total());
 
     let order_str = sorted_ub_entries(&groups, pool, &pure_items[0], |ch| ch.str_bonus);
     let order_dex = sorted_ub_entries(&groups, pool, &pure_items[1], |ch| ch.dex_bonus);
@@ -1308,8 +1447,10 @@ fn build_non_dps_index(
         joint_w_overflow,
         res_ub_groups,
         res_ub_start,
-        suf_pos,
+        suf_pos_axes,
         suf_neg_res,
+        ub_axes,
+        ub_skills,
         order_str,
         order_dex,
         order_fhr,

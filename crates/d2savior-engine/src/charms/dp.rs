@@ -885,3 +885,111 @@ pub(super) fn eval_sorted_ub_capped(
     }
     ub.min(cap)
 }
+
+/// Precomputed exact bounded-knapsack upper bound table indexed by `(g_idx, rem_slots)`.
+///
+/// For any `g_idx <= groups.len()` and `0 <= rem_slots < stride`, `get_checked(g_idx, rem_slots)`
+/// returns the exact maximum value achievable in at most `rem_slots` slots from `groups[g_idx..]`
+/// plus the axis's pure charms (`pure_best_gain`).
+pub(super) struct SuffixUbTable {
+    stride: usize,
+    data: Vec<i32>,
+}
+
+impl SuffixUbTable {
+    pub(super) fn build(
+        groups: &[CharmGroup],
+        pool: &[&CharmSpec],
+        pure_best_gain: Option<&[i32]>,
+        max_slots: i32,
+        extract: impl Fn(&CharmSpec) -> i32,
+    ) -> Self {
+        let max_s = max_slots.max(0) as usize;
+        let stride = max_s + 1;
+        let n = groups.len();
+        let mut data = vec![0i32; (n + 1) * stride];
+
+        if let Some(pure) = pure_best_gain
+            && !pure.is_empty()
+        {
+            let base_row = &mut data[n * stride..(n + 1) * stride];
+            let last = pure.len() - 1;
+            for (s, cell) in base_row.iter_mut().enumerate() {
+                *cell = pure[s.min(last)];
+            }
+        }
+
+        for g in (0..n).rev() {
+            let split = (g + 1) * stride;
+            let (head, tail) = data.split_at_mut(split);
+            let row_g = &mut head[g * stride..split];
+            let row_next = &tail[..stride];
+            row_g.copy_from_slice(row_next);
+
+            match &groups[g] {
+                CharmGroup::Unique { options, .. } => {
+                    for &opt_idx in options {
+                        let ch = pool[opt_idx];
+                        let val = extract(ch);
+                        if val <= 0 {
+                            continue;
+                        }
+                        let sz = ch.size.max(0) as usize;
+                        if sz == 0 {
+                            for s in 0..=max_s {
+                                row_g[s] = row_g[s].max(row_next[s].saturating_add(val));
+                            }
+                        } else if sz <= max_s {
+                            for s in sz..=max_s {
+                                row_g[s] = row_g[s].max(row_next[s - sz].saturating_add(val));
+                            }
+                        }
+                    }
+                }
+                CharmGroup::Multi { members, size, .. } => {
+                    let Some(&rep_idx) = members.first() else {
+                        continue;
+                    };
+                    let val = extract(pool[rep_idx]);
+                    if val <= 0 {
+                        continue;
+                    }
+                    let count = members.len();
+                    let sz = (*size).max(0) as usize;
+                    if sz == 0 {
+                        let add = val.saturating_mul(count as i32);
+                        for s in 0..=max_s {
+                            row_g[s] = row_next[s].saturating_add(add);
+                        }
+                    } else if sz <= max_s {
+                        for k in 1..=count {
+                            let cost = k * sz;
+                            if cost > max_s {
+                                break;
+                            }
+                            let gain = val.saturating_mul(k as i32);
+                            for s in cost..=max_s {
+                                row_g[s] = row_g[s].max(row_next[s - cost].saturating_add(gain));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Self { stride, data }
+    }
+
+    #[inline(always)]
+    pub(super) fn get_checked(&self, g_idx: usize, rem_slots: i32) -> Option<i32> {
+        if rem_slots < 0 {
+            return Some(0);
+        }
+        let s = rem_slots as usize;
+        if s < self.stride {
+            Some(self.data[g_idx * self.stride + s])
+        } else {
+            None
+        }
+    }
+}
