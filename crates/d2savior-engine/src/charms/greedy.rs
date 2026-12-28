@@ -209,6 +209,20 @@ struct ResFillerEntry {
     has_neg_res: bool,
 }
 
+#[derive(Clone, Copy)]
+struct PosResEntry {
+    idx: usize,
+    fr: i32,
+    lr: i32,
+    cr: i32,
+    pr: i32,
+    size: i32,
+    size_f: f64,
+    mf: f64,
+    skills: f64,
+    life_bonus: f64,
+}
+
 /// Pre-sorted immutable filler indices built once per `CharmSolver` and shared across workers.
 pub(super) struct GreedyFillerIndex {
     mf_order: Vec<usize>,
@@ -219,6 +233,7 @@ pub(super) struct GreedyFillerIndex {
     pure_base_order: Vec<BaseFillerEntry>,
     all_base_order: Vec<BaseFillerEntry>,
     res_affecting: Vec<ResFillerEntry>,
+    pos_res_entries: Vec<PosResEntry>,
 }
 
 impl GreedyFillerIndex {
@@ -317,6 +332,7 @@ impl GreedyFillerIndex {
         let mut pure_base_order = Vec::new();
         let mut all_base_order = Vec::new();
         let mut res_affecting = Vec::new();
+        let mut pos_res_entries = Vec::new();
         let mut has_zero_size = false;
         for (idx, &ch) in pool.iter().enumerate() {
             if ch.size <= 0 {
@@ -373,6 +389,20 @@ impl GreedyFillerIndex {
                     has_neg_res,
                 });
             }
+            if ch.fr > 0 || ch.lr > 0 || ch.cr > 0 || ch.pr > 0 {
+                pos_res_entries.push(PosResEntry {
+                    idx,
+                    fr: ch.fr,
+                    lr: ch.lr,
+                    cr: ch.cr,
+                    pr: ch.pr,
+                    size: ch.size,
+                    size_f,
+                    mf: f64::from(ch.mf),
+                    skills: f64::from(ch.skills_total()),
+                    life_bonus: f64::from(charm_eff_life(ch, class)) * 0.02,
+                });
+            }
         }
         let sort_base = |a: &BaseFillerEntry, b: &BaseFillerEntry| {
             let qa = (a.score * 1e9).round() as i64;
@@ -393,6 +423,7 @@ impl GreedyFillerIndex {
             pure_base_order,
             all_base_order,
             res_affecting,
+            pos_res_entries,
         }
     }
 }
@@ -411,38 +442,39 @@ fn greedy_res_loop(
     weights: [f64; 4],
     mf_weight: f64,
     skill_weight: f64,
-    class: CharClass,
+    filler: &GreedyFillerIndex,
 ) {
     loop {
+        if !filler.has_zero_size && state.used >= state.max_slots {
+            break;
+        }
         let deficits = [
             targets[0].saturating_sub(state.cur_res[0]).max(0),
             targets[1].saturating_sub(state.cur_res[1]).max(0),
             targets[2].saturating_sub(state.cur_res[2]).max(0),
             targets[3].saturating_sub(state.cur_res[3]).max(0),
         ];
-        if deficits.iter().sum::<i32>() == 0 {
+        if (deficits[0] | deficits[1] | deficits[2] | deficits[3]) == 0 {
             break;
         }
         let mut best_idx = None;
         let mut best_score = 0.0_f64;
         let mut best_size = i32::MAX;
-        for (idx, c) in state.pool.iter().enumerate() {
-            if !state.can_pick(idx) {
+        for e in &filler.pos_res_entries {
+            if !state.can_pick(e.idx) {
                 continue;
             }
-            let gain = f64::from(deficits[0].min(c.fr)) * weights[0]
-                + f64::from(deficits[1].min(c.lr)) * weights[1]
-                + f64::from(deficits[2].min(c.cr)) * weights[2]
-                + f64::from(deficits[3].min(c.pr)) * weights[3];
+            let gain = f64::from(deficits[0].min(e.fr)) * weights[0]
+                + f64::from(deficits[1].min(e.lr)) * weights[1]
+                + f64::from(deficits[2].min(e.cr)) * weights[2]
+                + f64::from(deficits[3].min(e.pr)) * weights[3];
             if gain > 0.0 {
-                let tie_bonus =
-                    f64::from(c.mf) * mf_weight + f64::from(c.skills_total()) * skill_weight;
-                let score = (gain + tie_bonus + f64::from(charm_eff_life(c, class)) * 0.02)
-                    / f64::from(c.size.max(1));
-                if score_better(score, c.size, best_score, best_size) {
+                let tie_bonus = e.mf * mf_weight + e.skills * skill_weight;
+                let score = (gain + tie_bonus + e.life_bonus) / e.size_f;
+                if score_better(score, e.size, best_score, best_size) {
                     best_score = score;
-                    best_size = c.size;
-                    best_idx = Some(idx);
+                    best_size = e.size;
+                    best_idx = Some(e.idx);
                 }
             }
         }
@@ -562,7 +594,6 @@ pub(super) fn greedy_fill_remaining(
     if is_full(state) {
         return;
     }
-    let class = c.character.char_class;
     let pool = state.pool;
     let opt_caps = res_opt_caps(caps, mode, c);
     let pick_ordered = |state: &mut CharmState<'_, '_>, indices: &[usize]| {
@@ -593,7 +624,7 @@ pub(super) fn greedy_fill_remaining(
     }
 
     if mode == SearchMode::Leveling {
-        greedy_res_loop(state, opt_caps, [1.0, 1.0, 1.0, 1.0], 0.0, 0.2, class);
+        greedy_res_loop(state, opt_caps, [1.0, 1.0, 1.0, 1.0], 0.0, 0.2, filler);
         if is_full(state) {
             return;
         }
@@ -738,7 +769,6 @@ fn greedy_charms_pass_indices(
     fhr_first: bool,
     filler: &GreedyFillerIndex,
 ) -> Option<Vec<usize>> {
-    let class = c.character.char_class;
     let (cap_fr, cap_lr, cap_cr, cap_pr) = res_caps(leaf, c);
     let min_pr = c.effective_min_pr();
     if c.min_fr > cap_fr || c.min_lr > cap_lr || c.min_cr > cap_cr || min_pr > cap_pr {
@@ -799,7 +829,7 @@ fn greedy_charms_pass_indices(
             [1.5, 1.5, 1.2, 1.0],
             mf_w,
             sk_w,
-            class,
+            filler,
         );
     } else {
         greedy_res_loop(
@@ -808,7 +838,7 @@ fn greedy_charms_pass_indices(
             [1.5, 1.5, 1.2, 1.0],
             mf_w,
             sk_w,
-            class,
+            filler,
         );
         greedy_stat_loop(&mut state, c.min_fhr, |s| s.cur_fhr, |ch| ch.fhr);
     }
@@ -826,7 +856,7 @@ fn greedy_charms_pass_indices(
             [1.0, 1.0, 1.0, 1.0],
             0.0,
             0.2,
-            class,
+            filler,
         );
     }
 
