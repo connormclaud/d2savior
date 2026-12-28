@@ -467,9 +467,9 @@ fn item_sort_key(
             s.belt_slots,
         ),
         SearchMode::Survival => (
+            s.pdr_pct * 3 + s.clr_pct / 2 + s.life_leech.clamp(0, 15) * 2 + s.slow_target_pct / 5,
             s.res_sum(),
-            s.pdr_pct + s.life_leech.clamp(0, 10) + s.slow_target_pct.clamp(0, 75) / 5,
-            s.cbf,
+            s.defense / 10,
             s.life,
             s.fhr,
         ),
@@ -2069,7 +2069,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 && !charms_sel.is_empty()
                 && (sum.life_bo < self.c.min_life
                     || self.top_results.kth_cutoff().is_none_or(|cut| match mode {
-                        SearchMode::MaxLife => true,
+                        SearchMode::MaxLife | SearchMode::Survival => true,
                         SearchMode::Leveling | SearchMode::LevelingRes
                             if uses_uber_death_cost(self.c) =>
                         {
@@ -2083,8 +2083,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                         | SearchMode::MfSpeed
                         | SearchMode::MaxRes
                         | SearchMode::Leveling
-                        | SearchMode::LevelingRes
-                        | SearchMode::Survival => score.top3() >= cut.top3(),
+                        | SearchMode::LevelingRes => score.top3() >= cut.top3(),
                         SearchMode::Lk => false,
                     }));
             if allow_life_refine {

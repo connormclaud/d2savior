@@ -171,8 +171,8 @@ impl<'a> CharmSolver<'a> {
             }
             SearchMode::Mf | SearchMode::MfSpeed => idxs.iter().map(|&i| self.pool[i].mf).sum(),
             SearchMode::Speed => idxs.iter().map(|&i| self.pool[i].frw).sum(),
-            SearchMode::Lk | SearchMode::MaxLife => 0,
-            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
+            SearchMode::Lk | SearchMode::MaxLife | SearchMode::Survival => 0,
+            SearchMode::MaxRes | SearchMode::LevelingRes => {
                 let mut sum_r = [0i32; 4];
                 for &i in idxs {
                     let ch = self.pool[i];
@@ -767,8 +767,8 @@ impl<'a> CharmSolver<'a> {
                         SearchMode::Power | SearchMode::Leveling => stats.skills > 0,
                         SearchMode::Mf | SearchMode::MfSpeed => stats.mf > 0,
                         SearchMode::Speed => stats.frw > 0,
-                        SearchMode::Lk | SearchMode::MaxLife => false,
-                        SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => {
+                        SearchMode::Lk | SearchMode::MaxLife | SearchMode::Survival => false,
+                        SearchMode::MaxRes | SearchMode::LevelingRes => {
                             let neg_next = nd.suf_neg_res[g_idx + 1];
                             (0..s.res_main_axes()).any(|r| {
                                 stats.res[r] > 0 && cur_res_added[r] + neg_next[r] < ctx.room[r]
@@ -1330,9 +1330,8 @@ impl<'a> CharmSolver<'a> {
             SearchMode::Power | SearchMode::Leveling => self.non_dps.ub_skills(0, slot_budget),
             SearchMode::Mf | SearchMode::MfSpeed => self.non_dps.ub_axis(8, 0, slot_budget),
             SearchMode::Speed => self.non_dps.ub_axis(7, 0, slot_budget),
-            SearchMode::Lk | SearchMode::MaxLife => 0,
-            SearchMode::MaxRes | SearchMode::LevelingRes | SearchMode::Survival => (0..self
-                .res_main_axes())
+            SearchMode::Lk | SearchMode::MaxLife | SearchMode::Survival => 0,
+            SearchMode::MaxRes | SearchMode::LevelingRes => (0..self.res_main_axes())
                 .map(|r| room[r].max(0).min(self.ub.res[r]))
                 .sum(),
         };
@@ -1546,9 +1545,7 @@ impl<'a> CharmSolver<'a> {
                     |cs: [i32; 4]| -> i32 { (0..res_axes).map(|r| res_vals[r].min(cs[r])).sum() };
                 let score = match mode {
                     SearchMode::MaxRes => [sum_caps(caps), tot_sk, tot_life, 0],
-                    SearchMode::LevelingRes | SearchMode::Survival => {
-                        [sum_caps(base_caps), tot_sk, tot_life, 0]
-                    }
+                    SearchMode::LevelingRes => [sum_caps(base_caps), tot_sk, tot_life, 0],
                     SearchMode::Power | SearchMode::Leveling => {
                         [tot_sk, sum_caps(base_caps), tot_life, 0]
                     }
@@ -1556,7 +1553,7 @@ impl<'a> CharmSolver<'a> {
                         [tot_mf, tot_sk, sum_caps(base_caps), tot_life]
                     }
                     SearchMode::Speed => [tot_frw, tot_sk, sum_caps(base_caps), tot_life],
-                    SearchMode::Lk | SearchMode::MaxLife => {
+                    SearchMode::Lk | SearchMode::MaxLife | SearchMode::Survival => {
                         [tot_life, tot_sk, sum_caps(base_caps), 0]
                     }
                 };

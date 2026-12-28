@@ -1726,19 +1726,20 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
     insight.wep_str_pct = 100;
     insight.stats.aura_mask = merc_aura::MEDITATION;
 
-    let mut woestave = ItemSpec::empty(Slot::Weapon2h);
-    woestave.name = "Woestave".into();
-    woestave.is_empty = false;
-    woestave.wsm = 0;
-    woestave.wclass = Some(WeaponClass::TwoHandThrust);
-    woestave.wep_phys_2x = Half::from_whole(100);
-    woestave.wep_str_pct = 100;
-    woestave.stats.slow_target_pct = 50;
+    let mut plain_polearm = ItemSpec::empty(Slot::Weapon2h);
+    plain_polearm.name = "Plain Thresher".into();
+    plain_polearm.is_empty = false;
+    plain_polearm.req_str = 152;
+    plain_polearm.wsm = -10;
+    plain_polearm.wclass = Some(WeaponClass::TwoHandThrust);
+    plain_polearm.wep_phys_2x = Half::from_whole(220);
+    plain_polearm.wep_str_pct = 100;
 
     let mut cure = ItemSpec::empty(Slot::Helm);
     cure.name = "Cure".into();
     cure.is_empty = false;
     cure.stats.aura_mask = merc_aura::CLEANSING;
+    cure.stats.clr_pct = 39;
     cure.stats.pr = 50;
 
     let mut duriels = ItemSpec::empty(Slot::Armor);
@@ -1746,6 +1747,8 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
     duriels.is_empty = false;
     duriels.stats.str_bonus = 15;
     duriels.stats.cbf = 1;
+    duriels.stats.life = 62;
+    duriels.stats.defense = 610;
     duriels.stats.fr = 20;
     duriels.stats.lr = 20;
     duriels.stats.cr = 50;
@@ -1756,6 +1759,7 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
     treachery.is_empty = false;
     treachery.stats.ias = 45;
     treachery.stats.pdr_pct = 15;
+    treachery.stats.defense = 250;
     treachery.stats.fr = 60;
     treachery.stats.lr = 60;
     treachery.stats.cr = 90;
@@ -1804,7 +1808,7 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
         ..BuildConstraints::default()
     };
 
-    let mut pool = vec![insight, woestave, cure, duriels, treachery];
+    let mut pool = vec![insight, plain_polearm, cure, duriels, treachery];
     let res = crate::optimize_builds_core(&pool, &[], &c).unwrap();
     assert!(!res.is_empty());
     let top = &res[0];

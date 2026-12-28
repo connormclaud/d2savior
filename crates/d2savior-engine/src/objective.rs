@@ -6,7 +6,7 @@ use crate::eval::{
 use crate::stats::Stats;
 use crate::types::{
     BuildConstraints, CharClass, HARD_MAX_PDR_PCT, LkSurvivalProfile, MfSpeedRoute, SearchMode,
-    TargetType, gear_flag,
+    gear_flag,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -573,27 +573,86 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
     s.fr.min(caps.0.min(bc.0)) + s.lr.min(caps.1.min(bc.1)) + s.cr.min(caps.2.min(bc.2)) + pr_term
 }
 
+/// Physics-based survival score (`EHP * sustain * FHR * 100`) for Act 2 Mercenary / tank presets.
+///
+/// Models incoming physical DPS (`enemy_hit_prob(defense)`, DR flat, PDR%, Amp/Decrep curse uptime
+/// mitigated by Curse Length Reduction `clr_pct`, and effective attack slow), incoming elemental
+/// DPS (weighted resistances up to `max_res` + MDR), Life, smooth sustain (`leech_hps` + Prayer
+/// `regen_hps`), and FHR recovery frames. CBF is already factored into `leech_hps` via the chill
+/// attack-rate multiplier in `dps.rs` and is not double-counted here.
+///
+/// Strictly monotone non-decreasing in all defensive/sustain inputs so B&B upper bounds are sound.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MercSurvivalInputs {
+    pub life_bo: i32,
+    pub defense: i32,
+    pub pdr_pct: i32,
+    pub clr_pct: i32,
+    pub dr_flat: i32,
+    pub mdr: i32,
+    pub res: [i32; 4],
+    pub leech_hps: f64,
+    pub regen_hps: f64,
+    pub fhr_frames: i32,
+    pub slow_target_pct: i32,
+    pub aura_slow_pct: i32,
+}
+
 #[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn survival_sustain_score(
-    pdr_pct: i32,
-    leech_hps: f64,
-    regen_hps: f64,
-    cbf: bool,
-    slow_target_pct: i32,
-    aura_slow_pct: i32,
-    target_type: TargetType,
-    targets: i32,
+pub(crate) fn merc_survival_score(
+    inp: MercSurvivalInputs,
+    c: &BuildConstraints,
+    ceil: bool,
 ) -> i32 {
-    let hps = leech_hps.max(0.0);
-    let leech_pts = ((hps / 10.0).floor() as i32).min(20) + if hps >= 30.0 { 10 } else { 0 };
-    // Unconditional party-wide Prayer (+ Cleansing / Meditation synergy) regen works even while
-    // stunned, moving, or against unleechable targets.
-    let regen_pts = ((regen_hps.max(0.0) * 0.75).floor() as i32).min(24);
-    let cbf_pts = if cbf { 12 } else { 0 };
-    let eff_slow = target_type.effective_attack_slow_pct(slow_target_pct, aura_slow_pct, targets);
-    let slow_pts = (eff_slow / 5.0).floor() as i32;
-    pdr_pct + leech_pts + regen_pts + cbf_pts + slow_pts
+    const CURSE_UPTIME: f64 = 0.25;
+    const AVG_CURSE_PDR_PENALTY: f64 = 0.75; // average of Amp (-100%) and Decrep (-50%)
+    const BASE_PHYS_DPS: f64 = 450.0;
+    const BASE_ELE_DPS: f64 = 300.0;
+
+    let eff_ar = if c.target.target_ar > 0 {
+        c.target.target_ar
+    } else {
+        7_020
+    };
+    let eff_mlvl = c.target.target_lvl.max(1);
+    let p_hit = enemy_hit_prob(inp.defense, eff_ar, eff_mlvl, c.character.char_level);
+    let pdr = f64::from(inp.pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
+    let clr = f64::from(inp.clr_pct.clamp(0, 90)) / 100.0;
+    let m_pdr = (1.0 - pdr) + AVG_CURSE_PDR_PENALTY * CURSE_UPTIME * (1.0 - clr);
+    let m_dr = (1.0 - f64::from(inp.dr_flat.max(0)) / 160.0).max(0.2);
+    let eff_slow = c.target.target_type.effective_attack_slow_pct(
+        inp.slow_target_pct,
+        inp.aura_slow_pct,
+        c.target.targets,
+    );
+    let m_slow = (1.0 - eff_slow.clamp(0.0, 85.0) / 100.0).max(0.15);
+    let d_phys = BASE_PHYS_DPS * p_hit * m_dr * m_pdr * m_slow;
+
+    let weights = if c.ignore_pr {
+        [0.40, 0.40, 0.20, 0.0]
+    } else {
+        [0.35, 0.35, 0.20, 0.10]
+    };
+    let mut m_ele = 0.0f64;
+    for (r, w) in inp.res.into_iter().zip(weights) {
+        if w > 0.0 {
+            m_ele += w * (1.0 - f64::from(r.clamp(-100, 95)) / 100.0);
+        }
+    }
+    let m_mdr = (1.0 - f64::from(inp.mdr.max(0)) / 100.0).max(0.3);
+    let d_ele = BASE_ELE_DPS * m_ele * m_mdr;
+
+    let d_in = (d_phys + d_ele).max(1.0);
+    let s_eff = inp.leech_hps.max(0.0) + 1.5 * inp.regen_hps.max(0.0);
+    let m_sus = 1.0 + 2.0 * (s_eff / (s_eff + d_in));
+    let fhr_f = f64::from(inp.fhr_frames.clamp(1, 20));
+    let m_fhr = 1.0 / (1.0 + 0.015 * (fhr_f - 5.0));
+    let raw = (f64::from(inp.life_bo.max(0)) / d_in) * m_sus * m_fhr * 100.0;
+    if ceil {
+        raw.ceil() as i32
+    } else {
+        raw.floor() as i32
+    }
 }
 
 #[inline]
@@ -1102,29 +1161,38 @@ impl SearchMode {
             },
             Self::Survival => {
                 let aura_slow = c.skills.aura_slow_pct(sum.skills + sum.aura_skill_bonus);
-                let sustain = survival_sustain_score(
-                    sum.pdr_pct,
-                    sum.leech_hps,
-                    sum.regen_hps,
-                    sum.cbf,
-                    sum.slow_target_pct,
-                    aura_slow,
-                    c.target.target_type,
-                    c.target.targets,
+                let fhr_frames = c.character.char_class.fhr_bp_and_frames(sum.fhr).1;
+                let surv = merc_survival_score(
+                    MercSurvivalInputs {
+                        life_bo: sum.life_bo,
+                        defense: sum.defense,
+                        pdr_pct: sum.pdr_pct,
+                        clr_pct: sum.clr_pct,
+                        dr_flat: sum.dr_flat,
+                        mdr: sum.mdr,
+                        res: [sum.fr, sum.lr, sum.cr, sum.pr],
+                        leech_hps: sum.leech_hps,
+                        regen_hps: sum.regen_hps,
+                        fhr_frames,
+                        slow_target_pct: sum.slow_target_pct,
+                        aura_slow_pct: aura_slow,
+                    },
+                    c,
+                    false,
                 );
                 BuildScore {
-                    primary: res_base,
-                    secondary: sustain,
-                    tertiary: i32::from(sum.cbf),
+                    primary: surv,
+                    secondary: off,
+                    tertiary: sum.life_bo,
                     tiebreakers: [
-                        sum.life_bo,
-                        sum.fhr_bp,
-                        off,
-                        sum.defense,
                         res_sum,
-                        sum.dr_flat + sum.mdr,
+                        sum.fhr_bp,
+                        sum.defense,
+                        sum.pdr_pct,
+                        sum.clr_pct,
                         sum.broad_skills,
                         sum.gear_defense,
+                        0,
                     ],
                     locality: 0,
                 }
@@ -1280,8 +1348,10 @@ impl SearchMode {
                 BuildScore::ub_prefix4(res_base, off_ub, cbf_ub, life_ub)
             }
             Self::Survival => {
-                let res_base = res_base_ub(ub_ch, caps, c);
+                let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
+                let (def_ub, _) = lk_defense_and_block_ub(ub_ch, true, c);
                 let ub_pdr = ub_ch.pdr_pct.clamp(0, HARD_MAX_PDR_PCT);
+                let ub_clr = ub_ch.clr_pct.clamp(0, 90);
                 let ub_phys_dps = if offense.uses_dps_tables(c) {
                     hand.map_or(max_hand_ub_phys_dps, |hw| {
                         offense.compute_dps_detailed(hw, ub_ch, c).phys_dps
@@ -1299,19 +1369,31 @@ impl SearchMode {
                 let eff_aura_ub = ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus;
                 let aura_slow_ub = c.skills.aura_slow_pct(eff_aura_ub);
                 let regen_hps_ub = c.skills.prayer_heal_hps(eff_aura_ub, ub_ch.aura_mask);
-                let sustain_ub = survival_sustain_score(
-                    ub_pdr,
-                    ub_leech_hps,
-                    regen_hps_ub,
-                    ub_ch.cbf > 0,
-                    ub_ch.slow_target_pct,
-                    aura_slow_ub,
-                    c.target.target_type,
-                    c.target.targets,
+                let fhr_frames_ub = c.character.char_class.fhr_bp_and_frames(ub_ch.fhr).1;
+                let surv_ub = merc_survival_score(
+                    MercSurvivalInputs {
+                        life_bo: life_ub,
+                        defense: def_ub,
+                        pdr_pct: ub_pdr,
+                        clr_pct: ub_clr,
+                        dr_flat: ub_ch.dr_flat.max(0),
+                        mdr: ub_ch.mdr.max(0),
+                        res: [
+                            ub_ch.fr.min(caps.0),
+                            ub_ch.lr.min(caps.1),
+                            ub_ch.cr.min(caps.2),
+                            ub_ch.pr.min(caps.3),
+                        ],
+                        leech_hps: ub_leech_hps,
+                        regen_hps: regen_hps_ub,
+                        fhr_frames: fhr_frames_ub,
+                        slow_target_pct: ub_ch.slow_target_pct,
+                        aura_slow_pct: aura_slow_ub,
+                    },
+                    c,
+                    true,
                 );
-                let cbf_ub = i32::from(ub_ch.cbf > 0);
-                let life_ub = life_bo_upper_bound(ub_ch, max_inv_vit, c);
-                BuildScore::ub_prefix4(res_base, sustain_ub, cbf_ub, life_ub)
+                BuildScore::ub_prefix1(surv_ub)
             }
         }
     }
@@ -1335,7 +1417,7 @@ impl SearchMode {
             0
         };
         match self {
-            Self::LevelingRes | Self::Survival => {
+            Self::LevelingRes => {
                 let caps_l = res_caps(leaf, c);
                 let cur_sum = res_base_ub(leaf, caps_l, c);
                 (cut_primary - cur_sum - 3 * extra_salv).max(0)
@@ -1417,7 +1499,7 @@ impl SearchMode {
                     (cut_primary - cur_sk).max(0)
                 }
             }
-            Self::Leveling | Self::Lk | Self::MaxLife => 0,
+            Self::Leveling | Self::Lk | Self::MaxLife | Self::Survival => 0,
         }
     }
 }

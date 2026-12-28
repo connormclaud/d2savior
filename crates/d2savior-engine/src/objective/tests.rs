@@ -2,7 +2,9 @@ use super::*;
 use crate::dps::WeaponClass;
 use crate::eval::eval_build_summary;
 use crate::stats::{compute_effective_gear_stats, equipped_hand_weapon};
-use crate::types::{BuildConstraints, CharClass, CharacterStats, ItemSpec, Slot, TargetProfile};
+use crate::types::{
+    BuildConstraints, CharClass, CharacterStats, ItemSpec, Slot, TargetProfile, TargetType,
+};
 
 #[test]
 fn ub_prefix_ordering_matches_exact_prefix_comparison() {
@@ -284,65 +286,224 @@ fn effective_frw_and_min_frw_inverse_are_exact_and_monotone() {
 }
 
 #[test]
-fn survival_sustain_score_caps_slow_by_target_type() {
-    // Boss & Champion cap Slows Target at 50% (10 pts at 1 target).
+fn merc_survival_score_models_slow_caps_regen_clr_and_realistic_rankings() {
+    let mk_c = |tt: TargetType, targets: i32| BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Jab,
+        character: CharacterStats {
+            char_class: CharClass::Act2Merc,
+            char_level: 90,
+            base_life: 1967,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            targets,
+            target_type: tt,
+            target_ar: 7020,
+            target_lvl: 92,
+            ..TargetProfile::default()
+        },
+        ..BuildConstraints::default()
+    };
+    let base_inp = MercSurvivalInputs {
+        life_bo: 1967,
+        defense: 2500,
+        pdr_pct: 0,
+        clr_pct: 0,
+        dr_flat: 0,
+        mdr: 0,
+        res: [75, 75, 75, 75],
+        leech_hps: 0.0,
+        regen_hps: 0.0,
+        fhr_frames: 15,
+        slow_target_pct: 0,
+        aura_slow_pct: 0,
+    };
+
+    // Boss & Champion cap Slows Target at 50%.
     for tt in [TargetType::Boss, TargetType::Champion] {
-        let s50 = survival_sustain_score(0, 0.0, 0.0, false, 50, 0, tt, 1);
-        let s75 = survival_sustain_score(0, 0.0, 0.0, false, 75, 0, tt, 1);
-        let s100 = survival_sustain_score(0, 0.0, 0.0, false, 100, 0, tt, 1);
-        assert_eq!(s50, 10);
-        assert_eq!(s75, 10);
-        assert_eq!(s100, 10);
+        let c = mk_c(tt, 1);
+        let s50 = merc_survival_score(
+            MercSurvivalInputs {
+                slow_target_pct: 50,
+                ..base_inp
+            },
+            &c,
+            false,
+        );
+        let s75 = merc_survival_score(
+            MercSurvivalInputs {
+                slow_target_pct: 75,
+                ..base_inp
+            },
+            &c,
+            false,
+        );
+        let s100 = merc_survival_score(
+            MercSurvivalInputs {
+                slow_target_pct: 100,
+                ..base_inp
+            },
+            &c,
+            false,
+        );
+        assert!(s50 > merc_survival_score(base_inp, &c, false));
+        assert_eq!(s50, s75);
+        assert_eq!(s75, s100);
     }
 
-    // Trash caps Slows Target at 90%, subject to the 85% total attack-rate slow floor (17 pts).
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 50, 0, TargetType::Trash, 1),
-        10
+    // Trash scales up to 85% total attack-rate slow floor, diluted across 5 targets.
+    let c_trash1 = mk_c(TargetType::Trash, 1);
+    let t50 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 50,
+            ..base_inp
+        },
+        &c_trash1,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 75, 0, TargetType::Trash, 1),
-        15
+    let t75 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 75,
+            ..base_inp
+        },
+        &c_trash1,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 90, 0, TargetType::Trash, 1),
-        17
+    let t90 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 90,
+            ..base_inp
+        },
+        &c_trash1,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 90, 0, TargetType::Trash, 5),
-        3
+    assert!(t75 > t50 && t90 > t75);
+    let t90_5 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 90,
+            ..base_inp
+        },
+        &mk_c(TargetType::Trash, 5),
+        false,
     );
+    assert!(t90_5 < t90);
 
     // Stacking Holy Freeze (53%) + Slows Target on a Boss hits the 85% floor at 32% gear slow.
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 0, 53, TargetType::Boss, 1),
-        10
+    let c_boss = mk_c(TargetType::Boss, 1);
+    let hf0 = merc_survival_score(
+        MercSurvivalInputs {
+            aura_slow_pct: 53,
+            ..base_inp
+        },
+        &c_boss,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 20, 53, TargetType::Boss, 1),
-        14
+    let hf20 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 20,
+            aura_slow_pct: 53,
+            ..base_inp
+        },
+        &c_boss,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 32, 53, TargetType::Boss, 1),
-        17
+    let hf32 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 32,
+            aura_slow_pct: 53,
+            ..base_inp
+        },
+        &c_boss,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 0.0, false, 75, 53, TargetType::Boss, 1),
-        17
+    let hf75 = merc_survival_score(
+        MercSurvivalInputs {
+            slow_target_pct: 75,
+            aura_slow_pct: 53,
+            ..base_inp
+        },
+        &c_boss,
+        false,
     );
+    assert!(hf20 > hf0 && hf32 > hf20 && hf32 == hf75);
 
-    // Prayer + Cure + Insight triple-synergy regen (8 -> 16 -> 24 HP/s) adds 6 -> 12 -> 18 pts.
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 8.0, false, 0, 0, TargetType::Champion, 5),
-        6
+    // Prayer + Cure + Insight regen (8 -> 16 -> 24 HP/s) strictly increases score.
+    let c_pack = mk_c(TargetType::Champion, 5);
+    let r8 = merc_survival_score(
+        MercSurvivalInputs {
+            regen_hps: 8.0,
+            ..base_inp
+        },
+        &c_pack,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 16.0, false, 0, 0, TargetType::Champion, 5),
-        12
+    let r16 = merc_survival_score(
+        MercSurvivalInputs {
+            regen_hps: 16.0,
+            ..base_inp
+        },
+        &c_pack,
+        false,
     );
-    assert_eq!(
-        survival_sustain_score(0, 0.0, 24.0, false, 0, 0, TargetType::Champion, 5),
-        18
+    let r24 = merc_survival_score(
+        MercSurvivalInputs {
+            regen_hps: 24.0,
+            ..base_inp
+        },
+        &c_pack,
+        false,
+    );
+    assert!(r16 > r8 && r24 > r16);
+
+    // Realistic Hell Champion x5 rankings: Eth Vamp Gaze + Treachery (Fade 79% CLR) and
+    // Andy's (Ral) + Fortitude (Chilling Armor high Def + 310 HP/s leech) must both decisively
+    // beat meme 4x Ber Dusk Shroud + Kira's (32% PDR, 0% CLR, 108 HP/s leech).
+    let gaze_treach = merc_survival_score(
+        MercSurvivalInputs {
+            defense: 2600,
+            pdr_pct: 32,
+            clr_pct: 79,
+            mdr: 12,
+            leech_hps: 157.0,
+            fhr_frames: 11,
+            ..base_inp
+        },
+        &c_pack,
+        false,
+    );
+    let andy_fort = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2102,
+            defense: 6200,
+            pdr_pct: 0,
+            clr_pct: 0,
+            leech_hps: 310.0,
+            fhr_frames: 15,
+            ..base_inp
+        },
+        &c_pack,
+        false,
+    );
+    let four_ber_kiras = merc_survival_score(
+        MercSurvivalInputs {
+            defense: 2100,
+            pdr_pct: 32,
+            clr_pct: 0,
+            leech_hps: 108.0,
+            fhr_frames: 11,
+            ..base_inp
+        },
+        &c_pack,
+        false,
+    );
+    assert!(
+        gaze_treach > four_ber_kiras,
+        "Eth Vamp Gaze + Treachery ({gaze_treach}) must beat 4x Ber + Kira's ({four_ber_kiras})"
+    );
+    assert!(
+        andy_fort > four_ber_kiras,
+        "Andy's + Fortitude ({andy_fort}) must beat 4x Ber + Kira's ({four_ber_kiras})"
     );
 }
 
