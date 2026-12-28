@@ -223,24 +223,83 @@ pub(crate) fn mf_speed_score_ub(
     gear_flags_ub: u32,
     c: &BuildConstraints,
 ) -> i32 {
-    let route = c.effective_mf_route();
-    let t = mf_speed_run_time_secs(
-        route,
-        dps_ub.max(0.0),
-        fcr_ub,
-        frw_ub,
-        has_teleport(gear_flags_ub, c.character.char_class),
-        c.character.char_class,
-    );
-    if !t.is_finite() {
-        return 0;
+    let pre = MfSpeedUbPrecomp::new(fcr_ub, gear_flags_ub, c);
+    pre.finalize(pre.eval_raw(mf_ub, dps_ub, frw_ub))
+}
+
+/// Loop-invariant precomputation for repeated [`mf_speed_score_ub`] evaluations
+/// sharing the same `(fcr, gear_flags, c)` (e.g., over a charm Pareto frontier).
+#[derive(Clone, Copy)]
+pub(crate) struct MfSpeedUbPrecomp {
+    t_fixed: f64,
+    t_walk_ref: f64,
+    t_tele_ref_3: f64,
+    t_tele_cast: f64,
+    hp: f64,
+    has_tele: bool,
+}
+
+impl MfSpeedUbPrecomp {
+    #[inline]
+    pub(crate) fn new(fcr_ub: i32, gear_flags_ub: u32, c: &BuildConstraints) -> Self {
+        let route = c.effective_mf_route();
+        let t_fixed = f64::from(route.t_fixed_ms.max(0)) / 1000.0;
+        let t_walk_ref = f64::from(route.t_walk_ms.max(0)) / 1000.0;
+        let t_tele_ref = f64::from(route.t_tele_ms.max(0)) / 1000.0;
+        let has_tele = has_teleport(gear_flags_ub, c.character.char_class);
+        let t_tele_cast = if has_tele {
+            let ref_f = f64::from(route.tele_ref_frames.max(1));
+            let cast_f = f64::from(cast_frames_for(fcr_ub, c.character.char_class));
+            t_tele_ref * (cast_f / ref_f)
+        } else {
+            f64::INFINITY
+        };
+        let hp = f64::from(route.total_hp.max(0));
+        Self {
+            t_fixed,
+            t_walk_ref,
+            t_tele_ref_3: t_tele_ref * 3.0,
+            t_tele_cast,
+            hp,
+            has_tele,
+        }
     }
-    let mf_mult = 1.0 + f64::from(effective_unique_mf(mf_ub)) / 100.0;
-    let raw = mf_mult * (3600.0 / t) * 100.0;
-    if raw.is_finite() {
-        raw.clamp(0.0, f64::from(i32::MAX)).ceil() as i32
-    } else {
-        i32::MAX
+
+    /// Evaluate the unrounded `mf_speed_score_ub` value (`0.0` if `t` is non-finite).
+    #[inline]
+    pub(crate) fn eval_raw(self, mf_ub: i32, dps_ub: f64, frw_ub: i32) -> f64 {
+        let walk_speed_mult = 1.0 + (2.0 / 3.0) * f64::from(effective_frw(frw_ub)) / 100.0;
+        let inv_walk = 1.0 / walk_speed_mult;
+        let t_walk = self.t_walk_ref * inv_walk;
+        let walk_tele_t = self.t_tele_ref_3 * inv_walk;
+        let t_tele = if self.has_tele {
+            self.t_tele_cast.min(walk_tele_t)
+        } else {
+            walk_tele_t
+        };
+        let dps = dps_ub.max(0.0);
+        let t_kill = if self.hp <= 0.0 {
+            0.0
+        } else if dps <= 0.0 {
+            return 0.0;
+        } else {
+            self.hp / dps
+        };
+        let t = (self.t_fixed + t_walk + t_tele + t_kill).max(0.001);
+        if !t.is_finite() {
+            return 0.0;
+        }
+        let mf_mult = 1.0 + f64::from(effective_unique_mf(mf_ub)) / 100.0;
+        mf_mult * (3600.0 / t) * 100.0
+    }
+
+    #[inline]
+    pub(crate) fn finalize(self, raw: f64) -> i32 {
+        if raw.is_finite() {
+            raw.clamp(0.0, f64::from(i32::MAX)).ceil() as i32
+        } else {
+            i32::MAX
+        }
     }
 }
 

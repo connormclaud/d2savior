@@ -3,7 +3,8 @@ use std::str::FromStr;
 
 use crate::stats::Stats;
 use crate::types::{
-    BuildConstraints, CharClass, EngineError, Half, ParseEnumError, SearchMode, TargetType,
+    BuildConstraints, CasterSkillModel, CharClass, EngineError, Half, ParseEnumError, SearchMode,
+    TargetType,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -304,108 +305,200 @@ impl OffenseProfile {
     }
 
     pub(crate) fn compute_caster_dps(self, s: Stats, c: &BuildConstraints) -> f64 {
+        CasterDpsPrecomp::new(&s, s.cold_sunder, c).eval(0)
+    }
+
+    #[inline]
+    pub(crate) fn prepare_caster_dps<'a>(
+        self,
+        s: &Stats,
+        cold_sunder: i32,
+        c: &'a BuildConstraints,
+    ) -> CasterDpsPrecomp<'a> {
+        CasterDpsPrecomp::new(s, cold_sunder, c)
+    }
+}
+
+/// Loop-invariant precomputation for repeated caster DPS evaluations that vary only
+/// `add_class_skills` (e.g., across a charm Pareto frontier in `mf_speed_caster_score_ub`).
+pub(crate) enum CasterDpsPrecomp<'a> {
+    Zero,
+    Spell {
+        caster: &'a CasterSkillModel,
+        base_spell: i32,
+        base_aura: i32,
+        scale: f64,
+    },
+    Blizzard {
+        caster: &'a CasterSkillModel,
+        base_blizz: i32,
+        base_filler: i32,
+        has_cm: bool,
+        base_cm_lvl: i32,
+        target_cr: i32,
+        cold_immune_pct: i32,
+        gear_cold_pierce: i32,
+        has_sunder: bool,
+        cold_dmg_mult: f64,
+        blizz_scale: f64,
+        filler_scale: f64,
+        k_idle: f64,
+        inv_cd: f64,
+        k_over: f64,
+        inv_over: f64,
+    },
+}
+
+impl<'a> CasterDpsPrecomp<'a> {
+    #[inline]
+    pub(crate) fn new(s: &Stats, cold_sunder: i32, c: &'a BuildConstraints) -> Self {
         let Some(caster) = c.skills.caster() else {
-            return 0.0;
+            return Self::Zero;
         };
         let targets = f64::from(c.target.targets.max(1));
         if !caster.spell_dmg.is_empty() {
-            let eff_spell = (s.all_skills + s.class_skills + s.action_skill_bonus).max(0) as usize;
-            let base_dmg = caster.spell_dmg[eff_spell.min(caster.spell_dmg.len() - 1)];
-            let aura_mult = if caster.spell_aura_mult.is_empty() {
-                1.0
-            } else {
-                let eff_aura = (s.all_skills + s.class_skills + s.aura_skill_bonus).max(0) as usize;
-                caster.spell_aura_mult[eff_aura.min(caster.spell_aura_mult.len() - 1)]
-            };
             let target_mult = if caster.spell_is_aoe { targets } else { 1.0 };
             let (cast_f, action_f) = if c.character.char_class == CharClass::Paladin {
-                Self::paladin_cast_and_action_frames(s.fcr)
+                OffenseProfile::paladin_cast_and_action_frames(s.fcr)
             } else {
-                Self::sorc_cast_and_action_frames(s.fcr)
+                OffenseProfile::sorc_cast_and_action_frames(s.fcr)
             };
             let cycle_f = if caster.spell_cooldown_frames > 0 {
                 cast_f.max(action_f + caster.spell_cooldown_frames)
             } else {
                 cast_f
             };
-            return base_dmg * aura_mult * target_mult * (25.0 / f64::from(cycle_f));
+            return Self::Spell {
+                caster,
+                base_spell: s.all_skills + s.class_skills + s.action_skill_bonus,
+                base_aura: s.all_skills + s.class_skills + s.aura_skill_bonus,
+                scale: target_mult * (25.0 / f64::from(cycle_f)),
+            };
         }
         if caster.blizz_dmg.is_empty() {
-            return 0.0;
+            return Self::Zero;
         }
-        let cm_pierce = if caster.cm_base_lvl > 0 || s.cm_skills > 0 {
-            let cm_lvl = caster.cm_base_lvl + s.all_skills + s.class_skills + s.cm_skills;
-            if cm_lvl >= 1 {
-                -(20 + 5 * (cm_lvl - 1))
-            } else {
-                0
-            }
-        } else {
-            0
-        };
-        let target_cr = c.target.target_cold_res;
-        let cold_immune_pct = c.target.cold_immune_pct.clamp(0, 100);
-        let gear_cold_pierce = s.cold_pierce.max(0);
-        let cold_res_mult = if cold_immune_pct > 0 && target_cr < 100 {
-            // Expected-value cold multiplier across `(1 - w)` non-immune and `w` cold-immune packs.
-            // Without Cold Sunder, immune packs take 0 cold damage (skipped / handled by merc),
-            // with zero invented floor and strict monotonicity in `cold_sunder`, `cm_lvl`, and `cold_pierce`.
-            let w = f64::from(cold_immune_pct) / 100.0;
-            let eff_cr_ni = (target_cr + cm_pierce - gear_cold_pierce).clamp(-100, 100);
-            let mult_ni = f64::from(100 - eff_cr_ni) / 100.0;
-            let mult_ci = if s.cold_sunder > 0 {
-                let eff_cr_ci = (95 + cm_pierce / 5 - gear_cold_pierce).clamp(-100, 100);
-                f64::from(100 - eff_cr_ci) / 100.0
-            } else {
-                0.0
-            };
-            (1.0 - w) * mult_ni + w * mult_ci
-        } else if target_cr >= 100 {
-            if s.cold_sunder > 0 {
-                // D2R Patch 2.6+: Cold Break sets immune res to 95%; Cold Mastery works at 1/5
-                // effectiveness, while gear -% Enemy Cold Resistance applies at full 100%.
-                let eff_cr = (95 + cm_pierce / 5 - gear_cold_pierce).clamp(-100, 100);
-                f64::from(100 - eff_cr) / 100.0
-            } else {
-                0.0
-            }
-        } else {
-            let eff_cr = (target_cr + cm_pierce - gear_cold_pierce).clamp(-100, 100);
-            f64::from(100 - eff_cr) / 100.0
-        };
-        let cold_mult = (1.0 + f64::from(s.cold_dmg_pct.max(0)) / 100.0) * cold_res_mult;
-        let eff_blizz = (s.all_skills + s.class_skills + s.blizz_skills).max(0) as usize;
-        let blizz_per_cast =
-            caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)] * cold_mult * 3.0 * targets;
-
-        let (cast_f, action_f) = Self::sorc_cast_and_action_frames(s.fcr);
+        let (cast_f, action_f) = OffenseProfile::sorc_cast_and_action_frames(s.fcr);
         let cd_ready = action_f + 45;
-
-        if caster.filler_dmg.is_empty() {
-            return blizz_per_cast * (25.0 / f64::from(cd_ready));
-        }
-
-        let eff_filler = (s.all_skills + s.class_skills + s.action_skill_bonus).max(0) as usize;
-        let filler_mult = if caster.filler_is_aoe { targets } else { 1.0 };
-        let filler_per_cast = caster.filler_dmg[eff_filler.min(caster.filler_dmg.len() - 1)]
-            * cold_mult
-            * filler_mult;
-
-        // Discrete Blizzard + filler cycle: compare idle (k_idle fillers, cycle = cd_ready)
-        // vs over-cast (k_over fillers, cycle = (1 + k_over) * cast_f). Strictly monotone in FCR.
         let rem = (cd_ready - cast_f).max(0);
         let k_idle = rem / cast_f;
-        let dps_idle =
-            (blizz_per_cast + f64::from(k_idle) * filler_per_cast) * (25.0 / f64::from(cd_ready));
-
         let k_over = (rem + cast_f - 1) / cast_f;
         let cycle_over = (1 + k_over) * cast_f;
-        let dps_over =
-            (blizz_per_cast + f64::from(k_over) * filler_per_cast) * (25.0 / f64::from(cycle_over));
-
-        dps_idle.max(dps_over)
+        Self::Blizzard {
+            caster,
+            base_blizz: s.all_skills + s.class_skills + s.blizz_skills,
+            base_filler: s.all_skills + s.class_skills + s.action_skill_bonus,
+            has_cm: caster.cm_base_lvl > 0 || s.cm_skills > 0,
+            base_cm_lvl: caster.cm_base_lvl + s.all_skills + s.class_skills + s.cm_skills,
+            target_cr: c.target.target_cold_res,
+            cold_immune_pct: c.target.cold_immune_pct.clamp(0, 100),
+            gear_cold_pierce: s.cold_pierce.max(0),
+            has_sunder: cold_sunder > 0,
+            cold_dmg_mult: 1.0 + f64::from(s.cold_dmg_pct.max(0)) / 100.0,
+            blizz_scale: 3.0 * targets,
+            filler_scale: if caster.filler_is_aoe { targets } else { 1.0 },
+            k_idle: f64::from(k_idle),
+            inv_cd: 25.0 / f64::from(cd_ready),
+            k_over: f64::from(k_over),
+            inv_over: 25.0 / f64::from(cycle_over),
+        }
     }
 
+    #[inline]
+    pub(crate) fn eval(&self, add_class_skills: i32) -> f64 {
+        match *self {
+            Self::Zero => 0.0,
+            Self::Spell {
+                caster,
+                base_spell,
+                base_aura,
+                scale,
+            } => {
+                let eff_spell = (base_spell + add_class_skills).max(0) as usize;
+                let base_dmg = caster.spell_dmg[eff_spell.min(caster.spell_dmg.len() - 1)];
+                let aura_mult = if caster.spell_aura_mult.is_empty() {
+                    1.0
+                } else {
+                    let eff_aura = (base_aura + add_class_skills).max(0) as usize;
+                    caster.spell_aura_mult[eff_aura.min(caster.spell_aura_mult.len() - 1)]
+                };
+                base_dmg * aura_mult * scale
+            }
+            Self::Blizzard {
+                caster,
+                base_blizz,
+                base_filler,
+                has_cm,
+                base_cm_lvl,
+                target_cr,
+                cold_immune_pct,
+                gear_cold_pierce,
+                has_sunder,
+                cold_dmg_mult,
+                blizz_scale,
+                filler_scale,
+                k_idle,
+                inv_cd,
+                k_over,
+                inv_over,
+            } => {
+                let cm_pierce = if has_cm {
+                    let cm_lvl = base_cm_lvl + add_class_skills;
+                    if cm_lvl >= 1 {
+                        -(20 + 5 * (cm_lvl - 1))
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+                let cold_res_mult = if cold_immune_pct > 0 && target_cr < 100 {
+                    let w = f64::from(cold_immune_pct) / 100.0;
+                    let eff_cr_ni = (target_cr + cm_pierce - gear_cold_pierce).clamp(-100, 100);
+                    let mult_ni = f64::from(100 - eff_cr_ni) / 100.0;
+                    let mult_ci = if has_sunder {
+                        let eff_cr_ci = (95 + cm_pierce / 5 - gear_cold_pierce).clamp(-100, 100);
+                        f64::from(100 - eff_cr_ci) / 100.0
+                    } else {
+                        0.0
+                    };
+                    (1.0 - w) * mult_ni + w * mult_ci
+                } else if target_cr >= 100 {
+                    if has_sunder {
+                        let eff_cr = (95 + cm_pierce / 5 - gear_cold_pierce).clamp(-100, 100);
+                        f64::from(100 - eff_cr) / 100.0
+                    } else {
+                        0.0
+                    }
+                } else {
+                    let eff_cr = (target_cr + cm_pierce - gear_cold_pierce).clamp(-100, 100);
+                    f64::from(100 - eff_cr) / 100.0
+                };
+                let cold_mult = cold_dmg_mult * cold_res_mult;
+                let eff_blizz = (base_blizz + add_class_skills).max(0) as usize;
+                let blizz_per_cast = caster.blizz_dmg[eff_blizz.min(caster.blizz_dmg.len() - 1)]
+                    * cold_mult
+                    * blizz_scale;
+
+                if caster.filler_dmg.is_empty() {
+                    return blizz_per_cast * inv_cd;
+                }
+
+                let eff_filler = (base_filler + add_class_skills).max(0) as usize;
+                let filler_per_cast = caster.filler_dmg
+                    [eff_filler.min(caster.filler_dmg.len() - 1)]
+                    * cold_mult
+                    * filler_scale;
+
+                let dps_idle = (blizz_per_cast + k_idle * filler_per_cast) * inv_cd;
+                let dps_over = (blizz_per_cast + k_over * filler_per_cast) * inv_over;
+                dps_idle.max(dps_over)
+            }
+        }
+    }
+}
+
+impl OffenseProfile {
     pub(crate) fn weapon_anim_key(
         self,
         mode: SearchMode,

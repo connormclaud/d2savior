@@ -127,9 +127,9 @@ impl<'a> CharmSolver<'a> {
     /// Sound upper bound on `SearchMode::MfSpeed` score for a caster gear upper bound,
     /// using the precomputed joint `(add_sk, add_mf, add_frw)` charm Pareto frontier so
     /// skillers, MF charms, and FRW charms cannot simultaneously claim all `max_slots`.
-    pub(crate) fn mf_speed_caster_score_ub(&self, gear_ub: Stats, sunder_ub: i32) -> i32 {
+    pub(crate) fn mf_speed_caster_score_ub(&self, gear_ub: &Stats, sunder_ub: i32) -> i32 {
         let Some(frontier) = self.mf_speed_caster_frontier.as_deref() else {
-            let mut ub_ch = gear_ub;
+            let mut ub_ch = *gear_ub;
             ub_ch.add_assign(&self.charm_ub_stats());
             let ub_dps = self.c.offense.compute_caster_dps(ub_ch, self.c);
             return crate::objective::mf_speed_score_ub(
@@ -141,28 +141,25 @@ impl<'a> CharmSolver<'a> {
                 self.c,
             );
         };
-        let mut best = 0i32;
         let cold_sunder = gear_ub.cold_sunder.max(sunder_ub);
+        let dps_pre = self
+            .c
+            .offense
+            .prepare_caster_dps(gear_ub, cold_sunder, self.c);
+        let score_pre =
+            crate::objective::MfSpeedUbPrecomp::new(gear_ub.fcr, gear_ub.gear_flags, self.c);
+        let mut best_raw = 0.0_f64;
         for &(add_sk, add_mf, add_frw) in frontier {
-            let s = Stats {
-                class_skills: gear_ub.class_skills + add_sk,
-                cold_sunder,
-                ..gear_ub
-            };
-            let dps = self.c.offense.compute_caster_dps(s, self.c);
-            let score = crate::objective::mf_speed_score_ub(
-                gear_ub.mf + add_mf,
-                dps,
-                gear_ub.fcr,
-                gear_ub.frw + add_frw,
-                gear_ub.gear_flags,
-                self.c,
-            );
-            if score > best {
-                best = score;
+            let dps = dps_pre.eval(add_sk);
+            let raw = score_pre.eval_raw(gear_ub.mf + add_mf, dps, gear_ub.frw + add_frw);
+            if !raw.is_finite() {
+                return i32::MAX;
+            }
+            if raw > best_raw {
+                best_raw = raw;
             }
         }
-        best
+        score_pre.finalize(best_raw)
     }
 
     pub(crate) fn charm_ub_stats(&self) -> Stats {
