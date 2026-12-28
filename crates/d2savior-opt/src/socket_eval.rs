@@ -460,6 +460,7 @@ pub fn evaluate_socket_candidates_for_preset(
         diff_name,
         char_level: constraints.character.char_level,
         ele_res_penalty: constraints.character.enemy_ele_res_penalty,
+        uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
         baseline,
         candidates: top_wins,
     })
@@ -689,6 +690,7 @@ pub fn optimize_socket_quests(
             preset.diff_name.clone(),
             opts.limit,
         )?;
+        rep.uber_mc_boss = preset.uber_mc_boss;
         if opts.merc
             && rep.baseline.is_none()
             && rep.candidates.is_empty()
@@ -705,6 +707,7 @@ pub fn optimize_socket_quests(
                 preset.diff_name,
                 opts.limit,
             )?;
+            rep.uber_mc_boss = preset.uber_mc_boss;
         }
         preset_reports.push(rep);
     }

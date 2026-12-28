@@ -36,6 +36,7 @@ pub struct ReportContext<'a> {
     pub palette: Palette,
     pub show_id: bool,
     pub monte_carlo_trials: usize,
+    pub uber_mc_boss: crate::uber_mc::UberMcBoss,
     pub char_level: i32,
 }
 
@@ -56,6 +57,7 @@ impl Default for ReportContext<'_> {
             palette: Palette::plain(),
             show_id: false,
             monte_carlo_trials: 0,
+            uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
             char_level: 89,
         }
     }
@@ -510,10 +512,15 @@ fn write_common_option_body(
     {
         // Uber Mephisto has Lv20 Conviction (-125% F/L/C res); apply any missing portion when
         // running --monte-carlo on a non-Conviction preset (e.g. -b uber or -b max-res).
-        let extra_conv_pen = (-125 - ctx.ele_res_penalty).min(0);
+        // Uber Lilith has no Conviction aura, so keep resistances unmodified.
+        let extra_conv_pen = match ctx.uber_mc_boss {
+            crate::uber_mc::UberMcBoss::Mephisto => (-125 - ctx.ele_res_penalty).min(0),
+            crate::uber_mc::UberMcBoss::Lilith => 0,
+        };
         let mc_inp =
             crate::uber_mc::UberMcInput::from_build_result(res, ctx.char_level, extra_conv_pen);
-        let mc_rep = crate::uber_mc::simulate_uber_mephisto(&mc_inp, ctx.monte_carlo_trials);
+        let mc_rep =
+            crate::uber_mc::simulate_uber_boss(ctx.uber_mc_boss, &mc_inp, ctx.monte_carlo_trials);
         out.push_str(&crate::uber_mc::format_uber_mc_report(&mc_rep, p));
     }
 }

@@ -74,6 +74,7 @@ pub struct SocketPreset {
     pub title: String,
     pub constraints: BuildConstraints,
     pub diff_name: String,
+    pub uber_mc_boss: crate::uber_mc::UberMcBoss,
 }
 
 /// Request parameters for [`run_optimize`].
@@ -422,6 +423,7 @@ fn run_sorc_optimize(
             palette: opts.palette,
             show_id: opts.show_id,
             monte_carlo_trials: opts.monte_carlo_trials,
+            uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
             char_level: constraints.character.char_level,
         };
         if constraints.mode == engine::SearchMode::Speed && constraints.limit > 1 {
@@ -539,6 +541,9 @@ fn run_paladin_optimize(
                 palette: opts.palette,
                 show_id: opts.show_id,
                 monte_carlo_trials: opts.monte_carlo_trials,
+                uber_mc_boss: crate::uber_mc::UberMcBoss::from_monster_id(
+                    preset.monster_id.as_deref(),
+                ),
                 char_level: opts.respec.map_or_else(
                     || crate::common::effective_char_level(primary),
                     |r| r.char_level,
@@ -571,6 +576,9 @@ fn run_paladin_optimize(
                 palette: opts.palette,
                 show_id: opts.show_id,
                 monte_carlo_trials: opts.monte_carlo_trials,
+                uber_mc_boss: crate::uber_mc::UberMcBoss::from_monster_id(
+                    preset.monster_id.as_deref(),
+                ),
                 char_level: opts.respec.map_or_else(
                     || crate::common::effective_char_level(primary),
                     |r| r.char_level,
@@ -642,6 +650,7 @@ fn resolve_sorc_socket_presets(
                 title,
                 constraints,
                 diff_name,
+                uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
             }
         })
         .collect())
@@ -750,6 +759,9 @@ fn resolve_paladin_socket_presets(
                 title,
                 constraints,
                 diff_name: pb.diff_name,
+                uber_mc_boss: crate::uber_mc::UberMcBoss::from_monster_id(
+                    preset.monster_id.as_deref(),
+                ),
             });
         } else {
             let preset_out = build_paladin_preset_constraints(
@@ -765,6 +777,9 @@ fn resolve_paladin_socket_presets(
                 title: preset_out.title,
                 constraints: preset_out.constraints,
                 diff_name: preset_out.diff_name,
+                uber_mc_boss: crate::uber_mc::UberMcBoss::from_monster_id(
+                    preset.monster_id.as_deref(),
+                ),
             });
         }
     }

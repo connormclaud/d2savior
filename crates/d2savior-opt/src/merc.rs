@@ -769,6 +769,7 @@ pub fn resolve_merc_presets(
             title,
             constraints: bc,
             diff_name: diff_name.clone(),
+            uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
         });
     }
 

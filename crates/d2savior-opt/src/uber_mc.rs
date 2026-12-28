@@ -1,11 +1,12 @@
-//! Frame-level Monte Carlo simulator for Uber Mephisto Smite/melee encounters.
+//! Frame-level Monte Carlo simulator for Uber Mephisto and Uber Lilith Smite/melee encounters.
 //!
-//! Uses D2R `monstats.txt` (`ubermephisto`), `monlvl.txt` (mlvl 110), `DifficultyLevels.txt`
-//! (`MonsterSkillBonus = +7` in Hell), and `skills.txt` (`PrimeBolt` slvl 27 / 29 bolts,
-//! `PrimeLightning` slvl 13, `MephistoMissile` slvl 12, `MephFrostNova` slvl 8, `Blizzard`
-//! slvl 12) plus exact D2R damage/absorb order (`MDR/DR -> Res% -> %Abs -> FlatAbs`) to
-//! estimate death rates (with and without Full Rejuvs), 1-frame burst risk, kill causes,
-//! and actionable defensive insights.
+//! Uses D2R `monstats.txt` (`ubermephisto`, `uberandariel`), `monlvl.txt` (mlvl 110),
+//! `DifficultyLevels.txt` (`MonsterSkillBonus = +7` in Hell), and `skills.txt`
+//! (`PrimeBolt` slvl 27 / 29 bolts, `PrimeLightning` slvl 13, `MephistoMissile` slvl 12,
+//! `MephFrostNova` slvl 8, `Blizzard` slvl 12; `AndrialSpray` & `AndyPoisonBolt` w/ Multiple Shots)
+//! plus exact D2R damage/absorb order (`MDR/DR -> Res% -> %Abs -> FlatAbs`) to estimate death
+//! rates (with and without Full Rejuvs), 1-frame burst risk, kill causes, and actionable
+//! defensive insights.
 
 use std::fmt::Write as _;
 
@@ -17,6 +18,40 @@ use crate::palette::Palette;
 const UBER_MEPH_HP: f64 = 655_000.0;
 const UBER_MEPH_AR: f64 = 13_064.0;
 const UBER_MEPH_LVL: f64 = 110.0;
+const UBER_LILITH_HP: f64 = 655_000.0;
+const UBER_LILITH_AR: f64 = 30_700.0;
+const UBER_LILITH_LVL: f64 = 110.0;
+// Hell Uber Lilith (`uberandariel`) poison rates (dmg/frame, 25 fps) and durations (frames):
+// Melee A1 (El1 + Poison Enchanted): 1 + 164/256 dmg/f over 450f (18.0s, ~740 total raw)
+const LILITH_MELEE_POIS_RATE: f64 = 1.0 + 164.0 / 256.0;
+const LILITH_MELEE_POIS_FRAMES: i32 = 450;
+// AndrialSpray (Hell): 42-45 phys + 1.0..1.125 dmg/f over 470f (18.8s, ~470-529 total raw)
+const LILITH_SPRAY_POIS_MIN: f64 = 1.0;
+const LILITH_SPRAY_POIS_MAX: f64 = 1.0 + 32.0 / 256.0;
+const LILITH_SPRAY_POIS_FRAMES: i32 = 470;
+// AndyPoisonBolt (Hell): 40-42 phys + 1.164..1.289 dmg/f over 870f (34.8s, ~1012-1121 total raw)
+const LILITH_BOLT_POIS_MIN: f64 = 1.0 + 42.0 / 256.0;
+const LILITH_BOLT_POIS_MAX: f64 = 1.0 + 74.0 / 256.0;
+const LILITH_BOLT_POIS_FRAMES: i32 = 870;
+
+/// Target Uber boss encounter for Monte Carlo simulation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UberMcBoss {
+    #[default]
+    Mephisto,
+    Lilith,
+}
+
+impl UberMcBoss {
+    /// Map a preset `monster_id` (from `monstats.txt`) to its Uber MC boss profile.
+    #[must_use]
+    pub fn from_monster_id(monster_id: Option<&str>) -> Self {
+        match monster_id {
+            Some("uberandariel") => Self::Lilith,
+            _ => Self::Mephisto,
+        }
+    }
+}
 const WAND_LV4_DURATION_FRAMES: i32 = 580; // 23.2s
 const WAND_PRECAST_DELAY_FRAMES: i32 = 50; // 2.0s walk-in
 const WAND_SWAP_FRAMES: i32 = 40; // 1.6s melee swap
@@ -87,6 +122,7 @@ pub struct UberMcInput {
     pub fr: i32,
     pub lr: i32,
     pub cr: i32,
+    pub pr: i32,
     pub fire_abs_pct: i32,
     pub light_abs_pct: i32,
     pub light_abs_flat: i32,
@@ -173,6 +209,7 @@ impl UberMcInput {
             fr,
             lr,
             cr,
+            pr: res.pr.clamp(-100, 95),
             fire_abs_pct: res.fire_abs_pct.clamp(0, 40),
             light_abs_pct: light_abs_pct.clamp(0, 40),
             light_abs_flat: light_abs_flat.max(0),
@@ -187,8 +224,11 @@ enum DamageSource {
     PrimeBolt,
     PrimeLightning,
     Melee,
+    MeleeCrit,
     Cold,
     SkeletonMage,
+    PoisonSpray,
+    PoisonBolt,
 }
 
 /// Summary of one Monte Carlo batch (with or without Full Rejuvs).
@@ -204,14 +244,18 @@ pub struct UberMcPassStats {
     pub deaths_prime_bolt: usize,
     pub deaths_prime_lightning: usize,
     pub deaths_melee: usize,
+    pub deaths_melee_crit: usize,
     pub deaths_cold: usize,
     pub deaths_mages: usize,
+    pub deaths_poison_spray: usize,
+    pub deaths_poison_bolt: usize,
     pub total_deaths: usize,
 }
 
-/// Combined Uber Mephisto Monte Carlo report (no-rejuv + full-rejuv passes + insights).
+/// Combined Uber boss Monte Carlo report (no-rejuv + full-rejuv passes + insights).
 #[derive(Debug, Clone)]
 pub struct UberMcReport {
+    pub boss: UberMcBoss,
     pub trials: usize,
     pub mean_ttk_s: f64,
     pub no_rejuv: UberMcPassStats,
@@ -220,11 +264,16 @@ pub struct UberMcReport {
 }
 
 #[inline]
-fn enemy_hit_prob(defense: i32, char_level: i32) -> f64 {
+fn enemy_hit_prob_for(ar: f64, mlvl: f64, defense: i32, char_level: i32) -> f64 {
     let def = f64::from(defense.max(0));
     let clvl = f64::from(char_level.max(1));
-    let p = 2.0 * (UBER_MEPH_AR / (UBER_MEPH_AR + def)) * (UBER_MEPH_LVL / (UBER_MEPH_LVL + clvl));
+    let p = 2.0 * (ar / (ar + def)) * (mlvl / (mlvl + clvl));
     p.clamp(0.05, 0.95)
+}
+
+#[inline]
+fn enemy_hit_prob(defense: i32, char_level: i32) -> f64 {
+    enemy_hit_prob_for(UBER_MEPH_AR, UBER_MEPH_LVL, defense, char_level)
 }
 
 /// Apply exact D2R elemental damage order: `MDR -> Res% -> %Absorb (cap 40%) -> Flat Absorb`.
@@ -575,9 +624,11 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
                 match last_source {
                     DamageSource::PrimeBolt => deaths_prime_bolt += 1,
                     DamageSource::PrimeLightning => deaths_prime_lightning += 1,
-                    DamageSource::Melee => deaths_melee += 1,
+                    DamageSource::Melee | DamageSource::MeleeCrit => deaths_melee += 1,
                     DamageSource::Cold => deaths_cold += 1,
-                    DamageSource::SkeletonMage => deaths_mages += 1,
+                    DamageSource::SkeletonMage
+                    | DamageSource::PoisonSpray
+                    | DamageSource::PoisonBolt => deaths_mages += 1,
                 }
                 break;
             }
@@ -623,10 +674,394 @@ fn run_mc_pass(inp: &UberMcInput, trials: usize, use_rejuv: bool, seed: u64) -> 
         deaths_prime_bolt,
         deaths_prime_lightning,
         deaths_melee,
+        deaths_melee_crit: 0,
         deaths_cold,
         deaths_mages,
+        deaths_poison_spray: 0,
+        deaths_poison_bolt: 0,
         total_deaths,
     }
+}
+
+fn run_lilith_mc_pass(
+    inp: &UberMcInput,
+    trials: usize,
+    use_rejuv: bool,
+    seed: u64,
+) -> UberMcPassStats {
+    const MAX_TTK_FRAMES: i32 = 15_000; // 10-minute safety cap against degenerate low-DPS inputs
+    let n = trials.max(1);
+    let mut rng = Rng::new(seed);
+    let max_hp = f64::from(inp.life_bo.max(1));
+    let attack_frames = inp.attack_frames.max(4);
+    let fhr_frames = inp.fhr_frames.clamp(1, 15);
+    let fbr_frames = inp.fbr_frames.clamp(1, 12);
+    let dps_combat = inp.dps_combat.max(1.0);
+    let phys_dps = inp.phys_dps.max(0.0);
+    let p_hit = enemy_hit_prob_for(UBER_LILITH_AR, UBER_LILITH_LVL, inp.defense, inp.char_level);
+    let blk_full = f64::from(inp.block_pct.clamp(0, 75)) / 100.0;
+    let blk_swap = (blk_full - 0.05).max(0.0);
+    let p_lt = f64::from(inp.ctc_lifetap_pct.clamp(0, 100)) / 100.0;
+    let proc_lt_frames = match inp.ctc_lifetap_pct {
+        5 => PROC_LT_LV10_FRAMES,
+        10 => PROC_LT_LV18_FRAMES,
+        _ => PROC_LT_LV5_FRAMES,
+    };
+    let dr_flat = f64::from(inp.dr_flat.max(0));
+    let pr_mult = 1.0 - f64::from(inp.pr.clamp(-100, 95)) / 100.0;
+
+    let ttk_frames =
+        (((UBER_LILITH_HP / dps_combat) * 25.0).round() as i32).clamp(1, MAX_TTK_FRAMES);
+    let attacks_per_sec = 25.0 / f64::from(attack_frames);
+    let heal_per_hit = 0.5 * (phys_dps / attacks_per_sec);
+
+    let mut total_deaths = 0usize;
+    let mut one_frame_deaths = 0usize;
+    let mut total_rejuvs = 0usize;
+    let mut recast_fights = 0usize;
+    let mut survived_frames_sum = 0u64;
+    let mut survived_count = 0usize;
+    let mut deaths_melee = 0usize;
+    let mut deaths_melee_crit = 0usize;
+    let mut deaths_poison_spray = 0usize;
+    let mut deaths_poison_bolt = 0usize;
+
+    let mut min_hps: Vec<i32> = Vec::with_capacity(n);
+    let mut max_frame_dmgs: Vec<i32> = Vec::with_capacity(n);
+
+    for _ in 0..n {
+        let mut hp = max_hp;
+        let mut min_hp = max_hp;
+        let mut max_frame_dmg = 0.0f64;
+        let mut rem_fight = ttk_frames;
+
+        // Precast Lv4 Life Tap wand at safe range before engaging Lilith.
+        let mut lt_rem = (WAND_LV4_DURATION_FRAMES - WAND_PRECAST_DELAY_FRAMES).max(0);
+        let mut swap_rem = 0i32;
+        let mut did_recast = false;
+
+        let mut poison_rate = 0.0f64;
+        let mut poison_rem = 0i32;
+
+        let mut lilith_cd = rng.range_i32(1, 22);
+        let mut smite_cd = attack_frames;
+        let mut recovery_rem = 0i32;
+        let mut rejuvs_left = if use_rejuv { MAX_REJUVS } else { 0 };
+        let mut rejuv_pending = -1i32;
+        let mut died = false;
+
+        let trigger_fhr =
+            |hit_dmg: f64, rng: &mut Rng, recovery_rem: &mut i32, smite_cd: &mut i32| {
+                let prob = if hit_dmg >= max_hp * 0.25 {
+                    1.0
+                } else if hit_dmg >= max_hp * 0.125 {
+                    0.75
+                } else if hit_dmg >= max_hp / 16.0 {
+                    0.375
+                } else {
+                    0.0
+                };
+                if prob > 0.0 && (prob >= 1.0 || rng.f64() < prob) {
+                    *recovery_rem = (*recovery_rem).max(fhr_frames);
+                    *smite_cd = attack_frames;
+                }
+            };
+
+        let mut elapsed_frames = 0i32;
+        while rem_fight > 0 && elapsed_frames < MAX_TTK_FRAMES * 4 {
+            elapsed_frames += 1;
+            let mut hp_start_of_frame = hp;
+            let mut frame_dmg = 0.0f64;
+            let mut last_source = DamageSource::Melee;
+
+            if lt_rem > 0 {
+                lt_rem -= 1;
+            }
+            if rejuv_pending > 0 {
+                rejuv_pending -= 1;
+                if rejuv_pending == 0 && rejuvs_left > 0 {
+                    hp = max_hp;
+                    hp_start_of_frame = hp;
+                    rejuvs_left -= 1;
+                    total_rejuvs += 1;
+                    rejuv_pending = -1;
+                }
+            }
+
+            if swap_rem > 0 {
+                swap_rem -= 1;
+                if swap_rem == 0 {
+                    lt_rem = WAND_LV4_DURATION_FRAMES;
+                }
+            } else if lt_rem == 0 {
+                swap_rem = WAND_SWAP_FRAMES;
+                did_recast = true;
+            }
+
+            // Active poison DoT ticks every frame (in D2R, poison cannot reduce HP below 1).
+            if poison_rem > 0 {
+                poison_rem -= 1;
+                let tick = (poison_rate * pr_mult).max(0.0);
+                if hp > 1.0 && tick > 0.0 {
+                    let before = hp;
+                    hp = (hp - tick).max(1.0);
+                    frame_dmg += before - hp;
+                }
+                if poison_rem == 0 {
+                    poison_rate = 0.0;
+                }
+            }
+
+            let cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
+
+            // Player attack frame (paused during wand swap, FHR hit recovery, or FBR block recovery)
+            if recovery_rem > 0 {
+                recovery_rem -= 1;
+            } else if swap_rem == 0 {
+                smite_cd -= 1;
+                if smite_cd <= 0 {
+                    smite_cd = attack_frames;
+                    rem_fight -= attack_frames;
+                    if p_lt > 0.0 && rng.f64() < p_lt {
+                        lt_rem = lt_rem.max(proc_lt_frames);
+                    }
+                    if lt_rem > 0 {
+                        hp = (hp + heal_per_hit).min(max_hp);
+                    }
+                }
+            }
+
+            // Lilith AI action (aidel(H)=9 + ~9f Extra Fast anim = 16-20 frames = 0.64-0.80s)
+            lilith_cd -= 1;
+            if lilith_cd <= 0 {
+                lilith_cd = rng.range_i32(16, 20);
+                let roll = rng.f64();
+                if roll < 0.55 {
+                    // Melee A1: 520-572 phys (5% crit 2x -> 1040-1144), 30,700 AR + block apply,
+                    // plus 100% on-hit poison (1.64 dmg/f over 450f = ~740 raw).
+                    if rng.f64() < p_hit {
+                        if rng.f64() < cur_blk {
+                            recovery_rem = recovery_rem.max(fbr_frames);
+                            smite_cd = attack_frames;
+                        } else {
+                            let mut raw = rng.range_f64(520.0, 572.0);
+                            let is_crit = rng.f64() < 0.05;
+                            if is_crit {
+                                raw *= 2.0;
+                            }
+                            let dmg = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
+                            trigger_fhr(dmg, &mut rng, &mut recovery_rem, &mut smite_cd);
+                            if LILITH_MELEE_POIS_RATE >= poison_rate || poison_rem <= 0 {
+                                poison_rate = LILITH_MELEE_POIS_RATE;
+                                poison_rem = LILITH_MELEE_POIS_FRAMES;
+                            }
+                            frame_dmg += dmg;
+                            last_source = if is_crit {
+                                DamageSource::MeleeCrit
+                            } else {
+                                DamageSource::Melee
+                            };
+                        }
+                    }
+                } else if roll < 0.85 {
+                    // AndrialSpray (Hell, Multiple Shots -> 27-cloud fan, no NextDelay):
+                    // point-blank melee hitbox catches 3-8 clouds in 1 frame; each cloud is
+                    // blockable and deals 42-45 phys + refreshes poison (1.0..1.125 dmg/f, 470f).
+                    let clouds = rng.range_i32(1, 4) + rng.range_i32(2, 4);
+                    let mut spray_dmg = 0.0f64;
+                    for _ in 0..clouds {
+                        if rng.f64() < cur_blk {
+                            recovery_rem = recovery_rem.max(fbr_frames);
+                            smite_cd = attack_frames;
+                        } else {
+                            let raw = rng.range_f64(42.0, 45.0);
+                            let sd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
+                            trigger_fhr(sd, &mut rng, &mut recovery_rem, &mut smite_cd);
+                            let rate = rng.range_f64(LILITH_SPRAY_POIS_MIN, LILITH_SPRAY_POIS_MAX);
+                            if rate >= poison_rate || poison_rem <= 0 {
+                                poison_rate = rate;
+                                poison_rem = LILITH_SPRAY_POIS_FRAMES;
+                            }
+                            spray_dmg += sd;
+                        }
+                    }
+                    if spray_dmg > 0.0 {
+                        frame_dmg += spray_dmg;
+                        last_source = DamageSource::PoisonSpray;
+                    }
+                } else {
+                    // AndyPoisonBolt (Hell, Multiple Shots -> 3 bolts): 1-3 point-blank hits,
+                    // each blockable, 40-42 phys + long poison (1.164..1.289 dmg/f, 870f).
+                    let bolts = rng.range_i32(1, 3);
+                    let mut bolt_dmg = 0.0f64;
+                    for _ in 0..bolts {
+                        if rng.f64() < cur_blk {
+                            recovery_rem = recovery_rem.max(fbr_frames);
+                            smite_cd = attack_frames;
+                        } else {
+                            let raw = rng.range_f64(40.0, 42.0);
+                            let bd = apply_phys_hit(&mut hp, raw, dr_flat, inp.pdr_pct);
+                            trigger_fhr(bd, &mut rng, &mut recovery_rem, &mut smite_cd);
+                            let rate = rng.range_f64(LILITH_BOLT_POIS_MIN, LILITH_BOLT_POIS_MAX);
+                            if rate >= poison_rate || poison_rem <= 0 {
+                                poison_rate = rate;
+                                poison_rem = LILITH_BOLT_POIS_FRAMES;
+                            }
+                            bolt_dmg += bd;
+                        }
+                    }
+                    if bolt_dmg > 0.0 {
+                        frame_dmg += bolt_dmg;
+                        last_source = DamageSource::PoisonBolt;
+                    }
+                }
+            }
+
+            if frame_dmg > max_frame_dmg {
+                max_frame_dmg = frame_dmg;
+            }
+            if hp < min_hp {
+                min_hp = hp;
+            }
+
+            if hp <= 0.0 {
+                died = true;
+                total_deaths += 1;
+                if hp_start_of_frame >= 0.70 * max_hp {
+                    one_frame_deaths += 1;
+                }
+                match last_source {
+                    DamageSource::MeleeCrit => deaths_melee_crit += 1,
+                    DamageSource::PoisonSpray => deaths_poison_spray += 1,
+                    DamageSource::PoisonBolt => deaths_poison_bolt += 1,
+                    DamageSource::Melee
+                    | DamageSource::PrimeBolt
+                    | DamageSource::PrimeLightning
+                    | DamageSource::Cold
+                    | DamageSource::SkeletonMage => deaths_melee += 1,
+                }
+                break;
+            }
+
+            if use_rejuv && rejuvs_left > 0 && rejuv_pending < 0 && hp < 0.35 * max_hp {
+                rejuv_pending = REJUV_REACTION_FRAMES;
+            }
+        }
+
+        if did_recast {
+            recast_fights += 1;
+        }
+        if !died {
+            survived_frames_sum += elapsed_frames.max(0) as u64;
+            survived_count += 1;
+            min_hps.push(min_hp.round() as i32);
+        }
+        max_frame_dmgs.push(max_frame_dmg.round() as i32);
+    }
+
+    min_hps.sort_unstable();
+    max_frame_dmgs.sort_unstable();
+    let p05_min_hp = if min_hps.is_empty() {
+        0
+    } else {
+        min_hps[(min_hps.len() * 5) / 100]
+    };
+    let p99_1frame_dmg = max_frame_dmgs[((max_frame_dmgs.len() * 99) / 100).min(n - 1)];
+
+    let mean_ttk_s = if survived_count > 0 {
+        survived_frames_sum as f64 / (survived_count as f64 * 25.0)
+    } else {
+        UBER_LILITH_HP / inp.dps_combat.max(1.0)
+    };
+    UberMcPassStats {
+        mean_ttk_s,
+        death_rate: total_deaths as f64 / n as f64,
+        one_frame_death_rate: one_frame_deaths as f64 / n as f64,
+        mean_rejuvs: total_rejuvs as f64 / n as f64,
+        wand_recast_rate: recast_fights as f64 / n as f64,
+        p05_min_hp,
+        p99_1frame_dmg,
+        deaths_prime_bolt: 0,
+        deaths_prime_lightning: 0,
+        deaths_melee,
+        deaths_melee_crit,
+        deaths_cold: 0,
+        deaths_mages: 0,
+        deaths_poison_spray,
+        deaths_poison_bolt,
+        total_deaths,
+    }
+}
+
+fn generate_lilith_insights(
+    inp: &UberMcInput,
+    mean_ttk_s: f64,
+    no_rjv: &UberMcPassStats,
+    with_rjv: &UberMcPassStats,
+) -> Vec<String> {
+    let mut insights = Vec::new();
+    let melee_total = no_rjv.deaths_melee + no_rjv.deaths_melee_crit;
+    let melee_share = if no_rjv.total_deaths > 0 {
+        (melee_total as f64 / no_rjv.total_deaths as f64) * 100.0
+    } else {
+        0.0
+    };
+    let hit_pct = (enemy_hit_prob_for(UBER_LILITH_AR, UBER_LILITH_LVL, inp.defense, inp.char_level)
+        * 100.0)
+        .round() as i32;
+
+    if with_rjv.one_frame_death_rate >= 0.005 {
+        insights.push(format!(
+            "1-frame burst risk ({:.1}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
+            with_rjv.one_frame_death_rate * 100.0,
+            with_rjv.p99_1frame_dmg,
+            inp.life_bo
+        ));
+    }
+    if no_rjv.death_rate >= 0.01
+        && melee_share >= 35.0
+        && (inp.pdr_pct < 35 || inp.defense < 10_000)
+    {
+        insights.push(format!(
+            "Physical melee/crits cause {melee_share:.0}% of deaths (PDR {}%, Def {} -> {hit_pct}% hit vs 30.7k AR, Block {}%). Higher PDR% (Verdungo / String / Fade) or Defiance (Exile) reduces melee spikes.",
+            inp.pdr_pct, inp.defense, inp.block_pct
+        ));
+    }
+    if inp.pr < 75 || (no_rjv.death_rate >= 0.01 && inp.pr < 85) {
+        insights.push(format!(
+            "Poison Resist is {}% — Lilith's poison DoT drains HP between hits/swaps. Pre-drink Antidote Potions (+50% PR, +10% Max PR -> 85% PR) before engaging.",
+            inp.pr
+        ));
+    }
+    if inp.ctc_lifetap_pct == 0 && no_rjv.wand_recast_rate >= 0.10 {
+        insights.push(format!(
+            "Lv4 Life Tap wand expires mid-fight in {:.0}% of kills (TTK {:.1}s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.",
+            no_rjv.wand_recast_rate * 100.0,
+            mean_ttk_s
+        ));
+    }
+    if insights.is_empty() {
+        if with_rjv.death_rate < 0.001 && no_rjv.death_rate < 0.01 {
+            insights.push(format!(
+                "Very safe fight: {:.2}% death rate w/ rejuvs (Def {} -> {hit_pct}% hit vs 30.7k AR, p99 1-frame hit {} vs {} Life, p05 lowest HP {}).",
+                with_rjv.death_rate * 100.0,
+                inp.defense,
+                with_rjv.p99_1frame_dmg,
+                inp.life_bo,
+                with_rjv.p05_min_hp
+            ));
+        } else {
+            insights.push(format!(
+                "Manageable with Full Rejuvs ({:.1}% death rate, avg {:.1} rejuvs/kill; Def {} -> {hit_pct}% hit vs 30.7k AR, p99 1-frame hit {} vs {} Life).",
+                with_rjv.death_rate * 100.0,
+                with_rjv.mean_rejuvs,
+                inp.defense,
+                with_rjv.p99_1frame_dmg,
+                inp.life_bo
+            ));
+        }
+    }
+    insights
 }
 
 fn generate_insights(
@@ -704,11 +1139,40 @@ pub fn simulate_uber_mephisto(inp: &UberMcInput, trials: usize) -> UberMcReport 
     let mean_ttk_s = with_rejuv.mean_ttk_s;
     let insights = generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv);
     UberMcReport {
+        boss: UberMcBoss::Mephisto,
         trials: n,
         mean_ttk_s,
         no_rejuv,
         with_rejuv,
         insights,
+    }
+}
+
+/// Run the Uber Lilith (`uberandariel`) Monte Carlo simulation (`trials` each for no-rejuv and
+/// with-rejuv).
+#[must_use]
+pub fn simulate_uber_lilith(inp: &UberMcInput, trials: usize) -> UberMcReport {
+    let n = trials.max(1);
+    let no_rejuv = run_lilith_mc_pass(inp, n, false, DEFAULT_SEED);
+    let with_rejuv = run_lilith_mc_pass(inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
+    let mean_ttk_s = with_rejuv.mean_ttk_s;
+    let insights = generate_lilith_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv);
+    UberMcReport {
+        boss: UberMcBoss::Lilith,
+        trials: n,
+        mean_ttk_s,
+        no_rejuv,
+        with_rejuv,
+        insights,
+    }
+}
+
+/// Dispatch Monte Carlo simulation to the requested [`UberMcBoss`].
+#[must_use]
+pub fn simulate_uber_boss(boss: UberMcBoss, inp: &UberMcInput, trials: usize) -> UberMcReport {
+    match boss {
+        UberMcBoss::Mephisto => simulate_uber_mephisto(inp, trials),
+        UberMcBoss::Lilith => simulate_uber_lilith(inp, trials),
     }
 }
 
@@ -729,13 +1193,14 @@ pub fn format_uber_mc_report(rep: &UberMcReport, palette: &Palette) -> String {
     let rate_str = format!(
         "Deaths: {no_rjv_rate:.1}% (no rejuv) / {rjv_rate:.2}% (w/ rejuv, 1-frame: {one_f_rate:.2}%)"
     );
+    let label = match rep.boss {
+        UberMcBoss::Mephisto => format!("Uber MC ({}x):", rep.trials),
+        UberMcBoss::Lilith => format!("Uber Lilith MC ({}x):", rep.trials),
+    };
     let _ = writeln!(
         out,
         "  {} {} | TTK: {:.1}s | p99 1f burst: {} | p05 min HP: {} | Avg rejuvs: {:.1}",
-        palette.paint(
-            palette.option_header,
-            &format!("Uber MC ({}x):", rep.trials)
-        ),
+        palette.paint(palette.option_header, &label),
         palette.paint(death_style, &rate_str),
         rep.mean_ttk_s,
         rep.with_rejuv.p99_1frame_dmg,
@@ -745,17 +1210,25 @@ pub fn format_uber_mc_report(rep: &UberMcReport, palette: &Palette) -> String {
 
     if rep.no_rejuv.total_deaths > 0 {
         let d = rep.no_rejuv.total_deaths as f64;
-        let parts = [
-            ("PrimeBolt", rep.no_rejuv.deaths_prime_bolt),
-            ("PrimeLight", rep.no_rejuv.deaths_prime_lightning),
-            ("Melee", rep.no_rejuv.deaths_melee),
-            ("Cold", rep.no_rejuv.deaths_cold),
-            ("Mages", rep.no_rejuv.deaths_mages),
-        ];
+        let parts: &[(&str, usize)] = match rep.boss {
+            UberMcBoss::Mephisto => &[
+                ("PrimeBolt", rep.no_rejuv.deaths_prime_bolt),
+                ("PrimeLight", rep.no_rejuv.deaths_prime_lightning),
+                ("Melee", rep.no_rejuv.deaths_melee),
+                ("Cold", rep.no_rejuv.deaths_cold),
+                ("Mages", rep.no_rejuv.deaths_mages),
+            ],
+            UberMcBoss::Lilith => &[
+                ("Melee", rep.no_rejuv.deaths_melee),
+                ("MeleeCrit", rep.no_rejuv.deaths_melee_crit),
+                ("PoisonSpray", rep.no_rejuv.deaths_poison_spray),
+                ("PoisonBolt", rep.no_rejuv.deaths_poison_bolt),
+            ],
+        };
         let cause_str: Vec<String> = parts
-            .into_iter()
-            .filter(|&(_, cnt)| cnt > 0)
-            .map(|(name, cnt)| format!("{name} {:.0}%", (cnt as f64 / d) * 100.0))
+            .iter()
+            .filter(|&&(_, cnt)| cnt > 0)
+            .map(|&(name, cnt)| format!("{name} {:.0}%", (cnt as f64 / d) * 100.0))
             .collect();
         if !cause_str.is_empty() {
             let _ = writeln!(
@@ -793,6 +1266,7 @@ mod tests {
             fr: 75,
             lr: 75,
             cr: 75,
+            pr: 75,
             fire_abs_pct: 0,
             light_abs_pct: 0,
             light_abs_flat: 0,
@@ -866,5 +1340,54 @@ mod tests {
             rep_4f.no_rejuv.death_rate,
             rep_9f.no_rejuv.death_rate
         );
+    }
+
+    #[test]
+    fn lilith_pdr_defense_and_ctc_lifetap_reduce_deaths() {
+        // Low-life (1100 HP), 0% PDR, low defense, wand-only smiter facing Lilith (30.7k AR,
+        // 520-572 melee + 5% crit up to 1144, poison spray/bolt) should face high death risk.
+        let mut fragile = base_smiter();
+        fragile.dps_combat = 24_000.0;
+        fragile.phys_dps = 12_000.0;
+        fragile.life_bo = 1_100;
+        fragile.pdr_pct = 0;
+        fragile.defense = 2_500;
+        fragile.pr = 25;
+        let rep_fragile = simulate_uber_lilith(&fragile, 5_000);
+        assert_eq!(rep_fragile.boss, UberMcBoss::Lilith);
+        assert!(
+            rep_fragile.no_rejuv.death_rate > 0.05,
+            "fragile 0% PDR / 25% PR / wand-only smiter should have high Lilith death risk, got {:.4}",
+            rep_fragile.no_rejuv.death_rate
+        );
+        assert_eq!(
+            rep_fragile.no_rejuv.deaths_prime_bolt, 0,
+            "Lilith MC must never report Mephisto PrimeBolt deaths"
+        );
+
+        // Exile (15% CtC Life Tap + Defiance -> ~15k Def) + Fade/Verdungo (30% PDR) + 85% PR
+        // should dramatically reduce deaths and p99 1-frame burst.
+        let mut tanky = fragile;
+        tanky.ctc_lifetap_pct = 15;
+        tanky.pdr_pct = 30;
+        tanky.defense = 15_000;
+        tanky.pr = 85;
+        let rep_tanky = simulate_uber_lilith(&tanky, 5_000);
+        assert!(
+            rep_tanky.no_rejuv.death_rate < rep_fragile.no_rejuv.death_rate * 0.25,
+            "Exile + 30% PDR + 85% PR must sharply cut Lilith deaths: {:.4} vs {:.4}",
+            rep_tanky.no_rejuv.death_rate,
+            rep_fragile.no_rejuv.death_rate
+        );
+        assert!(
+            rep_tanky.with_rejuv.p99_1frame_dmg < rep_fragile.with_rejuv.p99_1frame_dmg,
+            "30% PDR must reduce Lilith p99 1-frame hit: {} vs {}",
+            rep_tanky.with_rejuv.p99_1frame_dmg,
+            rep_fragile.with_rejuv.p99_1frame_dmg
+        );
+
+        let text = format_uber_mc_report(&rep_fragile, &Palette::plain());
+        assert!(text.contains("Uber Lilith MC (5000x):"));
+        assert!(!text.contains("PrimeBolt"));
     }
 }

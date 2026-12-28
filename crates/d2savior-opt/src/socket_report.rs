@@ -33,6 +33,7 @@ pub struct PresetSocketReport {
     pub diff_name: String,
     pub char_level: i32,
     pub ele_res_penalty: i32,
+    pub uber_mc_boss: crate::uber_mc::UberMcBoss,
     pub baseline: Option<BuildResult>,
     pub candidates: Vec<SocketUpgradeResult>,
 }
@@ -599,7 +600,10 @@ pub fn format_socket_report_with_options(
             palette.paint(palette.option_header, &preset_head)
         ));
         let run_mc = monte_carlo_trials > 0 && report.char_class_name == "Paladin";
-        let extra_conv_pen = (-125 - p.ele_res_penalty).min(0);
+        let extra_conv_pen = match p.uber_mc_boss {
+            crate::uber_mc::UberMcBoss::Mephisto => (-125 - p.ele_res_penalty).min(0),
+            crate::uber_mc::UberMcBoss::Lilith => 0,
+        };
         let push_mc_lines = |lines: &mut Vec<String>, res: &BuildResult, indent: &str| {
             if run_mc && (res.raw_dps > 0.0 || res.dps > 0.0) {
                 let mc_inp = crate::uber_mc::UberMcInput::from_build_result(
@@ -607,7 +611,8 @@ pub fn format_socket_report_with_options(
                     p.char_level,
                     extra_conv_pen,
                 );
-                let mc_rep = crate::uber_mc::simulate_uber_mephisto(&mc_inp, monte_carlo_trials);
+                let mc_rep =
+                    crate::uber_mc::simulate_uber_boss(p.uber_mc_boss, &mc_inp, monte_carlo_trials);
                 for mc_line in crate::uber_mc::format_uber_mc_report(&mc_rep, palette).lines() {
                     lines.push(format!("{indent}{mc_line}"));
                 }
@@ -939,6 +944,7 @@ mod tests {
                     diff_name: "Hell".to_owned(),
                     char_level: 89,
                     ele_res_penalty: -125,
+                    uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
                     baseline: None,
                     candidates: vec![dummy_upgrade(exile), dummy_upgrade(um4)],
                 },
@@ -951,6 +957,7 @@ mod tests {
                     diff_name: "Hell".to_owned(),
                     char_level: 89,
                     ele_res_penalty: -125,
+                    uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
                     baseline: None,
                     candidates: Vec::new(),
                 },
@@ -1027,6 +1034,7 @@ mod tests {
                 diff_name: "Hell (Conviction Lv20, Fade Lv15)".to_owned(),
                 char_level: 89,
                 ele_res_penalty: -125,
+                uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
                 baseline: Some(base_res),
                 candidates: vec![upg],
             }],
@@ -1085,6 +1093,7 @@ mod tests {
                     diff_name: "Hell".to_owned(),
                     char_level: 89,
                     ele_res_penalty: -100,
+                    uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
                     baseline: None,
                     candidates: vec![dummy_upgrade(non_eth), dummy_upgrade(eth.clone())],
                 },
@@ -1097,6 +1106,7 @@ mod tests {
                     diff_name: "Hell".to_owned(),
                     char_level: 89,
                     ele_res_penalty: -100,
+                    uber_mc_boss: crate::uber_mc::UberMcBoss::Mephisto,
                     baseline: None,
                     candidates: vec![dummy_upgrade(eth)],
                 },
