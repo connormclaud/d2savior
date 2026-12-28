@@ -295,12 +295,14 @@ enum WinDedupKey<'a> {
     Runeword {
         slot: &'static str,
         action_label: &'a str,
+        is_ethereal: bool,
     },
     BaseSocket {
         slot: &'static str,
         /// `(label, qty)` pairs; `qty` is `0` for single-filler fills so `4x Um` collapses `3x Um`,
         /// while multi-filler combos retain their counts (`2x Um + 1x Shael` != `1x Um + 2x Shael`).
         fillers: Vec<(&'a str, usize)>,
+        is_ethereal: bool,
     },
 }
 
@@ -309,6 +311,7 @@ fn win_dedup_key(v: &SocketCandidateVariant) -> Option<WinDedupKey<'_>> {
         SocketVariantKind::Runeword => Some(WinDedupKey::Runeword {
             slot: v.slot,
             action_label: v.action_label.as_str(),
+            is_ethereal: v.spec.is_ethereal,
         }),
         SocketVariantKind::Socket
             if matches!(
@@ -335,6 +338,7 @@ fn win_dedup_key(v: &SocketCandidateVariant) -> Option<WinDedupKey<'_>> {
             Some(WinDedupKey::BaseSocket {
                 slot: v.slot,
                 fillers,
+                is_ethereal: v.spec.is_ethereal,
             })
         }
         SocketVariantKind::Socket | SocketVariantKind::Standalone => None,
@@ -832,6 +836,24 @@ mod tests {
             "Exile (Vex+Ohm+Ist+Dol)",
             Vec::new(),
         );
+        let mut exile_eth_best = make_var(
+            "Sacred Rondache (eth best)",
+            "shield",
+            SocketVariantKind::Runeword,
+            engine::ItemRarity::Normal,
+            "Exile (Vex+Ohm+Ist+Dol)",
+            Vec::new(),
+        );
+        exile_eth_best.spec.is_ethereal = true;
+        let mut exile_eth_worse = make_var(
+            "Sacred Rondache (eth worse)",
+            "shield",
+            SocketVariantKind::Runeword,
+            engine::ItemRarity::Normal,
+            "Exile (Vex+Ohm+Ist+Dol)",
+            Vec::new(),
+        );
+        exile_eth_worse.spec.is_ethereal = true;
         let sr_4um = make_var(
             "Sacred Rondache",
             "shield",
@@ -914,6 +936,8 @@ mod tests {
         let wins = vec![
             (80, &exile_worse, ()),
             (100, &exile_best, ()),
+            (95, &exile_eth_best, ()),
+            (90, &exile_eth_worse, ()),
             (75, &sr_4um, ()),
             (70, &sr_3um, ()),
             (65, &royal_3um, ()),
@@ -934,6 +958,7 @@ mod tests {
             names,
             vec![
                 ("Sacred Rondache", "Exile (Vex+Ohm+Ist+Dol)"),
+                ("Sacred Rondache (eth best)", "Exile (Vex+Ohm+Ist+Dol)"),
                 ("Sacred Rondache", "4x Um Rune [Stash Tab 6]"),
                 ("Crystal Sword", "Spirit (Tal+Thul+Ort+Amn)"),
                 ("Sacred Rondache (mix A)", "2x Um Rune + Shael Rune"),
