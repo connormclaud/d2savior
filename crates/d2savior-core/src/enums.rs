@@ -409,15 +409,27 @@ impl SkillId {
     pub const CRITICAL_STRIKE: Self = Self(9);
     pub const JAB: Self = Self(10);
     pub const EXPLODING_ARROW: Self = Self(16);
+    pub const FIRE_BOLT: Self = Self(36);
+    pub const CHARGED_BOLT: Self = Self(38);
     pub const ICE_BOLT: Self = Self(39);
     pub const FROZEN_ARMOR: Self = Self(40);
     pub const STATIC_FIELD: Self = Self(42);
-    pub const TELEPORT: Self = Self(54);
+    pub const FROST_NOVA: Self = Self(44);
     pub const ICE_BLAST: Self = Self(45);
+    pub const FIRE_BALL: Self = Self(47);
+    pub const NOVA: Self = Self(48);
+    pub const LIGHTNING: Self = Self(49);
     pub const SHIVER_ARMOR: Self = Self(50);
+    pub const FIRE_WALL: Self = Self(51);
+    pub const CHAIN_LIGHTNING: Self = Self(53);
+    pub const TELEPORT: Self = Self(54);
     pub const GLACIAL_SPIKE: Self = Self(55);
+    pub const METEOR: Self = Self(56);
     pub const BLIZZARD: Self = Self(59);
     pub const CHILLING_ARMOR: Self = Self(60);
+    pub const FIRE_MASTERY: Self = Self(61);
+    pub const HYDRA: Self = Self(62);
+    pub const LIGHTNING_MASTERY: Self = Self(63);
     pub const FROZEN_ORB: Self = Self(64);
     pub const COLD_MASTERY: Self = Self(65);
     pub const AMPLIFY_DAMAGE: Self = Self(66);
@@ -558,7 +570,11 @@ impl StatId {
     pub const MAX_DAMAGE_PERCENT_PER_LEVEL: Self = Self(219);
     pub const CRUSHING_BLOW_PER_LEVEL: Self = Self(247);
     pub const OPEN_WOUNDS_PER_LEVEL: Self = Self(248);
+    pub const PASSIVE_FIRE_MASTERY: Self = Self(329);
+    pub const PASSIVE_LTNG_MASTERY: Self = Self(330);
     pub const PASSIVE_COLD_MASTERY: Self = Self(331);
+    pub const PASSIVE_FIRE_PIERCE: Self = Self(333);
+    pub const PASSIVE_LTNG_PIERCE: Self = Self(334);
     pub const PASSIVE_COLD_PIERCE: Self = Self(335);
 
     /// Return the raw numeric stat ID.

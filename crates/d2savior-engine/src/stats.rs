@@ -249,7 +249,11 @@ impl Stats {
         {
             self.fhr = 0;
         }
-        if !(need_caster_dps && c.skills.caster().is_some_and(|m| !m.blizz_dmg.is_empty())) {
+        if !(need_caster_dps
+            && c.skills
+                .caster()
+                .is_some_and(|m| !m.blizz_dmg.is_empty() || m.spell_element != 0))
+        {
             self.cold_dmg_pct = 0;
             self.cold_pierce = 0;
         }
@@ -271,7 +275,7 @@ impl Stats {
         let need_caster_aura = need_caster_dps
             && c.skills
                 .caster()
-                .is_some_and(|m| !m.spell_aura_mult.is_empty());
+                .is_some_and(|m| !m.spell_aura_mult.is_empty() || !m.spell_mastery_pct.is_empty());
         if !(offense.is_melee_dps() || need_hs_block || need_caster_action) {
             self.action_skill_bonus = 0;
         }

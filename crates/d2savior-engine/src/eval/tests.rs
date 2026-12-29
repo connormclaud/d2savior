@@ -2176,3 +2176,103 @@ fn test_cold_pierce_applies_full_value_against_non_immune_and_sundered_targets()
     );
     assert_eq!(no_sunder.dps, 0.0);
 }
+
+#[test]
+fn test_elemental_spell_dps_mastery_pierce_and_light_fcr() {
+    // Lightning spell (Nova/Lightning) with additive mastery + gear % dmg + gear -ELR + 117% FCR BP.
+    let mut c_light = BuildConstraints::default();
+    c_light.character.char_class = CharClass::Sorceress;
+    c_light.target.target_cold_res = 33;
+    c_light.skills = SkillModel::Caster(CasterSkillModel {
+        blizz_base_lvl: 0,
+        cm_base_lvl: 0,
+        spell_dmg: vec![1000.0; 10],
+        spell_mastery_pct: vec![200; 10], // +200% Lightning Mastery -> 3.0x base
+        spell_element: 2,
+        spell_is_aoe: true,
+        spell_uses_light_fcr: true,
+        ..CasterSkillModel::default()
+    });
+
+    // 105% FCR -> 13f for Lightning; 117% FCR -> 12f for Lightning (ratio 13/12).
+    let at_105 = eval_build_summary(
+        Stats {
+            fcr: 105,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_light,
+    );
+    let at_117 = eval_build_summary(
+        Stats {
+            fcr: 117,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_light,
+    );
+    assert!((at_117.dps / at_105.dps - 13.0 / 12.0).abs() < 1e-6);
+
+    // Gear -35% ELR (Crescent Moon) drops 33% res -> -2% res (1.02x vs 0.67x).
+    let with_cm = eval_build_summary(
+        Stats {
+            fcr: 117,
+            cold_pierce: 35,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_light,
+    );
+    assert!((with_cm.dps / at_117.dps - 1.02 / 0.67).abs() < 1e-6);
+
+    // Gear +15% Light Skill Dmg adds to +200% mastery -> 3.15x vs 3.00x (1.05x).
+    let with_griff_dmg = eval_build_summary(
+        Stats {
+            fcr: 117,
+            cold_dmg_pct: 15,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_light,
+    );
+    assert!((with_griff_dmg.dps / at_117.dps - 3.15 / 3.00).abs() < 1e-6);
+
+    // Non-Blizzard Cold spell (Frozen Orb): Cold Mastery pierce applies when spell_element == 1.
+    let mut c_orb = BuildConstraints::default();
+    c_orb.character.char_class = CharClass::Sorceress;
+    c_orb.target.target_cold_res = 50;
+    c_orb.skills = SkillModel::Caster(CasterSkillModel {
+        blizz_base_lvl: 0,
+        cm_base_lvl: 17, // -100% CM -> 50 - 100 = -50% (1.50x)
+        spell_dmg: vec![500.0; 10],
+        spell_element: 1,
+        spell_is_aoe: true,
+        spell_cooldown_frames: 25,
+        ..CasterSkillModel::default()
+    });
+    let orb_base = eval_build_summary(
+        Stats {
+            fcr: 105,
+            ..Default::default()
+        },
+        0,
+        HandWeapon::empty(),
+        false,
+        &[],
+        &c_orb,
+    );
+    // 105% FCR -> action_f=5, cycle = max(8, 5+25) = 30f -> 500 * 1.50 * 25 / 30 = 625.0 DPS.
+    assert!((orb_base.dps - 625.0).abs() < 1e-6);
+}

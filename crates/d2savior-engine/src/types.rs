@@ -1537,8 +1537,15 @@ pub struct CasterSkillModel {
     pub defiance_base_lvl: i32,
     pub spell_dmg: Vec<f64>,
     pub spell_aura_mult: Vec<f64>,
+    /// Fire/Lightning Mastery +% skill damage indexed by `eff_aura` (`skills + aura_skill_bonus`),
+    /// combined additively with gear `% skill damage` (`cold_dmg_pct`).
+    pub spell_mastery_pct: Vec<i32>,
+    /// Element of `spell_dmg`: `0` = Magic/Non-elemental (Paladin), `1` = Cold, `2` = Lightning, `3` = Fire.
+    pub spell_element: u8,
     pub spell_is_aoe: bool,
     pub spell_cooldown_frames: i32,
+    /// True for Sorceress Lightning / Chain Lightning (uses the 117%/194% FCR frame table).
+    pub spell_uses_light_fcr: bool,
     /// Fire/Lightning/Cold resist bonus from an active defensive aura (e.g. Salvation),
     /// indexed by `eff_aura_bonus` (`skills + aura_skill_bonus`).
     pub aura_ele_res: Vec<i32>,
@@ -1559,8 +1566,11 @@ impl Default for CasterSkillModel {
             defiance_base_lvl: 0,
             spell_dmg: Vec::new(),
             spell_aura_mult: Vec::new(),
+            spell_mastery_pct: Vec::new(),
+            spell_element: 0,
             spell_is_aoe: false,
             spell_cooldown_frames: 0,
+            spell_uses_light_fcr: false,
             aura_ele_res: Vec::new(),
         }
     }
