@@ -708,15 +708,7 @@ pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
 /// damage rather than Fire/Lightning/Cold spell bursts.
 #[inline]
 pub(crate) fn is_phys_poison_uber(c: &BuildConstraints) -> bool {
-    match c.target.uber_boss {
-        crate::types::UberBossProfile::Lilith => true,
-        crate::types::UberBossProfile::Mephisto
-        | crate::types::UberBossProfile::Diablo
-        | crate::types::UberBossProfile::Baal => false,
-        crate::types::UberBossProfile::Auto => {
-            c.character.enemy_def_pct >= 0 && !c.ignore_pr && c.min_pr >= 75
-        }
-    }
+    uber_ele_res_weights(c) == (0, 0, 0)
 }
 
 /// Whether the Uber boss casts point-blank PrimeBolt (Uber Mephisto), even if self-Conviction
