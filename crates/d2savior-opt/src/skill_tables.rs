@@ -289,6 +289,38 @@ pub const fn sorc_filler_name(skill_id: SkillId) -> Option<&'static str> {
     }
 }
 
+fn synthetic_synergy_pts(
+    sf: &SkillFormula,
+    char_lvl: i32,
+    base_lvl: i32,
+    mastery_base: i32,
+) -> (i32, i32) {
+    let quest_pts = if char_lvl >= 60 {
+        12
+    } else if char_lvl >= 35 {
+        8
+    } else if char_lvl >= 15 {
+        4
+    } else {
+        0
+    };
+    let mut rem = ((char_lvl - 1) + quest_pts - base_lvl - mastery_base - 5).max(0);
+    let mut rates: Vec<i32> = sf.synergies.iter().map(|&(_, pct)| pct).collect();
+    rates.sort_unstable_by(|a, b| b.cmp(a));
+    let mut syn_pct = 0;
+    let mut syn_pts = 0;
+    for pct in rates {
+        let alloc = rem.min(20);
+        if alloc <= 0 {
+            break;
+        }
+        syn_pts += alloc;
+        syn_pct += alloc * pct;
+        rem -= alloc;
+    }
+    (syn_pct, syn_pts)
+}
+
 fn eval_skill_dmg_table(
     sf: &SkillFormula,
     base_lvl: i32,
@@ -917,10 +949,11 @@ impl SkillFormulas {
                 (hard, syn, m)
             } else {
                 // Explicit respec-planning override on a character without hard points yet:
-                // assume realistic capped base & mastery levels for accurate +skill vs -res scaling.
+                // assume realistic capped base, mastery, and synergy levels for accurate DPS.
                 let b = (char_lvl - spec_info.req_lvl + 1).clamp(1, 20);
                 let m = (char_lvl - 29).clamp(0, 20);
-                (b, 0, m)
+                let (syn, _) = synthetic_synergy_pts(sf, char_lvl, b, m);
+                (b, syn, m)
             };
             let spell_dmg =
                 eval_skill_dmg_table(sf, base_lvl, 1.0 + f64::from(syn_pct) / 100.0, max_bonus);
@@ -977,7 +1010,8 @@ impl SkillFormulas {
         } else {
             let b = (char_lvl - 24 + 1).clamp(1, 20);
             let cm = (char_lvl - 29).clamp(0, 20);
-            (b, 0, 0, cm)
+            let (syn, syn_pts) = synthetic_synergy_pts(bf, char_lvl, b, cm);
+            (b, syn, syn_pts, cm)
         };
         let blizz_dmg = eval_skill_dmg_table(
             bf,
