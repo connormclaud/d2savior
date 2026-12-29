@@ -88,6 +88,12 @@ impl OptClass {
         }
     }
 
+    /// Match an exact lowercase preset/TOML key name (`"sorceress"`, `"paladin"`).
+    #[must_use]
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.slug() == slug)
+    }
+
     /// Three-letter D2R game-data class code (`"sor"`, `"pal"`).
     #[must_use]
     pub const fn d2r_code(self) -> &'static str {

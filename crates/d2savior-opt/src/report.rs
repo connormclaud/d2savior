@@ -947,7 +947,7 @@ pub(crate) fn format_delta_summary(
     style: DeltaSummaryStyle,
     palette: &Palette,
 ) -> (String, bool) {
-    let Some(b) = baseline else {
+    let Some(b) = baseline.filter(|_| !unlocked_feasibility) else {
         let msg = match style {
             DeltaSummaryStyle::Craft => {
                 format!("{}", palette.paint(palette.good, "Unlocks feasible build!"))
@@ -956,15 +956,6 @@ pub(crate) fn format_delta_summary(
         };
         return (msg, false);
     };
-    if unlocked_feasibility {
-        let msg = match style {
-            DeltaSummaryStyle::Craft => {
-                format!("{}", palette.paint(palette.good, "Unlocks feasible build!"))
-            }
-            DeltaSummaryStyle::Socket => "Unlocks feasible build!".to_owned(),
-        };
-        return (msg, false);
-    }
 
     let r = result;
     let mut out = DeltaCollector::new(palette);

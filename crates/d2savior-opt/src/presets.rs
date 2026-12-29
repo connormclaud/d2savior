@@ -466,17 +466,18 @@ impl RawPreset {
         allow_class_tables: bool,
     ) -> Result<PartialPreset, PresetError> {
         for (key, value) in &self.extra {
-            if key.parse::<OptClass>().is_ok() {
+            if OptClass::from_slug(key).is_some() {
                 if !allow_class_tables {
                     return Err(PresetError::Invalid(format!(
                         "Nested class section is not allowed in preset '{source_label}'"
                     )));
                 }
-                let _: Self = value.clone().try_into().map_err(|e| {
+                let nested: Self = value.clone().try_into().map_err(|e| {
                     PresetError::Invalid(format!(
                         "Invalid '[{key}]' section in preset '{source_label}': {e}"
                     ))
                 })?;
+                nested.into_partial(&format!("{source_label}[{key}]"), false)?;
             } else {
                 return Err(PresetError::Invalid(format!(
                     "Unknown field '{key}' in preset '{source_label}'"
@@ -613,20 +614,26 @@ fn extract_class_doc(
     class: engine::CharClass,
     source_label: &str,
 ) -> Result<PartialPreset, PresetError> {
-    let overlay_raw = OptClass::from_engine(class)
-        .and_then(|opt_cls| raw.extra.remove(opt_cls.slug()))
-        .map(|val| {
-            val.try_into::<RawPreset>().map_err(|e| {
-                PresetError::Invalid(format!(
-                    "Invalid '[{}]' section in preset '{source_label}': {e}",
-                    class.as_str().to_ascii_lowercase()
-                ))
-            })
-        })
-        .transpose()?;
+    let overlay_raw = match OptClass::from_engine(class) {
+        Some(opt_cls) => {
+            let slug = opt_cls.slug();
+            raw.extra
+                .remove(slug)
+                .map(|val| {
+                    val.try_into::<RawPreset>()
+                        .map(|parsed| (slug, parsed))
+                        .map_err(|e| {
+                            PresetError::Invalid(format!(
+                                "Invalid '[{slug}]' section in preset '{source_label}': {e}"
+                            ))
+                        })
+                })
+                .transpose()?
+        }
+        None => None,
+    };
     let mut base = raw.into_partial(source_label, true)?;
-    if let Some(overlay) = overlay_raw {
-        let class_key = class.as_str().to_ascii_lowercase();
+    if let Some((class_key, overlay)) = overlay_raw {
         let parsed = overlay.into_partial(&format!("{source_label}[{class_key}]"), false)?;
         base.merge_from(&parsed, true);
     }
@@ -1064,6 +1071,36 @@ mod tests {
         assert_eq!(
             allowed_classes_for_expr("uber", None),
             vec![CharClass::Paladin]
+        );
+
+        // Wrong-case class section is rejected as an unknown field (not silently dropped).
+        std::fs::write(dir.join("bad-case.toml"), "[Paladin]\nmin_fcr = 75\n").unwrap();
+        let case_err = resolve_build_expr("bad-case", CharClass::Paladin, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            case_err.contains("Unknown field 'Paladin'"),
+            "got: {case_err}"
+        );
+
+        // Unknown fields and nested class tables in inactive sibling sections are still rejected.
+        std::fs::write(dir.join("bad-sibling.toml"), "[sorceress]\nbogus = 1\n").unwrap();
+        let sib_err = resolve_build_expr("bad-sibling", CharClass::Paladin, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(sib_err.contains("Unknown field 'bogus'"), "got: {sib_err}");
+
+        std::fs::write(
+            dir.join("bad-nested.toml"),
+            "[sorceress.paladin]\nmin_fcr = 75\n",
+        )
+        .unwrap();
+        let nest_err = resolve_build_expr("bad-nested", CharClass::Paladin, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            nest_err.contains("Nested class section is not allowed"),
+            "got: {nest_err}"
         );
 
         let _ = std::fs::remove_dir_all(&dir);
