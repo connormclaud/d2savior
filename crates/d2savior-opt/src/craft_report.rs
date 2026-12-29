@@ -7,8 +7,8 @@ use engine::{BuildResult, TargetType};
 use crate::common::ReportClass;
 use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
 use crate::craft_recipes::{CraftFamily, CraftRecipe, CraftSlot, OwnedCraftMats};
-use crate::palette::{DeltaSign, Palette};
-use crate::report::format_build_brief;
+use crate::palette::Palette;
+use crate::report::{DeltaSummaryStyle, format_build_brief, format_delta_summary};
 
 /// One evaluated craft target (either the easiest upgrade or the best realistic upgrade).
 #[derive(Debug, Clone)]
@@ -68,133 +68,23 @@ pub struct CraftReport {
     pub presets: Vec<PresetCraftReport>,
 }
 
-const fn sign_cmp(before: i32, after: i32) -> DeltaSign {
-    if after > before {
-        DeltaSign::Positive
-    } else if after < before {
-        DeltaSign::Negative
-    } else {
-        DeltaSign::Neutral
-    }
-}
-
-fn sign_cmp_f64(before: f64, after: f64) -> DeltaSign {
-    if after > before {
-        DeltaSign::Positive
-    } else if after < before {
-        DeltaSign::Negative
-    } else {
-        DeltaSign::Neutral
-    }
-}
-
-fn format_delta_summary(
+fn craft_delta_summary(
     baseline: Option<&BuildResult>,
     eval: &CraftTargetEval,
     diff_name: &str,
     offense: &str,
     palette: &Palette,
 ) -> String {
-    let Some(b) = baseline else {
-        return format!("{}", palette.paint(palette.good, "Unlocks feasible build!"));
-    };
-    if eval.unlocked_feasibility {
-        return format!("{}", palette.paint(palette.good, "Unlocks feasible build!"));
-    }
-    let r = &eval.result;
-    let mut deltas: Vec<String> = Vec::new();
-    let mut push = |text: String, sign: DeltaSign| {
-        deltas.push(format!("{}", palette.signed_delta(&text, sign)));
-    };
-    if r.skills != b.skills {
-        push(
-            format!("Skills {:+}->{:+}", b.skills, r.skills),
-            sign_cmp(b.skills, r.skills),
-        );
-    }
-    if r.dps > 0.0 && (r.dps - b.dps).abs() >= 1.0 {
-        push(
-            format!("DPS {:.0}->{:.0}", b.dps, r.dps),
-            sign_cmp_f64(b.dps, r.dps),
-        );
-    }
-    if r.mf != b.mf {
-        push(format!("MF {}%->{}%", b.mf, r.mf), sign_cmp(b.mf, r.mf));
-    }
-    if offense == "caster" && r.fcr_bp != b.fcr_bp {
-        push(
-            format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp),
-            sign_cmp(b.fcr_bp, r.fcr_bp),
-        );
-    } else if offense == "caster" && r.fcr != b.fcr {
-        push(
-            format!("FCR {}%->{}%", b.fcr, r.fcr),
-            sign_cmp(b.fcr, r.fcr),
-        );
-    }
-    if offense != "caster" && r.ias_bp != b.ias_bp {
-        push(
-            format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp),
-            sign_cmp(b.ias_bp, r.ias_bp),
-        );
-    }
-    if offense != "caster" && r.cb != b.cb {
-        push(format!("CB {}%->{}%", b.cb, r.cb), sign_cmp(b.cb, r.cb));
-    }
-    if r.life_leech != b.life_leech {
-        push(
-            format!("LL {}%->{}%", b.life_leech, r.life_leech),
-            sign_cmp(b.life_leech, r.life_leech),
-        );
-    }
-    if r.pdr_pct != b.pdr_pct {
-        push(
-            format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct),
-            sign_cmp(b.pdr_pct, r.pdr_pct),
-        );
-    }
-    if r.fhr_bp != b.fhr_bp {
-        push(
-            format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp),
-            sign_cmp(b.fhr_bp, r.fhr_bp),
-        );
-    }
-    if r.frw != b.frw {
-        push(
-            format!("FRW {}%->{}%", b.frw, r.frw),
-            sign_cmp(b.frw, r.frw),
-        );
-    }
-    if (r.fr, r.lr, r.cr, r.pr) != (b.fr, b.lr, b.cr, b.pr) {
-        let sum_b = b.fr + b.lr + b.cr + b.pr;
-        let sum_r = r.fr + r.lr + r.cr + r.pr;
-        push(
-            format!(
-                "{diff_name} Res F:{}/L:{}/C:{}/P:{} -> F:{}/L:{}/C:{}/P:{}",
-                b.fr, b.lr, b.cr, b.pr, r.fr, r.lr, r.cr, r.pr
-            ),
-            sign_cmp(sum_b, sum_r),
-        );
-    }
-    if (r.life_bo - b.life_bo).abs() >= 5 {
-        push(
-            format!("Life {}->{}", b.life_bo, r.life_bo),
-            sign_cmp(b.life_bo, r.life_bo),
-        );
-    }
-    if (r.mana_bo - b.mana_bo).abs() >= 10 {
-        push(
-            format!("Mana {}->{}", b.mana_bo, r.mana_bo),
-            sign_cmp(b.mana_bo, r.mana_bo),
-        );
-    }
-    if deltas.is_empty() {
-        deltas.push(format!(
-            "{}",
-            palette.paint(palette.muted, "Tiebreaker improvement")
-        ));
-    }
-    deltas.join(" | ")
+    format_delta_summary(
+        baseline,
+        &eval.result,
+        eval.unlocked_feasibility,
+        diff_name,
+        offense,
+        DeltaSummaryStyle::Craft,
+        palette,
+    )
+    .0
 }
 
 fn format_odds(prob_per_roll: f64, rolls: usize) -> String {
@@ -383,7 +273,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     c.mods_label,
                     format_odds(c.prob_per_roll, report.rolls)
                 ));
-                let delta = format_delta_summary(
+                let delta = craft_delta_summary(
                     up.baseline.as_ref(),
                     &up.min_upgrade,
                     &preset.diff_name,
@@ -411,7 +301,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     c_min.mods_label,
                     format_odds(c_min.prob_per_roll, report.rolls)
                 ));
-                let d_min = format_delta_summary(
+                let d_min = craft_delta_summary(
                     up.baseline.as_ref(),
                     &up.min_upgrade,
                     &preset.diff_name,
@@ -431,7 +321,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     c_best.mods_label,
                     format_odds(c_best.prob_per_roll, report.rolls)
                 ));
-                let d_best = format_delta_summary(
+                let d_best = craft_delta_summary(
                     up.baseline.as_ref(),
                     &up.realistic_target,
                     &preset.diff_name,
@@ -690,7 +580,7 @@ pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palet
             } else {
                 format!("{best_mods} (min: {min_mods})")
             };
-            let delta = format_delta_summary(
+            let delta = craft_delta_summary(
                 up.baseline.as_ref(),
                 &up.realistic_target,
                 rec.preset_diff,

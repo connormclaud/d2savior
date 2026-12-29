@@ -7,8 +7,8 @@ use d2savior_core::constants::Difficulty;
 use engine::{BuildResult, TargetType};
 
 use crate::common::{OptClass, ReportClass};
-use crate::palette::{DeltaSign, Palette};
-use crate::report::format_build_brief;
+use crate::palette::Palette;
+use crate::report::{DeltaSummaryStyle, format_build_brief, format_delta_summary};
 use crate::socket_candidates::{SocketQuestStatus, SocketableKind, THEORETICAL_CHAR_LEVEL};
 use crate::socket_variants::{SocketActionPart, SocketCandidateVariant, SocketVariantKind};
 
@@ -59,286 +59,21 @@ pub struct SocketQuestReport {
     pub no_quest: bool,
 }
 
-fn push_delta(
-    deltas: &mut Vec<String>,
-    has_loss: &mut bool,
-    palette: &Palette,
-    text: &str,
-    sign: DeltaSign,
-) {
-    if sign == DeltaSign::Negative {
-        *has_loss = true;
-    }
-    deltas.push(format!("{}", palette.signed_delta(text, sign)));
-}
-
-const fn sign_cmp(before: i32, after: i32) -> DeltaSign {
-    if after > before {
-        DeltaSign::Positive
-    } else if after < before {
-        DeltaSign::Negative
-    } else {
-        DeltaSign::Neutral
-    }
-}
-
-fn sign_cmp_f64(before: f64, after: f64) -> DeltaSign {
-    if after > before {
-        DeltaSign::Positive
-    } else if after < before {
-        DeltaSign::Negative
-    } else {
-        DeltaSign::Neutral
-    }
-}
-
-fn format_delta_summary(
+fn socket_delta_summary(
     cand: &SocketUpgradeResult,
     diff_name: &str,
     offense: &str,
     palette: &Palette,
 ) -> (String, bool) {
-    let Some(b) = &cand.baseline else {
-        return ("Unlocks feasible build!".to_owned(), false);
-    };
-    if cand.unlocked_feasibility {
-        return ("Unlocks feasible build!".to_owned(), false);
-    }
-    let r = &cand.result;
-    let mut deltas: Vec<String> = Vec::new();
-    let mut has_loss = false;
-    if r.skills != b.skills {
-        let t = format!("Skills {:+}->{:+}", b.skills, r.skills);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.skills, r.skills),
-        );
-    }
-    if r.dps > 0.0 && (r.dps - b.dps).abs() >= 1.0 {
-        let t = format!("DPS {:.0}->{:.0}", b.dps, r.dps);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp_f64(b.dps, r.dps),
-        );
-    }
-    if offense == "caster" && r.fcr_bp != b.fcr_bp {
-        let t = format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.fcr_bp, r.fcr_bp),
-        );
-    }
-    if r.fhr_bp != b.fhr_bp {
-        let t = format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.fhr_bp, r.fhr_bp),
-        );
-    }
-    if offense != "caster" && r.ias_bp != b.ias_bp {
-        let t = format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.ias_bp, r.ias_bp),
-        );
-    }
-    if (offense == "jab" || offense == "smite") && r.pdr_pct != b.pdr_pct {
-        let t = format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.pdr_pct, r.pdr_pct),
-        );
-    }
-    if offense == "smite" {
-        let b_lt: i32 = b.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
-        let r_lt: i32 = r.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
-        if r_lt != b_lt {
-            let t = format!("LT {}%->{}%", b_lt, r_lt);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(b_lt, r_lt),
-            );
-        }
-    }
-    if offense == "jab" {
-        if r.life_leech != b.life_leech {
-            let t = format!("LL {}%->{}%", b.life_leech, r.life_leech);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(b.life_leech, r.life_leech),
-            );
-        } else if (r.leech_hps - b.leech_hps).abs() >= 1.0 {
-            let t = format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp_f64(b.leech_hps, r.leech_hps),
-            );
-        }
-        if (r.regen_hps - b.regen_hps).abs() >= 0.5 {
-            let t = format!("Regen {:.0}->{:.0} HP/s", b.regen_hps, r.regen_hps);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp_f64(b.regen_hps, r.regen_hps),
-            );
-        }
-        if r.slow_target_pct != b.slow_target_pct {
-            let t = format!("Slow {}%->{}%", b.slow_target_pct, r.slow_target_pct);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(b.slow_target_pct, r.slow_target_pct),
-            );
-        }
-    }
-    if r.cbf != b.cbf {
-        let (t, s) = if r.cbf {
-            ("CBF gained", DeltaSign::Positive)
-        } else {
-            ("CBF lost", DeltaSign::Negative)
-        };
-        push_delta(&mut deltas, &mut has_loss, palette, t, s);
-    }
-    let gained_flags = r.gear_flags & !b.gear_flags;
-    let lost_flags = b.gear_flags & !r.gear_flags;
-    for name in engine::gear_flag::format_mask(gained_flags) {
-        let t = format!("{name} gained");
-        push_delta(&mut deltas, &mut has_loss, palette, &t, DeltaSign::Positive);
-    }
-    for name in engine::gear_flag::format_mask(lost_flags) {
-        let t = format!("{name} lost");
-        push_delta(&mut deltas, &mut has_loss, palette, &t, DeltaSign::Negative);
-    }
-    if r.mf != b.mf {
-        let t = format!("MF {}%->{}%", b.mf, r.mf);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.mf, r.mf),
-        );
-    }
-    let res_changes: Vec<String> = [
-        ("F", b.fr, r.fr),
-        ("L", b.lr, r.lr),
-        ("C", b.cr, r.cr),
-        ("P", b.pr, r.pr),
-    ]
-    .into_iter()
-    .filter(|&(_, bv, rv)| bv != rv)
-    .map(|(lbl, bv, rv)| {
-        let s = sign_cmp(bv, rv);
-        if s == DeltaSign::Negative {
-            has_loss = true;
-        }
-        let t = format!("{lbl}:{bv}->{rv}");
-        format!("{}", palette.signed_delta(&t, s))
-    })
-    .collect();
-    if !res_changes.is_empty() {
-        deltas.push(format!("{diff_name} Res {}", res_changes.join(" ")));
-    }
-    if r.life_bo != b.life_bo {
-        let t = format!("Life {}->{}", b.life_bo, r.life_bo);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.life_bo, r.life_bo),
-        );
-    }
-    if r.defense != b.defense && (r.defense - b.defense).abs() >= 100 {
-        let t = format!("Def {}->{}", b.defense, r.defense);
-        push_delta(
-            &mut deltas,
-            &mut has_loss,
-            palette,
-            &t,
-            sign_cmp(b.defense, r.defense),
-        );
-    }
-    if deltas.is_empty() {
-        let raw_res_b = b.fr_raw + b.lr_raw + b.cr_raw + b.pr_raw;
-        let raw_res_r = r.fr_raw + r.lr_raw + r.cr_raw + r.pr_raw;
-        if raw_res_r != raw_res_b {
-            let t = format!("Overcap Res {:+}%", raw_res_r - raw_res_b);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(raw_res_b, raw_res_r),
-            );
-        }
-        if r.fhr != b.fhr {
-            let t = format!("FHR {}%->{}%", b.fhr, r.fhr);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(b.fhr, r.fhr),
-            );
-        }
-        if r.mana_bo != b.mana_bo {
-            let t = format!("Mana {}->{}", b.mana_bo, r.mana_bo);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(b.mana_bo, r.mana_bo),
-            );
-        }
-        if r.defense != b.defense {
-            let t = format!("Def {}->{}", b.defense, r.defense);
-            push_delta(
-                &mut deltas,
-                &mut has_loss,
-                palette,
-                &t,
-                sign_cmp(b.defense, r.defense),
-            );
-        }
-    }
-    if deltas.is_empty() {
-        ("Tiebreak improvement".to_owned(), false)
-    } else {
-        (deltas.join(", "), has_loss)
-    }
+    format_delta_summary(
+        cand.baseline.as_ref(),
+        &cand.result,
+        cand.unlocked_feasibility,
+        diff_name,
+        offense,
+        DeltaSummaryStyle::Socket,
+        palette,
+    )
 }
 
 fn format_gear_diff_note(cand: &SocketUpgradeResult) -> Option<String> {
@@ -700,7 +435,7 @@ pub fn format_socket_report_with_options(
                 ));
             }
             let (delta_str, has_loss) =
-                format_delta_summary(cand, &p.diff_name, &p.offense, palette);
+                socket_delta_summary(cand, &p.diff_name, &p.offense, palette);
             let delta_styled = if cand.unlocked_feasibility || cand.baseline.is_none() {
                 format!("{}", palette.paint(palette.good, &delta_str))
             } else {

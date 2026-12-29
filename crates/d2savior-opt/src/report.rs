@@ -7,7 +7,7 @@ use engine::{BuildResult, CharmSpec, LkSurvivalProfile, lk_metrics};
 
 use crate::common::{OptClass, format_item_id};
 use crate::paladin::{PALADIN_FCR_FRAMES, PALADIN_FHR_FRAMES};
-use crate::palette::Palette;
+use crate::palette::{DeltaSign, Palette};
 use crate::respec::class_stat_growth;
 use crate::sorc::{SORCERESS_FCR_FRAMES, SORCERESS_FHR_FRAMES};
 
@@ -873,6 +873,349 @@ pub(crate) fn format_build_brief(
         parts.push(format!("Def: {}", res.defense));
     }
     parts.join(" | ")
+}
+
+/// Output style selector for [`format_delta_summary`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeltaSummaryStyle {
+    Craft,
+    Socket,
+}
+
+const fn sign_cmp(before: i32, after: i32) -> DeltaSign {
+    if after > before {
+        DeltaSign::Positive
+    } else if after < before {
+        DeltaSign::Negative
+    } else {
+        DeltaSign::Neutral
+    }
+}
+
+fn sign_cmp_f64(before: f64, after: f64) -> DeltaSign {
+    if after > before {
+        DeltaSign::Positive
+    } else if after < before {
+        DeltaSign::Negative
+    } else {
+        DeltaSign::Neutral
+    }
+}
+
+struct DeltaCollector<'a> {
+    deltas: Vec<String>,
+    has_loss: bool,
+    palette: &'a Palette,
+}
+
+impl<'a> DeltaCollector<'a> {
+    fn new(palette: &'a Palette) -> Self {
+        Self {
+            deltas: Vec::new(),
+            has_loss: false,
+            palette,
+        }
+    }
+
+    fn push(&mut self, text: &str, sign: DeltaSign) {
+        if sign == DeltaSign::Negative {
+            self.has_loss = true;
+        }
+        self.deltas
+            .push(format!("{}", self.palette.signed_delta(text, sign)));
+    }
+
+    fn push_i32(&mut self, text: impl AsRef<str>, before: i32, after: i32) {
+        self.push(text.as_ref(), sign_cmp(before, after));
+    }
+
+    fn push_f64(&mut self, text: impl AsRef<str>, before: f64, after: f64) {
+        self.push(text.as_ref(), sign_cmp_f64(before, after));
+    }
+}
+
+/// Format a compact before/after stat delta summary shared by craft and socket reports.
+///
+/// Returns `(formatted_delta, has_loss)` where `has_loss` is `true` if any metric regressed.
+#[must_use]
+pub(crate) fn format_delta_summary(
+    baseline: Option<&BuildResult>,
+    result: &BuildResult,
+    unlocked_feasibility: bool,
+    diff_name: &str,
+    offense: &str,
+    style: DeltaSummaryStyle,
+    palette: &Palette,
+) -> (String, bool) {
+    let Some(b) = baseline else {
+        let msg = match style {
+            DeltaSummaryStyle::Craft => {
+                format!("{}", palette.paint(palette.good, "Unlocks feasible build!"))
+            }
+            DeltaSummaryStyle::Socket => "Unlocks feasible build!".to_owned(),
+        };
+        return (msg, false);
+    };
+    if unlocked_feasibility {
+        let msg = match style {
+            DeltaSummaryStyle::Craft => {
+                format!("{}", palette.paint(palette.good, "Unlocks feasible build!"))
+            }
+            DeltaSummaryStyle::Socket => "Unlocks feasible build!".to_owned(),
+        };
+        return (msg, false);
+    }
+
+    let r = result;
+    let mut out = DeltaCollector::new(palette);
+
+    if r.skills != b.skills {
+        out.push_i32(
+            format!("Skills {:+}->{:+}", b.skills, r.skills),
+            b.skills,
+            r.skills,
+        );
+    }
+    if r.dps > 0.0 && (r.dps - b.dps).abs() >= 1.0 {
+        out.push_f64(format!("DPS {:.0}->{:.0}", b.dps, r.dps), b.dps, r.dps);
+    }
+
+    match style {
+        DeltaSummaryStyle::Craft => {
+            if r.mf != b.mf {
+                out.push_i32(format!("MF {}%->{}%", b.mf, r.mf), b.mf, r.mf);
+            }
+            if offense == "caster" && r.fcr_bp != b.fcr_bp {
+                out.push_i32(
+                    format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp),
+                    b.fcr_bp,
+                    r.fcr_bp,
+                );
+            } else if offense == "caster" && r.fcr != b.fcr {
+                out.push_i32(format!("FCR {}%->{}%", b.fcr, r.fcr), b.fcr, r.fcr);
+            }
+            if offense != "caster" && r.ias_bp != b.ias_bp {
+                out.push_i32(
+                    format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp),
+                    b.ias_bp,
+                    r.ias_bp,
+                );
+            }
+            if offense != "caster" && r.cb != b.cb {
+                out.push_i32(format!("CB {}%->{}%", b.cb, r.cb), b.cb, r.cb);
+            }
+            if r.life_leech != b.life_leech {
+                out.push_i32(
+                    format!("LL {}%->{}%", b.life_leech, r.life_leech),
+                    b.life_leech,
+                    r.life_leech,
+                );
+            }
+            if r.pdr_pct != b.pdr_pct {
+                out.push_i32(
+                    format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct),
+                    b.pdr_pct,
+                    r.pdr_pct,
+                );
+            }
+            if r.fhr_bp != b.fhr_bp {
+                out.push_i32(
+                    format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp),
+                    b.fhr_bp,
+                    r.fhr_bp,
+                );
+            }
+            if r.frw != b.frw {
+                out.push_i32(format!("FRW {}%->{}%", b.frw, r.frw), b.frw, r.frw);
+            }
+            if (r.fr, r.lr, r.cr, r.pr) != (b.fr, b.lr, b.cr, b.pr) {
+                let sum_b = b.fr + b.lr + b.cr + b.pr;
+                let sum_r = r.fr + r.lr + r.cr + r.pr;
+                out.push_i32(
+                    format!(
+                        "{diff_name} Res F:{}/L:{}/C:{}/P:{} -> F:{}/L:{}/C:{}/P:{}",
+                        b.fr, b.lr, b.cr, b.pr, r.fr, r.lr, r.cr, r.pr
+                    ),
+                    sum_b,
+                    sum_r,
+                );
+            }
+            if (r.life_bo - b.life_bo).abs() >= 5 {
+                out.push_i32(
+                    format!("Life {}->{}", b.life_bo, r.life_bo),
+                    b.life_bo,
+                    r.life_bo,
+                );
+            }
+            if (r.mana_bo - b.mana_bo).abs() >= 10 {
+                out.push_i32(
+                    format!("Mana {}->{}", b.mana_bo, r.mana_bo),
+                    b.mana_bo,
+                    r.mana_bo,
+                );
+            }
+            if out.deltas.is_empty() {
+                out.deltas.push(format!(
+                    "{}",
+                    palette.paint(palette.muted, "Tiebreaker improvement")
+                ));
+            }
+            (out.deltas.join(" | "), out.has_loss)
+        }
+        DeltaSummaryStyle::Socket => {
+            if offense == "caster" && r.fcr_bp != b.fcr_bp {
+                out.push_i32(
+                    format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp),
+                    b.fcr_bp,
+                    r.fcr_bp,
+                );
+            }
+            if r.fhr_bp != b.fhr_bp {
+                out.push_i32(
+                    format!("FHR BP {}%->{}%", b.fhr_bp, r.fhr_bp),
+                    b.fhr_bp,
+                    r.fhr_bp,
+                );
+            }
+            if offense != "caster" && r.ias_bp != b.ias_bp {
+                out.push_i32(
+                    format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp),
+                    b.ias_bp,
+                    r.ias_bp,
+                );
+            }
+            if (offense == "jab" || offense == "smite") && r.pdr_pct != b.pdr_pct {
+                out.push_i32(
+                    format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct),
+                    b.pdr_pct,
+                    r.pdr_pct,
+                );
+            }
+            if offense == "smite" {
+                let b_lt: i32 = b.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
+                let r_lt: i32 = r.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
+                if r_lt != b_lt {
+                    out.push_i32(format!("LT {}%->{}%", b_lt, r_lt), b_lt, r_lt);
+                }
+            }
+            if offense == "jab" {
+                if r.life_leech != b.life_leech {
+                    out.push_i32(
+                        format!("LL {}%->{}%", b.life_leech, r.life_leech),
+                        b.life_leech,
+                        r.life_leech,
+                    );
+                } else if (r.leech_hps - b.leech_hps).abs() >= 1.0 {
+                    out.push_f64(
+                        format!("Leech {:.0}->{:.0} HP/s", b.leech_hps, r.leech_hps),
+                        b.leech_hps,
+                        r.leech_hps,
+                    );
+                }
+                if (r.regen_hps - b.regen_hps).abs() >= 0.5 {
+                    out.push_f64(
+                        format!("Regen {:.0}->{:.0} HP/s", b.regen_hps, r.regen_hps),
+                        b.regen_hps,
+                        r.regen_hps,
+                    );
+                }
+                if r.slow_target_pct != b.slow_target_pct {
+                    out.push_i32(
+                        format!("Slow {}%->{}%", b.slow_target_pct, r.slow_target_pct),
+                        b.slow_target_pct,
+                        r.slow_target_pct,
+                    );
+                }
+            }
+            if r.cbf != b.cbf {
+                let (t, s) = if r.cbf {
+                    ("CBF gained", DeltaSign::Positive)
+                } else {
+                    ("CBF lost", DeltaSign::Negative)
+                };
+                out.push(t, s);
+            }
+            let gained_flags = r.gear_flags & !b.gear_flags;
+            let lost_flags = b.gear_flags & !r.gear_flags;
+            for name in engine::gear_flag::format_mask(gained_flags) {
+                out.push(&format!("{name} gained"), DeltaSign::Positive);
+            }
+            for name in engine::gear_flag::format_mask(lost_flags) {
+                out.push(&format!("{name} lost"), DeltaSign::Negative);
+            }
+            if r.mf != b.mf {
+                out.push_i32(format!("MF {}%->{}%", b.mf, r.mf), b.mf, r.mf);
+            }
+            let res_changes: Vec<String> = [
+                ("F", b.fr, r.fr),
+                ("L", b.lr, r.lr),
+                ("C", b.cr, r.cr),
+                ("P", b.pr, r.pr),
+            ]
+            .into_iter()
+            .filter(|&(_, bv, rv)| bv != rv)
+            .map(|(lbl, bv, rv)| {
+                let s = sign_cmp(bv, rv);
+                if s == DeltaSign::Negative {
+                    out.has_loss = true;
+                }
+                let t = format!("{lbl}:{bv}->{rv}");
+                format!("{}", palette.signed_delta(&t, s))
+            })
+            .collect();
+            if !res_changes.is_empty() {
+                out.deltas
+                    .push(format!("{diff_name} Res {}", res_changes.join(" ")));
+            }
+            if r.life_bo != b.life_bo {
+                out.push_i32(
+                    format!("Life {}->{}", b.life_bo, r.life_bo),
+                    b.life_bo,
+                    r.life_bo,
+                );
+            }
+            if r.defense != b.defense && (r.defense - b.defense).abs() >= 100 {
+                out.push_i32(
+                    format!("Def {}->{}", b.defense, r.defense),
+                    b.defense,
+                    r.defense,
+                );
+            }
+            if out.deltas.is_empty() {
+                let raw_res_b = b.fr_raw + b.lr_raw + b.cr_raw + b.pr_raw;
+                let raw_res_r = r.fr_raw + r.lr_raw + r.cr_raw + r.pr_raw;
+                if raw_res_r != raw_res_b {
+                    out.push_i32(
+                        format!("Overcap Res {:+}%", raw_res_r - raw_res_b),
+                        raw_res_b,
+                        raw_res_r,
+                    );
+                }
+                if r.fhr != b.fhr {
+                    out.push_i32(format!("FHR {}%->{}%", b.fhr, r.fhr), b.fhr, r.fhr);
+                }
+                if r.mana_bo != b.mana_bo {
+                    out.push_i32(
+                        format!("Mana {}->{}", b.mana_bo, r.mana_bo),
+                        b.mana_bo,
+                        r.mana_bo,
+                    );
+                }
+                if r.defense != b.defense {
+                    out.push_i32(
+                        format!("Def {}->{}", b.defense, r.defense),
+                        b.defense,
+                        r.defense,
+                    );
+                }
+            }
+            if out.deltas.is_empty() {
+                ("Tiebreak improvement".to_owned(), false)
+            } else {
+                (out.deltas.join(", "), out.has_loss)
+            }
+        }
+    }
 }
 
 /// Format Paladin leveling trade-off options into a human-readable report.
