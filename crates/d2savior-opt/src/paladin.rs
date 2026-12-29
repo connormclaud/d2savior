@@ -12,7 +12,7 @@ use d2savior_core::stats::{
 };
 use engine::{
     BuildConstraints, BuildResult, CasterSkillModel, CharacterStats, CharmSpec, ItemSpec,
-    MeleeSkillModel, SkillModel, TargetProfile,
+    MeleeSkillModel, SkillModel, TargetProfile, UberBossProfile,
 };
 use thiserror::Error;
 
@@ -693,6 +693,7 @@ pub fn build_paladin_baseline(
             target_cold_res,
             target_light_res,
             target_block_pct,
+            uber_boss: UberBossProfile::from_monster_id(opts.monster_id),
             ..TargetProfile::default()
         },
         skills: skill_model,

@@ -9,7 +9,7 @@ use crate::eval::{
 };
 use crate::objective::{
     BuildScore, life_bo_upper_bound, mf_speed_score_ub, score_eval_summary, uber_effective_dps,
-    uber_ele_res_ub, uber_ref_defense_and_block_ub, uses_uber_death_cost,
+    uber_ele_res_ub, uber_ele_res_weights, uber_ref_defense_and_block_ub, uses_uber_death_cost,
 };
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, HARD_MAX_PDR_PCT, Half, SearchMode};
@@ -68,11 +68,7 @@ impl UberUbBounds {
         // triples for `m_res` (branch vs global). Component-wise `.min()` across two distinct
         // LP optima can under-bound a valid branch; instead pick the triple with the smaller
         // weighted res sum (equivalently larger `m_res`, tighter scalar DPS upper bound).
-        let (wl, wc, wf) = if c.character.enemy_def_pct < 0 {
-            (60, 25, 15)
-        } else {
-            (45, 25, 30)
-        };
+        let (wl, wc, wf) = uber_ele_res_weights(c);
         let w_branch = wl * lr.clamp(-100, 95) + wc * cr.clamp(-100, 95) + wf * fr.clamp(-100, 95);
         let w_global = wl * self.lr.clamp(-100, 95)
             + wc * self.cr.clamp(-100, 95)

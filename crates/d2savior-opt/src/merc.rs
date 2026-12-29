@@ -556,6 +556,7 @@ pub fn build_act2_merc_baseline(
             } else {
                 100
             },
+            ..TargetProfile::default()
         },
         skills: build_act2_merc_skill_model(base),
         ..BuildConstraints::default()

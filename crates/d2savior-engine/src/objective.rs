@@ -704,21 +704,63 @@ pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
     c.no_life_tap_override && c.target.target_hp > 0 && c.offense.uses_dps_tables(c)
 }
 
-/// Physical + poison Uber boss (e.g. Uber Lilith / `uberandariel`): no Conviction aura and
-/// active poison resist floor (`>= 75%`), so the boss deals physical + poison damage rather
-/// than Fire/Lightning/Cold spell bursts.
+/// Physical + poison Uber boss (e.g. Uber Lilith / `uberandariel`): deals physical + poison
+/// damage rather than Fire/Lightning/Cold spell bursts.
 #[inline]
 pub(crate) fn is_phys_poison_uber(c: &BuildConstraints) -> bool {
-    c.character.enemy_def_pct >= 0 && !c.ignore_pr && c.min_pr >= 75
+    match c.target.uber_boss {
+        crate::types::UberBossProfile::Lilith => true,
+        crate::types::UberBossProfile::Mephisto
+        | crate::types::UberBossProfile::Diablo
+        | crate::types::UberBossProfile::Baal => false,
+        crate::types::UberBossProfile::Auto => {
+            c.character.enemy_def_pct >= 0 && !c.ignore_pr && c.min_pr >= 75
+        }
+    }
+}
+
+/// Whether the Uber boss casts point-blank PrimeBolt (Uber Mephisto), even if self-Conviction
+/// cancels his Conviction aura (`enemy_def_pct == 0`).
+#[inline]
+pub(crate) fn uber_has_prime_bolt(c: &BuildConstraints) -> bool {
+    match c.target.uber_boss {
+        crate::types::UberBossProfile::Mephisto => true,
+        crate::types::UberBossProfile::Lilith
+        | crate::types::UberBossProfile::Diablo
+        | crate::types::UberBossProfile::Baal => false,
+        crate::types::UberBossProfile::Auto => c.character.enemy_def_pct < 0,
+    }
+}
+
+/// Integer percentage weights `(w_light, w_cold, w_fire)` for Uber elemental spell bursts
+/// (summing to 100 for elemental bosses, or `(0, 0, 0)` for physical+poison bosses like Lilith).
+#[inline]
+pub(crate) fn uber_ele_res_weights(c: &BuildConstraints) -> (i32, i32, i32) {
+    match c.target.uber_boss {
+        crate::types::UberBossProfile::Mephisto => (60, 25, 15),
+        crate::types::UberBossProfile::Lilith => (0, 0, 0),
+        crate::types::UberBossProfile::Diablo => (45, 0, 55),
+        crate::types::UberBossProfile::Baal => (40, 35, 25),
+        crate::types::UberBossProfile::Auto => {
+            if c.character.enemy_def_pct < 0 {
+                (60, 25, 15)
+            } else if !c.ignore_pr && c.min_pr >= 75 {
+                (0, 0, 0)
+            } else {
+                (45, 25, 30)
+            }
+        }
+    }
 }
 
 /// Sound greedy LP upper bound on `(fr, lr, cr)` for [`uber_effective_dps`] given base
 /// resistances, per-axis charm UBs, a joint total elemental charm-res UB
 /// (`sum_{ch} (fr+ + lr+ + cr+)`), and per-axis caps.
 ///
-/// Since `m_res` is linear in `(lr, cr, fr)` on `[-100, cap]` with weights `(0.60, 0.25, 0.15)`
-/// under Conviction (`enemy_def_pct < 0`) or `(0.45, 0.25, 0.30)` otherwise, allocating
-/// `add_total_ub` to the highest-weighted axis first is exact.
+/// Since `m_res` is linear in `(fr, lr, cr)` on `[-100, cap]` with weights from
+/// [`uber_ele_res_weights`], allocating `add_total_ub` to the highest-weighted axis first is
+/// exact (and for Mephisto, `w_light = 60` is strictly highest so `lr` is always allocated first,
+/// keeping `e_deaths_pb` sound as well).
 #[inline]
 pub(crate) fn uber_ele_res_ub(
     base: (i32, i32, i32),
@@ -737,11 +779,10 @@ pub(crate) fn uber_ele_res_ub(
         (base.1 + add_ub.1.max(0)).clamp(-100, caps.1).max(lo[1]),
         (base.2 + add_ub.2.max(0)).clamp(-100, caps.2).max(lo[2]),
     ];
-    let order: [usize; 3] = if c.character.enemy_def_pct < 0 {
-        [1, 2, 0] // LR (0.60), CR (0.25), FR (0.15)
-    } else {
-        [1, 0, 2] // LR (0.45), FR (0.30), CR (0.25)
-    };
+    let (wl, wc, wf) = uber_ele_res_weights(c);
+    let weights = [wf, wl, wc];
+    let mut order: [usize; 3] = [1, 0, 2]; // LR, FR, CR tiebreak order
+    order.sort_by(|&a, &b| weights[b].cmp(&weights[a]));
     let mut rem = add_total_ub.max(0);
     let mut out = lo;
     for idx in order {
@@ -791,17 +832,13 @@ pub(crate) fn uber_effective_dps(
     let b = f64::from(block_pct.clamp(0, 75)) / 100.0;
     let pdr = f64::from(pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
     let m_phys_act = p_hit * (1.0 - b) * (1.0 - pdr);
-    let ele_burst = if is_phys_poison_uber(c) {
+    let (wl, wc, wf) = uber_ele_res_weights(c);
+    let ele_burst = if wl == 0 && wc == 0 && wf == 0 {
         0.0
     } else {
-        let (w_l, w_c, w_f) = if c.character.enemy_def_pct < 0 {
-            (0.60, 0.25, 0.15)
-        } else {
-            (0.45, 0.25, 0.30)
-        };
-        let m_res = w_l * (1.0 - f64::from(lr.clamp(-100, 95)) / 100.0)
-            + w_c * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
-            + w_f * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
+        let m_res = (f64::from(wl) / 100.0) * (1.0 - f64::from(lr.clamp(-100, 95)) / 100.0)
+            + (f64::from(wc) / 100.0) * (1.0 - f64::from(cr.clamp(-100, 95)) / 100.0)
+            + (f64::from(wf) / 100.0) * (1.0 - f64::from(fr.clamp(-100, 95)) / 100.0);
         1100.0 * m_res
     };
     let d_burst_act = (2.0 * (880.0 * m_phys_act + ele_burst)).max(1.0);
@@ -863,7 +900,7 @@ pub(crate) fn uber_effective_dps(
     let rec_sustain = lt_hps / (lt_hps + 0.75 * d_burst_act);
     let z_sustain = (life * rec_sustain) / d_burst_act;
     let e_deaths_sustain = (ttk_combat / 2.0) * (-5.0 * z_sustain * z_sustain).exp();
-    let e_deaths_pb = if c.character.enemy_def_pct < 0 {
+    let e_deaths_pb = if uber_has_prime_bolt(c) {
         // Uber Mephisto Hell slvl 27 PrimeBolt (29 bolts, 1-482 light/bolt, forward cone 8-24 bolts).
         // Calibrated against D2R-verified Uber MC: captures 1-frame deletion risk across 50%-95% LR,
         // Life pools, and Lightning Absorb (Thundergod's Vigor / Wisp Projector).

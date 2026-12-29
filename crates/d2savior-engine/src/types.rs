@@ -1285,6 +1285,39 @@ impl Default for CharacterStats {
     }
 }
 
+/// Boss combat profile used by [`crate::objective::uber_effective_dps`] to select elemental
+/// damage weights and boss-specific burst mechanics (e.g. Uber Mephisto's PrimeBolt).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UberBossProfile {
+    /// Infer from `enemy_def_pct < 0` (Mephisto), `!ignore_pr && min_pr >= 75` (Lilith),
+    /// or generic non-Conviction Uber weights.
+    #[default]
+    Auto,
+    /// Uber Mephisto: PrimeBolt + Conviction weights (L 60%, C 25%, F 15%), even when
+    /// self-Conviction (>= Lv21) cancels his aura (`enemy_def_pct == 0`).
+    Mephisto,
+    /// Uber Lilith (`uberandariel`): physical + poison, no Fire/Light/Cold spell burst.
+    Lilith,
+    /// Uber Diablo (`uberdiablo`): Fire + Lightning (F 55%, L 45%, C 0%).
+    Diablo,
+    /// Uber Baal (`uberbaal`): Lightning + Cold + Fire (L 40%, C 35%, F 25%).
+    Baal,
+}
+
+impl UberBossProfile {
+    /// Map a `monstats.txt` monster ID to its explicit Uber boss profile.
+    #[must_use]
+    pub fn from_monster_id(monster_id: Option<&str>) -> Self {
+        match monster_id {
+            Some("ubermephisto") => Self::Mephisto,
+            Some("uberandariel") => Self::Lilith,
+            Some("uberdiablo") => Self::Diablo,
+            Some("uberbaal") => Self::Baal,
+            _ => Self::Auto,
+        }
+    }
+}
+
 /// Target monster stats for hit, damage, and survivability calculations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TargetProfile {
@@ -1317,6 +1350,8 @@ pub struct TargetProfile {
     /// Damage multiplier % applied to non-CB direct/pulse/DoT damage (e.g. 25% for Hell
     /// hirelings vs Act Bosses, 35% Nightmare, 50% Normal). Crushing Blow is exempt. Default 100.
     pub boss_dmg_mult_pct: i32,
+    /// Explicit Uber boss combat profile (default `Auto` falls back to Conviction/PR heuristics).
+    pub uber_boss: UberBossProfile,
 }
 
 impl Default for TargetProfile {
@@ -1335,6 +1370,7 @@ impl Default for TargetProfile {
             target_light_res: 0,
             target_block_pct: 0,
             boss_dmg_mult_pct: 100,
+            uber_boss: UberBossProfile::Auto,
         }
     }
 }

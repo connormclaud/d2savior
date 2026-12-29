@@ -20,5 +20,5 @@ pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
     EngineError, GearPolicy, Half, ItemRarity, ItemSpec, LkMonsterStats, LkSurvivalProfile,
     MeleeSkillModel, MfSpeedRoute, ParseEnumError, SearchMode, SetId, SkillModel, Slot,
-    TargetProfile, TargetType, gear_flag, merc_aura,
+    TargetProfile, TargetType, UberBossProfile, gear_flag, merc_aura,
 };

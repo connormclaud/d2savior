@@ -2261,6 +2261,168 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         tank_4f > tank_9f && fragile_gain > tank_gain * 1.5,
         "FHR gain should be strictly positive for both and much smaller on tanky builds: fragile={fragile_gain:.4}, tank={tank_gain:.4}"
     );
+
+    // Explicit UberBossProfile:
+    // 1. Mephisto still models PrimeBolt even when self-Conviction cancels his aura (enemy_def_pct == 0).
+    let mut c_self_conv = c.clone();
+    c_self_conv.character.enemy_def_pct = 0;
+    c_self_conv.target.uber_boss = crate::types::UberBossProfile::Mephisto;
+    let meph_sc_75 = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1750,
+        15,
+        8_000,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        5,
+        &c_self_conv,
+    );
+    let meph_sc_tgods = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1750,
+        15,
+        8_000,
+        75,
+        75,
+        75,
+        75,
+        (0, 20),
+        5,
+        &c_self_conv,
+    );
+    assert!(
+        meph_sc_tgods > meph_sc_75,
+        "Mephisto profile with self-Conviction (enemy_def_pct=0) must still reward PrimeBolt absorb: tgods={meph_sc_tgods:.1}, base={meph_sc_75:.1}"
+    );
+
+    // 2. Uber Diablo: 55% Fire / 45% Light / 0% Cold (Cold Res gives 0 bonus, Fire > Light).
+    let mut c_diablo = c.clone();
+    c_diablo.character.enemy_def_pct = 0;
+    c_diablo.target.uber_boss = crate::types::UberBossProfile::Diablo;
+    let diablo_base = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1300,
+        15,
+        8_000,
+        75,
+        50,
+        50,
+        50,
+        (0, 0),
+        5,
+        &c_diablo,
+    );
+    let diablo_cr = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1300,
+        15,
+        8_000,
+        75,
+        50,
+        50,
+        95,
+        (0, 0),
+        5,
+        &c_diablo,
+    );
+    let diablo_lr = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1300,
+        15,
+        8_000,
+        75,
+        50,
+        95,
+        50,
+        (0, 0),
+        5,
+        &c_diablo,
+    );
+    let diablo_fr = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1300,
+        15,
+        8_000,
+        75,
+        95,
+        50,
+        50,
+        (0, 0),
+        5,
+        &c_diablo,
+    );
+    assert!(
+        (diablo_cr - diablo_base).abs() < 1e-9,
+        "Uber Diablo should not reward Cold Res: base={diablo_base:.2}, cr95={diablo_cr:.2}"
+    );
+    assert!(
+        diablo_fr > diablo_lr && diablo_lr > diablo_base,
+        "Uber Diablo should rank FR > LR > base: fr={diablo_fr:.2}, lr={diablo_lr:.2}, base={diablo_base:.2}"
+    );
+
+    // 3. Explicit Lilith profile ignores F/L/C even if min_pr < 75.
+    let mut c_lilith_explicit = c.clone();
+    c_lilith_explicit.character.enemy_def_pct = 0;
+    c_lilith_explicit.ignore_pr = true;
+    c_lilith_explicit.min_pr = 0;
+    c_lilith_explicit.target.uber_boss = crate::types::UberBossProfile::Lilith;
+    let lil_75 = uber_effective_dps(
+        40_000.0,
+        15_000.0,
+        4.167,
+        15,
+        1800,
+        15,
+        8_000,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        5,
+        &c_lilith_explicit,
+    );
+    let lil_95 = uber_effective_dps(
+        40_000.0,
+        15_000.0,
+        4.167,
+        15,
+        1800,
+        15,
+        8_000,
+        75,
+        95,
+        95,
+        95,
+        (0, 0),
+        5,
+        &c_lilith_explicit,
+    );
+    assert!(
+        (lil_75 - lil_95).abs() < 1e-9,
+        "Explicit Lilith profile must ignore F/L/C burst regardless of min_pr"
+    );
 }
 
 #[test]
@@ -2272,8 +2434,16 @@ fn uber_ele_res_ub_dominates_all_allocations() {
     c.character.char_level = 89;
     c.no_life_tap_override = true;
 
-    for enemy_def_pct in [-90, 0] {
+    for (enemy_def_pct, uber_boss) in [
+        (-90, crate::types::UberBossProfile::Auto),
+        (0, crate::types::UberBossProfile::Auto),
+        (0, crate::types::UberBossProfile::Mephisto),
+        (0, crate::types::UberBossProfile::Diablo),
+        (0, crate::types::UberBossProfile::Baal),
+        (0, crate::types::UberBossProfile::Lilith),
+    ] {
         c.character.enemy_def_pct = enemy_def_pct;
+        c.target.uber_boss = uber_boss;
         for &(base, add_ub, budget, caps) in &[
             ((-125, -125, -125), (150, 150, 150), 210, (90, 90, 90)),
             ((-100, -120, -80), (180, 180, 180), 200, (90, 90, 90)),
