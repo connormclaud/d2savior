@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use engine::{BuildResult, TargetType};
 
+use crate::common::ReportClass;
 use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
 use crate::craft_recipes::{CraftFamily, CraftRecipe, CraftSlot, OwnedCraftMats};
 use crate::palette::{DeltaSign, Palette};
@@ -52,7 +53,7 @@ pub struct PresetCraftReport {
 #[derive(Debug, Clone)]
 pub struct CraftReport {
     pub char_name: String,
-    pub char_class_name: String,
+    pub char_class: ReportClass,
     pub char_level: i32,
     pub crafter_level: i32,
     pub gambler_level: i32,
@@ -61,7 +62,6 @@ pub struct CraftReport {
     pub confidence_pct: f64,
     pub min_prob_per_roll: f64,
     pub theoretical: bool,
-    pub is_merc: bool,
     pub evaluated_recipe_count: usize,
     pub evaluated_families: Vec<CraftFamily>,
     pub owned_mats: Option<OwnedCraftMats>,
@@ -298,7 +298,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
     } else {
         "Gambled bases by character".to_owned()
     };
-    let target_label = format!("{} ({})", report.char_name, report.char_class_name);
+    let target_label = format!("{} ({})", report.char_name, report.char_class);
     let conf_str = format_confidence_pct(report.confidence_pct);
     let banner = format!(
         "=== Craft Optimization: {target_label} | Lv {} | {} ===",
@@ -491,7 +491,7 @@ pub fn format_craft_recommendations(report: &CraftReport) -> String {
 #[must_use]
 pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palette) -> String {
     let mut lines: Vec<String> = Vec::new();
-    let target_label = format!("{} ({})", report.char_name, report.char_class_name);
+    let target_label = format!("{} ({})", report.char_name, report.char_class);
     let conf_str = format_confidence_pct(report.confidence_pct);
     let banner = format!(
         "=== Craft Recommendations: {target_label} | Lv {} | {} ===",
@@ -567,7 +567,7 @@ pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palet
         CraftFamily::Safety,
     ];
     let amulet_needs_ilvl_tip = !report.theoretical
-        && !report.is_merc
+        && !report.char_class.is_merc()
         && (report.crafter_level / 2 + (report.gambler_level - 5).max(1) / 2) < 90;
 
     let mut printed_any_family = false;

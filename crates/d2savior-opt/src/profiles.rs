@@ -11,7 +11,8 @@ use engine::{BuildConstraints, CharmSpec, ItemSpec, optimize_builds_core};
 use thiserror::Error;
 
 use crate::common::{
-    CommonError, KeepGearSpec, SUPPORTED_OPTIMIZER_CLASSES, TargetType, supported_classes_label,
+    CommonError, KeepGearSpec, OptClass, SUPPORTED_OPTIMIZER_CLASSES, TargetType,
+    supported_classes_label,
 };
 use crate::leveling_probe::{LevelingProbeConfig, probe_leveling_opt1, uses_leveling_probe};
 use crate::merc::MercError;
@@ -163,14 +164,12 @@ impl Default for SocketPresetOptions<'_> {
 
 /// Convert a save-file [`CharClass`] into the supported optimizer [`engine::CharClass`].
 pub fn engine_class(char_class: CharClass) -> Result<engine::CharClass, ProfileError> {
-    match char_class {
-        CharClass::Sorceress => Ok(engine::CharClass::Sorceress),
-        CharClass::Paladin => Ok(engine::CharClass::Paladin),
-        other => Err(ProfileError::UnsupportedClass {
-            actual: other,
+    OptClass::from_core(char_class)
+        .map(OptClass::to_engine)
+        .ok_or_else(|| ProfileError::UnsupportedClass {
+            actual: char_class,
             expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
-        }),
-    }
+        })
 }
 
 /// Run optimization across all resolved presets for `class` and return formatted reports.
@@ -583,7 +582,7 @@ fn run_sorc_optimize(
             false,
         );
         let report_ctx = ReportContext {
-            char_class: CharClass::Sorceress,
+            char_class: OptClass::Sorceress,
             diff_name: &diff_name,
             resist_penalty: Some(resist_penalty),
             ele_res_penalty: 0,
@@ -704,7 +703,7 @@ fn run_paladin_optimize(
             let (skill_name, base_skill_lvl) =
                 paladin_primary_skill_info(primary, leveling.resolved_spec);
             let report_ctx = ReportContext {
-                char_class: CharClass::Paladin,
+                char_class: OptClass::Paladin,
                 diff_name: &leveling.diff_name,
                 resist_penalty: Some(resist_penalty),
                 ele_res_penalty,
@@ -739,7 +738,7 @@ fn run_paladin_optimize(
             let (skill_name, base_skill_lvl) =
                 paladin_primary_skill_info(primary, preset_out.resolved_spec);
             let report_ctx = ReportContext {
-                char_class: CharClass::Paladin,
+                char_class: OptClass::Paladin,
                 diff_name: &preset_out.diff_name,
                 resist_penalty: Some(resist_penalty),
                 ele_res_penalty,

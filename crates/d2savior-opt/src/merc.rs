@@ -1344,7 +1344,13 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(sock_report.char_class_name.contains("Act 2 Mercenary"));
+        assert!(sock_report.char_class.is_merc());
+        assert!(
+            sock_report
+                .char_class
+                .to_string()
+                .contains("Act 2 Mercenary")
+        );
         assert_eq!(sock_report.presets.len(), 2);
         assert!(sock_report.eligible_item_count > 0);
     }

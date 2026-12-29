@@ -16,7 +16,8 @@ use engine::{
 };
 
 use crate::common::{
-    KeepGearSpec, TargetType, effective_char_level, parse_keep_gear, validate_supported_class,
+    KeepGearSpec, ReportClass, TargetType, effective_char_level, parse_keep_gear,
+    validate_supported_opt_class,
 };
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
 use crate::merc::{
@@ -476,7 +477,7 @@ pub fn optimize_socket_quests(
     opts: &SocketQuestOptions<'_>,
 ) -> Result<SocketQuestReport, ProfileError> {
     let kept_slots = parse_keep_gear(&opts.keep_equipped)?;
-    let (char_level, char_class_name, ctx, merc_base_opt) = if opts.merc {
+    let (char_level, char_class, ctx, merc_base_opt) = if opts.merc {
         let merc_lvl_override = opts.level.or_else(|| opts.theoretical.then_some(98));
         let merc_base = validate_act2_merc(primary_char, &resolver, merc_lvl_override)?;
         let ver = primary_char.version.or_default_d2r();
@@ -485,11 +486,17 @@ pub fn optimize_socket_quests(
             primary_char.merc_type_id(),
             usize::from(primary_char.merc_name_id()),
         );
-        let cls_name = format!("Act 2 Mercenary ({merc_name})");
         let mctx = merc_extraction_context(primary_char, merc_base.level, opts.include_merc_procs);
-        (merc_base.level, cls_name, mctx, Some(merc_base))
+        (
+            merc_base.level,
+            ReportClass::Act2Merc {
+                name: merc_name.to_owned(),
+            },
+            mctx,
+            Some(merc_base),
+        )
     } else {
-        validate_supported_class(primary_char)?;
+        let opt_class = validate_supported_opt_class(primary_char)?;
         let level_override = opts
             .level
             .or_else(|| opts.theoretical.then_some(THEORETICAL_CHAR_LEVEL));
@@ -502,7 +509,7 @@ pub fn optimize_socket_quests(
             opts.targets.unwrap_or(1),
             level_override,
         );
-        (char_level, cctx.char_class.to_string(), cctx, None)
+        (char_level, ReportClass::Player(opt_class), cctx, None)
     };
 
     let ignore_reqs = opts.theoretical || opts.respec.is_some();
@@ -714,7 +721,7 @@ pub fn optimize_socket_quests(
 
     Ok(SocketQuestReport {
         char_name: primary_char.char_name().into_owned(),
-        char_class_name,
+        char_class,
         char_level,
         diff_name,
         quest_status: get_socket_quest_status(primary_char),

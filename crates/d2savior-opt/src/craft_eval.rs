@@ -16,7 +16,8 @@ use engine::{
 };
 
 use crate::common::{
-    KeepGearSpec, TargetType, effective_char_level, parse_keep_gear, validate_supported_class,
+    KeepGearSpec, OptClass, ReportClass, TargetType, effective_char_level, parse_keep_gear,
+    validate_supported_opt_class,
 };
 use crate::craft_affixes::{
     BaseCraftPool, CraftCandidate, CraftEvent, CraftSynthEnv, event_contains,
@@ -1453,18 +1454,24 @@ pub fn optimize_crafts(
     let ver = primary_char.version.or_default_d2r();
     let resolver = resolver.for_version(ver);
 
-    let (char_class_name, char_level, ctx, merc_base_opt) = if opts.merc {
+    let (char_class, char_level, ctx, merc_base_opt) = if opts.merc {
         let merc_base = validate_act2_merc(primary_char, &resolver, opts.level)?;
         let lvl = merc_base.level;
         let merc_name = resolver.get_localized_mercenary_name(
             primary_char.merc_type_id(),
             usize::from(primary_char.merc_name_id()),
         );
-        let cls_name = format!("Act 2 Mercenary ({merc_name})");
         let mctx = merc_extraction_context(primary_char, lvl, opts.include_merc_procs);
-        (cls_name, lvl, mctx, Some(merc_base))
+        (
+            ReportClass::Act2Merc {
+                name: merc_name.to_owned(),
+            },
+            lvl,
+            mctx,
+            Some(merc_base),
+        )
     } else {
-        validate_supported_class(primary_char)?;
+        let opt_class = validate_supported_opt_class(primary_char)?;
         let lvl = opts
             .level
             .unwrap_or_else(|| effective_char_level(primary_char))
@@ -1477,7 +1484,7 @@ pub fn optimize_crafts(
             opts.targets.unwrap_or(1),
             opts.level,
         );
-        (cctx.char_class.to_string(), lvl, cctx, None)
+        (ReportClass::Player(opt_class), lvl, cctx, None)
     };
 
     let keep_slots = parse_keep_gear(&opts.keep_equipped)?;
@@ -1533,21 +1540,7 @@ pub fn optimize_crafts(
     };
     let crafter_level = opts.crafter_level.unwrap_or(player_level).clamp(1, 99);
     let gambler_level = opts.gambler_level.unwrap_or(player_level).clamp(1, 99);
-    let char_class_code: Option<&str> = if opts.merc {
-        None
-    } else {
-        match ctx.char_class {
-            d2savior_core::enums::CharClass::Amazon => Some("ama"),
-            d2savior_core::enums::CharClass::Sorceress => Some("sor"),
-            d2savior_core::enums::CharClass::Necromancer => Some("nec"),
-            d2savior_core::enums::CharClass::Paladin => Some("pal"),
-            d2savior_core::enums::CharClass::Barbarian => Some("bar"),
-            d2savior_core::enums::CharClass::Druid => Some("dru"),
-            d2savior_core::enums::CharClass::Assassin => Some("ass"),
-            d2savior_core::enums::CharClass::Warlock => Some("war"),
-            d2savior_core::enums::CharClass::Unknown(_) => None,
-        }
-    };
+    let char_class_code: Option<&str> = char_class.player_class().map(OptClass::d2r_code);
 
     // Synthesize probability-feasible candidates for each selected recipe.
     // Relax the internal generation floor (down to 0.25x p_min, capped at 0.1%) so multiple
@@ -1707,7 +1700,7 @@ pub fn optimize_crafts(
 
     Ok(CraftReport {
         char_name: primary_char.char_name().into_owned(),
-        char_class_name,
+        char_class,
         char_level,
         crafter_level,
         gambler_level,
@@ -1716,7 +1709,6 @@ pub fn optimize_crafts(
         confidence_pct: confidence * 100.0,
         min_prob_per_roll: p_min,
         theoretical: opts.theoretical,
-        is_merc: opts.merc,
         evaluated_recipe_count: selected_recipes.len(),
         evaluated_families,
         owned_mats,
@@ -1829,7 +1821,7 @@ mod tests {
         assert_eq!(merc_rep.char_level, 85);
         assert_eq!(merc_rep.crafter_level, 93);
         assert_eq!(merc_rep.gambler_level, 90);
-        assert!(merc_rep.is_merc);
+        assert!(merc_rep.char_class.is_merc());
         let merc_text = format_craft_report(&merc_rep);
         assert!(merc_text.contains("Act 2 Mercenary"));
         assert!(merc_text.contains("Crafter Lv 93"));

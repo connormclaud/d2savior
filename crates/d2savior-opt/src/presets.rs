@@ -11,7 +11,7 @@ use engine::{BuildConstraints, TargetType};
 use serde::Deserialize;
 use thiserror::Error;
 
-use crate::common::SUPPORTED_OPTIMIZER_CLASSES;
+use crate::common::{OptClass, SUPPORTED_OPTIMIZER_CLASSES};
 
 const BUILTIN_PRESETS: [(&str, &str); 15] = [
     ("all", include_str!("../presets/all.toml")),
@@ -385,7 +385,6 @@ impl<T: PartialEq> OneOrMany<T> {
 }
 
 #[derive(Debug, Default, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RawPreset {
     title: Option<String>,
     #[serde(rename = "class")]
@@ -426,8 +425,8 @@ struct RawPreset {
     min_block: Option<i32>,
     #[serde(default)]
     require_flags: Vec<String>,
-    sorceress: Option<Box<Self>>,
-    paladin: Option<Box<Self>>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, toml::Value>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -466,10 +465,23 @@ impl RawPreset {
         source_label: &str,
         allow_class_tables: bool,
     ) -> Result<PartialPreset, PresetError> {
-        if !allow_class_tables && (self.sorceress.is_some() || self.paladin.is_some()) {
-            return Err(PresetError::Invalid(format!(
-                "Nested class section is not allowed in preset '{source_label}'"
-            )));
+        for (key, value) in &self.extra {
+            if key.parse::<OptClass>().is_ok() {
+                if !allow_class_tables {
+                    return Err(PresetError::Invalid(format!(
+                        "Nested class section is not allowed in preset '{source_label}'"
+                    )));
+                }
+                let _: Self = value.clone().try_into().map_err(|e| {
+                    PresetError::Invalid(format!(
+                        "Invalid '[{key}]' section in preset '{source_label}': {e}"
+                    ))
+                })?;
+            } else {
+                return Err(PresetError::Invalid(format!(
+                    "Unknown field '{key}' in preset '{source_label}'"
+                )));
+            }
         }
         let required_flags = engine::gear_flag::parse_list(&self.require_flags).map_err(|msg| {
             PresetError::Invalid(format!(
@@ -601,11 +613,17 @@ fn extract_class_doc(
     class: engine::CharClass,
     source_label: &str,
 ) -> Result<PartialPreset, PresetError> {
-    let overlay_raw = match class {
-        engine::CharClass::Sorceress => raw.sorceress.take(),
-        engine::CharClass::Paladin => raw.paladin.take(),
-        engine::CharClass::Act2Merc => None,
-    };
+    let overlay_raw = OptClass::from_engine(class)
+        .and_then(|opt_cls| raw.extra.remove(opt_cls.slug()))
+        .map(|val| {
+            val.try_into::<RawPreset>().map_err(|e| {
+                PresetError::Invalid(format!(
+                    "Invalid '[{}]' section in preset '{source_label}': {e}",
+                    class.as_str().to_ascii_lowercase()
+                ))
+            })
+        })
+        .transpose()?;
     let mut base = raw.into_partial(source_label, true)?;
     if let Some(overlay) = overlay_raw {
         let class_key = class.as_str().to_ascii_lowercase();

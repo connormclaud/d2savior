@@ -3,10 +3,9 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use d2savior_core::enums::CharClass;
 use engine::{BuildResult, CharmSpec, LkSurvivalProfile, lk_metrics};
 
-use crate::common::format_item_id;
+use crate::common::{OptClass, format_item_id};
 use crate::paladin::{PALADIN_FCR_FRAMES, PALADIN_FHR_FRAMES};
 use crate::palette::Palette;
 use crate::respec::class_stat_growth;
@@ -22,7 +21,7 @@ pub struct LkReportContext<'a> {
 /// Context for formatting build optimizer reports.
 #[derive(Debug, Clone, Copy)]
 pub struct ReportContext<'a> {
-    pub char_class: CharClass,
+    pub char_class: OptClass,
     pub diff_name: &'a str,
     pub resist_penalty: Option<i32>,
     pub ele_res_penalty: i32,
@@ -43,7 +42,7 @@ pub struct ReportContext<'a> {
 impl Default for ReportContext<'_> {
     fn default() -> Self {
         Self {
-            char_class: CharClass::Sorceress,
+            char_class: OptClass::Sorceress,
             diff_name: "Hell",
             resist_penalty: None,
             ele_res_penalty: 0,
@@ -97,14 +96,12 @@ fn write_res_line(out: &mut String, res: &BuildResult, ctx: &ReportContext<'_>) 
     );
 }
 
-fn write_respec_stats_lines(out: &mut String, res: &BuildResult, char_class: CharClass) {
+fn write_respec_stats_lines(out: &mut String, res: &BuildResult, char_class: OptClass) {
     let budget = res.respec_stat_budget;
     if budget < 0 {
         return;
     }
-    let Ok(growth) = class_stat_growth(char_class) else {
-        return;
-    };
+    let growth = class_stat_growth(char_class);
     let inv_str = res.alloc_str - growth.start_str;
     let inv_dex = res.alloc_dex - growth.start_dex;
     let inv_vit = res.alloc_vit - growth.start_vit;
@@ -531,7 +528,7 @@ fn write_common_option_body(
         ctx.show_id,
     );
     if ctx.monte_carlo_trials > 0
-        && ctx.char_class == CharClass::Paladin
+        && ctx.char_class == OptClass::Paladin
         && (res.raw_dps > 0.0 || res.dps > 0.0)
     {
         // Uber Mephisto has Lv20 Conviction (-125% F/L/C res); apply any missing portion when
@@ -640,7 +637,7 @@ fn write_paladin_option(
     );
 
     let pal_ctx = ReportContext {
-        char_class: CharClass::Paladin,
+        char_class: OptClass::Paladin,
         ..*ctx
     };
     write_common_option_body(out, res, charms, &pal_ctx);
@@ -725,7 +722,7 @@ fn write_sorc_option(
     }
 
     let sorc_ctx = ReportContext {
-        char_class: CharClass::Sorceress,
+        char_class: OptClass::Sorceress,
         ..*ctx
     };
     write_common_option_body(out, res, charms, &sorc_ctx);
@@ -769,8 +766,8 @@ pub fn format_build_report(
     for (idx, res) in results.iter().enumerate() {
         let header = format_option_header(idx, None, res.evaluated_candidates, &ctx.palette);
         match ctx.char_class {
-            CharClass::Paladin => write_paladin_option(&mut out, &header, res, charms, ctx),
-            _ => write_sorc_option(&mut out, &header, res, charms, ctx),
+            OptClass::Paladin => write_paladin_option(&mut out, &header, res, charms, ctx),
+            OptClass::Sorceress => write_sorc_option(&mut out, &header, res, charms, ctx),
         }
     }
 
@@ -798,8 +795,8 @@ pub fn format_labeled_build_report(
     for (idx, (label, res)) in options.iter().enumerate() {
         let header = format_option_header(idx, Some(label), res.evaluated_candidates, &ctx.palette);
         match ctx.char_class {
-            CharClass::Paladin => write_paladin_option(&mut out, &header, res, charms, ctx),
-            _ => write_sorc_option(&mut out, &header, res, charms, ctx),
+            OptClass::Paladin => write_paladin_option(&mut out, &header, res, charms, ctx),
+            OptClass::Sorceress => write_sorc_option(&mut out, &header, res, charms, ctx),
         }
     }
 

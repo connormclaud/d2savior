@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use d2savior_core::constants::Difficulty;
 use engine::{BuildResult, TargetType};
 
+use crate::common::{OptClass, ReportClass};
 use crate::palette::{DeltaSign, Palette};
 use crate::report::format_build_brief;
 use crate::socket_candidates::{SocketQuestStatus, SocketableKind, THEORETICAL_CHAR_LEVEL};
@@ -42,7 +43,7 @@ pub struct PresetSocketReport {
 #[derive(Debug, Clone)]
 pub struct SocketQuestReport {
     pub char_name: String,
-    pub char_class_name: String,
+    pub char_class: ReportClass,
     pub char_level: i32,
     pub diff_name: String,
     pub quest_status: [(Difficulty, SocketQuestStatus); 3],
@@ -521,7 +522,7 @@ pub fn format_socket_report_with_options(
     };
     let banner = format!(
         "=== {header_title}: {} ({} lvl {}, {}) ===",
-        report.char_name, report.char_class_name, report.char_level, report.diff_name
+        report.char_name, report.char_class, report.char_level, report.diff_name
     );
     let mut lines: Vec<String> = vec![format!("{}", palette.paint(palette.header, &banner))];
 
@@ -557,7 +558,7 @@ pub fn format_socket_report_with_options(
     }
 
     let mode_tag = if report.theoretical {
-        let th_lvl = if report.char_class_name.starts_with("Act 2 Mercenary") {
+        let th_lvl = if report.char_class.is_merc() {
             98
         } else {
             THEORETICAL_CHAR_LEVEL
@@ -599,7 +600,8 @@ pub fn format_socket_report_with_options(
             "{}",
             palette.paint(palette.option_header, &preset_head)
         ));
-        let run_mc = monte_carlo_trials > 0 && report.char_class_name == "Paladin";
+        let run_mc =
+            monte_carlo_trials > 0 && report.char_class == ReportClass::Player(OptClass::Paladin);
         let extra_conv_pen = match p.uber_mc_boss {
             crate::uber_mc::UberMcBoss::Mephisto => (-125 - p.ele_res_penalty).min(0),
             crate::uber_mc::UberMcBoss::Lilith => 0,
@@ -918,7 +920,7 @@ mod tests {
         );
         let report = SocketQuestReport {
             char_name: "smite".to_owned(),
-            char_class_name: "Paladin".to_owned(),
+            char_class: ReportClass::Player(OptClass::Paladin),
             char_level: 89,
             diff_name: "Hell".to_owned(),
             quest_status: [
@@ -1009,7 +1011,7 @@ mod tests {
 
         let report = SocketQuestReport {
             char_name: "smite".to_owned(),
-            char_class_name: "Paladin".to_owned(),
+            char_class: ReportClass::Player(OptClass::Paladin),
             char_level: 89,
             diff_name: "Hell".to_owned(),
             quest_status: [
@@ -1067,7 +1069,7 @@ mod tests {
 
         let report = SocketQuestReport {
             char_name: "smite".to_owned(),
-            char_class_name: "Paladin".to_owned(),
+            char_class: ReportClass::Player(OptClass::Paladin),
             char_level: 89,
             diff_name: "Hell".to_owned(),
             quest_status: [

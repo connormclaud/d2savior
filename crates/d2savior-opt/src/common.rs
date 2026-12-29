@@ -17,8 +17,156 @@ use engine::{
 };
 use thiserror::Error;
 
+/// Supported playable character classes for the build optimizer.
+///
+/// Exhaustive matching on `OptClass` ensures adding a new class (e.g. Amazon)
+/// surfaces every class-dependent site at compile time instead of silently
+/// falling back to another class's layout or settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum OptClass {
+    Sorceress,
+    Paladin,
+}
+
+impl OptClass {
+    /// All supported playable optimizer classes in canonical order.
+    pub const ALL: [Self; 2] = [Self::Sorceress, Self::Paladin];
+
+    /// Convert to the core save-file [`CharClass`].
+    #[must_use]
+    pub const fn to_core(self) -> CharClass {
+        match self {
+            Self::Sorceress => CharClass::Sorceress,
+            Self::Paladin => CharClass::Paladin,
+        }
+    }
+
+    /// Convert to the engine [`engine::CharClass`].
+    #[must_use]
+    pub const fn to_engine(self) -> engine::CharClass {
+        match self {
+            Self::Sorceress => engine::CharClass::Sorceress,
+            Self::Paladin => engine::CharClass::Paladin,
+        }
+    }
+
+    /// Convert from a core save-file [`CharClass`], returning `None` if unsupported.
+    #[must_use]
+    pub const fn from_core(class: CharClass) -> Option<Self> {
+        match class {
+            CharClass::Sorceress => Some(Self::Sorceress),
+            CharClass::Paladin => Some(Self::Paladin),
+            _ => None,
+        }
+    }
+
+    /// Convert from an engine [`engine::CharClass`], returning `None` for non-playable targets.
+    #[must_use]
+    pub const fn from_engine(class: engine::CharClass) -> Option<Self> {
+        match class {
+            engine::CharClass::Sorceress => Some(Self::Sorceress),
+            engine::CharClass::Paladin => Some(Self::Paladin),
+            engine::CharClass::Act2Merc => None,
+        }
+    }
+
+    /// Canonical display name (`"Sorceress"`, `"Paladin"`).
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sorceress => "Sorceress",
+            Self::Paladin => "Paladin",
+        }
+    }
+
+    /// Lowercase preset/TOML key name (`"sorceress"`, `"paladin"`).
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Sorceress => "sorceress",
+            Self::Paladin => "paladin",
+        }
+    }
+
+    /// Three-letter D2R game-data class code (`"sor"`, `"pal"`).
+    #[must_use]
+    pub const fn d2r_code(self) -> &'static str {
+        match self {
+            Self::Sorceress => "sor",
+            Self::Paladin => "pal",
+        }
+    }
+
+    /// Parse a 3-letter D2R game-data class code (`"sor"`, `"pal"`).
+    #[must_use]
+    pub fn from_d2r_code(code: &str) -> Option<Self> {
+        match code {
+            "sor" => Some(Self::Sorceress),
+            "pal" => Some(Self::Paladin),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for OptClass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for OptClass {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let trimmed = s.trim();
+        for cls in Self::ALL {
+            if trimmed.eq_ignore_ascii_case(cls.slug()) {
+                return Ok(cls);
+            }
+        }
+        Err(format!(
+            "unsupported optimizer class '{trimmed}' (expected one of: {})",
+            Self::ALL.map(Self::slug).join(", ")
+        ))
+    }
+}
+
+/// Target class for optimizer reports (either a supported playable class or an Act 2 Mercenary).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReportClass {
+    Player(OptClass),
+    Act2Merc { name: String },
+}
+
+impl ReportClass {
+    /// Return `true` if this report targets an Act 2 Mercenary.
+    #[must_use]
+    pub const fn is_merc(&self) -> bool {
+        matches!(self, Self::Act2Merc { .. })
+    }
+
+    /// Return the playable [`OptClass`], or `None` for a mercenary target.
+    #[must_use]
+    pub const fn player_class(&self) -> Option<OptClass> {
+        match self {
+            Self::Player(c) => Some(*c),
+            Self::Act2Merc { .. } => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ReportClass {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Player(c) => f.write_str(c.as_str()),
+            Self::Act2Merc { name } => write!(f, "Act 2 Mercenary ({name})"),
+        }
+    }
+}
+
 /// Supported character classes for the build optimizer.
-pub const SUPPORTED_OPTIMIZER_CLASSES: [CharClass; 2] = [CharClass::Sorceress, CharClass::Paladin];
+pub const SUPPORTED_OPTIMIZER_CLASSES: [CharClass; 2] =
+    [OptClass::Sorceress.to_core(), OptClass::Paladin.to_core()];
 
 /// All active optimizer gear slot names.
 pub const ALL_GEAR_SLOTS: [&str; 10] = [
@@ -276,9 +424,19 @@ pub fn validate_paladin(char_data: &D2SStruct) -> Result<(), CommonError> {
     validate_char_class(char_data, &[CharClass::Paladin])
 }
 
+/// Validate that a parsed character belongs to a supported optimizer class and return its [`OptClass`].
+pub fn validate_supported_opt_class(char_data: &D2SStruct) -> Result<OptClass, CommonError> {
+    validate_char_class(char_data, &SUPPORTED_OPTIMIZER_CLASSES)?;
+    OptClass::from_core(char_data.char_class()).ok_or_else(|| CommonError::UnsupportedClass {
+        name: char_data.char_name().into_owned(),
+        actual: char_data.char_class(),
+        expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
+    })
+}
+
 /// Validate that a parsed character belongs to a supported optimizer class.
 pub fn validate_supported_class(char_data: &D2SStruct) -> Result<(), CommonError> {
-    validate_char_class(char_data, &SUPPORTED_OPTIMIZER_CLASSES)
+    validate_supported_opt_class(char_data).map(|_| ())
 }
 
 fn long_name_levelreq(

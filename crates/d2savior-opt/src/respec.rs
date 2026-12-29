@@ -9,7 +9,7 @@ use d2savior_core::enums::{CharClass, SkillId};
 use d2savior_core::loader::{DataError, DataSource, TsvTable};
 use thiserror::Error;
 
-use crate::common::{effective_char_level, title_case_dashed, valid_skill_levels};
+use crate::common::{OptClass, effective_char_level, title_case_dashed, valid_skill_levels};
 
 /// Errors returned while computing respec budgets or skill plans.
 #[derive(Debug, Error)]
@@ -60,11 +60,11 @@ pub const PALADIN_GROWTH: ClassStatGrowth = ClassStatGrowth {
 };
 
 /// Return starting stats and per-level growth for a supported optimizer class.
-pub const fn class_stat_growth(char_class: CharClass) -> Result<ClassStatGrowth, RespecError> {
+#[must_use]
+pub const fn class_stat_growth(char_class: OptClass) -> ClassStatGrowth {
     match char_class {
-        CharClass::Sorceress => Ok(SORCERESS_GROWTH),
-        CharClass::Paladin => Ok(PALADIN_GROWTH),
-        other => Err(RespecError::UnsupportedClass { class: other }),
+        OptClass::Sorceress => SORCERESS_GROWTH,
+        OptClass::Paladin => PALADIN_GROWTH,
     }
 }
 
@@ -90,7 +90,11 @@ pub fn compute_respec_budget(
     char_data: &D2SStruct,
     target_level: Option<i32>,
 ) -> Result<RespecBudget, RespecError> {
-    let growth = class_stat_growth(char_data.char_class())?;
+    let opt_class =
+        OptClass::from_core(char_data.char_class()).ok_or(RespecError::UnsupportedClass {
+            class: char_data.char_class(),
+        })?;
+    let growth = class_stat_growth(opt_class);
     let ps = &char_data.player_stats;
     let cur_level = effective_char_level(char_data);
     let eff_level = target_level.unwrap_or(cur_level);
@@ -156,11 +160,10 @@ impl SkillTree {
         let table = TsvTable::parse(&content, false, true, None);
         let mut nodes: HashMap<CharClass, HashMap<String, SkillNode>> = HashMap::new();
         for row in table.rows() {
-            let cc = match row.get("charclass") {
-                "sor" => CharClass::Sorceress,
-                "pal" => CharClass::Paladin,
-                _ => continue,
+            let Some(opt_cc) = OptClass::from_d2r_code(row.get("charclass")) else {
+                continue;
             };
+            let cc = opt_cc.to_core();
             let sid_raw = row.get_int("*Id", -1);
             let Ok(skill_id) = u16::try_from(sid_raw) else {
                 continue;
