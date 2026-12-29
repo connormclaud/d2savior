@@ -1180,7 +1180,7 @@ impl<'a> CharmSolver<'a> {
                         *mut_ctx.best_sum = cand_sum;
                         *mut_ctx.best_score = cand_score;
                     }
-                    if !st.is_leveling && !st.is_mf_speed {
+                    if !st.is_leveling && !st.is_mf_speed && st.c.mode != SearchMode::MaxLife {
                         break;
                     }
                 }

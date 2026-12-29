@@ -952,7 +952,7 @@ impl SearchMode {
         let pr_score = if c.ignore_pr { 0 } else { sum.pr };
         let res_sum = sum.fr + sum.lr + sum.cr + pr_score;
         let res_base = res_base_sum(sum.fr, sum.lr, sum.cr, sum.pr, c);
-        let off = if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
+        let off = if offense.has_dps_model(c) {
             let eff_dps =
                 if matches!(self, Self::Leveling | Self::LevelingRes) && uses_uber_death_cost(c) {
                     uber_effective_dps(
@@ -997,7 +997,7 @@ impl SearchMode {
                 locality: 0,
             },
             Self::MfSpeed => {
-                if offense.uses_dps_tables(c) || offense.uses_caster_dps(c) {
+                if offense.has_dps_model(c) {
                     BuildScore {
                         primary: mf_speed_score(
                             sum.mf,

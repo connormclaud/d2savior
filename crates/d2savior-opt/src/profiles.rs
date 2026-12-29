@@ -301,7 +301,7 @@ const POWER_PARETO_MIN_LIFE_PER_DPS_RATIO: f64 = 1.0;
 /// Compute descending, deduplicated `min_dps` floors for `SearchMode::MaxLife` probes in
 /// `optimize_power_pareto`.
 fn power_pareto_dps_floors(d0: f64, user_min_dps: i32, limit: usize) -> Vec<i32> {
-    if d0 <= 0.0 || limit <= 1 {
+    if !d0.is_finite() || d0 <= 0.0 || limit <= 1 {
         return Vec::new();
     }
     let fractions: Vec<f64> = if limit <= 3 {
@@ -336,7 +336,7 @@ fn select_power_pareto_indices(
     limit: usize,
 ) -> Vec<(usize, String)> {
     let max_extra = limit.saturating_sub(1);
-    if max_extra == 0 || d0 <= 0.0 || l0 <= 0 {
+    if max_extra == 0 || !d0.is_finite() || d0 <= 0.0 || l0 <= 0 {
         return Vec::new();
     }
 
@@ -345,7 +345,7 @@ fn select_power_pareto_indices(
     let mut order: Vec<usize> = candidates
         .iter()
         .enumerate()
-        .filter(|(_, (_, life_bo, _))| *life_bo > l0)
+        .filter(|(_, (dps, life_bo, _))| dps.is_finite() && *life_bo > l0)
         .map(|(idx, _)| idx)
         .collect();
     order.sort_by(|&a, &b| {
@@ -457,21 +457,31 @@ fn optimize_power_pareto(
     };
     let d0 = max_dps_res.dps;
     let l0 = max_dps_res.life_bo;
-    if limit <= 1 || d0 <= 0.0 || l0 <= 0 || !constraints.offense.has_dps_model(constraints) {
+    if limit <= 1
+        || !d0.is_finite()
+        || d0 <= 0.0
+        || l0 <= 0
+        || !constraints.offense.has_dps_model(constraints)
+    {
         return Ok(vec![("Max DPS".to_owned(), max_dps_res)]);
     }
 
     let floors = power_pareto_dps_floors(d0, constraints.min_dps, limit);
     let mut candidates = Vec::with_capacity(floors.len());
+    let mut best_life_seen = l0;
     for floor in floors {
         let mut c_probe = constraints.clone();
         c_probe.mode = engine::SearchMode::MaxLife;
         c_probe.min_dps = c_probe.min_dps.max(floor);
+        // Since floors are descending, any lower-DPS build with life <= best_life_seen is
+        // strictly Pareto-dominated; tightening min_life prunes dominated branches early.
+        c_probe.min_life = c_probe.min_life.max(best_life_seen + 1);
         c_probe.limit = 1;
         if let Some(res) = optimize_builds_core(items, charms, &c_probe)?
             .into_iter()
             .next()
         {
+            best_life_seen = best_life_seen.max(res.life_bo);
             candidates.push(res);
         }
     }
@@ -1263,6 +1273,33 @@ mod tests {
         assert_eq!(
             picks,
             vec![(1, "Balanced (-12% DPS, +36% Life)".to_owned())]
+        );
+    }
+
+    #[test]
+    fn test_select_power_pareto_indices_subsampling_zero_loss_label_and_non_finite() {
+        // Non-finite d0 / candidate DPS are safely ignored.
+        assert!(power_pareto_dps_floors(f64::NAN, 0, 3).is_empty());
+        assert!(
+            select_power_pareto_indices(f64::INFINITY, 1000, &[(9500.0, 1200, 10)], 3).is_empty()
+        );
+
+        // 4 passing candidates capped to max_extra = 2 (limit = 3): keeps first and last,
+        // including zero-DPS-loss label ("Balanced (+10% Life)").
+        let candidates = vec![
+            (f64::NAN, 5000, 99),
+            (10_000.0, 1100, 15), // 1: 0% DPS loss, +10% Life -> "Balanced (+10% Life)"
+            (9_500.0, 1250, 14),  // 2: passes
+            (9_000.0, 1450, 13),  // 3: passes
+            (8_500.0, 1700, 12),  // 4: passes
+        ];
+        let picks = select_power_pareto_indices(10_000.0, 1000, &candidates, 3);
+        assert_eq!(
+            picks,
+            vec![
+                (1, "Balanced (+10% Life)".to_owned()),
+                (4, "Balanced (-15% DPS, +70% Life)".to_owned()),
+            ]
         );
     }
 }

@@ -8818,10 +8818,24 @@ fn test_max_life_with_min_dps_sunder_and_dps_tiebreak() {
     );
     assert!(with_dps[0].dps >= f64::from(c.min_dps));
 
-    // Verify brute-force parity (filtering brute-force to builds with sunder since partition forces it).
+    // Verify brute-force parity.
     let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::MaxLife);
     assert_eq!(
         validate_and_score_result(&with_dps[0], &c, SearchMode::MaxLife).without_locality_tuple(),
         bf[0].without_locality_tuple()
     );
+
+    // 3) Target with target_cold_res >= 100 and cold_immune_pct == 0 must also equip Cold Rupture
+    //    in MaxLife + min_dps > 0 (otherwise DPS is 0 and infeasible).
+    let mut c_imm = c.clone();
+    c_imm.target.cold_immune_pct = 0;
+    c_imm.target.target_cold_res = 120;
+    c_imm.min_dps = 1;
+    let imm_res = optimize_builds_core(&items, &charms, &c_imm).expect("cold-immune max-life ok");
+    assert_eq!(imm_res.len(), 1);
+    assert!(
+        imm_res[0].charms.iter().any(|ch| ch.cold_sunder),
+        "expected MaxLife + min_dps to equip Cold Rupture against target_cold_res >= 100"
+    );
+    assert!(imm_res[0].dps > 0.0);
 }

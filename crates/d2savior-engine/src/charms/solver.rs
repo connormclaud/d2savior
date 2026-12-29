@@ -302,7 +302,9 @@ impl<'a> CharmSolver<'a> {
     ) -> Self {
         let class = c.character.char_class;
         let raw_max_slots = c.max_charm_slots.max(0);
-        let allow_max_life_sunder = c.min_dps > 0 && c.target.cold_immune_pct > 0;
+        let allow_max_life_sunder = c.min_dps > 0
+            && c.offense.uses_caster_dps(c)
+            && (c.target.cold_immune_pct > 0 || c.target.target_cold_res >= 100);
         let (sunder_opts, max_slots, pool) =
             partition_sunder_pool(raw_pool, class, mode, raw_max_slots, allow_max_life_sunder);
 
