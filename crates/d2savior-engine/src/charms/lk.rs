@@ -804,10 +804,50 @@ impl<'a> CharmSolver<'a> {
         )
     }
 
-    pub(crate) fn improve_for_lk(&mut self, input: DpsLeafInput, best: &mut DpsBest<'a>) {
-        let Some(lk_idx) = self.lk.as_ref() else {
-            return;
+    /// Phase 1 of LK charm refinement: fast pre-check against the global cutoff before
+    /// constructing per-leaf groups, sorted UB tables, and tail DP.
+    fn lk_passes_cutoff_precheck(&self, input: DpsLeafInput) -> bool {
+        let Some(cutoff) = input.cutoff else {
+            return true;
         };
+        let c = self.c;
+        let is_respec = c.character.is_respec();
+        let max_inv_vit_pre = if is_respec {
+            c.character
+                .respec_budget(
+                    c.character.start_str + input.gear.str_bonus + self.ub.str_bonus,
+                    c.character.start_dex + input.gear.dex_bonus + self.ub.dex_bonus,
+                    input.reqs.0,
+                    input.reqs.1,
+                )
+                .inv_vit()
+        } else {
+            0
+        };
+        let mut pre_stats = input.leaf;
+        if is_respec {
+            pre_stats.dex_bonus =
+                (c.character.start_dex + input.gear.dex_bonus + self.ub.dex_bonus)
+                    .max(input.reqs.1);
+        }
+        let pre_ub = self.lk_gear_score_ub(
+            pre_stats,
+            input.all_sk_non_wep,
+            input.has_shield,
+            max_inv_vit_pre,
+        );
+        !(pre_ub.primary < cutoff.0 || (pre_ub.primary == cutoff.0 && pre_ub.secondary < cutoff.1))
+    }
+
+    /// Phase 2 of LK charm refinement: partition active charms, order groups for tail DP,
+    /// and build per-leaf suffix UB tables and pure-life tail DP.
+    fn build_lk_leaf_plan(
+        &self,
+        lk_idx: &LkIndex,
+        input: DpsLeafInput,
+        caps: [i32; 4],
+        max_slots: i32,
+    ) -> LkLeafPlan {
         let c = self.c;
         let class = c.character.char_class;
         let is_respec = c.character.is_respec();
@@ -815,41 +855,8 @@ impl<'a> CharmSolver<'a> {
         let gear = input.gear;
         let leaf = input.leaf;
         let reqs = input.reqs;
-        let caps_t = res_caps(leaf, c);
-        let caps = [caps_t.0, caps_t.1, caps_t.2, caps_t.3];
-        let min_pr = c.effective_min_pr();
-        let min_res = [c.min_fr, c.min_lr, c.min_cr, min_pr];
         let has_salv = c.skills.has_aura_ele_res();
-        let profile = c.effective_lk_profile();
         let clvl = c.character.char_level;
-        let max_slots = self.raw_max_slots.max(0);
-        // Fast pre-check against global cutoff before building per-leaf sorted UB tables / DP.
-        if let Some(cutoff) = input.cutoff {
-            let max_inv_vit_pre = if is_respec {
-                c.character
-                    .respec_budget(
-                        c.character.start_str + gear.str_bonus + self.ub.str_bonus,
-                        c.character.start_dex + gear.dex_bonus + self.ub.dex_bonus,
-                        reqs.0,
-                        reqs.1,
-                    )
-                    .inv_vit()
-            } else {
-                0
-            };
-            let mut pre_stats = leaf;
-            if is_respec {
-                pre_stats.dex_bonus =
-                    (c.character.start_dex + gear.dex_bonus + self.ub.dex_bonus).max(reqs.1);
-            }
-            let pre_ub =
-                self.lk_gear_score_ub(pre_stats, input.all_sk_non_wep, has_shield, max_inv_vit_pre);
-            if pre_ub.primary < cutoff.0
-                || (pre_ub.primary == cutoff.0 && pre_ub.secondary < cutoff.1)
-            {
-                return;
-            }
-        }
         let need_action_sk = class == CharClass::Paladin && c.skills.holy_shield_base_lvl() > 0;
         let need_cls_sk = has_salv
             || (class == CharClass::Sorceress
@@ -1300,7 +1307,7 @@ impl<'a> CharmSolver<'a> {
         let ehp_const = LkEhpConstants::new(
             gear.dr_flat.max(0),
             leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
-            profile,
+            c.effective_lk_profile(),
         );
         let def_pct_per_sk_ub = match class {
             CharClass::Paladin if c.skills.holy_shield_base_lvl() > 0 && has_shield => 15.0,
@@ -1321,743 +1328,790 @@ impl<'a> CharmSolver<'a> {
         };
         let hs_block_per_sk_ub = 0.0_f64; // Computed per-node exactly via `hs_block_max_slope`.
 
-        #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-        struct LkMemoKey {
-            g_idx: u16,
-            rem_slots: i16,
-            need_fr: i16,
-            need_lr: i16,
-            need_cr: i16,
-            need_pr: i16,
-            need_frw: i16,
-            fhr_bp: i16,
-            all_sk: i16,
-            cls_sk: i16,
-            act_sk: i16,
-            dex: i16,
-            str_b: i16,
+        LkLeafPlan {
+            mask,
+            groups,
+            group_info,
+            suf_pos,
+            suf_all_skills,
+            suf_class_skills,
+            suf_action_skills,
+            suf_fhr,
+            suf_str,
+            suf_dex,
+            suf_frw,
+            suf_mf,
+            order_all_skills,
+            order_class_skills,
+            order_action_skills,
+            order_fhr,
+            order_str,
+            order_dex,
+            order_res,
+            order_frw,
+            suf_tail_life_dp,
+            tail_stride: stride,
+            base_bo_num,
+            pure_life_tail_start,
+            tie_pool,
+            block_max_dex,
+            ehp_const,
+            def_pct_per_sk_ub,
+            hs_block_per_sk_ub,
         }
+    }
 
-        struct LeafCtx<'b, 'a> {
-            groups: &'b [CharmGroup],
-            group_info: &'b [GroupUbInfo],
-            suf_pos: &'b [StatTotals],
-            suf_all_skills: &'b [i32],
-            suf_class_skills: &'b [i32],
-            suf_action_skills: &'b [i32],
-            suf_fhr: &'b [i32],
-            suf_str: &'b [i32],
-            suf_dex: &'b [i32],
-            suf_frw: &'b [i32],
-            suf_mf: &'b [i32],
-            order_all_skills: &'b [UbGroupEntry],
-            order_class_skills: &'b [UbGroupEntry],
-            order_action_skills: &'b [UbGroupEntry],
-            order_fhr: &'b [UbGroupEntry],
-            order_str: &'b [UbGroupEntry],
-            order_dex: &'b [UbGroupEntry],
-            order_res: &'b [Vec<UbGroupEntry>; 4],
-            order_frw: &'b [UbGroupEntry],
-            suf_tail_life_dp: &'b [i64],
-            tail_stride: usize,
-            base_bo_num: i32,
-            pure_life_tail_start: usize,
-            tie_pool: &'b [usize],
-            memo: FastHashMap<LkMemoKey, i64>,
-            pool: &'b [&'a CharmSpec],
-            c: &'b BuildConstraints,
-            profile: &'b crate::types::LkSurvivalProfile,
-            ehp_const: &'b LkEhpConstants,
-            def_pct_per_sk_ub: f64,
-            hs_block_per_sk_ub: f64,
-            class: CharClass,
-            clvl: i32,
-            is_respec: bool,
-            has_shield: bool,
-            has_salv: bool,
-            mask: LeafMask,
-            gear: Stats,
-            all_sk_non_wep: i32,
-            hw: crate::dps::HandWeapon,
-            leaf: Stats,
-            reqs: (i32, i32),
-            caps: [i32; 4],
-            min_res: [i32; 4],
-            block_max_dex: i32,
-            global_cutoff: Option<(i32, i32, i32)>,
-            best: &'b mut DpsBest<'a>,
-            cur_idxs: Vec<usize>,
-            ub_buf: Vec<(f64, i32, i32)>,
+    pub(crate) fn improve_for_lk(&mut self, input: DpsLeafInput, best: &mut DpsBest<'a>) {
+        let Some(lk_idx) = self.lk.as_ref() else {
+            return;
+        };
+        if !self.lk_passes_cutoff_precheck(input) {
+            return;
         }
+        let c = self.c;
+        let class = c.character.char_class;
+        let caps_t = res_caps(input.leaf, c);
+        let caps = [caps_t.0, caps_t.1, caps_t.2, caps_t.3];
+        let min_res = [c.min_fr, c.min_lr, c.min_cr, c.effective_min_pr()];
+        let max_slots = self.raw_max_slots.max(0);
+        let plan = self.build_lk_leaf_plan(lk_idx, input, caps, max_slots);
+        let mut ctx = LeafCtx {
+            groups: &plan.groups,
+            group_info: &plan.group_info,
+            suf_pos: &plan.suf_pos,
+            suf_all_skills: &plan.suf_all_skills,
+            suf_class_skills: &plan.suf_class_skills,
+            suf_action_skills: &plan.suf_action_skills,
+            suf_fhr: &plan.suf_fhr,
+            suf_str: &plan.suf_str,
+            suf_dex: &plan.suf_dex,
+            suf_frw: &plan.suf_frw,
+            suf_mf: &plan.suf_mf,
+            order_all_skills: &plan.order_all_skills,
+            order_class_skills: &plan.order_class_skills,
+            order_action_skills: &plan.order_action_skills,
+            order_fhr: &plan.order_fhr,
+            order_str: &plan.order_str,
+            order_dex: &plan.order_dex,
+            order_res: &plan.order_res,
+            order_frw: &plan.order_frw,
+            suf_tail_life_dp: &plan.suf_tail_life_dp,
+            tail_stride: plan.tail_stride,
+            base_bo_num: plan.base_bo_num,
+            pure_life_tail_start: plan.pure_life_tail_start,
+            tie_pool: &plan.tie_pool,
+            memo: FastHashMap::default(),
+            pool: &self.pool,
+            c,
+            profile: c.effective_lk_profile(),
+            ehp_const: &plan.ehp_const,
+            def_pct_per_sk_ub: plan.def_pct_per_sk_ub,
+            hs_block_per_sk_ub: plan.hs_block_per_sk_ub,
+            class,
+            clvl: c.character.char_level,
+            is_respec: c.character.is_respec(),
+            has_shield: input.has_shield,
+            has_salv: c.skills.has_aura_ele_res(),
+            mask: plan.mask,
+            gear: input.gear,
+            all_sk_non_wep: input.all_sk_non_wep,
+            hw: input.hw,
+            leaf: input.leaf,
+            reqs: input.reqs,
+            caps,
+            min_res,
+            block_max_dex: plan.block_max_dex,
+            global_cutoff: input.cutoff,
+            best,
+            cur_idxs: Vec::new(),
+            ub_buf: Vec::with_capacity(plan.groups.len()),
+        };
+        dfs_lk(&mut ctx, 0, max_slots, LkAcc::default());
+    }
+}
 
-        fn dfs<'a>(ctx: &mut LeafCtx<'_, 'a>, g_idx: usize, rem_slots: i32, acc: LkAcc) {
-            let c = ctx.c;
-            let n = ctx.groups.len();
-            let sp = ctx.suf_pos[g_idx];
-            let rem_str_ub = if ctx.mask.str_matters {
-                ctx.suf_str[g_idx].min(eval_sorted_ub(ctx.order_str, g_idx, rem_slots))
-            } else {
-                0
-            };
-            let rem_dex_ub =
-                ctx.suf_dex[g_idx].min(eval_sorted_ub(ctx.order_dex, g_idx, rem_slots));
-            let rem_fhr_ub =
-                ctx.suf_fhr[g_idx].min(eval_sorted_ub(ctx.order_fhr, g_idx, rem_slots));
-            let rem_all_sk_ub = ctx.suf_all_skills[g_idx].min(eval_sorted_ub(
-                ctx.order_all_skills,
-                g_idx,
-                rem_slots,
-            ));
-            let rem_cls_sk_ub = ctx.suf_class_skills[g_idx].min(eval_sorted_ub(
-                ctx.order_class_skills,
-                g_idx,
-                rem_slots,
-            ));
-            let rem_act_sk_ub = if ctx.mask.action_sk {
-                ctx.suf_action_skills[g_idx].min(eval_sorted_ub(
-                    ctx.order_action_skills,
-                    g_idx,
-                    rem_slots,
-                ))
-            } else {
-                0
-            };
+struct LkLeafPlan {
+    mask: LeafMask,
+    groups: Vec<CharmGroup>,
+    group_info: Vec<GroupUbInfo>,
+    suf_pos: Vec<StatTotals>,
+    suf_all_skills: Vec<i32>,
+    suf_class_skills: Vec<i32>,
+    suf_action_skills: Vec<i32>,
+    suf_fhr: Vec<i32>,
+    suf_str: Vec<i32>,
+    suf_dex: Vec<i32>,
+    suf_frw: Vec<i32>,
+    suf_mf: Vec<i32>,
+    order_all_skills: Vec<UbGroupEntry>,
+    order_class_skills: Vec<UbGroupEntry>,
+    order_action_skills: Vec<UbGroupEntry>,
+    order_fhr: Vec<UbGroupEntry>,
+    order_str: Vec<UbGroupEntry>,
+    order_dex: Vec<UbGroupEntry>,
+    order_res: [Vec<UbGroupEntry>; 4],
+    order_frw: Vec<UbGroupEntry>,
+    suf_tail_life_dp: Vec<i64>,
+    tail_stride: usize,
+    base_bo_num: i32,
+    pure_life_tail_start: usize,
+    tie_pool: Vec<usize>,
+    block_max_dex: i32,
+    ehp_const: LkEhpConstants,
+    def_pct_per_sk_ub: f64,
+    hs_block_per_sk_ub: f64,
+}
 
-            if ctx.leaf.fhr + acc.fhr + rem_fhr_ub < c.min_fhr
-                || (ctx.mask.frw_feas
-                    && ctx.leaf.frw
-                        + acc.frw
-                        + ctx.suf_frw[g_idx].min(eval_sorted_ub(ctx.order_frw, g_idx, rem_slots))
-                        < c.min_frw)
-                || (ctx.mask.mf_feas && ctx.leaf.mf + acc.mf + ctx.suf_mf[g_idx] < c.min_mf)
-            {
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct LkMemoKey {
+    g_idx: u16,
+    rem_slots: i16,
+    need_fr: i16,
+    need_lr: i16,
+    need_cr: i16,
+    need_pr: i16,
+    need_frw: i16,
+    fhr_bp: i16,
+    all_sk: i16,
+    cls_sk: i16,
+    act_sk: i16,
+    dex: i16,
+    str_b: i16,
+}
+
+struct LeafCtx<'b, 'a> {
+    groups: &'b [CharmGroup],
+    group_info: &'b [GroupUbInfo],
+    suf_pos: &'b [StatTotals],
+    suf_all_skills: &'b [i32],
+    suf_class_skills: &'b [i32],
+    suf_action_skills: &'b [i32],
+    suf_fhr: &'b [i32],
+    suf_str: &'b [i32],
+    suf_dex: &'b [i32],
+    suf_frw: &'b [i32],
+    suf_mf: &'b [i32],
+    order_all_skills: &'b [UbGroupEntry],
+    order_class_skills: &'b [UbGroupEntry],
+    order_action_skills: &'b [UbGroupEntry],
+    order_fhr: &'b [UbGroupEntry],
+    order_str: &'b [UbGroupEntry],
+    order_dex: &'b [UbGroupEntry],
+    order_res: &'b [Vec<UbGroupEntry>; 4],
+    order_frw: &'b [UbGroupEntry],
+    suf_tail_life_dp: &'b [i64],
+    tail_stride: usize,
+    base_bo_num: i32,
+    pure_life_tail_start: usize,
+    tie_pool: &'b [usize],
+    memo: FastHashMap<LkMemoKey, i64>,
+    pool: &'b [&'a CharmSpec],
+    c: &'b BuildConstraints,
+    profile: &'b crate::types::LkSurvivalProfile,
+    ehp_const: &'b LkEhpConstants,
+    def_pct_per_sk_ub: f64,
+    hs_block_per_sk_ub: f64,
+    class: CharClass,
+    clvl: i32,
+    is_respec: bool,
+    has_shield: bool,
+    has_salv: bool,
+    mask: LeafMask,
+    gear: Stats,
+    all_sk_non_wep: i32,
+    hw: crate::dps::HandWeapon,
+    leaf: Stats,
+    reqs: (i32, i32),
+    caps: [i32; 4],
+    min_res: [i32; 4],
+    block_max_dex: i32,
+    global_cutoff: Option<(i32, i32, i32)>,
+    best: &'b mut DpsBest<'a>,
+    cur_idxs: Vec<usize>,
+    ub_buf: Vec<(f64, i32, i32)>,
+}
+
+fn dfs_lk<'a>(ctx: &mut LeafCtx<'_, 'a>, g_idx: usize, rem_slots: i32, acc: LkAcc) {
+    let c = ctx.c;
+    let n = ctx.groups.len();
+    let sp = ctx.suf_pos[g_idx];
+    let rem_str_ub = if ctx.mask.str_matters {
+        ctx.suf_str[g_idx].min(eval_sorted_ub(ctx.order_str, g_idx, rem_slots))
+    } else {
+        0
+    };
+    let rem_dex_ub = ctx.suf_dex[g_idx].min(eval_sorted_ub(ctx.order_dex, g_idx, rem_slots));
+    let rem_fhr_ub = ctx.suf_fhr[g_idx].min(eval_sorted_ub(ctx.order_fhr, g_idx, rem_slots));
+    let rem_all_sk_ub =
+        ctx.suf_all_skills[g_idx].min(eval_sorted_ub(ctx.order_all_skills, g_idx, rem_slots));
+    let rem_cls_sk_ub =
+        ctx.suf_class_skills[g_idx].min(eval_sorted_ub(ctx.order_class_skills, g_idx, rem_slots));
+    let rem_act_sk_ub = if ctx.mask.action_sk {
+        ctx.suf_action_skills[g_idx].min(eval_sorted_ub(ctx.order_action_skills, g_idx, rem_slots))
+    } else {
+        0
+    };
+
+    if ctx.leaf.fhr + acc.fhr + rem_fhr_ub < c.min_fhr
+        || (ctx.mask.frw_feas
+            && ctx.leaf.frw
+                + acc.frw
+                + ctx.suf_frw[g_idx].min(eval_sorted_ub(ctx.order_frw, g_idx, rem_slots))
+                < c.min_frw)
+        || (ctx.mask.mf_feas && ctx.leaf.mf + acc.mf + ctx.suf_mf[g_idx] < c.min_mf)
+    {
+        return;
+    }
+    let salv_ub = if ctx.has_salv {
+        let base_aura = ctx.leaf.all_skills + ctx.leaf.class_skills + ctx.leaf.aura_skill_bonus;
+        let max_aura = acc.all_skills
+            + acc.class_skills
+            + acc.aura_skills
+            + rem_all_sk_ub
+            + rem_cls_sk_ub
+            + sp.aura_skills;
+        (c.skills.aura_ele_res(base_aura + max_aura) - c.skills.aura_ele_res(base_aura)).max(0)
+    } else {
+        0
+    };
+    let leaf_res = [ctx.leaf.fr, ctx.leaf.lr, ctx.leaf.cr, ctx.leaf.pr];
+    for r in 0..4 {
+        if !ctx.mask.res_feas[r] {
+            continue;
+        }
+        let def = ctx.min_res[r] - (leaf_res[r] + acc.res[r]);
+        if def > 0 {
+            let extra_s = if r < 3 { salv_ub } else { 0 };
+            let ub_r = sp.res[r].min(eval_sorted_ub(&ctx.order_res[r], g_idx, rem_slots));
+            if ub_r + extra_s < def {
                 return;
             }
-            let salv_ub = if ctx.has_salv {
-                let base_aura =
-                    ctx.leaf.all_skills + ctx.leaf.class_skills + ctx.leaf.aura_skill_bonus;
-                let max_aura = acc.all_skills
-                    + acc.class_skills
-                    + acc.aura_skills
-                    + rem_all_sk_ub
-                    + rem_cls_sk_ub
-                    + sp.aura_skills;
-                (c.skills.aura_ele_res(base_aura + max_aura) - c.skills.aura_ele_res(base_aura))
-                    .max(0)
+        }
+        if ctx.min_res[r] > ctx.caps[r] {
+            return;
+        }
+    }
+
+    let (cur_inv_str, cur_inv_dex, cur_eff_base_life, ub_total_dex) = if ctx.is_respec {
+        let cur_str = c.character.start_str + ctx.gear.str_bonus + acc.str_bonus;
+        let cur_dex = c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus;
+        let block_min_dex_ub = if c.min_block > 0 && ctx.has_shield {
+            let hs_bonus_ub = ctx.gear.total_skills()
+                + ctx.gear.def_skill
+                + acc.all_skills
+                + acc.class_skills
+                + acc.action_skills
+                + rem_all_sk_ub
+                + rem_cls_sk_ub
+                + rem_act_sk_ub;
+            let (_, _, hs_block_ub) = compute_holy_shield(
+                ctx.class,
+                true,
+                c.skills.holy_shield_base_lvl(),
+                c.skills.defiance_base_lvl(),
+                hs_bonus_ub,
+            );
+            let sb_ub = (ctx.gear.block_pct + ctx.class.class_block_bonus() + hs_block_ub).max(0);
+            let Some(d) = min_dex_for_block(c.min_block, sb_ub, ctx.clvl) else {
+                return;
+            };
+            d
+        } else {
+            0
+        };
+        let req_dex = ctx.reqs.1.max(block_min_dex_ub);
+        if !c
+            .character
+            .respec_budget(
+                cur_str + rem_str_ub,
+                cur_dex + rem_dex_ub,
+                ctx.reqs.0,
+                req_dex,
+            )
+            .feasible()
+        {
+            return;
+        }
+        let cur_alloc = c
+            .character
+            .respec_budget(cur_str, cur_dex, ctx.reqs.0, req_dex);
+        let eff_base = c.character.respec_base_life(cur_alloc.inv_vit());
+        let max_dex = (cur_dex + rem_dex_ub)
+            .max(ctx.reqs.1)
+            .max(ctx.block_max_dex);
+        (cur_alloc.inv_str, cur_alloc.inv_dex, eff_base, max_dex)
+    } else {
+        if ctx.leaf.str_bonus + acc.str_bonus + rem_str_ub < ctx.reqs.0
+            || ctx.leaf.dex_bonus + acc.dex_bonus + rem_dex_ub < ctx.reqs.1
+        {
+            return;
+        }
+        (
+            0,
+            0,
+            c.character.base_life,
+            ctx.leaf.dex_bonus + acc.dex_bonus + rem_dex_ub,
+        )
+    };
+
+    let b_cur = f64::from((cur_eff_base_life + ctx.gear.life + acc.life).max(0));
+    let m_cur = if c.character.use_bo {
+        let bo_lvl = c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills;
+        let bo_pct = 32 + 3 * bo_lvl;
+        1.0 + f64::from(bo_pct + ctx.gear.pct_life) / 100.0
+    } else {
+        1.0 + f64::from(ctx.gear.pct_life) / 100.0
+    };
+    let m_max = if c.character.use_bo {
+        m_cur + 0.03 * f64::from(rem_all_sk_ub)
+    } else {
+        m_cur
+    };
+    let vit_life_cur = ctx.class.life_per_vit(ctx.gear.vit + acc.vit);
+    let cur_total_dex = if ctx.is_respec {
+        (c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus)
+            .max(ctx.reqs.1)
+            .max(if c.min_block > 0 && ctx.has_shield {
+                ctx.block_max_dex
             } else {
                 0
-            };
-            let leaf_res = [ctx.leaf.fr, ctx.leaf.lr, ctx.leaf.cr, ctx.leaf.pr];
-            for r in 0..4 {
-                if !ctx.mask.res_feas[r] {
-                    continue;
-                }
-                let def = ctx.min_res[r] - (leaf_res[r] + acc.res[r]);
-                if def > 0 {
-                    let extra_s = if r < 3 { salv_ub } else { 0 };
-                    let ub_r = sp.res[r].min(eval_sorted_ub(&ctx.order_res[r], g_idx, rem_slots));
-                    if ub_r + extra_s < def {
-                        return;
-                    }
-                }
-                if ctx.min_res[r] > ctx.caps[r] {
-                    return;
-                }
-            }
+            })
+    } else {
+        ctx.leaf.dex_bonus + acc.dex_bonus
+    };
+    let cur_def_stats = Stats {
+        all_skills: ctx.gear.all_skills + acc.all_skills,
+        class_skills: ctx.gear.class_skills + acc.class_skills,
+        action_skill_bonus: ctx.gear.action_skill_bonus + acc.action_skills,
+        dex_bonus: cur_total_dex,
+        ..ctx.gear
+    };
+    let (def_cur, blk_cur) = lk_defense_and_block_ub(cur_def_stats, ctx.has_shield, c);
+    let ub_def_stats = Stats {
+        all_skills: ctx.gear.all_skills + acc.all_skills + rem_all_sk_ub,
+        class_skills: ctx.gear.class_skills + acc.class_skills + rem_cls_sk_ub,
+        action_skill_bonus: ctx.gear.action_skill_bonus + acc.action_skills + rem_act_sk_ub,
+        dex_bonus: ub_total_dex,
+        ..ctx.gear
+    };
+    let (def_ub, block_ub) = lk_defense_and_block_ub(ub_def_stats, ctx.has_shield, c);
+    let base_def_max =
+        f64::from((c.character.base_defense + ctx.gear.defense + ub_total_dex.max(0) / 4).max(0));
+    let hs_ub_skills = ub_def_stats.total_skills()
+        + ub_def_stats.def_skill
+        + if ctx.class == CharClass::Paladin {
+            ub_def_stats.action_skill_bonus
+        } else {
+            0
+        };
+    let (hs_slvl_ub, hs_def_ub, hs_blk_ub) = compute_holy_shield(
+        ctx.class,
+        ctx.has_shield,
+        c.skills.holy_shield_base_lvl(),
+        c.skills.defiance_base_lvl(),
+        hs_ub_skills,
+    );
+    let net_def_pct_max = f64::from(
+        (100 + crate::eval::skill_defense_pct(
+            ctx.class,
+            ub_def_stats.total_skills(),
+            ub_def_stats.def_skill,
+            hs_slvl_ub,
+            hs_def_ub,
+            ub_def_stats.item_defiance_lvl,
+            c,
+        ) + c.character.enemy_def_pct)
+            .max(0),
+    );
+    let shield_block_max = if ctx.has_shield {
+        f64::from((ctx.gear.block_pct + ctx.class.class_block_bonus() + hs_blk_ub).max(0))
+    } else {
+        0.0
+    };
+    let has_any_dex_or_sk =
+        rem_dex_ub > 0 || rem_all_sk_ub > 0 || rem_cls_sk_ub > 0 || rem_act_sk_ub > 0;
+    let hs_cur_skills_node = cur_def_stats.total_skills()
+        + cur_def_stats.def_skill
+        + if ctx.class == CharClass::Paladin {
+            cur_def_stats.action_skill_bonus
+        } else {
+            0
+        };
+    let hs_block_slope_node = hs_block_max_slope(
+        ctx.class,
+        ctx.has_shield,
+        c.skills.holy_shield_base_lvl(),
+        c.skills.defiance_base_lvl(),
+        hs_cur_skills_node,
+        rem_all_sk_ub + rem_cls_sk_ub + rem_act_sk_ub,
+    );
+    let _ = ctx.hs_block_per_sk_ub;
+    // Exact O(1) suffix 0/1 life-only upper bound once past the dex/sk/str prefix!
+    let ehp_ub = if !ctx.is_respec
+        && !ctx.has_salv
+        && g_idx >= ctx.pure_life_tail_start
+        && acc.all_skills == 0
+    {
+        let row = g_idx - ctx.pure_life_tail_start;
+        let slot_i = rem_slots.max(0) as usize;
+        let tail_life_sc = ctx.suf_tail_life_dp[row * ctx.tail_stride + slot_i];
+        let bo_base = cur_eff_base_life + ctx.gear.life + acc.life;
+        let max_life_bo = ((i64::from(bo_base) * i64::from(ctx.base_bo_num) + tail_life_sc + 99)
+            / 100) as i32
+            + ctx.class.life_per_vit(ctx.gear.vit + acc.vit)
+            + ctx.gear.life_per_lvl;
+        let (raw_ub, _, _, _) = lk_ehp_and_stun_raw(
+            max_life_bo,
+            ctx.gear.dr_flat.max(0),
+            ctx.leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
+            def_cur,
+            blk_cur,
+            ctx.leaf.fhr + acc.fhr + rem_fhr_ub,
+            ctx.clvl,
+            ctx.class,
+            ctx.profile,
+        );
+        lk_ehp_score_from_raw(raw_ub, true)
+    } else {
+        let ehp_ub_raw = joint_ehp_ub(
+            ctx.group_info,
+            g_idx,
+            rem_slots,
+            b_cur,
+            m_cur,
+            m_max,
+            vit_life_cur,
+            ctx.gear.life_per_lvl,
+            def_cur,
+            def_ub,
+            blk_cur,
+            block_ub,
+            cur_total_dex,
+            ub_total_dex,
+            base_def_max,
+            net_def_pct_max,
+            ctx.def_pct_per_sk_ub,
+            shield_block_max,
+            hs_block_slope_node,
+            ctx.clvl,
+            ctx.has_shield,
+            c.character.use_bo,
+            ctx.is_respec,
+            cur_inv_str,
+            cur_inv_dex,
+            ctx.class,
+            has_any_dex_or_sk,
+            ctx.ehp_const,
+            ctx.profile,
+            &mut ctx.ub_buf,
+        );
+        lk_ehp_score_from_raw(ehp_ub_raw, true)
+    };
+    let best_top = ctx.best.score.top3();
+    let below_best_ehp = ehp_ub < best_top.0;
+    let below_global_ehp = ctx.global_cutoff.is_some_and(|gc| ehp_ub < gc.0);
+    if below_best_ehp || below_global_ehp {
+        return;
+    }
+    // Exact dominance memo: if this exact suffix state (same deficits, slots, dex, sk, fhr bp)
+    // was already explored with strictly higher life, this path is provably dominated!
+    if !ctx.is_respec
+        && !ctx.has_salv
+        && g_idx >= ctx.pure_life_tail_start
+        && g_idx < n
+        && acc.all_skills == 0
+    {
+        let life_key = i64::from(acc.life) * i64::from(ctx.base_bo_num)
+            + i64::from(ctx.class.life_per_vit(acc.vit)) * 100;
+        let memo_key = LkMemoKey {
+            g_idx: g_idx as u16,
+            rem_slots: rem_slots as i16,
+            need_fr: if ctx.mask.res_feas[0] {
+                (ctx.min_res[0] - (leaf_res[0] + acc.res[0])).max(0) as i16
+            } else {
+                0
+            },
+            need_lr: if ctx.mask.res_feas[1] {
+                (ctx.min_res[1] - (leaf_res[1] + acc.res[1])).max(0) as i16
+            } else {
+                0
+            },
+            need_cr: if ctx.mask.res_feas[2] {
+                (ctx.min_res[2] - (leaf_res[2] + acc.res[2])).max(0) as i16
+            } else {
+                0
+            },
+            need_pr: if ctx.mask.res_feas[3] {
+                (ctx.min_res[3] - (leaf_res[3] + acc.res[3])).max(0) as i16
+            } else {
+                0
+            },
+            need_frw: if ctx.mask.frw_feas {
+                (c.min_frw - (ctx.leaf.frw + acc.frw)).max(0) as i16
+            } else {
+                0
+            },
+            fhr_bp: if ctx.suf_fhr[g_idx] == 0 {
+                ctx.class.fhr_bp_and_frames(ctx.leaf.fhr + acc.fhr).0 as i16
+            } else {
+                (ctx.leaf.fhr + acc.fhr).min(280) as i16
+            },
+            all_sk: acc.all_skills as i16,
+            cls_sk: acc.class_skills as i16,
+            act_sk: acc.action_skills as i16,
+            dex: acc.dex_bonus as i16,
+            str_b: if ctx.mask.str_matters {
+                acc.str_bonus as i16
+            } else {
+                0
+            },
+        };
+        if let Some(&prev) = ctx.memo.get(&memo_key)
+            && life_key + 100 <= prev
+        {
+            return;
+        }
+        ctx.memo
+            .entry(memo_key)
+            .and_modify(|v| *v = (*v).max(life_key))
+            .or_insert(life_key);
+    }
+    // Only evaluate stun LB when EHP can tie best (saves float work on strictly-beating nodes).
+    let check_stun_best = ehp_ub == best_top.0;
+    let check_stun_global = ctx.global_cutoff.is_some_and(|gc| ehp_ub == gc.0);
+    if check_stun_best || check_stun_global {
+        let rem_life_ub = f64::from(
+            ctx.group_info[g_idx..]
+                .iter()
+                .map(|gi| gi.max_life * gi.count)
+                .sum::<i32>(),
+        );
+        let rem_vit_ub = ctx.group_info[g_idx..]
+            .iter()
+            .map(|gi| gi.max_vit * gi.count)
+            .sum::<i32>();
+        let respec_bonus = if ctx.is_respec {
+            ctx.class
+                .life_per_vit(rem_str_ub.min(cur_inv_str) + rem_dex_ub.min(cur_inv_dex))
+        } else {
+            0
+        };
+        let life_ub_for_stun = ((b_cur + rem_life_ub + f64::from(respec_bonus)) * m_max).ceil()
+            as i32
+            + ctx.class.life_per_vit(ctx.gear.vit + acc.vit + rem_vit_ub)
+            + ctx.gear.life_per_lvl;
+        let (_, stun_lb_frames, _, _) = lk_ehp_and_stun_raw(
+            life_ub_for_stun,
+            ctx.gear.dr_flat.max(0),
+            ctx.leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
+            def_ub,
+            block_ub,
+            ctx.leaf.fhr + acc.fhr + rem_fhr_ub,
+            ctx.clvl,
+            ctx.class,
+            ctx.profile,
+        );
+        let stun_ub = lk_stun_score_from_frames(stun_lb_frames, true);
+        if (check_stun_best && stun_ub < best_top.1)
+            || (check_stun_global && ctx.global_cutoff.is_some_and(|gc| stun_ub < gc.1))
+        {
+            return;
+        }
+    }
 
-            let (cur_inv_str, cur_inv_dex, cur_eff_base_life, ub_total_dex) = if ctx.is_respec {
-                let cur_str = c.character.start_str + ctx.gear.str_bonus + acc.str_bonus;
-                let cur_dex = c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus;
-                let block_min_dex_ub = if c.min_block > 0 && ctx.has_shield {
-                    let hs_bonus_ub = ctx.gear.total_skills()
-                        + ctx.gear.def_skill
-                        + acc.all_skills
-                        + acc.class_skills
-                        + acc.action_skills
-                        + rem_all_sk_ub
-                        + rem_cls_sk_ub
-                        + rem_act_sk_ub;
-                    let (_, _, hs_block_ub) = compute_holy_shield(
-                        ctx.class,
-                        true,
-                        c.skills.holy_shield_base_lvl(),
-                        c.skills.defiance_base_lvl(),
-                        hs_bonus_ub,
-                    );
-                    let sb_ub =
-                        (ctx.gear.block_pct + ctx.class.class_block_bonus() + hs_block_ub).max(0);
-                    let Some(d) = min_dex_for_block(c.min_block, sb_ub, ctx.clvl) else {
-                        return;
-                    };
-                    d
-                } else {
-                    0
-                };
-                let req_dex = ctx.reqs.1.max(block_min_dex_ub);
-                if !c
-                    .character
-                    .respec_budget(
-                        cur_str + rem_str_ub,
-                        cur_dex + rem_dex_ub,
-                        ctx.reqs.0,
-                        req_dex,
-                    )
-                    .feasible()
-                {
-                    return;
-                }
-                let cur_alloc = c
-                    .character
-                    .respec_budget(cur_str, cur_dex, ctx.reqs.0, req_dex);
-                let eff_base = c.character.respec_base_life(cur_alloc.inv_vit());
-                let max_dex = (cur_dex + rem_dex_ub)
-                    .max(ctx.reqs.1)
-                    .max(ctx.block_max_dex);
-                (cur_alloc.inv_str, cur_alloc.inv_dex, eff_base, max_dex)
-            } else {
-                if ctx.leaf.str_bonus + acc.str_bonus + rem_str_ub < ctx.reqs.0
-                    || ctx.leaf.dex_bonus + acc.dex_bonus + rem_dex_ub < ctx.reqs.1
-                {
-                    return;
-                }
-                (
-                    0,
-                    0,
-                    c.character.base_life,
-                    ctx.leaf.dex_bonus + acc.dex_bonus + rem_dex_ub,
-                )
-            };
+    let all_feas_met = !ctx.is_respec
+        && ctx.leaf.fhr + acc.fhr >= c.min_fhr
+        && (!ctx.mask.frw_feas || ctx.leaf.frw + acc.frw >= c.min_frw)
+        && (!ctx.mask.mf_feas || ctx.leaf.mf + acc.mf >= c.min_mf)
+        && ctx.leaf.str_bonus + acc.str_bonus >= ctx.reqs.0
+        && ctx.leaf.dex_bonus + acc.dex_bonus >= ctx.reqs.1
+        && (0..4).all(|r| !ctx.mask.res_feas[r] || leaf_res[r] + acc.res[r] >= ctx.min_res[r])
+        && !ctx.has_salv;
+    let suf_no_dex_sk_str = g_idx >= ctx.pure_life_tail_start;
+    let enter_dp = suf_no_dex_sk_str
+        && !ctx.is_respec
+        && !ctx.has_salv
+        && g_idx < n
+        && (g_idx == ctx.pure_life_tail_start || all_feas_met);
+    if enter_dp {
+        // Exact 0/1 knapsack DP over the remaining pure-life/vit/res/fhr suffix + tie pool.
+        // 1) Runs only at `pure_life_tail_start` (exact integer UB) or as soon as all
+        //    feasibility deficits are met (exact optimal finish when stun == 0 or no fhr).
+        // 2) Uses a flat backpointer array (no per-cell Vec clones).
+        let cap = rem_slots.max(0) as usize;
+        let bo_num = if c.character.use_bo {
+            100 + 32
+                + 3 * (c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills)
+                + ctx.gear.pct_life
+        } else {
+            100 + ctx.gear.pct_life
+        };
+        let bo_mana_num = if c.character.use_bo {
+            100 + 32
+                + 3 * (c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills)
+                + ctx.gear.pct_mana
+        } else {
+            100 + ctx.gear.pct_mana
+        };
+        let pr_headroom = if ctx.mask.tie_pr {
+            (ctx.caps[3] - (leaf_res[3] + acc.res[3])).max(0)
+        } else {
+            0
+        };
+        // Key: (scaled_life_bo_100, scaled_mana_bo_100, pr_capped, frw_tie)
+        type DpVal = (i64, i64, i32, i32);
+        let stride = cap + 1;
+        let mut dp: Vec<DpVal> = vec![(0, 0, 0, 0); stride];
+        // Track item choices via a small linked list in `nodes` (0 = none).
+        let mut nodes: Vec<(usize, u32)> = vec![(usize::MAX, 0)];
+        let mut head: Vec<u32> = vec![0; stride];
 
-            let b_cur = f64::from((cur_eff_base_life + ctx.gear.life + acc.life).max(0));
-            let m_cur = if c.character.use_bo {
-                let bo_lvl = c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills;
-                let bo_pct = 32 + 3 * bo_lvl;
-                1.0 + f64::from(bo_pct + ctx.gear.pct_life) / 100.0
-            } else {
-                1.0 + f64::from(ctx.gear.pct_life) / 100.0
-            };
-            let m_max = if c.character.use_bo {
-                m_cur + 0.03 * f64::from(rem_all_sk_ub)
-            } else {
-                m_cur
-            };
-            let vit_life_cur = ctx.class.life_per_vit(ctx.gear.vit + acc.vit);
-            let cur_total_dex = if ctx.is_respec {
-                (c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus)
-                    .max(ctx.reqs.1)
-                    .max(if c.min_block > 0 && ctx.has_shield {
-                        ctx.block_max_dex
-                    } else {
-                        0
-                    })
-            } else {
-                ctx.leaf.dex_bonus + acc.dex_bonus
-            };
-            let cur_def_stats = Stats {
-                all_skills: ctx.gear.all_skills + acc.all_skills,
-                class_skills: ctx.gear.class_skills + acc.class_skills,
-                action_skill_bonus: ctx.gear.action_skill_bonus + acc.action_skills,
-                dex_bonus: cur_total_dex,
-                ..ctx.gear
-            };
-            let (def_cur, blk_cur) = lk_defense_and_block_ub(cur_def_stats, ctx.has_shield, c);
-            let ub_def_stats = Stats {
-                all_skills: ctx.gear.all_skills + acc.all_skills + rem_all_sk_ub,
-                class_skills: ctx.gear.class_skills + acc.class_skills + rem_cls_sk_ub,
-                action_skill_bonus: ctx.gear.action_skill_bonus + acc.action_skills + rem_act_sk_ub,
-                dex_bonus: ub_total_dex,
-                ..ctx.gear
-            };
-            let (def_ub, block_ub) = lk_defense_and_block_ub(ub_def_stats, ctx.has_shield, c);
-            let base_def_max = f64::from(
-                (c.character.base_defense + ctx.gear.defense + ub_total_dex.max(0) / 4).max(0),
-            );
-            let hs_ub_skills = ub_def_stats.total_skills()
-                + ub_def_stats.def_skill
-                + if ctx.class == CharClass::Paladin {
-                    ub_def_stats.action_skill_bonus
-                } else {
-                    0
-                };
-            let (hs_slvl_ub, hs_def_ub, hs_blk_ub) = compute_holy_shield(
-                ctx.class,
-                ctx.has_shield,
-                c.skills.holy_shield_base_lvl(),
-                c.skills.defiance_base_lvl(),
-                hs_ub_skills,
-            );
-            let net_def_pct_max = f64::from(
-                (100 + crate::eval::skill_defense_pct(
-                    ctx.class,
-                    ub_def_stats.total_skills(),
-                    ub_def_stats.def_skill,
-                    hs_slvl_ub,
-                    hs_def_ub,
-                    ub_def_stats.item_defiance_lvl,
-                    c,
-                ) + c.character.enemy_def_pct)
-                    .max(0),
-            );
-            let shield_block_max = if ctx.has_shield {
-                f64::from((ctx.gear.block_pct + ctx.class.class_block_bonus() + hs_blk_ub).max(0))
-            } else {
-                0.0
-            };
-            let has_any_dex_or_sk =
-                rem_dex_ub > 0 || rem_all_sk_ub > 0 || rem_cls_sk_ub > 0 || rem_act_sk_ub > 0;
-            let hs_cur_skills_node = cur_def_stats.total_skills()
-                + cur_def_stats.def_skill
-                + if ctx.class == CharClass::Paladin {
-                    cur_def_stats.action_skill_bonus
-                } else {
-                    0
-                };
-            let hs_block_slope_node = hs_block_max_slope(
-                ctx.class,
-                ctx.has_shield,
-                c.skills.holy_shield_base_lvl(),
-                c.skills.defiance_base_lvl(),
-                hs_cur_skills_node,
-                rem_all_sk_ub + rem_cls_sk_ub + rem_act_sk_ub,
-            );
-            let _ = ctx.hs_block_per_sk_ub;
-            // Exact O(1) suffix 0/1 life-only upper bound once past the dex/sk/str prefix!
-            let ehp_ub = if !ctx.is_respec
-                && !ctx.has_salv
-                && g_idx >= ctx.pure_life_tail_start
-                && acc.all_skills == 0
-            {
-                let row = g_idx - ctx.pure_life_tail_start;
-                let slot_i = rem_slots.max(0) as usize;
-                let tail_life_sc = ctx.suf_tail_life_dp[row * ctx.tail_stride + slot_i];
-                let bo_base = cur_eff_base_life + ctx.gear.life + acc.life;
-                let max_life_bo =
-                    ((i64::from(bo_base) * i64::from(ctx.base_bo_num) + tail_life_sc + 99) / 100)
-                        as i32
-                        + ctx.class.life_per_vit(ctx.gear.vit + acc.vit)
-                        + ctx.gear.life_per_lvl;
-                let (raw_ub, _, _, _) = lk_ehp_and_stun_raw(
-                    max_life_bo,
-                    ctx.gear.dr_flat.max(0),
-                    ctx.leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
-                    def_cur,
-                    blk_cur,
-                    ctx.leaf.fhr + acc.fhr + rem_fhr_ub,
-                    ctx.clvl,
-                    ctx.class,
-                    ctx.profile,
-                );
-                lk_ehp_score_from_raw(raw_ub, true)
-            } else {
-                let ehp_ub_raw = joint_ehp_ub(
-                    ctx.group_info,
-                    g_idx,
-                    rem_slots,
-                    b_cur,
-                    m_cur,
-                    m_max,
-                    vit_life_cur,
-                    ctx.gear.life_per_lvl,
-                    def_cur,
-                    def_ub,
-                    blk_cur,
-                    block_ub,
-                    cur_total_dex,
-                    ub_total_dex,
-                    base_def_max,
-                    net_def_pct_max,
-                    ctx.def_pct_per_sk_ub,
-                    shield_block_max,
-                    hs_block_slope_node,
-                    ctx.clvl,
-                    ctx.has_shield,
-                    c.character.use_bo,
-                    ctx.is_respec,
-                    cur_inv_str,
-                    cur_inv_dex,
-                    ctx.class,
-                    has_any_dex_or_sk,
-                    ctx.ehp_const,
-                    ctx.profile,
-                    &mut ctx.ub_buf,
-                );
-                lk_ehp_score_from_raw(ehp_ub_raw, true)
-            };
-            let best_top = ctx.best.score.top3();
-            let below_best_ehp = ehp_ub < best_top.0;
-            let below_global_ehp = ctx.global_cutoff.is_some_and(|gc| ehp_ub < gc.0);
-            if below_best_ehp || below_global_ehp {
+        let apply_item = |dp: &mut [DpVal],
+                          nodes: &mut Vec<(usize, u32)>,
+                          head: &mut [u32],
+                          ch_idx: usize,
+                          ch: &CharmSpec| {
+            let sz = ch.size as usize;
+            if sz == 0 || sz > cap {
                 return;
             }
-            // Exact dominance memo: if this exact suffix state (same deficits, slots, dex, sk, fhr bp)
-            // was already explored with strictly higher life, this path is provably dominated!
-            if !ctx.is_respec
-                && !ctx.has_salv
-                && g_idx >= ctx.pure_life_tail_start
-                && g_idx < n
-                && acc.all_skills == 0
-            {
-                let life_key = i64::from(acc.life) * i64::from(ctx.base_bo_num)
-                    + i64::from(ctx.class.life_per_vit(acc.vit)) * 100;
-                let memo_key = LkMemoKey {
-                    g_idx: g_idx as u16,
-                    rem_slots: rem_slots as i16,
-                    need_fr: if ctx.mask.res_feas[0] {
-                        (ctx.min_res[0] - (leaf_res[0] + acc.res[0])).max(0) as i16
-                    } else {
-                        0
-                    },
-                    need_lr: if ctx.mask.res_feas[1] {
-                        (ctx.min_res[1] - (leaf_res[1] + acc.res[1])).max(0) as i16
-                    } else {
-                        0
-                    },
-                    need_cr: if ctx.mask.res_feas[2] {
-                        (ctx.min_res[2] - (leaf_res[2] + acc.res[2])).max(0) as i16
-                    } else {
-                        0
-                    },
-                    need_pr: if ctx.mask.res_feas[3] {
-                        (ctx.min_res[3] - (leaf_res[3] + acc.res[3])).max(0) as i16
-                    } else {
-                        0
-                    },
-                    need_frw: if ctx.mask.frw_feas {
-                        (c.min_frw - (ctx.leaf.frw + acc.frw)).max(0) as i16
-                    } else {
-                        0
-                    },
-                    fhr_bp: if ctx.suf_fhr[g_idx] == 0 {
-                        ctx.class.fhr_bp_and_frames(ctx.leaf.fhr + acc.fhr).0 as i16
-                    } else {
-                        (ctx.leaf.fhr + acc.fhr).min(280) as i16
-                    },
-                    all_sk: acc.all_skills as i16,
-                    cls_sk: acc.class_skills as i16,
-                    act_sk: acc.action_skills as i16,
-                    dex: acc.dex_bonus as i16,
-                    str_b: if ctx.mask.str_matters {
-                        acc.str_bonus as i16
-                    } else {
-                        0
-                    },
-                };
-                if let Some(&prev) = ctx.memo.get(&memo_key)
-                    && life_key + 100 <= prev
-                {
-                    return;
-                }
-                ctx.memo
-                    .entry(memo_key)
-                    .and_modify(|v| *v = (*v).max(life_key))
-                    .or_insert(life_key);
-            }
-            // Only evaluate stun LB when EHP can tie best (saves float work on strictly-beating nodes).
-            let check_stun_best = ehp_ub == best_top.0;
-            let check_stun_global = ctx.global_cutoff.is_some_and(|gc| ehp_ub == gc.0);
-            if check_stun_best || check_stun_global {
-                let rem_life_ub = f64::from(
-                    ctx.group_info[g_idx..]
-                        .iter()
-                        .map(|gi| gi.max_life * gi.count)
-                        .sum::<i32>(),
-                );
-                let rem_vit_ub = ctx.group_info[g_idx..]
-                    .iter()
-                    .map(|gi| gi.max_vit * gi.count)
-                    .sum::<i32>();
-                let respec_bonus = if ctx.is_respec {
-                    ctx.class
-                        .life_per_vit(rem_str_ub.min(cur_inv_str) + rem_dex_ub.min(cur_inv_dex))
+            let life_sc = i64::from(ch.life) * i64::from(bo_num)
+                + i64::from(ctx.class.life_per_vit(ch.vit)) * 100;
+            let mana_sc = i64::from(ch.mana) * i64::from(bo_mana_num)
+                + i64::from(ctx.class.mana_per_ene(ch.ene)) * 100;
+            let val: DpVal = (
+                life_sc,
+                mana_sc,
+                if pr_headroom > 0 {
+                    ch.pr.max(0).min(pr_headroom)
                 } else {
                     0
-                };
-                let life_ub_for_stun = ((b_cur + rem_life_ub + f64::from(respec_bonus)) * m_max)
-                    .ceil() as i32
-                    + ctx.class.life_per_vit(ctx.gear.vit + acc.vit + rem_vit_ub)
-                    + ctx.gear.life_per_lvl;
-                let (_, stun_lb_frames, _, _) = lk_ehp_and_stun_raw(
-                    life_ub_for_stun,
-                    ctx.gear.dr_flat.max(0),
-                    ctx.leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
-                    def_ub,
-                    block_ub,
-                    ctx.leaf.fhr + acc.fhr + rem_fhr_ub,
-                    ctx.clvl,
-                    ctx.class,
-                    ctx.profile,
+                },
+                ch.frw.max(0),
+            );
+            if val == (0, 0, 0, 0) {
+                return;
+            }
+            for s in (sz..=cap).rev() {
+                let p = dp[s - sz];
+                let cand = (
+                    p.0 + val.0,
+                    p.1 + val.1,
+                    (p.2 + val.2).min(pr_headroom),
+                    p.3 + val.3,
                 );
-                let stun_ub = lk_stun_score_from_frames(stun_lb_frames, true);
-                if (check_stun_best && stun_ub < best_top.1)
-                    || (check_stun_global && ctx.global_cutoff.is_some_and(|gc| stun_ub < gc.1))
-                {
-                    return;
+                if cand > dp[s] {
+                    dp[s] = cand;
+                    let id = nodes.len() as u32;
+                    nodes.push((ch_idx, head[s - sz]));
+                    head[s] = id;
                 }
             }
-
-            let all_feas_met = !ctx.is_respec
-                && ctx.leaf.fhr + acc.fhr >= c.min_fhr
-                && (!ctx.mask.frw_feas || ctx.leaf.frw + acc.frw >= c.min_frw)
-                && (!ctx.mask.mf_feas || ctx.leaf.mf + acc.mf >= c.min_mf)
-                && ctx.leaf.str_bonus + acc.str_bonus >= ctx.reqs.0
-                && ctx.leaf.dex_bonus + acc.dex_bonus >= ctx.reqs.1
-                && (0..4)
-                    .all(|r| !ctx.mask.res_feas[r] || leaf_res[r] + acc.res[r] >= ctx.min_res[r])
-                && !ctx.has_salv;
-            let suf_no_dex_sk_str = g_idx >= ctx.pure_life_tail_start;
-            let enter_dp = suf_no_dex_sk_str
-                && !ctx.is_respec
-                && !ctx.has_salv
-                && g_idx < n
-                && (g_idx == ctx.pure_life_tail_start || all_feas_met);
-            if enter_dp {
-                // Exact 0/1 knapsack DP over the remaining pure-life/vit/res/fhr suffix + tie pool.
-                // 1) Runs only at `pure_life_tail_start` (exact integer UB) or as soon as all
-                //    feasibility deficits are met (exact optimal finish when stun == 0 or no fhr).
-                // 2) Uses a flat backpointer array (no per-cell Vec clones).
-                let cap = rem_slots.max(0) as usize;
-                let bo_num = if c.character.use_bo {
-                    100 + 32
-                        + 3 * (c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills)
-                        + ctx.gear.pct_life
-                } else {
-                    100 + ctx.gear.pct_life
-                };
-                let bo_mana_num = if c.character.use_bo {
-                    100 + 32
-                        + 3 * (c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills)
-                        + ctx.gear.pct_mana
-                } else {
-                    100 + ctx.gear.pct_mana
-                };
-                let pr_headroom = if ctx.mask.tie_pr {
-                    (ctx.caps[3] - (leaf_res[3] + acc.res[3])).max(0)
-                } else {
-                    0
-                };
-                // Key: (scaled_life_bo_100, scaled_mana_bo_100, pr_capped, frw_tie)
-                type DpVal = (i64, i64, i32, i32);
-                let stride = cap + 1;
-                let mut dp: Vec<DpVal> = vec![(0, 0, 0, 0); stride];
-                // Track item choices via a small linked list in `nodes` (0 = none).
-                let mut nodes: Vec<(usize, u32)> = vec![(usize::MAX, 0)];
-                let mut head: Vec<u32> = vec![0; stride];
-
-                let apply_item = |dp: &mut [DpVal],
-                                  nodes: &mut Vec<(usize, u32)>,
-                                  head: &mut [u32],
-                                  ch_idx: usize,
-                                  ch: &CharmSpec| {
-                    let sz = ch.size as usize;
-                    if sz == 0 || sz > cap {
-                        return;
-                    }
-                    let life_sc = i64::from(ch.life) * i64::from(bo_num)
-                        + i64::from(ctx.class.life_per_vit(ch.vit)) * 100;
-                    let mana_sc = i64::from(ch.mana) * i64::from(bo_mana_num)
-                        + i64::from(ctx.class.mana_per_ene(ch.ene)) * 100;
-                    let val: DpVal = (
-                        life_sc,
-                        mana_sc,
-                        if pr_headroom > 0 {
-                            ch.pr.max(0).min(pr_headroom)
-                        } else {
-                            0
-                        },
-                        ch.frw.max(0),
-                    );
-                    if val == (0, 0, 0, 0) {
-                        return;
-                    }
-                    for s in (sz..=cap).rev() {
-                        let p = dp[s - sz];
-                        let cand = (
-                            p.0 + val.0,
-                            p.1 + val.1,
-                            (p.2 + val.2).min(pr_headroom),
-                            p.3 + val.3,
+        };
+        for g in &ctx.groups[g_idx..] {
+            match g {
+                CharmGroup::Unique { options, .. } => {
+                    let snap_dp = dp.clone();
+                    let snap_head = head.clone();
+                    for &opt_i in options {
+                        let ch = ctx.pool[opt_i];
+                        let sz = ch.size as usize;
+                        if sz == 0 || sz > cap {
+                            continue;
+                        }
+                        let life_sc = i64::from(ch.life) * i64::from(bo_num)
+                            + i64::from(ctx.class.life_per_vit(ch.vit)) * 100;
+                        let mana_sc = i64::from(ch.mana) * i64::from(bo_mana_num)
+                            + i64::from(ctx.class.mana_per_ene(ch.ene)) * 100;
+                        let val: DpVal = (
+                            life_sc,
+                            mana_sc,
+                            if pr_headroom > 0 {
+                                ch.pr.max(0).min(pr_headroom)
+                            } else {
+                                0
+                            },
+                            ch.frw.max(0),
                         );
-                        if cand > dp[s] {
-                            dp[s] = cand;
-                            let id = nodes.len() as u32;
-                            nodes.push((ch_idx, head[s - sz]));
-                            head[s] = id;
-                        }
-                    }
-                };
-                for g in &ctx.groups[g_idx..] {
-                    match g {
-                        CharmGroup::Unique { options, .. } => {
-                            let snap_dp = dp.clone();
-                            let snap_head = head.clone();
-                            for &opt_i in options {
-                                let ch = ctx.pool[opt_i];
-                                let sz = ch.size as usize;
-                                if sz == 0 || sz > cap {
-                                    continue;
-                                }
-                                let life_sc = i64::from(ch.life) * i64::from(bo_num)
-                                    + i64::from(ctx.class.life_per_vit(ch.vit)) * 100;
-                                let mana_sc = i64::from(ch.mana) * i64::from(bo_mana_num)
-                                    + i64::from(ctx.class.mana_per_ene(ch.ene)) * 100;
-                                let val: DpVal = (
-                                    life_sc,
-                                    mana_sc,
-                                    if pr_headroom > 0 {
-                                        ch.pr.max(0).min(pr_headroom)
-                                    } else {
-                                        0
-                                    },
-                                    ch.frw.max(0),
-                                );
-                                for s in sz..=cap {
-                                    let p = snap_dp[s - sz];
-                                    let cand = (
-                                        p.0 + val.0,
-                                        p.1 + val.1,
-                                        (p.2 + val.2).min(pr_headroom),
-                                        p.3 + val.3,
-                                    );
-                                    if cand > dp[s] {
-                                        dp[s] = cand;
-                                        let id = nodes.len() as u32;
-                                        nodes.push((opt_i, snap_head[s - sz]));
-                                        head[s] = id;
-                                    }
-                                }
-                            }
-                        }
-                        CharmGroup::Multi { members, .. } => {
-                            for &m_i in members {
-                                apply_item(&mut dp, &mut nodes, &mut head, m_i, ctx.pool[m_i]);
+                        for s in sz..=cap {
+                            let p = snap_dp[s - sz];
+                            let cand = (
+                                p.0 + val.0,
+                                p.1 + val.1,
+                                (p.2 + val.2).min(pr_headroom),
+                                p.3 + val.3,
+                            );
+                            if cand > dp[s] {
+                                dp[s] = cand;
+                                let id = nodes.len() as u32;
+                                nodes.push((opt_i, snap_head[s - sz]));
+                                head[s] = id;
                             }
                         }
                     }
                 }
-                for &t_i in ctx.tie_pool {
-                    apply_item(&mut dp, &mut nodes, &mut head, t_i, ctx.pool[t_i]);
-                }
-                if let Some((best_s, &best_val)) = dp.iter().enumerate().max_by_key(|(_, v)| *v) {
-                    // Exact 0/1 integer upper bound on life_bo reachable from this node.
-                    let bo_base = cur_eff_base_life + ctx.gear.life + acc.life;
-                    let dp_max_life_bo =
-                        ((i64::from(bo_base) * i64::from(bo_num) + best_val.0 + 99) / 100) as i32
-                            + ctx.class.life_per_vit(ctx.gear.vit + acc.vit)
-                            + ctx.gear.life_per_lvl;
-                    let (dp_ehp_ub_raw, _, _, _) = lk_ehp_and_stun_raw(
-                        dp_max_life_bo,
-                        ctx.gear.dr_flat.max(0),
-                        ctx.leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
-                        def_cur,
-                        blk_cur,
-                        ctx.leaf.fhr + acc.fhr + rem_fhr_ub,
-                        ctx.clvl,
-                        ctx.class,
-                        ctx.profile,
-                    );
-                    let dp_ehp_ub = lk_ehp_score_from_raw(dp_ehp_ub_raw, true);
-                    if dp_ehp_ub < best_top.0
-                        || ctx.global_cutoff.is_some_and(|gc| dp_ehp_ub < gc.0)
-                    {
-                        return;
+                CharmGroup::Multi { members, .. } => {
+                    for &m_i in members {
+                        apply_item(&mut dp, &mut nodes, &mut head, m_i, ctx.pool[m_i]);
                     }
-                    let mut picked: Vec<&'a CharmSpec> =
-                        ctx.cur_idxs.iter().map(|&i| ctx.pool[i]).collect();
-                    let mut cur_id = head[best_s];
-                    while cur_id != 0 {
-                        let (ch_i, prev) = nodes[cur_id as usize];
-                        picked.push(ctx.pool[ch_i]);
-                        cur_id = prev;
-                    }
-                    let sum = eval_build_summary_with_reqs(
-                        ctx.gear,
-                        ctx.all_sk_non_wep,
-                        ctx.hw,
-                        ctx.has_shield,
-                        &picked,
-                        ctx.reqs,
-                        c,
-                    );
-                    let dp_feasible = sum.respec_feasible
-                        && sum.block_pct >= c.min_block
-                        && (c.allow_mf || sum.mf == 0)
-                        && sum.fcr >= c.min_fcr
-                        && sum.fhr >= c.min_fhr
-                        && sum.frw >= c.min_frw
-                        && sum.mf >= c.min_mf
-                        && sum.fr >= c.min_fr
-                        && sum.lr >= c.min_lr
-                        && sum.cr >= c.min_cr
-                        && sum.pr >= c.effective_min_pr()
-                        && (c.min_dps <= 0 || sum.dps >= f64::from(c.min_dps));
-                    if dp_feasible {
-                        let mut sc = score_eval_summary(&sum, c);
-                        sc.locality = ctx.best.score.locality;
-                        if sc > ctx.best.score {
-                            ctx.best.charms = picked;
-                            ctx.best.sum = sum;
-                            ctx.best.score = sc;
-                        }
-                        if all_feas_met && (ctx.suf_fhr[g_idx] == 0 || sc.secondary == 1_000_000) {
-                            return;
-                        }
-                    }
-                }
-                if all_feas_met && ctx.suf_fhr[g_idx] == 0 {
-                    return;
                 }
             }
-
-            if g_idx == n || rem_slots == 0 {
-                let mut picked: Vec<&'a CharmSpec> =
-                    ctx.cur_idxs.iter().map(|&i| ctx.pool[i]).collect();
-                if rem_slots > 0 && !ctx.tie_pool.is_empty() {
-                    let bo_mana_num = if c.character.use_bo {
-                        100 + 32
-                            + 3 * (c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills)
-                            + ctx.gear.pct_mana
-                    } else {
-                        100 + ctx.gear.pct_mana
-                    };
-                    let pr_headroom = if ctx.mask.tie_pr {
-                        (ctx.caps[3] - (leaf_res[3] + acc.res[3])).max(0)
-                    } else {
-                        0
-                    };
-                    fill_tie_pool(
-                        ctx.tie_pool,
-                        ctx.pool,
-                        rem_slots,
-                        ctx.class,
-                        bo_mana_num,
-                        pr_headroom,
-                        &mut picked,
-                    );
-                }
-                let sum = eval_build_summary_with_reqs(
-                    ctx.gear,
-                    ctx.all_sk_non_wep,
-                    ctx.hw,
-                    ctx.has_shield,
-                    &picked,
-                    ctx.reqs,
-                    c,
-                );
-                if !sum.respec_feasible
-                    || sum.block_pct < c.min_block
-                    || (!c.allow_mf && sum.mf > 0)
-                    || sum.fcr < c.min_fcr
-                    || sum.fhr < c.min_fhr
-                    || sum.frw < c.min_frw
-                    || sum.mf < c.min_mf
-                    || sum.fr < c.min_fr
-                    || sum.lr < c.min_lr
-                    || sum.cr < c.min_cr
-                    || sum.pr < c.effective_min_pr()
-                    || (c.min_dps > 0 && sum.dps < f64::from(c.min_dps))
-                {
-                    return;
-                }
+        }
+        for &t_i in ctx.tie_pool {
+            apply_item(&mut dp, &mut nodes, &mut head, t_i, ctx.pool[t_i]);
+        }
+        if let Some((best_s, &best_val)) = dp.iter().enumerate().max_by_key(|(_, v)| *v) {
+            // Exact 0/1 integer upper bound on life_bo reachable from this node.
+            let bo_base = cur_eff_base_life + ctx.gear.life + acc.life;
+            let dp_max_life_bo = ((i64::from(bo_base) * i64::from(bo_num) + best_val.0 + 99) / 100)
+                as i32
+                + ctx.class.life_per_vit(ctx.gear.vit + acc.vit)
+                + ctx.gear.life_per_lvl;
+            let (dp_ehp_ub_raw, _, _, _) = lk_ehp_and_stun_raw(
+                dp_max_life_bo,
+                ctx.gear.dr_flat.max(0),
+                ctx.leaf.pdr_pct.clamp(0, HARD_MAX_PDR_PCT),
+                def_cur,
+                blk_cur,
+                ctx.leaf.fhr + acc.fhr + rem_fhr_ub,
+                ctx.clvl,
+                ctx.class,
+                ctx.profile,
+            );
+            let dp_ehp_ub = lk_ehp_score_from_raw(dp_ehp_ub_raw, true);
+            if dp_ehp_ub < best_top.0 || ctx.global_cutoff.is_some_and(|gc| dp_ehp_ub < gc.0) {
+                return;
+            }
+            let mut picked: Vec<&'a CharmSpec> =
+                ctx.cur_idxs.iter().map(|&i| ctx.pool[i]).collect();
+            let mut cur_id = head[best_s];
+            while cur_id != 0 {
+                let (ch_i, prev) = nodes[cur_id as usize];
+                picked.push(ctx.pool[ch_i]);
+                cur_id = prev;
+            }
+            let sum = eval_build_summary_with_reqs(
+                ctx.gear,
+                ctx.all_sk_non_wep,
+                ctx.hw,
+                ctx.has_shield,
+                &picked,
+                ctx.reqs,
+                c,
+            );
+            let dp_feasible = sum.respec_feasible
+                && sum.block_pct >= c.min_block
+                && (c.allow_mf || sum.mf == 0)
+                && sum.fcr >= c.min_fcr
+                && sum.fhr >= c.min_fhr
+                && sum.frw >= c.min_frw
+                && sum.mf >= c.min_mf
+                && sum.fr >= c.min_fr
+                && sum.lr >= c.min_lr
+                && sum.cr >= c.min_cr
+                && sum.pr >= c.effective_min_pr()
+                && (c.min_dps <= 0 || sum.dps >= f64::from(c.min_dps));
+            if dp_feasible {
                 let mut sc = score_eval_summary(&sum, c);
                 sc.locality = ctx.best.score.locality;
                 if sc > ctx.best.score {
@@ -2065,146 +2119,155 @@ impl<'a> CharmSolver<'a> {
                     ctx.best.sum = sum;
                     ctx.best.score = sc;
                 }
-                return;
-            }
-
-            let info = ctx.group_info[g_idx];
-            match &ctx.groups[g_idx] {
-                CharmGroup::Unique { options, .. } => {
-                    let try_zero_first =
-                        info.max_life == 0 && info.max_vit == 0 && info.max_all_sk == 0;
-                    if try_zero_first {
-                        dfs(ctx, g_idx + 1, rem_slots, acc);
-                    }
-                    for &opt_i in options {
-                        let ch = ctx.pool[opt_i];
-                        if ch.size <= rem_slots {
-                            ctx.cur_idxs.push(opt_i);
-                            dfs(
-                                ctx,
-                                g_idx + 1,
-                                rem_slots - ch.size,
-                                acc.add_charm(ch, 1, ctx.mask),
-                            );
-                            ctx.cur_idxs.pop();
-                        }
-                    }
-                    if !try_zero_first {
-                        dfs(ctx, g_idx + 1, rem_slots, acc);
-                    }
-                }
-                CharmGroup::Multi {
-                    members,
-                    size,
-                    stats,
-                } => {
-                    let max_k = ((rem_slots / *size).min(members.len() as i32)).max(0);
-                    let max_useful = if info.has_ehp_or_stun {
-                        max_k
-                    } else {
-                        // Pure feasibility charm: cap at maximum stack count needed for any deficit.
-                        let mut cap = 0i32;
-                        for r in 0..4 {
-                            if ctx.mask.res_feas[r] && stats.res[r] > 0 {
-                                let def = (ctx.min_res[r] - (leaf_res[r] + acc.res[r])).max(0);
-                                if def > 0 {
-                                    cap = cap.max((def + stats.res[r] - 1) / stats.res[r]);
-                                }
-                            }
-                        }
-                        if ctx.mask.frw_feas && stats.frw > 0 {
-                            let def = (c.min_frw - (ctx.leaf.frw + acc.frw)).max(0);
-                            if def > 0 {
-                                cap = cap.max((def + stats.frw - 1) / stats.frw);
-                            }
-                        }
-                        if ctx.mask.mf_feas && stats.mf > 0 {
-                            let def = (c.min_mf - (ctx.leaf.mf + acc.mf)).max(0);
-                            if def > 0 {
-                                cap = cap.max((def + stats.mf - 1) / stats.mf);
-                            }
-                        }
-                        if ctx.mask.aura_sk && stats.aura_skills > 0 {
-                            cap = max_k;
-                        }
-                        cap.min(max_k)
-                    };
-                    let try_zero_first =
-                        info.max_life == 0 && info.max_vit == 0 && info.max_all_sk == 0;
-                    if try_zero_first {
-                        dfs(ctx, g_idx + 1, rem_slots, acc);
-                    }
-                    let rep = ctx.pool[members[0]];
-                    for k in (1..=max_useful).rev() {
-                        let ku = k as usize;
-                        ctx.cur_idxs.extend_from_slice(&members[..ku]);
-                        dfs(
-                            ctx,
-                            g_idx + 1,
-                            rem_slots - k * *size,
-                            acc.add_charm(rep, k, ctx.mask),
-                        );
-                        let new_len = ctx.cur_idxs.len() - ku;
-                        ctx.cur_idxs.truncate(new_len);
-                    }
-                    if !try_zero_first {
-                        dfs(ctx, g_idx + 1, rem_slots, acc);
-                    }
+                if all_feas_met && (ctx.suf_fhr[g_idx] == 0 || sc.secondary == 1_000_000) {
+                    return;
                 }
             }
         }
+        if all_feas_met && ctx.suf_fhr[g_idx] == 0 {
+            return;
+        }
+    }
 
-        let mut ctx = LeafCtx {
-            groups: &groups,
-            group_info: &group_info,
-            suf_pos: &suf_pos,
-            suf_all_skills: &suf_all_skills,
-            suf_class_skills: &suf_class_skills,
-            suf_action_skills: &suf_action_skills,
-            suf_fhr: &suf_fhr,
-            suf_str: &suf_str,
-            suf_dex: &suf_dex,
-            suf_frw: &suf_frw,
-            suf_mf: &suf_mf,
-            order_all_skills: &order_all_skills,
-            order_class_skills: &order_class_skills,
-            order_action_skills: &order_action_skills,
-            order_fhr: &order_fhr,
-            order_str: &order_str,
-            order_dex: &order_dex,
-            order_res: &order_res,
-            order_frw: &order_frw,
-            suf_tail_life_dp: &suf_tail_life_dp,
-            tail_stride: stride,
-            base_bo_num,
-            pure_life_tail_start,
-            tie_pool: &tie_pool,
-            memo: FastHashMap::default(),
-            pool: &self.pool,
+    if g_idx == n || rem_slots == 0 {
+        let mut picked: Vec<&'a CharmSpec> = ctx.cur_idxs.iter().map(|&i| ctx.pool[i]).collect();
+        if rem_slots > 0 && !ctx.tie_pool.is_empty() {
+            let bo_mana_num = if c.character.use_bo {
+                100 + 32
+                    + 3 * (c.character.bo_base_bonus + ctx.all_sk_non_wep + acc.all_skills)
+                    + ctx.gear.pct_mana
+            } else {
+                100 + ctx.gear.pct_mana
+            };
+            let pr_headroom = if ctx.mask.tie_pr {
+                (ctx.caps[3] - (leaf_res[3] + acc.res[3])).max(0)
+            } else {
+                0
+            };
+            fill_tie_pool(
+                ctx.tie_pool,
+                ctx.pool,
+                rem_slots,
+                ctx.class,
+                bo_mana_num,
+                pr_headroom,
+                &mut picked,
+            );
+        }
+        let sum = eval_build_summary_with_reqs(
+            ctx.gear,
+            ctx.all_sk_non_wep,
+            ctx.hw,
+            ctx.has_shield,
+            &picked,
+            ctx.reqs,
             c,
-            profile,
-            ehp_const: &ehp_const,
-            def_pct_per_sk_ub,
-            hs_block_per_sk_ub,
-            class,
-            clvl,
-            is_respec,
-            has_shield,
-            has_salv,
-            mask,
-            gear,
-            all_sk_non_wep: input.all_sk_non_wep,
-            hw: input.hw,
-            leaf,
-            reqs,
-            caps,
-            min_res,
-            block_max_dex,
-            global_cutoff: input.cutoff,
-            best,
-            cur_idxs: Vec::new(),
-            ub_buf: Vec::with_capacity(groups.len()),
-        };
-        dfs(&mut ctx, 0, max_slots, LkAcc::default());
+        );
+        if !sum.respec_feasible
+            || sum.block_pct < c.min_block
+            || (!c.allow_mf && sum.mf > 0)
+            || sum.fcr < c.min_fcr
+            || sum.fhr < c.min_fhr
+            || sum.frw < c.min_frw
+            || sum.mf < c.min_mf
+            || sum.fr < c.min_fr
+            || sum.lr < c.min_lr
+            || sum.cr < c.min_cr
+            || sum.pr < c.effective_min_pr()
+            || (c.min_dps > 0 && sum.dps < f64::from(c.min_dps))
+        {
+            return;
+        }
+        let mut sc = score_eval_summary(&sum, c);
+        sc.locality = ctx.best.score.locality;
+        if sc > ctx.best.score {
+            ctx.best.charms = picked;
+            ctx.best.sum = sum;
+            ctx.best.score = sc;
+        }
+        return;
+    }
+
+    let info = ctx.group_info[g_idx];
+    match &ctx.groups[g_idx] {
+        CharmGroup::Unique { options, .. } => {
+            let try_zero_first = info.max_life == 0 && info.max_vit == 0 && info.max_all_sk == 0;
+            if try_zero_first {
+                dfs_lk(ctx, g_idx + 1, rem_slots, acc);
+            }
+            for &opt_i in options {
+                let ch = ctx.pool[opt_i];
+                if ch.size <= rem_slots {
+                    ctx.cur_idxs.push(opt_i);
+                    dfs_lk(
+                        ctx,
+                        g_idx + 1,
+                        rem_slots - ch.size,
+                        acc.add_charm(ch, 1, ctx.mask),
+                    );
+                    ctx.cur_idxs.pop();
+                }
+            }
+            if !try_zero_first {
+                dfs_lk(ctx, g_idx + 1, rem_slots, acc);
+            }
+        }
+        CharmGroup::Multi {
+            members,
+            size,
+            stats,
+        } => {
+            let max_k = ((rem_slots / *size).min(members.len() as i32)).max(0);
+            let max_useful = if info.has_ehp_or_stun {
+                max_k
+            } else {
+                // Pure feasibility charm: cap at maximum stack count needed for any deficit.
+                let mut cap = 0i32;
+                for r in 0..4 {
+                    if ctx.mask.res_feas[r] && stats.res[r] > 0 {
+                        let def = (ctx.min_res[r] - (leaf_res[r] + acc.res[r])).max(0);
+                        if def > 0 {
+                            cap = cap.max((def + stats.res[r] - 1) / stats.res[r]);
+                        }
+                    }
+                }
+                if ctx.mask.frw_feas && stats.frw > 0 {
+                    let def = (c.min_frw - (ctx.leaf.frw + acc.frw)).max(0);
+                    if def > 0 {
+                        cap = cap.max((def + stats.frw - 1) / stats.frw);
+                    }
+                }
+                if ctx.mask.mf_feas && stats.mf > 0 {
+                    let def = (c.min_mf - (ctx.leaf.mf + acc.mf)).max(0);
+                    if def > 0 {
+                        cap = cap.max((def + stats.mf - 1) / stats.mf);
+                    }
+                }
+                if ctx.mask.aura_sk && stats.aura_skills > 0 {
+                    cap = max_k;
+                }
+                cap.min(max_k)
+            };
+            let try_zero_first = info.max_life == 0 && info.max_vit == 0 && info.max_all_sk == 0;
+            if try_zero_first {
+                dfs_lk(ctx, g_idx + 1, rem_slots, acc);
+            }
+            let rep = ctx.pool[members[0]];
+            for k in (1..=max_useful).rev() {
+                let ku = k as usize;
+                ctx.cur_idxs.extend_from_slice(&members[..ku]);
+                dfs_lk(
+                    ctx,
+                    g_idx + 1,
+                    rem_slots - k * *size,
+                    acc.add_charm(rep, k, ctx.mask),
+                );
+                let new_len = ctx.cur_idxs.len() - ku;
+                ctx.cur_idxs.truncate(new_len);
+            }
+            if !try_zero_first {
+                dfs_lk(ctx, g_idx + 1, rem_slots, acc);
+            }
+        }
     }
 }
