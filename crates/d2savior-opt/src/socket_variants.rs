@@ -1487,7 +1487,7 @@ mod tests {
             load_d2s(root.join("tests/fixtures/Sorc.d2s"), &game_data).expect("load fixture");
         let mut ctx = resolve_extraction_context(&pal, None, None, None, 1, Some(89));
         ctx.char_class = CharClass::Paladin;
-        ctx.pal_offense = "smite".to_owned();
+        ctx.pal_offense = engine::OffenseProfile::Smite;
 
         let item = D2Item {
             version: SaveVersion::D2R_3X,

@@ -1434,7 +1434,7 @@ fn evaluate_recipes_for_preset(
     Ok(PresetCraftReport {
         title,
         mode: c1.mode.as_str().to_owned(),
-        offense: c1.offense.as_str().to_owned(),
+        offense: c1.offense,
         target_type: c1.target.target_type,
         diff_name,
         baseline,

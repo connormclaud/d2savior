@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use d2savior_core::constants::Difficulty;
-use engine::{BuildResult, TargetType};
+use engine::{BuildResult, OffenseProfile, TargetType};
 
 use crate::common::{OptClass, ReportClass};
 use crate::palette::Palette;
@@ -28,7 +28,7 @@ pub struct SocketUpgradeResult {
 pub struct PresetSocketReport {
     pub title: String,
     pub mode: String,
-    pub offense: String,
+    pub offense: OffenseProfile,
     pub target_type: TargetType,
     pub has_aura: bool,
     pub diff_name: String,
@@ -62,7 +62,7 @@ pub struct SocketQuestReport {
 fn socket_delta_summary(
     cand: &SocketUpgradeResult,
     diff_name: &str,
-    offense: &str,
+    offense: OffenseProfile,
     palette: &Palette,
 ) -> (String, bool) {
     format_delta_summary(
@@ -360,14 +360,7 @@ pub fn format_socket_report_with_options(
             Some(base) => {
                 lines.push(format!(
                     "Baseline: {}",
-                    format_build_brief(
-                        base,
-                        &p.diff_name,
-                        &p.offense,
-                        p.target_type,
-                        true,
-                        palette
-                    )
+                    format_build_brief(base, &p.diff_name, p.offense, p.target_type, true, palette)
                 ));
                 push_mc_lines(&mut lines, base, "");
             }
@@ -435,7 +428,7 @@ pub fn format_socket_report_with_options(
                 ));
             }
             let (delta_str, has_loss) =
-                socket_delta_summary(cand, &p.diff_name, &p.offense, palette);
+                socket_delta_summary(cand, &p.diff_name, p.offense, palette);
             let delta_styled = if cand.unlocked_feasibility || cand.baseline.is_none() {
                 format!("{}", palette.paint(palette.good, &delta_str))
             } else {
@@ -451,7 +444,7 @@ pub fn format_socket_report_with_options(
                 format_build_brief(
                     &cand.result,
                     &p.diff_name,
-                    &p.offense,
+                    p.offense,
                     p.target_type,
                     true,
                     palette
@@ -675,7 +668,7 @@ mod tests {
                 PresetSocketReport {
                     title: "Preset A".to_owned(),
                     mode: "leveling".to_owned(),
-                    offense: "smite".to_owned(),
+                    offense: OffenseProfile::Smite,
                     target_type: TargetType::Boss,
                     has_aura: true,
                     diff_name: "Hell".to_owned(),
@@ -688,7 +681,7 @@ mod tests {
                 PresetSocketReport {
                     title: "Preset B".to_owned(),
                     mode: "leveling".to_owned(),
-                    offense: "smite".to_owned(),
+                    offense: OffenseProfile::Smite,
                     target_type: TargetType::Boss,
                     has_aura: true,
                     diff_name: "Hell".to_owned(),
@@ -765,7 +758,7 @@ mod tests {
             presets: vec![PresetSocketReport {
                 title: "Uber Mephisto".to_owned(),
                 mode: "leveling".to_owned(),
-                offense: "smite".to_owned(),
+                offense: OffenseProfile::Smite,
                 target_type: TargetType::Boss,
                 has_aura: true,
                 diff_name: "Hell (Conviction Lv20, Fade Lv15)".to_owned(),
@@ -824,7 +817,7 @@ mod tests {
                 PresetSocketReport {
                     title: "Preset A".to_owned(),
                     mode: "leveling".to_owned(),
-                    offense: "smite".to_owned(),
+                    offense: OffenseProfile::Smite,
                     target_type: TargetType::Boss,
                     has_aura: true,
                     diff_name: "Hell".to_owned(),
@@ -837,7 +830,7 @@ mod tests {
                 PresetSocketReport {
                     title: "Preset B".to_owned(),
                     mode: "leveling".to_owned(),
-                    offense: "smite".to_owned(),
+                    offense: OffenseProfile::Smite,
                     target_type: TargetType::Boss,
                     has_aura: true,
                     diff_name: "Hell".to_owned(),

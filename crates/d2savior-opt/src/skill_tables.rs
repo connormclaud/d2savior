@@ -6,6 +6,7 @@ use d2savior_core::constants::CLASS_SKILL_BASES;
 use d2savior_core::d2s_struct::D2SStruct;
 use d2savior_core::enums::{CharClass, SkillId};
 use d2savior_core::loader::{DataError, DataSource, TsvTable};
+use engine::OffenseProfile;
 use thiserror::Error;
 
 use crate::common::active_skill_bindings;
@@ -561,7 +562,7 @@ impl SkillFormulas {
         &self,
         char_data: &D2SStruct,
         spec: &str,
-        offense: &str,
+        offense: OffenseProfile,
         right_skill: Option<SkillOverride>,
         max_bonus: usize,
     ) -> PaladinDpsTables {
@@ -571,7 +572,7 @@ impl SkillFormulas {
             &[]
         };
 
-        if offense == "smite" {
+        if offense == OffenseProfile::Smite {
             let support_aura_id = if right_skill == Some(SkillOverride::Disabled) {
                 None
             } else {
@@ -695,7 +696,7 @@ impl SkillFormulas {
 
         // --- Action tables (Zeal vs Sacrifice/Charge/Vengeance vs normal Attack) ---
         let base_zeal = hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::ZEAL);
-        let (action_ed, action_hits, action_ar_pct) = if offense == "zeal"
+        let (action_ed, action_hits, action_ar_pct) = if offense == OffenseProfile::Zeal
             && base_zeal > 0
             && let Some(zf) = self.formulas.get(&SkillId::ZEAL)
         {
@@ -720,7 +721,7 @@ impl SkillFormulas {
             }
             (ed_list, hits_list, ar_list)
         } else {
-            let act_id = if offense == "melee" {
+            let act_id = if offense == OffenseProfile::Melee {
                 match spec {
                     "sacrifice" => Some(SkillId::SACRIFICE),
                     "charge" => Some(SkillId::CHARGE),
@@ -1075,16 +1076,16 @@ pub fn resolve_paladin_aura_id(
     spec: &str,
     right_skill: Option<SkillOverride>,
 ) -> Option<SkillId> {
-    resolve_paladin_aura_id_for_offense(char_data, spec, "", right_skill)
+    resolve_paladin_aura_id_for_offense(char_data, spec, OffenseProfile::Caster, right_skill)
 }
 
-/// Like [`resolve_paladin_aura_id`], but lets non-caster overrides such as `smite` on a
+/// Like [`resolve_paladin_aura_id`], but lets non-caster overrides such as `Smite` on a
 /// `hammer` spec resolve melee support auras normally.
 #[must_use]
 pub fn resolve_paladin_aura_id_for_offense(
     char_data: &D2SStruct,
     spec: &str,
-    offense: &str,
+    offense: OffenseProfile,
     right_skill: Option<SkillOverride>,
 ) -> Option<SkillId> {
     let skill_levels: &[u8] = if char_data.skills.is_valid() {
@@ -1102,7 +1103,7 @@ pub fn resolve_paladin_aura_id_for_offense(
     if let Some(aura_id) = elemental_aura_spec_id(spec) {
         return (hard_pts(skill_levels, PAL_SKILL_BASE, aura_id) > 0).then_some(aura_id);
     }
-    if spec == "hammer" && offense != "smite" {
+    if spec == "hammer" && offense != OffenseProfile::Smite {
         let allow_conc = matches!(
             right_skill,
             None | Some(SkillOverride::Skill(SkillId::CONCENTRATION))
@@ -1127,7 +1128,7 @@ pub fn resolve_paladin_aura_id_for_offense(
             }
         }
     }
-    if (offense == "smite"
+    if (offense == OffenseProfile::Smite
         || matches!(spec, "smite" | "zeal" | "sacrifice" | "charge" | "leveling"))
         && hard_pts(skill_levels, PAL_SKILL_BASE, SkillId::FANATICISM) > 0
     {
@@ -1299,7 +1300,7 @@ mod tests {
         let pal_tables = formulas.build_paladin_dps_tables(
             &pal,
             "smite",
-            "smite",
+            OffenseProfile::Smite,
             None,
             DEFAULT_MAX_SKILL_BONUS,
         );
@@ -1365,7 +1366,8 @@ mod tests {
             resolve_paladin_aura_id(&pal, "smite", conc_ov),
             Some(SkillId::CONCENTRATION)
         );
-        let conc_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", conc_ov, 5);
+        let conc_tbl =
+            formulas.build_paladin_dps_tables(&pal, "smite", OffenseProfile::Smite, conc_ov, 5);
         assert_eq!(conc_tbl.aura_ed[0], 345);
         assert_eq!(conc_tbl.aura_ed[3], 390);
         assert_eq!(conc_tbl.aura_ias, vec![0]);
@@ -1376,7 +1378,8 @@ mod tests {
             resolve_paladin_aura_id(&pal, "smite", might_ov),
             Some(SkillId::MIGHT)
         );
-        let might_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", might_ov, 5);
+        let might_tbl =
+            formulas.build_paladin_dps_tables(&pal, "smite", OffenseProfile::Smite, might_ov, 5);
         assert_eq!(might_tbl.aura_ed[0], 40);
         assert_eq!(might_tbl.aura_ed[4], 80);
         assert_eq!(might_tbl.aura_ias, vec![0]);
@@ -1395,7 +1398,8 @@ mod tests {
             resolve_paladin_aura_id(&pal, "smite", None),
             Some(SkillId::CONCENTRATION)
         );
-        let auto_tbl = formulas.build_paladin_dps_tables(&pal, "smite", "smite", None, 5);
+        let auto_tbl =
+            formulas.build_paladin_dps_tables(&pal, "smite", OffenseProfile::Smite, None, 5);
         assert_eq!(auto_tbl.aura_ed[0], 345);
         assert_eq!(auto_tbl.aura_ias, vec![0]);
     }
@@ -1418,20 +1422,23 @@ mod tests {
 
         // Zeal + Fanaticism: ln56(50, 17) -> slvl 20 = 373%, dm34(10, 40) -> slvl 20 = 35%.
         let fana_ov = Some(SkillOverride::Skill(SkillId::FANATICISM));
-        let zeal_fana = formulas.build_paladin_dps_tables(&pal, "zeal", "zeal", fana_ov, 3);
+        let zeal_fana =
+            formulas.build_paladin_dps_tables(&pal, "zeal", OffenseProfile::Zeal, fana_ov, 3);
         assert_eq!(zeal_fana.aura_ed[0], 373);
         assert_eq!(zeal_fana.aura_ias[0], 35);
 
         // Zeal + Concentration: ln34(60, 15) -> slvl 20 = 345%, no IAS.
         let conc_ov = Some(SkillOverride::Skill(SkillId::CONCENTRATION));
-        let zeal_conc = formulas.build_paladin_dps_tables(&pal, "zeal", "zeal", conc_ov, 3);
+        let zeal_conc =
+            formulas.build_paladin_dps_tables(&pal, "zeal", OffenseProfile::Zeal, conc_ov, 3);
         assert_eq!(zeal_conc.aura_ed[0], 345);
         assert_eq!(zeal_conc.aura_ias, vec![0]);
 
         // Elemental aura spec (holy-fire) must NOT pull in Fanaticism/Concentration ED/IAS.
         let hf_off = usize::from(SkillId::HOLY_FIRE.raw() - PAL_SKILL_BASE);
         pal.skills.skill_levels[hf_off] = 20;
-        let hf_tbl = formulas.build_paladin_dps_tables(&pal, "holy-fire", "zeal", fana_ov, 3);
+        let hf_tbl =
+            formulas.build_paladin_dps_tables(&pal, "holy-fire", OffenseProfile::Zeal, fana_ov, 3);
         assert!(hf_tbl.has_aura);
         assert_eq!(hf_tbl.aura_ed, vec![0]);
         assert_eq!(hf_tbl.aura_ias, vec![0]);
@@ -1440,7 +1447,7 @@ mod tests {
         let disabled_tbl = formulas.build_paladin_dps_tables(
             &pal,
             "zeal",
-            "zeal",
+            OffenseProfile::Zeal,
             Some(SkillOverride::Disabled),
             3,
         );
@@ -1455,12 +1462,19 @@ mod tests {
 
         // Might on non-Smite melee (sacrifice) applies ED with no IAS.
         pal.skills.skill_levels[might_off] = 5;
-        let sac_might = formulas.build_paladin_dps_tables(&pal, "sacrifice", "melee", might_ov, 3);
+        let sac_might = formulas.build_paladin_dps_tables(
+            &pal,
+            "sacrifice",
+            OffenseProfile::Melee,
+            might_ov,
+            3,
+        );
         assert_eq!(sac_might.aura_ed[0], 80);
         assert_eq!(sac_might.aura_ias, vec![0]);
 
         // Charge ignores IAS in D2R: Fanaticism applies ED, but aura_ias stays [0].
-        let charge_fana = formulas.build_paladin_dps_tables(&pal, "charge", "melee", fana_ov, 3);
+        let charge_fana =
+            formulas.build_paladin_dps_tables(&pal, "charge", OffenseProfile::Melee, fana_ov, 3);
         assert_eq!(charge_fana.aura_ed[0], 373);
         assert_eq!(charge_fana.aura_ias, vec![0]);
 
@@ -1475,26 +1489,27 @@ mod tests {
                 h.hotkeys.right_skill_1 = u32::from(SkillId::CONCENTRATION.raw());
             }
         }
-        let zeal_auto = formulas.build_paladin_dps_tables(&pal, "zeal", "zeal", None, 3);
+        let zeal_auto =
+            formulas.build_paladin_dps_tables(&pal, "zeal", OffenseProfile::Zeal, None, 3);
         assert_eq!(zeal_auto.aura_ed[0], 345);
         assert_eq!(zeal_auto.aura_ias, vec![0]);
 
-        // Hammer spec overridden with offense == "smite" must still honor explicit/bound melee auras.
+        // Hammer spec overridden with OffenseProfile::Smite must still honor explicit/bound melee auras.
         let hammer_smite_fana =
-            formulas.build_paladin_dps_tables(&pal, "hammer", "smite", fana_ov, 3);
+            formulas.build_paladin_dps_tables(&pal, "hammer", OffenseProfile::Smite, fana_ov, 3);
         assert_eq!(hammer_smite_fana.aura_ed[0], 373);
         assert_eq!(hammer_smite_fana.aura_ias[0], 35);
         let hammer_smite_might =
-            formulas.build_paladin_dps_tables(&pal, "hammer", "smite", might_ov, 3);
+            formulas.build_paladin_dps_tables(&pal, "hammer", OffenseProfile::Smite, might_ov, 3);
         assert_eq!(hammer_smite_might.aura_ed[0], 80);
         assert_eq!(hammer_smite_might.aura_ias, vec![0]);
         // Caster mode on hammer spec remains Concentration-only.
         assert_eq!(
-            resolve_paladin_aura_id_for_offense(&pal, "hammer", "caster", fana_ov),
+            resolve_paladin_aura_id_for_offense(&pal, "hammer", OffenseProfile::Caster, fana_ov),
             None
         );
         assert_eq!(
-            resolve_paladin_aura_id_for_offense(&pal, "hammer", "smite", fana_ov),
+            resolve_paladin_aura_id_for_offense(&pal, "hammer", OffenseProfile::Smite, fana_ov),
             Some(SkillId::FANATICISM)
         );
     }

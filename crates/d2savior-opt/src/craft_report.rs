@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use engine::{BuildResult, TargetType};
+use engine::{BuildResult, OffenseProfile, TargetType};
 
 use crate::common::ReportClass;
 use crate::craft_affixes::{CraftCandidate, hit_chance_in_rolls};
@@ -42,7 +42,7 @@ pub struct RecipeUpgradeResult {
 pub struct PresetCraftReport {
     pub title: String,
     pub mode: String,
-    pub offense: String,
+    pub offense: OffenseProfile,
     pub target_type: TargetType,
     pub diff_name: String,
     pub baseline: Option<BuildResult>,
@@ -72,7 +72,7 @@ fn craft_delta_summary(
     baseline: Option<&BuildResult>,
     eval: &CraftTargetEval,
     diff_name: &str,
-    offense: &str,
+    offense: OffenseProfile,
     palette: &Palette,
 ) -> String {
     format_delta_summary(
@@ -219,7 +219,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                 format_build_brief(
                     base,
                     &preset.diff_name,
-                    &preset.offense,
+                    preset.offense,
                     preset.target_type,
                     false,
                     palette
@@ -277,7 +277,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     up.baseline.as_ref(),
                     &up.min_upgrade,
                     &preset.diff_name,
-                    &preset.offense,
+                    preset.offense,
                     palette,
                 );
                 lines.push(format!(
@@ -305,7 +305,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     up.baseline.as_ref(),
                     &up.min_upgrade,
                     &preset.diff_name,
-                    &preset.offense,
+                    preset.offense,
                     palette,
                 );
                 lines.push(format!(
@@ -325,7 +325,7 @@ pub fn format_craft_report_styled(report: &CraftReport, palette: &Palette) -> St
                     up.baseline.as_ref(),
                     &up.realistic_target,
                     &preset.diff_name,
-                    &preset.offense,
+                    preset.offense,
                     palette,
                 );
                 lines.push(format!(
@@ -404,7 +404,7 @@ pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palet
         recipe: &'static CraftRecipe,
         preset_title: &'a str,
         preset_diff: &'a str,
-        preset_offense: &'a str,
+        preset_offense: OffenseProfile,
         upgrade: &'a RecipeUpgradeResult,
         tiebreaker_only: bool,
         owned_crafts: usize,
@@ -428,7 +428,7 @@ pub fn format_craft_recommendations_styled(report: &CraftReport, palette: &Palet
                 recipe: up.recipe,
                 preset_title: &preset.title,
                 preset_diff: &preset.diff_name,
-                preset_offense: &preset.offense,
+                preset_offense: preset.offense,
                 upgrade: up,
                 tiebreaker_only: tb_only,
                 owned_crafts,

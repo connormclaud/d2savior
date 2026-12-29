@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use engine::{BuildResult, CharmSpec, LkSurvivalProfile, lk_metrics};
+use engine::{BuildResult, CharmSpec, LkSurvivalProfile, OffenseProfile, lk_metrics};
 
 use crate::common::{OptClass, format_item_id};
 use crate::paladin::{PALADIN_FCR_FRAMES, PALADIN_FHR_FRAMES};
@@ -809,7 +809,7 @@ pub fn format_labeled_build_report(
 pub(crate) fn format_build_brief(
     res: &BuildResult,
     diff_name: &str,
-    offense: &str,
+    offense: OffenseProfile,
     target_type: engine::TargetType,
     show_regen: bool,
     palette: &Palette,
@@ -823,16 +823,16 @@ pub(crate) fn format_build_brief(
         palette.paint(palette.skill, "Skills:"),
         res.skills
     ));
-    if offense == "caster" {
+    if offense == OffenseProfile::Caster {
         parts.push(format!("FCR: {}% (BP {}%)", res.fcr, res.fcr_bp));
     }
-    if offense != "caster" && (res.ias != 0 || res.cb != 0) {
+    if offense != OffenseProfile::Caster && (res.ias != 0 || res.cb != 0) {
         parts.push(format!(
             "IAS: {}% (BP {}%) | CB: {}%",
             res.ias, res.ias_bp, res.cb
         ));
     }
-    if offense == "jab" && (res.life_leech != 0 || res.pdr_pct != 0) {
+    if offense == OffenseProfile::Jab && (res.life_leech != 0 || res.pdr_pct != 0) {
         if res.leech_hps >= 1.0 {
             parts.push(format!(
                 "LL: {}% (~{:.0} HP/s) | PDR: {}%",
@@ -842,10 +842,10 @@ pub(crate) fn format_build_brief(
             parts.push(format!("LL: {}% | PDR: {}%", res.life_leech, res.pdr_pct));
         }
     }
-    if show_regen && offense == "jab" && res.regen_hps > 0.0 {
+    if show_regen && offense == OffenseProfile::Jab && res.regen_hps > 0.0 {
         parts.push(format!("Regen: {:.0} HP/s", res.regen_hps));
     }
-    if offense == "jab" && res.slow_target_pct > 0 {
+    if offense == OffenseProfile::Jab && res.slow_target_pct > 0 {
         let slow_cap = target_type.slow_target_cap();
         if res.slow_target_pct > slow_cap {
             parts.push(format!("Slow: {}%({}%)", slow_cap, res.slow_target_pct));
@@ -943,7 +943,7 @@ pub(crate) fn format_delta_summary(
     result: &BuildResult,
     unlocked_feasibility: bool,
     diff_name: &str,
-    offense: &str,
+    offense: OffenseProfile,
     style: DeltaSummaryStyle,
     palette: &Palette,
 ) -> (String, bool) {
@@ -976,23 +976,23 @@ pub(crate) fn format_delta_summary(
             if r.mf != b.mf {
                 out.push_i32(format!("MF {}%->{}%", b.mf, r.mf), b.mf, r.mf);
             }
-            if offense == "caster" && r.fcr_bp != b.fcr_bp {
+            if offense == OffenseProfile::Caster && r.fcr_bp != b.fcr_bp {
                 out.push_i32(
                     format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp),
                     b.fcr_bp,
                     r.fcr_bp,
                 );
-            } else if offense == "caster" && r.fcr != b.fcr {
+            } else if offense == OffenseProfile::Caster && r.fcr != b.fcr {
                 out.push_i32(format!("FCR {}%->{}%", b.fcr, r.fcr), b.fcr, r.fcr);
             }
-            if offense != "caster" && r.ias_bp != b.ias_bp {
+            if offense != OffenseProfile::Caster && r.ias_bp != b.ias_bp {
                 out.push_i32(
                     format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp),
                     b.ias_bp,
                     r.ias_bp,
                 );
             }
-            if offense != "caster" && r.cb != b.cb {
+            if offense != OffenseProfile::Caster && r.cb != b.cb {
                 out.push_i32(format!("CB {}%->{}%", b.cb, r.cb), b.cb, r.cb);
             }
             if r.life_leech != b.life_leech {
@@ -1054,7 +1054,7 @@ pub(crate) fn format_delta_summary(
             (out.deltas.join(" | "), out.has_loss)
         }
         DeltaSummaryStyle::Socket => {
-            if offense == "caster" && r.fcr_bp != b.fcr_bp {
+            if offense == OffenseProfile::Caster && r.fcr_bp != b.fcr_bp {
                 out.push_i32(
                     format!("FCR BP {}%->{}%", b.fcr_bp, r.fcr_bp),
                     b.fcr_bp,
@@ -1068,28 +1068,30 @@ pub(crate) fn format_delta_summary(
                     r.fhr_bp,
                 );
             }
-            if offense != "caster" && r.ias_bp != b.ias_bp {
+            if offense != OffenseProfile::Caster && r.ias_bp != b.ias_bp {
                 out.push_i32(
                     format!("IAS BP {}%->{}%", b.ias_bp, r.ias_bp),
                     b.ias_bp,
                     r.ias_bp,
                 );
             }
-            if (offense == "jab" || offense == "smite") && r.pdr_pct != b.pdr_pct {
+            if matches!(offense, OffenseProfile::Jab | OffenseProfile::Smite)
+                && r.pdr_pct != b.pdr_pct
+            {
                 out.push_i32(
                     format!("PDR {}%->{}%", b.pdr_pct, r.pdr_pct),
                     b.pdr_pct,
                     r.pdr_pct,
                 );
             }
-            if offense == "smite" {
+            if offense == OffenseProfile::Smite {
                 let b_lt: i32 = b.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
                 let r_lt: i32 = r.items.iter().map(|it| it.stats.ctc_lifetap_pct).sum();
                 if r_lt != b_lt {
                     out.push_i32(format!("LT {}%->{}%", b_lt, r_lt), b_lt, r_lt);
                 }
             }
-            if offense == "jab" {
+            if offense == OffenseProfile::Jab {
                 if r.life_leech != b.life_leech {
                     out.push_i32(
                         format!("LL {}%->{}%", b.life_leech, r.life_leech),

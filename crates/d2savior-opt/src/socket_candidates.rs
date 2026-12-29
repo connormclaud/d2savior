@@ -988,9 +988,11 @@ pub fn synthesize_theoretical_bases(
     all_bases.sort_by(|a, b| a.info.code.cmp(&b.info.code));
 
     let is_caster = !ctx.is_act2_merc
-        && (ctx.char_class == CharClass::Sorceress || ctx.pal_offense == "caster");
-    let is_smite =
-        !ctx.is_act2_merc && ctx.char_class == CharClass::Paladin && ctx.pal_offense == "smite";
+        && (ctx.char_class == CharClass::Sorceress
+            || ctx.pal_offense == engine::OffenseProfile::Caster);
+    let is_smite = !ctx.is_act2_merc
+        && ctx.char_class == CharClass::Paladin
+        && ctx.pal_offense == engine::OffenseProfile::Smite;
 
     // Key: (base_code, sockets, is_ethereal) -> (info, slot, is_paladin_shield)
     let mut selected: BTreeMap<(String, u8, bool), (&ItemTypeInfo, &'static str, bool)> =

@@ -166,7 +166,7 @@ pub fn merc_extraction_context(
         char_class: char_data.char_class(),
         char_level: merc_level,
         pal_spec: String::new(),
-        pal_offense: String::from("melee"),
+        pal_offense: OffenseProfile::Melee,
         sorc_spec: String::new(),
         sorc_filler_id: None,
         sorc_armor_id: None,

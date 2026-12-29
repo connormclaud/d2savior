@@ -897,8 +897,8 @@ fn resolve_paladin_socket_presets(
                 opts.left_skill,
                 opts.right_skill,
             );
-            let is_caster = offense == "caster";
-            let is_smite = offense == "smite";
+            let is_caster = offense == engine::OffenseProfile::Caster;
+            let is_smite = offense == engine::OffenseProfile::Smite;
             let cfg = LevelingProbeConfig {
                 offense,
                 is_caster,
@@ -923,7 +923,7 @@ fn resolve_paladin_socket_presets(
             preset.apply_to_constraints(&mut constraints);
             constraints.mode = engine::SearchMode::LevelingRes;
             constraints.limit = 1;
-            constraints.offense = offense.parse().unwrap_or(engine::OffenseProfile::Caster);
+            constraints.offense = offense;
             if let Some(opt1_res) = opt1 {
                 constraints.min_fcr = constraints.min_fcr.max(opt1_res.fcr_bp);
                 constraints.min_fhr = constraints.min_fhr.max(opt1_res.fhr_bp);

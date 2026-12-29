@@ -17,7 +17,7 @@ pub const LEVELING_DPS_RES_FLOOR: i32 = 50;
 /// Configuration describing class-specific breakpoint tables and probe behavior.
 #[derive(Debug, Clone, Copy)]
 pub struct LevelingProbeConfig<'a> {
-    pub offense: &'a str,
+    pub offense: OffenseProfile,
     pub is_caster: bool,
     pub is_smite: bool,
     pub fcr_bps: &'a [i32],
@@ -252,7 +252,7 @@ pub fn format_opt1_label(opt1: &BuildResult, fhr_frames: &[(i32, i32)], is_caste
 struct ProbeBuilder<'a> {
     baseline: &'a CharacterBaseline,
     overrides: Option<&'a ConstraintOverrides>,
-    offense: &'a str,
+    offense: OffenseProfile,
 }
 
 impl ProbeBuilder<'_> {
@@ -270,7 +270,7 @@ impl ProbeBuilder<'_> {
         }
         c.mode = mode;
         c.limit = limit;
-        c.offense = self.offense.parse().unwrap_or(OffenseProfile::Caster);
+        c.offense = self.offense;
         c.min_fcr = min_fcr;
         c.min_fhr = min_fhr;
         if let Some((fr, lr, cr)) = res_floors {

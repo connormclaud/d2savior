@@ -455,7 +455,7 @@ pub fn evaluate_socket_candidates_for_preset(
     Ok(PresetSocketReport {
         title,
         mode: mode.as_str().to_owned(),
-        offense: offense.as_str().to_owned(),
+        offense,
         target_type: constraints.target.target_type,
         has_aura,
         diff_name,

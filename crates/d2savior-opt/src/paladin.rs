@@ -185,22 +185,22 @@ const fn is_elemental_aura_skill(id: SkillId) -> bool {
     )
 }
 
-/// Return engine OffenseProfile name (`"smite"`, `"caster"`, `"zeal"`, or `"melee"`).
+/// Return engine [`engine::OffenseProfile`] (`Smite`, `Caster`, `Zeal`, or `Melee`).
 #[must_use]
 pub fn paladin_offense_profile(
     spec: &str,
     char_data: Option<&D2SStruct>,
     left_skill: Option<SkillOverride>,
     right_skill: Option<SkillOverride>,
-) -> &'static str {
+) -> engine::OffenseProfile {
     if left_skill == Some(SkillOverride::Skill(SkillId::SMITE)) || spec == "smite" {
-        return "smite";
+        return engine::OffenseProfile::Smite;
     }
     if matches!(spec, "hammer" | "foh" | "holy-bolt") {
-        return "caster";
+        return engine::OffenseProfile::Caster;
     }
     if spec == "zeal" {
-        return "zeal";
+        return engine::OffenseProfile::Zeal;
     }
     if matches!(
         spec,
@@ -230,18 +230,18 @@ pub fn paladin_offense_profile(
         if has_bindings {
             if has_smite && (eff_left == Some(SkillId::SMITE) || eff_right == Some(SkillId::SMITE))
             {
-                return "smite";
+                return engine::OffenseProfile::Smite;
             }
             if has_zeal && (eff_left == Some(SkillId::ZEAL) || eff_right == Some(SkillId::ZEAL)) {
-                return "zeal";
+                return engine::OffenseProfile::Zeal;
             }
-            return "melee";
+            return engine::OffenseProfile::Melee;
         }
         if has_zeal {
-            return "zeal";
+            return engine::OffenseProfile::Zeal;
         }
     }
-    "melee"
+    engine::OffenseProfile::Melee
 }
 
 /// Infer the primary Paladin leveling specialization from allocated hard skill points.
@@ -533,7 +533,12 @@ pub fn build_paladin_baseline(
     let holy_shield_base_lvl = i32::from(pal_skills.get(PAL_HOLY_SHIELD).copied().unwrap_or(0));
     let defiance_base_lvl = i32::from(pal_skills.get(PAL_DEFIANCE).copied().unwrap_or(0));
 
-    let skill_model = if matches!(offense, "zeal" | "melee" | "smite") {
+    let skill_model = if matches!(
+        offense,
+        engine::OffenseProfile::Zeal
+            | engine::OffenseProfile::Melee
+            | engine::OffenseProfile::Smite
+    ) {
         let t = formulas.build_paladin_dps_tables(
             char_data,
             resolved_spec,
@@ -763,7 +768,7 @@ pub fn build_paladin_preset_constraints(
     if let Some(r) = pb.mf_route {
         constraints.mf_route = Some(r);
     }
-    constraints.offense = offense.parse().unwrap_or(engine::OffenseProfile::Caster);
+    constraints.offense = offense;
 
     let eff_target_type = constraints.target.target_type;
     let target_type_str = eff_target_type.as_str();
@@ -863,8 +868,8 @@ pub fn optimize_paladin_leveling(
         opts.left_skill,
         opts.right_skill,
     );
-    let is_caster = offense == "caster";
-    let is_smite = offense == "smite";
+    let is_caster = offense == engine::OffenseProfile::Caster;
+    let is_smite = offense == engine::OffenseProfile::Smite;
 
     let (skill_name, _) = paladin_primary_skill_info(char_data, pb.resolved_spec);
     let spec_label = skill_name.map_or_else(|| title_case_dashed(pb.resolved_spec), str::to_owned);

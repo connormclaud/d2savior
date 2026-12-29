@@ -4,7 +4,7 @@ use d2savior_core::enums::{CharClass, SkillId, StatId};
 use d2savior_core::property::{ScaledValue, adjust_property_values};
 use d2savior_core::property_list::ParsedProperty;
 use d2savior_core::resolver::GameDataResolver;
-use engine::{CharmSpec, ItemSpec};
+use engine::{CharmSpec, ItemSpec, OffenseProfile};
 
 use crate::paladin::paladin_spec_info;
 use crate::skill_tables::SkillFormulas;
@@ -28,7 +28,7 @@ pub struct ExtractionContext {
     pub char_class: CharClass,
     pub char_level: i32,
     pub pal_spec: String,
-    pub pal_offense: String,
+    pub pal_offense: OffenseProfile,
     pub sorc_spec: String,
     pub sorc_filler_id: Option<SkillId>,
     pub sorc_armor_id: Option<SkillId>,
@@ -43,7 +43,7 @@ impl Default for ExtractionContext {
             char_class: CharClass::Sorceress,
             char_level: 1,
             pal_spec: String::from("leveling"),
-            pal_offense: String::from("caster"),
+            pal_offense: OffenseProfile::Caster,
             sorc_spec: String::from("blizzard"),
             sorc_filler_id: None,
             sorc_armor_id: None,
@@ -539,13 +539,15 @@ fn apply_paladin_staffmod(
         PalAuraMode::Skill(id) => Some(id),
     };
 
-    let is_action = (sid == Some(SkillId::ZEAL) && ctx.pal_offense == "zeal")
-        || (sid == Some(SkillId::SMITE) && ctx.pal_offense == "smite")
-        || (ctx.pal_offense == "melee"
+    let is_action = (sid == Some(SkillId::ZEAL) && ctx.pal_offense == OffenseProfile::Zeal)
+        || (sid == Some(SkillId::SMITE) && ctx.pal_offense == OffenseProfile::Smite)
+        || (ctx.pal_offense == OffenseProfile::Melee
             && matches!(ctx.pal_spec.as_str(), "sacrifice" | "charge" | "vengeance")
             && pal_primary_id.is_some()
             && sid == pal_primary_id)
-        || (ctx.pal_offense == "caster" && pal_primary_id.is_some() && sid == pal_primary_id);
+        || (ctx.pal_offense == OffenseProfile::Caster
+            && pal_primary_id.is_some()
+            && sid == pal_primary_id);
 
     if is_action {
         acc.action_skill_bonus += bonus;
@@ -565,8 +567,11 @@ fn apply_paladin_skill_prop(
 ) -> bool {
     let pal_id = i64::from(CharClass::Paladin.raw());
     let split_skills = matches!(
-        ctx.pal_offense.as_str(),
-        "zeal" | "melee" | "smite" | "caster"
+        ctx.pal_offense,
+        OffenseProfile::Zeal
+            | OffenseProfile::Melee
+            | OffenseProfile::Smite
+            | OffenseProfile::Caster
     );
     match stat_id {
         StatId::CLASS_SKILLS if params.len() >= 2 && params[0] == pal_id => {
@@ -621,7 +626,7 @@ fn apply_paladin_skill_prop(
 fn apply_paladin_ctc_prop(
     acc: &mut PropAcc,
     params: &[i64],
-    pal_offense: &str,
+    pal_offense: OffenseProfile,
     formulas: &SkillFormulas,
 ) {
     if params.len() < 3 {
@@ -634,13 +639,16 @@ fn apply_paladin_ctc_prop(
         acc.ctc_lifetap_pct += chance;
         return;
     }
-    if !matches!(pal_offense, "zeal" | "melee" | "smite") {
+    if !matches!(
+        pal_offense,
+        OffenseProfile::Zeal | OffenseProfile::Melee | OffenseProfile::Smite
+    ) {
         return;
     }
     match sid {
         Some(SkillId::STATIC_FIELD) => acc.ctc_static_pct += chance,
         Some(SkillId::DECREPIFY) => acc.ctc_decrep_pct += chance,
-        Some(SkillId::VENOM) if pal_offense != "smite" => {
+        Some(SkillId::VENOM) if pal_offense != OffenseProfile::Smite => {
             acc.ctc_venom_dps_2x = acc.ctc_venom_dps_2x.max(formulas.venom_dps_2x(slvl));
         }
         Some(SkillId::FROZEN_ORB) => {
@@ -791,15 +799,15 @@ fn apply_paladin_prop(
         return;
     }
     if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
-        apply_paladin_ctc_prop(acc, params, &ctx.pal_offense, formulas);
+        apply_paladin_ctc_prop(acc, params, ctx.pal_offense, formulas);
         return;
     }
 
-    match ctx.pal_offense.as_str() {
-        "zeal" | "melee" => {
+    match ctx.pal_offense {
+        OffenseProfile::Zeal | OffenseProfile::Melee => {
             apply_paladin_melee_combat_prop(acc, prop, resolver, ctx.char_level, is_weapon);
         }
-        "smite" => match stat_id {
+        OffenseProfile::Smite => match stat_id {
             StatId::MAX_DAMAGE_PERCENT | StatId::DAMAGE_PERCENT if !is_weapon => {
                 acc.off_ed += pval;
             }
@@ -908,7 +916,7 @@ fn apply_act2_merc_prop(
         return;
     }
     if matches!(stat_id, StatId::SKILL_ON_ATTACK | StatId::SKILL_ON_HIT) {
-        apply_paladin_ctc_prop(acc, params, "melee", formulas);
+        apply_paladin_ctc_prop(acc, params, OffenseProfile::Melee, formulas);
         return;
     }
 
@@ -1075,7 +1083,7 @@ mod tests {
             char_class: CharClass::Paladin,
             char_level: 75,
             pal_spec: "zeal".to_owned(),
-            pal_offense: "zeal".to_owned(),
+            pal_offense: OffenseProfile::Zeal,
             ..ExtractionContext::default()
         };
 
@@ -1114,7 +1122,7 @@ mod tests {
             char_class: CharClass::Paladin,
             char_level: 99,
             pal_spec: "holy-fire".to_owned(),
-            pal_offense: "melee".to_owned(),
+            pal_offense: OffenseProfile::Melee,
             ..ExtractionContext::default()
         };
 
@@ -1175,7 +1183,7 @@ mod tests {
         let resolver = GameDataResolver::new(&gd, None, SaveVersion::D2R_3X);
         let ctx = ExtractionContext {
             char_class: CharClass::Paladin,
-            pal_offense: "smite".to_owned(),
+            pal_offense: OffenseProfile::Smite,
             ..Default::default()
         };
 
@@ -1340,7 +1348,7 @@ mod tests {
             char_class: CharClass::Paladin,
             char_level: 85,
             pal_spec: "smite".to_owned(),
-            pal_offense: "smite".to_owned(),
+            pal_offense: OffenseProfile::Smite,
             pal_aura: PalAuraMode::Skill(SkillId::SALVATION),
             ..ExtractionContext::default()
         };
@@ -1462,7 +1470,7 @@ mod tests {
         let pal_ctx = ExtractionContext {
             char_class: CharClass::Paladin,
             pal_spec: "hammer".to_owned(),
-            pal_offense: "caster".to_owned(),
+            pal_offense: OffenseProfile::Caster,
             char_level: 80,
             ..ExtractionContext::default()
         };
@@ -1510,7 +1518,7 @@ mod tests {
         let pal_ctx = ExtractionContext {
             char_class: CharClass::Paladin,
             pal_spec: "smite".to_owned(),
-            pal_offense: "smite".to_owned(),
+            pal_offense: OffenseProfile::Smite,
             char_level: 89,
             ..ExtractionContext::default()
         };

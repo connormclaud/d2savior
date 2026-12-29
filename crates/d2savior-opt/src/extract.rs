@@ -498,7 +498,10 @@ fn extract_set_bonuses(
         apply_props_to_acc(&mut b_acc, &props, resolver, formulas, ctx, is_weapon, true);
         if is_weapon
             && ctx.char_class == CharClass::Paladin
-            && matches!(ctx.pal_offense.as_str(), "zeal" | "melee")
+            && matches!(
+                ctx.pal_offense,
+                engine::OffenseProfile::Zeal | engine::OffenseProfile::Melee
+            )
         {
             let (b_ed_min, b_ed_max, b_add_min, b_add_max, b_flat) =
                 sum_weapon_prop_sources(&[&props], resolver, ctx.char_level, slot);
@@ -632,7 +635,7 @@ fn apply_shield_base_stats(
         return;
     };
     acc.block_pct += info.block;
-    if ctx.char_class == CharClass::Paladin && ctx.pal_offense == "smite" {
+    if ctx.char_class == CharClass::Paladin && ctx.pal_offense == engine::OffenseProfile::Smite {
         acc.flat_phys_2x += info.mindam + info.maxdam;
     }
 }
@@ -721,7 +724,10 @@ pub fn item_to_spec(
         && let Some(info) = item_info
         && !info.item_class.trim().is_empty()
         && ctx.char_class == CharClass::Paladin
-        && matches!(ctx.pal_offense.as_str(), "zeal" | "melee")
+        && matches!(
+            ctx.pal_offense,
+            engine::OffenseProfile::Zeal | engine::OffenseProfile::Melee
+        )
         && resolver.is_descendant(&info.item_class.trim().to_ascii_lowercase(), "blun")
     {
         acc.ed_undead += 50;
@@ -737,7 +743,12 @@ pub fn item_to_spec(
         }
         if is_weapon
             && !opts.allow_eth_melee
-            && matches!(ctx.pal_offense.as_str(), "zeal" | "melee" | "smite")
+            && matches!(
+                ctx.pal_offense,
+                engine::OffenseProfile::Zeal
+                    | engine::OffenseProfile::Melee
+                    | engine::OffenseProfile::Smite
+            )
         {
             return None;
         }
@@ -788,8 +799,10 @@ pub fn item_to_spec(
     let has_weapon_dps = is_weapon
         && wep_phys_2x > 0
         && (ctx.is_act2_merc
-            || (matches!(ctx.pal_offense.as_str(), "zeal" | "melee")
-                && ctx.char_class == CharClass::Paladin));
+            || (matches!(
+                ctx.pal_offense,
+                engine::OffenseProfile::Zeal | engine::OffenseProfile::Melee
+            ) && ctx.char_class == CharClass::Paladin));
     if !keep_slot && set_res.group_id.is_none() && !has_useful_stat && !has_weapon_dps {
         return None;
     }
@@ -892,9 +905,8 @@ pub fn resolve_extraction_context(
             left_skill,
             right_skill,
         )
-        .to_owned()
     } else {
-        "caster".to_owned()
+        engine::OffenseProfile::Caster
     };
     let sorc_spec = if is_sorc {
         crate::sorc::detect_sorc_spec(primary_char, left_skill, right_skill).to_owned()
@@ -915,7 +927,7 @@ pub fn resolve_extraction_context(
         resolve_paladin_aura_id_for_offense(
             primary_char,
             &resolved_pal_spec,
-            &resolved_pal_offense,
+            resolved_pal_offense,
             right_skill,
         )
         .map_or(PalAuraMode::Disabled, PalAuraMode::Skill)
