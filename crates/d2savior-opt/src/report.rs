@@ -632,23 +632,26 @@ fn write_sorc_option(
     let _ = writeln!(out, "{header}");
     out.push_str("  ");
     if res.dps > 0.0 {
+        let primary = ctx.primary_skill_name.unwrap_or("Blizz");
         match ctx.filler_skill_name {
             Some(filler) => {
-                let _ = write!(out, "DPS: {:.0} (Blizz + {filler}) | ", res.dps);
+                let _ = write!(out, "DPS: {:.0} ({primary} + {filler}) | ", res.dps);
             }
             None => {
-                let _ = write!(out, "DPS: {:.0} (Blizz) | ", res.dps);
+                let _ = write!(out, "DPS: {:.0} ({primary}) | ", res.dps);
             }
         }
     }
     let p = &ctx.palette;
     let _ = write!(out, "{} +{}", p.paint(p.skill, "Skills:"), res.skills);
-    if res.blizz_avg > 0.0 || res.cm_pierce != 0 {
+    if res.blizz_avg > 0.0 {
         let _ = write!(
             out,
             " | Blizz Avg: {:.0} | CM: {}%",
             res.blizz_avg, res.cm_pierce
         );
+    } else if res.cm_pierce != 0 {
+        let _ = write!(out, " | CM: {}%", res.cm_pierce);
     }
     out.push('\n');
 

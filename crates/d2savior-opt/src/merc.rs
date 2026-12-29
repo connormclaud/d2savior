@@ -167,6 +167,7 @@ pub fn merc_extraction_context(
         char_level: merc_level,
         pal_spec: String::new(),
         pal_offense: String::from("melee"),
+        sorc_spec: String::new(),
         sorc_filler_id: None,
         sorc_armor_id: None,
         pal_aura: crate::extract_props::PalAuraMode::Disabled,

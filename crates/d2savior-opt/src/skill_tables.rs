@@ -79,7 +79,7 @@ pub struct PaladinCasterDpsTables {
     pub spell_cooldown_frames: i32,
 }
 
-/// 1D Sorceress Blizzard + filler (Ice Blast / Glacial Spike) damage tables.
+/// 1D Sorceress damage tables indexed by bonus skill level (`0..=max_bonus`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SorcDpsTables {
     pub blizz_dmg: Vec<f64>,
@@ -87,6 +87,9 @@ pub struct SorcDpsTables {
     pub filler_is_aoe: bool,
     pub filler_skill_id: Option<SkillId>,
     pub filler_skill_name: Option<&'static str>,
+    pub spell_dmg: Vec<f64>,
+    pub spell_mastery_pct: Vec<i32>,
+    pub cm_base_lvl: i32,
 }
 
 /// Resolved Sorceress Cold Armor selection (`kind`: 0=none, 1=Frozen, 2=Shiver, 3=Chilling).
@@ -304,12 +307,25 @@ fn eval_skill_dmg_table(
 impl SkillFormulas {
     /// Load skill formulas and name-to-ID map from `d2r/skills.txt`.
     pub fn load(source: &dyn DataSource) -> Result<Self, DataError> {
-        const WANTED: [SkillId; 22] = [
+        const WANTED: [SkillId; 35] = [
             SkillId::EXPLODING_ARROW,
+            SkillId::FIRE_BOLT,
+            SkillId::CHARGED_BOLT,
             SkillId::ICE_BLAST,
+            SkillId::FROST_NOVA,
+            SkillId::FIRE_BALL,
+            SkillId::NOVA,
+            SkillId::LIGHTNING,
+            SkillId::FIRE_WALL,
+            SkillId::CHAIN_LIGHTNING,
             SkillId::GLACIAL_SPIKE,
+            SkillId::METEOR,
             SkillId::BLIZZARD,
+            SkillId::FIRE_MASTERY,
+            SkillId::HYDRA,
+            SkillId::LIGHTNING_MASTERY,
             SkillId::FROZEN_ORB,
+            SkillId::COLD_MASTERY,
             SkillId::SACRIFICE,
             SkillId::SMITE,
             SkillId::MIGHT,
@@ -853,7 +869,7 @@ impl SkillFormulas {
         }
     }
 
-    /// Build 1D Blizzard + filler (Ice Blast / Glacial Spike) damage tables from `skills.txt`.
+    /// Build 1D Sorceress damage tables from `skills.txt`, respecting `--left-skill` / `--right-skill`.
     #[must_use]
     pub fn build_sorc_dps_tables(
         &self,
@@ -862,12 +878,82 @@ impl SkillFormulas {
         right_skill: Option<SkillOverride>,
         targets: i32,
         max_bonus: usize,
+        char_level_override: Option<i32>,
     ) -> SorcDpsTables {
         let skill_levels: &[u8] = if char_data.skills.is_valid() {
             &char_data.skills.skill_levels
         } else {
             &[]
         };
+        let spec_name = crate::sorc::detect_sorc_spec(char_data, left_skill, right_skill);
+        if spec_name != "blizzard"
+            && let Some(spec_info) = crate::sorc::sorc_spec_info(spec_name)
+        {
+            let Some(sf) = self.formulas.get(&spec_info.skill_id) else {
+                return SorcDpsTables::default();
+            };
+            let hard = hard_pts(skill_levels, SORC_SKILL_BASE, spec_info.skill_id);
+            let explicit_override = matches!(
+                right_skill,
+                Some(SkillOverride::Skill(s)) if s == spec_info.skill_id
+            ) || matches!(
+                left_skill,
+                Some(SkillOverride::Skill(s)) if s == spec_info.skill_id
+            );
+            if hard <= 0 && !explicit_override {
+                return SorcDpsTables::default();
+            }
+            let char_lvl = char_level_override
+                .unwrap_or_else(|| crate::common::effective_char_level(char_data));
+            let (base_lvl, syn_pct, mastery_base) = if hard > 0 {
+                let syn = self.synergy_pct(skill_levels, SORC_SKILL_BASE, sf);
+                let m = hard_pts(
+                    skill_levels,
+                    SORC_SKILL_BASE,
+                    spec_info.element.mastery_id(),
+                );
+                (hard, syn, m)
+            } else {
+                // Explicit respec-planning override on a character without hard points yet:
+                // assume realistic capped base & mastery levels for accurate +skill vs -res scaling.
+                let b = (char_lvl - spec_info.req_lvl + 1).clamp(1, 20);
+                let m = (char_lvl - 29).clamp(0, 20);
+                (b, 0, m)
+            };
+            let spell_dmg =
+                eval_skill_dmg_table(sf, base_lvl, 1.0 + f64::from(syn_pct) / 100.0, max_bonus);
+            let mut cm_base_lvl = 0;
+            let mut spell_mastery_pct = Vec::new();
+            match spec_info.element {
+                crate::sorc::SorcElement::Cold => {
+                    cm_base_lvl = mastery_base;
+                }
+                crate::sorc::SorcElement::Lightning | crate::sorc::SorcElement::Fire => {
+                    if mastery_base > 0
+                        && let Some(mf) = self.formulas.get(&spec_info.element.mastery_id())
+                    {
+                        let (def_base, def_inc) =
+                            if spec_info.element == crate::sorc::SorcElement::Lightning {
+                                (50, 12)
+                            } else {
+                                (30, 7)
+                            };
+                        let m_base = mf.param(1, def_base);
+                        let m_inc = mf.param(2, def_inc);
+                        spell_mastery_pct = (0..=max_bonus)
+                            .map(|b| m_base + (mastery_base + b as i32 - 1) * m_inc)
+                            .collect();
+                    }
+                }
+            }
+            return SorcDpsTables {
+                spell_dmg,
+                spell_mastery_pct,
+                cm_base_lvl,
+                ..SorcDpsTables::default()
+            };
+        }
+
         let base_blizz = hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::BLIZZARD);
         let Some(bf) = self.formulas.get(&SkillId::BLIZZARD) else {
             return SorcDpsTables::default();
@@ -902,15 +988,13 @@ impl SkillFormulas {
                 filler_is_aoe: fid == SkillId::GLACIAL_SPIKE,
                 filler_skill_id: Some(fid),
                 filler_skill_name: sorc_filler_name(fid),
+                ..SorcDpsTables::default()
             };
         }
 
         SorcDpsTables {
             blizz_dmg,
-            filler_dmg: Vec::new(),
-            filler_is_aoe: false,
-            filler_skill_id: None,
-            filler_skill_name: None,
+            ..SorcDpsTables::default()
         }
     }
 }

@@ -8,6 +8,7 @@ use engine::{CharmSpec, ItemSpec};
 
 use crate::paladin::paladin_spec_info;
 use crate::skill_tables::SkillFormulas;
+use crate::sorc::{SorcElement, sorc_spec_info};
 
 /// How a Paladin's aura skill ID is resolved during staffmod extraction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,6 +29,7 @@ pub struct ExtractionContext {
     pub char_level: i32,
     pub pal_spec: String,
     pub pal_offense: String,
+    pub sorc_spec: String,
     pub sorc_filler_id: Option<SkillId>,
     pub sorc_armor_id: Option<SkillId>,
     pub pal_aura: PalAuraMode,
@@ -42,6 +44,7 @@ impl Default for ExtractionContext {
             char_level: 1,
             pal_spec: String::from("leveling"),
             pal_offense: String::from("caster"),
+            sorc_spec: String::from("blizzard"),
             sorc_filler_id: None,
             sorc_armor_id: None,
             pal_aura: PalAuraMode::Auto,
@@ -429,27 +432,53 @@ fn apply_sorc_prop(
     ctx: &ExtractionContext,
 ) {
     let sorc_id = i64::from(CharClass::Sorceress.raw());
+    let spec_info = sorc_spec_info(&ctx.sorc_spec).or_else(|| sorc_spec_info("blizzard"));
+    let element = spec_info.map_or(SorcElement::Cold, |i| i.element);
     match stat_id {
         StatId::CLASS_SKILLS if params.len() >= 2 && params[0] == sorc_id => {
             let bonus = params[1] as i32;
             acc.class_skills += bonus;
             acc.full_class_skills += bonus;
         }
-        StatId::PASSIVE_COLD_MASTERY => {
+        StatId::PASSIVE_COLD_MASTERY if element == SorcElement::Cold => {
             acc.cold_dmg_pct += pval;
         }
-        StatId::PASSIVE_COLD_PIERCE => {
+        StatId::PASSIVE_LTNG_MASTERY if element == SorcElement::Lightning => {
+            acc.cold_dmg_pct += pval;
+        }
+        StatId::PASSIVE_FIRE_MASTERY if element == SorcElement::Fire => {
+            acc.cold_dmg_pct += pval;
+        }
+        StatId::PASSIVE_COLD_PIERCE if element == SorcElement::Cold => {
+            acc.cold_pierce += pval;
+        }
+        StatId::PASSIVE_LTNG_PIERCE if element == SorcElement::Lightning => {
+            acc.cold_pierce += pval;
+        }
+        StatId::PASSIVE_FIRE_PIERCE if element == SorcElement::Fire => {
             acc.cold_pierce += pval;
         }
         StatId::SINGLE_SKILL if params.len() >= 2 => {
             let sid = u16::try_from(params[0]).ok().map(SkillId);
             let bonus = params[1] as i32;
-            if sid == Some(SkillId::BLIZZARD) {
-                acc.blizz_skills += bonus;
-            } else if sid == Some(SkillId::COLD_MASTERY) {
-                acc.cm_skills += bonus;
-            } else if ctx.sorc_filler_id.is_some() && sid == ctx.sorc_filler_id {
-                acc.action_skill_bonus += bonus;
+            if let Some(info) = spec_info {
+                if info.spec == "blizzard" {
+                    if sid == Some(SkillId::BLIZZARD) {
+                        acc.blizz_skills += bonus;
+                    } else if sid == Some(SkillId::COLD_MASTERY) {
+                        acc.cm_skills += bonus;
+                    } else if ctx.sorc_filler_id.is_some() && sid == ctx.sorc_filler_id {
+                        acc.action_skill_bonus += bonus;
+                    }
+                } else if sid == Some(info.skill_id) {
+                    acc.action_skill_bonus += bonus;
+                } else if sid == Some(info.element.mastery_id()) {
+                    if info.element == SorcElement::Cold {
+                        acc.cm_skills += bonus;
+                    } else {
+                        acc.aura_skill_bonus += bonus;
+                    }
+                }
             }
             if ctx.sorc_armor_id.is_some() && sid == ctx.sorc_armor_id {
                 acc.def_skill += bonus;
@@ -457,10 +486,11 @@ fn apply_sorc_prop(
         }
         StatId::SKILL_TAB if params.len() >= 3 && params[1] == sorc_id => {
             // Sorceress skill tab: 0=Fire, 1=Lightning, 2=Cold
-            match params[0] {
-                1 => acc.light_skills += params[2] as i32,
-                2 => acc.class_skills += params[2] as i32,
-                _ => {}
+            let active_tab = i64::from(element.skill_tab());
+            if params[0] == active_tab {
+                acc.class_skills += params[2] as i32;
+            } else if params[0] == 1 {
+                acc.light_skills += params[2] as i32;
             }
         }
         _ => {}
@@ -964,7 +994,13 @@ pub fn apply_props_to_acc(
             148 => acc.cold_abs_pct += pval,
             149 => acc.cold_abs_flat += pval,
             150 => acc.slow_target_pct += pval,
-            187 => acc.cold_sunder += pval,
+            187 | 189 | 190 => {
+                let target_sunder =
+                    sorc_spec_info(&ctx.sorc_spec).map_or(187, |i| i.element.sunder_stat_id());
+                if prop.stat_id.raw() == target_sunder {
+                    acc.cold_sunder += pval;
+                }
+            }
             153 if pval > 0 => acc.cbf = 1,
             108 if pval > 0 => acc.gear_flags |= engine::gear_flag::RIP,
             117 if pval > 0 => acc.gear_flags |= engine::gear_flag::PMH,
@@ -1559,5 +1595,72 @@ mod tests {
         );
         assert!(acc.has_useful_stats());
         assert_eq!(acc.to_stats(0).item_conv_def_pct, 83);
+    }
+
+    #[test]
+    fn sorc_lightning_spec_extracts_light_tab_pierce_mastery_and_sunder() {
+        let sorc_id = i64::from(CharClass::Sorceress.raw());
+        let light_ctx = ExtractionContext {
+            char_class: CharClass::Sorceress,
+            sorc_spec: String::from("nova"),
+            ..ExtractionContext::default()
+        };
+
+        // Lightning Skiller (+1 Lightning tab) goes into class_skills, NOT light_skills.
+        let mut acc_sk = PropAcc::default();
+        apply_sorc_prop(
+            &mut acc_sk,
+            StatId::SKILL_TAB,
+            1,
+            &[1, sorc_id, 1],
+            &light_ctx,
+        );
+        assert_eq!(acc_sk.class_skills, 1);
+        assert_eq!(acc_sk.light_skills, 0);
+
+        // Cold Skiller (+1 Cold tab) is ignored for Lightning Sorc.
+        let mut acc_cold = PropAcc::default();
+        apply_sorc_prop(
+            &mut acc_cold,
+            StatId::SKILL_TAB,
+            1,
+            &[2, sorc_id, 1],
+            &light_ctx,
+        );
+        assert_eq!(acc_cold.class_skills, 0);
+
+        // Crescent Moon (-35% ELR) & Griffon's (+15% Light Dmg) map to active element stats;
+        // Cold pierce/dmg are ignored for Lightning Sorc.
+        let mut acc_gear = PropAcc::default();
+        apply_sorc_prop(
+            &mut acc_gear,
+            StatId::PASSIVE_LTNG_PIERCE,
+            35,
+            &[35],
+            &light_ctx,
+        );
+        apply_sorc_prop(
+            &mut acc_gear,
+            StatId::PASSIVE_LTNG_MASTERY,
+            15,
+            &[15],
+            &light_ctx,
+        );
+        apply_sorc_prop(
+            &mut acc_gear,
+            StatId::PASSIVE_COLD_PIERCE,
+            50,
+            &[50],
+            &light_ctx,
+        );
+        apply_sorc_prop(
+            &mut acc_gear,
+            StatId::PASSIVE_COLD_MASTERY,
+            25,
+            &[25],
+            &light_ctx,
+        );
+        assert_eq!(acc_gear.cold_pierce, 35);
+        assert_eq!(acc_gear.cold_dmg_pct, 15);
     }
 }

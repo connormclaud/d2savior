@@ -15,14 +15,15 @@ use thiserror::Error;
 
 use crate::common::{
     CharacterBaseline, CommonError, FADE_PROC_ALL_RES, FADE_PROC_PDR_PCT, KeepGearSpec, TargetType,
-    detect_cta_bo_bonus, effective_char_level, resolve_fixed_gear, synthesize_monster_stats,
-    validate_sorceress,
+    active_skill_bindings, detect_cta_bo_bonus, effective_char_level, resolve_fixed_gear,
+    synthesize_monster_stats, validate_sorceress,
 };
 use crate::monsters::{MfRoutePreset, MonsterTable};
 use crate::presets::{ConstraintOverrides, PresetError, resolve_build_expr};
 use crate::respec::RespecBudget;
 use crate::skill_tables::{
     DEFAULT_MAX_SKILL_BONUS, SkillFormulas, SkillOverride, resolve_sorc_cold_armor,
+    sorc_filler_name,
 };
 
 const BLIZZ_SYNERGY_SKILLS: [SkillId; 3] = [
@@ -30,6 +31,292 @@ const BLIZZ_SYNERGY_SKILLS: [SkillId; 3] = [
     SkillId::ICE_BLAST,
     SkillId::GLACIAL_SPIKE,
 ];
+
+/// Sorceress elemental damage school.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SorcElement {
+    Cold = 1,
+    Lightning = 2,
+    Fire = 3,
+}
+
+impl SorcElement {
+    /// Numeric element tag matching `engine::CasterSkillModel::spell_element`.
+    #[must_use]
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    /// Sorceress skill tab index (`0` = Fire, `1` = Lightning, `2` = Cold).
+    #[must_use]
+    pub const fn skill_tab(self) -> u8 {
+        match self {
+            Self::Fire => 0,
+            Self::Lightning => 1,
+            Self::Cold => 2,
+        }
+    }
+
+    /// Corresponding Sorceress Mastery skill ID.
+    #[must_use]
+    pub const fn mastery_id(self) -> SkillId {
+        match self {
+            Self::Cold => SkillId::COLD_MASTERY,
+            Self::Lightning => SkillId::LIGHTNING_MASTERY,
+            Self::Fire => SkillId::FIRE_MASTERY,
+        }
+    }
+
+    /// Corresponding Sunder Charm `ItemStatCost` ID (`187` Cold, `189` Fire, `190` Lightning).
+    #[must_use]
+    pub const fn sunder_stat_id(self) -> u16 {
+        match self {
+            Self::Cold => 187,
+            Self::Fire => 189,
+            Self::Lightning => 190,
+        }
+    }
+}
+
+/// Metadata for a recognized Sorceress offensive build specialization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SorcSpecInfo {
+    pub spec: &'static str,
+    pub skill_id: SkillId,
+    pub skill_name: &'static str,
+    pub element: SorcElement,
+    pub is_aoe: bool,
+    pub cooldown_frames: i32,
+    pub uses_light_fcr: bool,
+    pub req_lvl: i32,
+}
+
+const SORC_SPECS: [SorcSpecInfo; 14] = [
+    SorcSpecInfo {
+        spec: "blizzard",
+        skill_id: SkillId::BLIZZARD,
+        skill_name: "Blizz",
+        element: SorcElement::Cold,
+        is_aoe: true,
+        cooldown_frames: 45,
+        uses_light_fcr: false,
+        req_lvl: 24,
+    },
+    SorcSpecInfo {
+        spec: "nova",
+        skill_id: SkillId::NOVA,
+        skill_name: "Nova",
+        element: SorcElement::Lightning,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 12,
+    },
+    SorcSpecInfo {
+        spec: "lightning",
+        skill_id: SkillId::LIGHTNING,
+        skill_name: "Lightning",
+        element: SorcElement::Lightning,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: true,
+        req_lvl: 12,
+    },
+    SorcSpecInfo {
+        spec: "chain-lightning",
+        skill_id: SkillId::CHAIN_LIGHTNING,
+        skill_name: "Chain Lightning",
+        element: SorcElement::Lightning,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: true,
+        req_lvl: 18,
+    },
+    SorcSpecInfo {
+        spec: "fire-ball",
+        skill_id: SkillId::FIRE_BALL,
+        skill_name: "Fire Ball",
+        element: SorcElement::Fire,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 12,
+    },
+    SorcSpecInfo {
+        spec: "meteor",
+        skill_id: SkillId::METEOR,
+        skill_name: "Meteor",
+        element: SorcElement::Fire,
+        is_aoe: true,
+        cooldown_frames: 30,
+        uses_light_fcr: false,
+        req_lvl: 24,
+    },
+    SorcSpecInfo {
+        spec: "frozen-orb",
+        skill_id: SkillId::FROZEN_ORB,
+        skill_name: "Frozen Orb",
+        element: SorcElement::Cold,
+        is_aoe: true,
+        cooldown_frames: 25,
+        uses_light_fcr: false,
+        req_lvl: 30,
+    },
+    SorcSpecInfo {
+        spec: "hydra",
+        skill_id: SkillId::HYDRA,
+        skill_name: "Hydra",
+        element: SorcElement::Fire,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 30,
+    },
+    SorcSpecInfo {
+        spec: "fire-wall",
+        skill_id: SkillId::FIRE_WALL,
+        skill_name: "Fire Wall",
+        element: SorcElement::Fire,
+        is_aoe: true,
+        cooldown_frames: 35,
+        uses_light_fcr: false,
+        req_lvl: 18,
+    },
+    SorcSpecInfo {
+        spec: "charged-bolt",
+        skill_id: SkillId::CHARGED_BOLT,
+        skill_name: "Charged Bolt",
+        element: SorcElement::Lightning,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 1,
+    },
+    SorcSpecInfo {
+        spec: "ice-blast",
+        skill_id: SkillId::ICE_BLAST,
+        skill_name: "Ice Blast",
+        element: SorcElement::Cold,
+        is_aoe: false,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 6,
+    },
+    SorcSpecInfo {
+        spec: "glacial-spike",
+        skill_id: SkillId::GLACIAL_SPIKE,
+        skill_name: "Glacial Spike",
+        element: SorcElement::Cold,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 18,
+    },
+    SorcSpecInfo {
+        spec: "frost-nova",
+        skill_id: SkillId::FROST_NOVA,
+        skill_name: "Frost Nova",
+        element: SorcElement::Cold,
+        is_aoe: true,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 6,
+    },
+    SorcSpecInfo {
+        spec: "fire-bolt",
+        skill_id: SkillId::FIRE_BOLT,
+        skill_name: "Fire Bolt",
+        element: SorcElement::Fire,
+        is_aoe: false,
+        cooldown_frames: 0,
+        uses_light_fcr: false,
+        req_lvl: 1,
+    },
+];
+
+/// Look up [`SorcSpecInfo`] by canonical spec name.
+#[must_use]
+pub fn sorc_spec_info(spec: &str) -> Option<SorcSpecInfo> {
+    SORC_SPECS.into_iter().find(|info| info.spec == spec)
+}
+
+/// Look up [`SorcSpecInfo`] by offensive [`SkillId`].
+#[must_use]
+pub fn sorc_spec_for_skill(skill_id: SkillId) -> Option<SorcSpecInfo> {
+    SORC_SPECS
+        .into_iter()
+        .find(|info| info.skill_id == skill_id)
+}
+
+fn sorc_hard_pts(char_data: &D2SStruct, sid: SkillId) -> i32 {
+    if !char_data.skills.is_valid() {
+        return 0;
+    }
+    let sorc_base = CLASS_SKILL_BASES[usize::from(CharClass::Sorceress.raw())];
+    sid.raw()
+        .checked_sub(sorc_base)
+        .and_then(|off| char_data.skills.skill_levels.get(usize::from(off)))
+        .map_or(0, |&v| i32::from(v))
+}
+
+/// Infer the active Sorceress build specialization from `--left-skill` / `--right-skill`,
+/// active in-game hotkeys, or allocated hard skill points.
+#[must_use]
+pub fn detect_sorc_spec(
+    char_data: &D2SStruct,
+    left_skill: Option<SkillOverride>,
+    right_skill: Option<SkillOverride>,
+) -> &'static str {
+    let blizz_pts = sorc_hard_pts(char_data, SkillId::BLIZZARD);
+
+    // 1. Explicit --right-skill override takes precedence for primary cast skill.
+    if let Some(SkillOverride::Skill(rs)) = right_skill
+        && let Some(info) = sorc_spec_for_skill(rs)
+    {
+        return info.spec;
+    }
+    // 2. Explicit --left-skill override selects the spec unless it is a Blizzard filler
+    //    on an existing Blizzard Sorc with right-skill left unspecified.
+    if let Some(SkillOverride::Skill(ls)) = left_skill
+        && let Some(info) = sorc_spec_for_skill(ls)
+    {
+        let keep_blizz_filler =
+            right_skill.is_none() && blizz_pts > 0 && sorc_filler_name(ls).is_some();
+        if !keep_blizz_filler {
+            return info.spec;
+        }
+    }
+
+    // 3. In-game active skill bindings (requiring hard points in the bound skill).
+    let (active_left, active_right) = active_skill_bindings(char_data);
+    if right_skill.is_none()
+        && let Some(info) = sorc_spec_for_skill(active_right)
+        && sorc_hard_pts(char_data, info.skill_id) > 0
+    {
+        return info.spec;
+    }
+    if left_skill.is_none()
+        && let Some(info) = sorc_spec_for_skill(active_left)
+        && sorc_hard_pts(char_data, info.skill_id) > 0
+    {
+        let keep_blizz_filler = blizz_pts > 0 && sorc_filler_name(info.skill_id).is_some();
+        if !keep_blizz_filler {
+            return info.spec;
+        }
+    }
+
+    // 4. Highest hard-point offensive Sorc skill (SORC_SPECS order breaks ties).
+    let mut best_spec = "blizzard";
+    let mut best_pts = 0;
+    for info in SORC_SPECS {
+        let pts = sorc_hard_pts(char_data, info.skill_id);
+        if pts > best_pts {
+            best_pts = pts;
+            best_spec = info.spec;
+        }
+    }
+    best_spec
+}
 
 /// Sorceress FCR breakpoint -> cast frames table.
 pub const SORCERESS_FCR_FRAMES: [(i32, i32); 7] = [
@@ -177,13 +464,21 @@ pub fn select_sorc_presets(
     let eff_target_type = opts
         .route
         .map_or(opts.target_type, MfRoutePreset::target_type);
-    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl) = extract_blizz_base_skills(char_data);
+    let spec_name = detect_sorc_spec(char_data, opts.left_skill, opts.right_skill);
+    let spec_info = sorc_spec_info(spec_name).unwrap_or(SORC_SPECS[0]);
+    let is_blizzard = spec_name == "blizzard";
+    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl) = if is_blizzard {
+        extract_blizz_base_skills(char_data)
+    } else {
+        (0, 0, 0)
+    };
     let sorc_dps = formulas.build_sorc_dps_tables(
         char_data,
         opts.left_skill,
         opts.right_skill,
         eff_targets,
         DEFAULT_MAX_SKILL_BONUS,
+        Some(char_level),
     );
     let cold_armor = resolve_sorc_cold_armor(char_data);
     let monster = synthesize_monster_stats(diff, eff_target_type, char_level);
@@ -252,16 +547,33 @@ pub fn select_sorc_presets(
             target_block_pct,
             ..TargetProfile::default()
         },
-        skills: SkillModel::Caster(CasterSkillModel {
-            blizz_base_lvl,
-            blizz_syn_pts,
-            cm_base_lvl,
-            blizz_dmg: sorc_dps.blizz_dmg,
-            filler_dmg: sorc_dps.filler_dmg,
-            filler_is_aoe: sorc_dps.filler_is_aoe,
-            cold_armor_kind: cold_armor.kind,
-            cold_armor_base_lvl: cold_armor.base_lvl,
-            ..CasterSkillModel::default()
+        skills: SkillModel::Caster(if is_blizzard {
+            CasterSkillModel {
+                blizz_base_lvl,
+                blizz_syn_pts,
+                cm_base_lvl,
+                blizz_dmg: sorc_dps.blizz_dmg,
+                filler_dmg: sorc_dps.filler_dmg,
+                filler_is_aoe: sorc_dps.filler_is_aoe,
+                cold_armor_kind: cold_armor.kind,
+                cold_armor_base_lvl: cold_armor.base_lvl,
+                ..CasterSkillModel::default()
+            }
+        } else {
+            CasterSkillModel {
+                blizz_base_lvl: 0,
+                blizz_syn_pts: 0,
+                cm_base_lvl: sorc_dps.cm_base_lvl,
+                spell_dmg: sorc_dps.spell_dmg,
+                spell_mastery_pct: sorc_dps.spell_mastery_pct,
+                spell_element: spec_info.element.as_u8(),
+                spell_is_aoe: spec_info.is_aoe,
+                spell_cooldown_frames: spec_info.cooldown_frames,
+                spell_uses_light_fcr: spec_info.uses_light_fcr,
+                cold_armor_kind: cold_armor.kind,
+                cold_armor_base_lvl: cold_armor.base_lvl,
+                ..CasterSkillModel::default()
+            }
         }),
         max_charm_slots: opts.max_charm_slots,
         gear_policy,
@@ -364,5 +676,161 @@ mod tests {
             fade_profiles[0].1.character.base_pdr_pct,
             profiles[0].1.character.base_pdr_pct + FADE_PROC_PDR_PCT
         );
+    }
+
+    #[test]
+    fn detect_and_select_sorc_respects_left_and_right_skill_overrides() {
+        let root = repo_root();
+        let data_dir = root.join("data");
+        let source = FsDataSource::new(&data_dir);
+        let ctx = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let (sorc, _) = load_d2s(root.join("tests/fixtures/Sorc.d2s"), &ctx.game_data).unwrap();
+        let resolver = ctx.resolver(sorc.version);
+
+        // tests/fixtures/Sorc.d2s is a Lv17 Charged Bolt (8) / Nova (6) Sorceress.
+        assert_eq!(detect_sorc_spec(&sorc, None, None), "charged-bolt");
+
+        // On a Blizzard Sorceress, default and Blizzard filler overrides keep "blizzard".
+        let mut blizz_sorc = sorc.clone();
+        let sorc_base = CLASS_SKILL_BASES[usize::from(CharClass::Sorceress.raw())];
+        blizz_sorc.skills.skill_levels[usize::from(SkillId::CHARGED_BOLT.raw() - sorc_base)] = 0;
+        blizz_sorc.skills.skill_levels[usize::from(SkillId::NOVA.raw() - sorc_base)] = 0;
+        blizz_sorc.skills.skill_levels[usize::from(SkillId::BLIZZARD.raw() - sorc_base)] = 20;
+        blizz_sorc.skills.skill_levels[usize::from(SkillId::ICE_BLAST.raw() - sorc_base)] = 20;
+        blizz_sorc.skills.skill_levels[usize::from(SkillId::GLACIAL_SPIKE.raw() - sorc_base)] = 20;
+        match blizz_sorc.header {
+            d2savior_core::d2s_struct::HeaderVariant::V69(ref mut h) => {
+                h.hotkeys.left_skill_1 = u32::from(SkillId::ICE_BLAST.raw());
+                h.hotkeys.right_skill_1 = u32::from(SkillId::BLIZZARD.raw());
+                h.char_level = 89;
+            }
+            d2savior_core::d2s_struct::HeaderVariant::Common(ref mut h) => {
+                h.hotkeys.left_skill_1 = u32::from(SkillId::ICE_BLAST.raw());
+                h.hotkeys.right_skill_1 = u32::from(SkillId::BLIZZARD.raw());
+                h.char_level = 89;
+            }
+        }
+        assert_eq!(detect_sorc_spec(&blizz_sorc, None, None), "blizzard");
+        assert_eq!(
+            detect_sorc_spec(
+                &blizz_sorc,
+                Some(SkillOverride::Skill(SkillId::ICE_BLAST)),
+                None
+            ),
+            "blizzard"
+        );
+        assert_eq!(
+            detect_sorc_spec(
+                &blizz_sorc,
+                Some(SkillOverride::Skill(SkillId::GLACIAL_SPIKE)),
+                None
+            ),
+            "blizzard"
+        );
+        // Explicit disabling of right skill lets --left-skill ice-blast become primary.
+        assert_eq!(
+            detect_sorc_spec(
+                &blizz_sorc,
+                Some(SkillOverride::Skill(SkillId::ICE_BLAST)),
+                Some(SkillOverride::Disabled)
+            ),
+            "ice-blast"
+        );
+        // Non-Blizzard overrides select their respective specs.
+        assert_eq!(
+            detect_sorc_spec(&blizz_sorc, None, Some(SkillOverride::Skill(SkillId::NOVA))),
+            "nova"
+        );
+        assert_eq!(
+            detect_sorc_spec(
+                &blizz_sorc,
+                Some(SkillOverride::Skill(SkillId::LIGHTNING)),
+                None
+            ),
+            "lightning"
+        );
+        assert_eq!(
+            detect_sorc_spec(
+                &blizz_sorc,
+                None,
+                Some(SkillOverride::Skill(SkillId::FIRE_BALL))
+            ),
+            "fire-ball"
+        );
+        assert_eq!(
+            detect_sorc_spec(
+                &blizz_sorc,
+                None,
+                Some(SkillOverride::Skill(SkillId::FROZEN_ORB))
+            ),
+            "frozen-orb"
+        );
+
+        // Nova override populates Lightning spell_dmg + mastery and clears blizz_dmg.
+        let lvl89_sorc = blizz_sorc;
+        let nova_profiles = select_sorc_presets(
+            &lvl89_sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                build: "power",
+                right_skill: Some(SkillOverride::Skill(SkillId::NOVA)),
+                char_level_override: Some(89),
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        let nova_caster = nova_profiles[0].1.skills.caster().unwrap();
+        assert!(nova_caster.blizz_dmg.is_empty());
+        assert!(!nova_caster.spell_dmg.is_empty());
+        assert!(!nova_caster.spell_mastery_pct.is_empty());
+        assert_eq!(nova_caster.spell_element, SorcElement::Lightning.as_u8());
+        assert!(!nova_caster.spell_uses_light_fcr);
+        assert_eq!(nova_caster.cm_base_lvl, 0);
+
+        // Lightning override enables Lightning FCR frame table (117%/194%).
+        let light_profiles = select_sorc_presets(
+            &lvl89_sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                build: "power",
+                left_skill: Some(SkillOverride::Skill(SkillId::LIGHTNING)),
+                char_level_override: Some(89),
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        let light_caster = light_profiles[0].1.skills.caster().unwrap();
+        assert!(light_caster.spell_uses_light_fcr);
+        assert_eq!(light_caster.spell_element, SorcElement::Lightning.as_u8());
+        assert!(!light_caster.spell_dmg.is_empty());
+
+        // Frozen Orb override keeps Cold Mastery & 25f cooldown, without Blizzard table.
+        let orb_profiles = select_sorc_presets(
+            &lvl89_sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                build: "power",
+                right_skill: Some(SkillOverride::Skill(SkillId::FROZEN_ORB)),
+                char_level_override: Some(89),
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        let orb_caster = orb_profiles[0].1.skills.caster().unwrap();
+        assert!(orb_caster.blizz_dmg.is_empty());
+        assert!(!orb_caster.spell_dmg.is_empty());
+        assert_eq!(orb_caster.spell_element, SorcElement::Cold.as_u8());
+        assert_eq!(orb_caster.spell_cooldown_frames, 25);
+        assert!(orb_caster.cm_base_lvl > 0);
     }
 }

@@ -368,13 +368,19 @@ fn run_sorc_optimize(
         resolver,
         formulas,
     } = inputs;
-    let filler_name = resolve_sorc_filler_skill(
-        primary,
-        opts.left_skill,
-        opts.right_skill,
-        opts.targets.max(1),
-    )
-    .and_then(sorc_filler_name);
+    let sorc_spec = crate::sorc::detect_sorc_spec(primary, opts.left_skill, opts.right_skill);
+    let primary_skill_name = crate::sorc::sorc_spec_info(sorc_spec).map(|info| info.skill_name);
+    let filler_name = if sorc_spec == "blizzard" {
+        resolve_sorc_filler_skill(
+            primary,
+            opts.left_skill,
+            opts.right_skill,
+            opts.targets.max(1),
+        )
+        .and_then(sorc_filler_name)
+    } else {
+        None
+    };
     let diff = current_difficulty(primary);
     let resist_penalty = difficulty_resist_penalty(primary, Some(diff));
 
@@ -410,7 +416,7 @@ fn run_sorc_optimize(
             diff_name: &diff_name,
             resist_penalty: Some(resist_penalty),
             ele_res_penalty: 0,
-            primary_skill_name: None,
+            primary_skill_name,
             primary_skill_base: 0,
             primary_inv_loc: opts.primary_inv_loc,
             filler_skill_name: filler_name,

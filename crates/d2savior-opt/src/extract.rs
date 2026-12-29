@@ -896,7 +896,12 @@ pub fn resolve_extraction_context(
     } else {
         "caster".to_owned()
     };
-    let sorc_filler_id = if is_sorc {
+    let sorc_spec = if is_sorc {
+        crate::sorc::detect_sorc_spec(primary_char, left_skill, right_skill).to_owned()
+    } else {
+        "blizzard".to_owned()
+    };
+    let sorc_filler_id = if is_sorc && sorc_spec == "blizzard" {
         resolve_sorc_filler_skill(primary_char, left_skill, right_skill, targets.max(1))
     } else {
         None
@@ -923,6 +928,7 @@ pub fn resolve_extraction_context(
         char_level,
         pal_spec: resolved_pal_spec,
         pal_offense: resolved_pal_offense,
+        sorc_spec,
         sorc_filler_id,
         sorc_armor_id,
         pal_aura,
