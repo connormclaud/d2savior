@@ -2121,6 +2121,73 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         &c,
     );
     assert!(zero_phys.is_finite() && zero_phys > 0.0);
+
+    // Bounded PrimeBolt tail for z_pb < 0: even when steady-state life is far below d_pb_mean
+    // (0% LR -> d_pb_mean = 3864 > 2500 HP, while 95% FR/CR + 50% PDR keeps e_deaths_sustain ~ 0),
+    // p_pb stays strictly < 1.0 so effective DPS stays above the p_pb = 1.0 floor.
+    let low_lr_eff = uber_effective_dps(
+        50_000.0,
+        20_000.0,
+        4.167,
+        15,
+        2500,
+        50,
+        8_000,
+        75,
+        95,
+        0,
+        95,
+        (0, 0),
+        5,
+        &c,
+    );
+    let ttk_low_lr = (f64::from(c.target.target_hp) / 50_000.0) * (1.25 + 0.015 * 5.0);
+    let p_pb_one_floor =
+        f64::from(c.target.target_hp) / (ttk_low_lr + 1.5 + (0.3125 * ttk_low_lr) * 150.0);
+    assert!(
+        low_lr_eff > p_pb_one_floor * 0.99
+            && low_lr_eff < f64::from(c.target.target_hp) / (ttk_low_lr + 1.5),
+        "low_lr_eff={low_lr_eff:.1} should stay bounded by p_pb < 1 (floor={p_pb_one_floor:.1})"
+    );
+
+    // 1.9x effective absorb across 16 sequential PrimeBolt bolts: 20 flat abs at 85% LR
+    // (`241.5 * 0.15 = 36.225 <= 1.9 * 20 = 38.0`) zeroes out PrimeBolt damage completely.
+    let tgods_85 = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1200,
+        15,
+        5_000,
+        75,
+        75,
+        85,
+        75,
+        (0, 20),
+        5,
+        &c,
+    );
+    let tgods_95 = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1200,
+        15,
+        5_000,
+        75,
+        75,
+        95,
+        75,
+        (0, 20),
+        5,
+        &c,
+    );
+    assert!(
+        tgods_95 >= tgods_85 && (tgods_95 - tgods_85) / tgods_85 < 0.01,
+        "at 85% LR + 20 flat abs, PrimeBolt is fully absorbed: 85={tgods_85:.1}, 95={tgods_95:.1}"
+    );
 }
 
 #[test]

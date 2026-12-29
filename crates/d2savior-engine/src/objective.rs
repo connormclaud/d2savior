@@ -855,10 +855,12 @@ pub(crate) fn uber_effective_dps(
         // Uber Mephisto Hell slvl 27 PrimeBolt (29 bolts, 1-482 light/bolt, forward cone 8-24 bolts).
         // Calibrated against D2R-verified Uber MC: captures 1-frame deletion risk across 50%-95% LR,
         // Life pools, and Lightning Absorb (Thundergod's Vigor / Wisp Projector).
+        // Across ~16 sequential bolts in a volley, bolt 1 at full HP gets 1x absorb while bolts
+        // 2..16 heal before damage (2x net), averaging ~1.9x effective absorb per bolt.
         let lr_mult = 1.0 - f64::from(lr.clamp(-100, 95)) / 100.0;
-        let abs_pct_mult = 1.0 - 1.5 * (f64::from(light_abs.0.clamp(0, 40)) / 100.0);
+        let abs_pct_mult = 1.0 - 1.9 * (f64::from(light_abs.0.clamp(0, 40)) / 100.0);
         let d_bolt =
-            (241.5 * lr_mult * abs_pct_mult - 1.5 * f64::from(light_abs.1.max(0))).max(0.0);
+            (241.5 * lr_mult * abs_pct_mult - 1.9 * f64::from(light_abs.1.max(0))).max(0.0);
         if d_bolt <= 0.0 {
             0.0
         } else {
@@ -869,10 +871,11 @@ pub(crate) fn uber_effective_dps(
             let rec_pb = lt_hps / (lt_hps + 0.35 * d_burst_act);
             let life_pb = life * rec_pb;
             let z_pb = (life_pb - d_pb_mean) / (0.28 * d_pb_mean);
+            // Bounded strictly decreasing tail in (0, 1), continuous at z_pb = 0 (p_pb = 0.5).
             let p_pb = if z_pb >= 0.0 {
-                (-0.65 * z_pb * z_pb).exp()
+                0.5 * (-0.58 * z_pb * z_pb).exp()
             } else {
-                2.0 - (-0.25 * z_pb * z_pb).exp()
+                1.0 - 0.5 * (-0.58 * z_pb * z_pb).exp()
             };
             let n_pb = 0.3125 * ttk_combat;
             n_pb * p_pb
