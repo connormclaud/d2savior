@@ -782,27 +782,44 @@ pub(crate) fn uber_ele_res_ub(
     (out[0], out[1], out[2])
 }
 
+/// Defensive and sustain parameters for [`uber_effective_dps`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct UberDefense {
+    pub ctc_lifetap_pct: i32,
+    pub life_bo: i32,
+    pub pdr_pct: i32,
+    pub defense: i32,
+    pub block_pct: i32,
+    pub fr: i32,
+    pub lr: i32,
+    pub cr: i32,
+    pub light_abs: (i32, i32),
+    pub fhr_frames: i32,
+}
+
 /// Death-cost effective DPS (`H0 / TTK_eff`) for Uber fights, penalizing wand-cast time and
 /// expected death-recovery time from Life Tap opener/expiry gaps and active-combat burst spikes.
 ///
 /// Monotone non-decreasing in all combat, sustain, and defensive inputs.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn uber_effective_dps(
     dps_combat: f64,
     phys_dps: f64,
     land_rate: f64,
-    ctc_lifetap_pct: i32,
-    life_bo: i32,
-    pdr_pct: i32,
-    defense: i32,
-    block_pct: i32,
-    fr: i32,
-    lr: i32,
-    cr: i32,
-    light_abs: (i32, i32),
-    fhr_frames: i32,
+    def: UberDefense,
     c: &BuildConstraints,
 ) -> f64 {
+    let UberDefense {
+        ctc_lifetap_pct,
+        life_bo,
+        pdr_pct,
+        defense,
+        block_pct,
+        fr,
+        lr,
+        cr,
+        light_abs,
+        fhr_frames,
+    } = def;
     if dps_combat <= 0.0 || c.target.target_hp <= 0 {
         return dps_combat.max(0.0);
     }
@@ -955,16 +972,18 @@ impl SearchMode {
                         sum.dps,
                         sum.phys_dps,
                         sum.land_rate,
-                        sum.ctc_lifetap_pct,
-                        sum.life_bo,
-                        sum.pdr_pct,
-                        uber_ref_defense(sum.skill_def_pct, c),
-                        sum.block_pct,
-                        sum.fr,
-                        sum.lr,
-                        sum.cr,
-                        (sum.light_abs_pct, sum.light_abs_flat),
-                        c.character.char_class.fhr_bp_and_frames(sum.fhr).1,
+                        UberDefense {
+                            ctc_lifetap_pct: sum.ctc_lifetap_pct,
+                            life_bo: sum.life_bo,
+                            pdr_pct: sum.pdr_pct,
+                            defense: uber_ref_defense(sum.skill_def_pct, c),
+                            block_pct: sum.block_pct,
+                            fr: sum.fr,
+                            lr: sum.lr,
+                            cr: sum.cr,
+                            light_abs: (sum.light_abs_pct, sum.light_abs_flat),
+                            fhr_frames: c.character.char_class.fhr_bp_and_frames(sum.fhr).1,
+                        },
                         c,
                     )
                 } else {
@@ -1296,16 +1315,18 @@ impl SearchMode {
                             det.eff_dps,
                             det.phys_dps,
                             det.land_rate,
-                            ub_ch.ctc_lifetap_pct,
-                            life_ub,
-                            ub_pdr,
-                            def_ub,
-                            block_ub,
-                            ufr,
-                            ulr,
-                            ucr,
-                            (ub_ch.light_abs_pct, ub_ch.light_abs_flat),
-                            c.character.char_class.fhr_bp_and_frames(ub_ch.fhr).1,
+                            UberDefense {
+                                ctc_lifetap_pct: ub_ch.ctc_lifetap_pct,
+                                life_bo: life_ub,
+                                pdr_pct: ub_pdr,
+                                defense: def_ub,
+                                block_pct: block_ub,
+                                fr: ufr,
+                                lr: ulr,
+                                cr: ucr,
+                                light_abs: (ub_ch.light_abs_pct, ub_ch.light_abs_flat),
+                                fhr_frames: c.character.char_class.fhr_bp_and_frames(ub_ch.fhr).1,
+                            },
                             c,
                         );
                         OffenseProfile::dps_score(eff_dps_ub)

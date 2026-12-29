@@ -8,24 +8,16 @@ use crate::eval::{
     min_dex_for_block, res_caps,
 };
 use crate::objective::{
-    BuildScore, life_bo_upper_bound, mf_speed_score_ub, score_eval_summary, uber_effective_dps,
-    uber_ele_res_ub, uber_ele_res_weights, uber_ref_defense_and_block_ub, uses_uber_death_cost,
+    BuildScore, UberDefense, life_bo_upper_bound, mf_speed_score_ub, score_eval_summary,
+    uber_effective_dps, uber_ele_res_ub, uber_ele_res_weights, uber_ref_defense_and_block_ub,
+    uses_uber_death_cost,
 };
 use crate::stats::Stats;
 use crate::types::{BuildConstraints, CharClass, CharmSpec, HARD_MAX_PDR_PCT, Half, SearchMode};
 
 #[derive(Clone, Copy)]
 struct UberUbBounds {
-    ctc_lifetap_pct: i32,
-    life_bo: i32,
-    pdr_pct: i32,
-    defense: i32,
-    block_pct: i32,
-    fr: i32,
-    lr: i32,
-    cr: i32,
-    light_abs: (i32, i32),
-    fhr_frames: i32,
+    def: UberDefense,
     caps: (i32, i32, i32),
     phys_dps: f64,
     land_rate: f64,
@@ -34,22 +26,7 @@ struct UberUbBounds {
 impl UberUbBounds {
     #[inline(always)]
     fn bound_dps(self, dps_combat: f64, c: &BuildConstraints) -> f64 {
-        uber_effective_dps(
-            dps_combat,
-            self.phys_dps,
-            self.land_rate,
-            self.ctc_lifetap_pct,
-            self.life_bo,
-            self.pdr_pct,
-            self.defense,
-            self.block_pct,
-            self.fr,
-            self.lr,
-            self.cr,
-            self.light_abs,
-            self.fhr_frames,
-            c,
-        )
+        uber_effective_dps(dps_combat, self.phys_dps, self.land_rate, self.def, c)
     }
 
     #[inline(always)]
@@ -64,34 +41,32 @@ impl UberUbBounds {
         fhr_frames: i32,
         c: &BuildConstraints,
     ) -> f64 {
-        // `(fr, lr, cr)` and `(self.fr, self.lr, self.cr)` are each LP-optimal resistance
-        // triples for `m_res` (branch vs global). Component-wise `.min()` across two distinct
-        // LP optima can under-bound a valid branch; instead pick the triple with the smaller
-        // weighted res sum (equivalently larger `m_res`, tighter scalar DPS upper bound).
+        // `(fr, lr, cr)` and `(self.def.fr, self.def.lr, self.def.cr)` are each LP-optimal
+        // resistance triples for `m_res` (branch vs global). Component-wise `.min()` across two
+        // distinct LP optima can under-bound a valid branch; instead pick the triple with the
+        // smaller weighted res sum (equivalently larger `m_res`, tighter scalar DPS upper bound).
         let (wl, wc, wf) = uber_ele_res_weights(c);
         let w_branch = wl * lr.clamp(-100, 95) + wc * cr.clamp(-100, 95) + wf * fr.clamp(-100, 95);
-        let w_global = wl * self.lr.clamp(-100, 95)
-            + wc * self.cr.clamp(-100, 95)
-            + wf * self.fr.clamp(-100, 95);
+        let w_global = wl * self.def.lr.clamp(-100, 95)
+            + wc * self.def.cr.clamp(-100, 95)
+            + wf * self.def.fr.clamp(-100, 95);
         let (eff_fr, eff_lr, eff_cr) = if w_branch <= w_global {
             (fr, lr, cr)
         } else {
-            (self.fr, self.lr, self.cr)
+            (self.def.fr, self.def.lr, self.def.cr)
         };
         uber_effective_dps(
             dps_combat,
             self.phys_dps,
             self.land_rate,
-            self.ctc_lifetap_pct,
-            life_bo.min(self.life_bo),
-            self.pdr_pct,
-            self.defense,
-            self.block_pct,
-            eff_fr,
-            eff_lr,
-            eff_cr,
-            self.light_abs,
-            fhr_frames.max(self.fhr_frames),
+            UberDefense {
+                life_bo: life_bo.min(self.def.life_bo),
+                fr: eff_fr,
+                lr: eff_lr,
+                cr: eff_cr,
+                fhr_frames: fhr_frames.max(self.def.fhr_frames),
+                ..self.def
+            },
             c,
         )
     }
@@ -238,16 +213,18 @@ impl<'a> CharmSolver<'a> {
                 self.c,
             );
             let bounds = UberUbBounds {
-                ctc_lifetap_pct: ub_leaf.ctc_lifetap_pct,
-                life_bo,
-                pdr_pct,
-                defense,
-                block_pct,
-                fr: ufr,
-                lr: ulr,
-                cr: ucr,
-                light_abs: (ub_leaf.light_abs_pct, ub_leaf.light_abs_flat),
-                fhr_frames: self.c.character.char_class.fhr_bp_and_frames(ub_leaf.fhr).1,
+                def: UberDefense {
+                    ctc_lifetap_pct: ub_leaf.ctc_lifetap_pct,
+                    life_bo,
+                    pdr_pct,
+                    defense,
+                    block_pct,
+                    fr: ufr,
+                    lr: ulr,
+                    cr: ucr,
+                    light_abs: (ub_leaf.light_abs_pct, ub_leaf.light_abs_flat),
+                    fhr_frames: self.c.character.char_class.fhr_bp_and_frames(ub_leaf.fhr).1,
+                },
                 caps: (caps_t.0, caps_t.1, caps_t.2),
                 phys_dps: det.phys_dps,
                 land_rate: det.land_rate,
@@ -905,7 +882,7 @@ impl<'a> CharmSolver<'a> {
                             st.c,
                         );
                         let leaf_life_ub = if st.c.character.is_respec() {
-                            b.life_bo
+                            b.def.life_bo
                         } else {
                             max_life_bo_ub(
                                 st,
@@ -1053,7 +1030,7 @@ impl<'a> CharmSolver<'a> {
                                 st.c,
                             );
                             let leaf_life_ub = if st.c.character.is_respec() {
-                                b.life_bo
+                                b.def.life_bo
                             } else {
                                 max_life_bo_ub(
                                     st,
@@ -1367,7 +1344,7 @@ impl<'a> CharmSolver<'a> {
                         st.c,
                     );
                     let node_life_ub = if st.c.character.is_respec() {
-                        b.life_bo
+                        b.def.life_bo
                     } else {
                         max_life_bo_ub(
                             st,
@@ -1654,16 +1631,18 @@ mod tests {
         assert_eq!((g_fr, g_lr, g_cr), (50, 40, 0));
 
         let ub = UberUbBounds {
-            ctc_lifetap_pct: 0,
-            life_bo: 2000,
-            pdr_pct: 15,
-            defense: 8_000,
-            block_pct: 75,
-            fr: g_fr,
-            lr: g_lr,
-            cr: g_cr,
-            light_abs: (0, 0),
-            fhr_frames: 5,
+            def: UberDefense {
+                ctc_lifetap_pct: 0,
+                life_bo: 2000,
+                pdr_pct: 15,
+                defense: 8_000,
+                block_pct: 75,
+                fr: g_fr,
+                lr: g_lr,
+                cr: g_cr,
+                light_abs: (0, 0),
+                fhr_frames: 5,
+            },
             caps,
             phys_dps: 18_000.0,
             land_rate: 4.16,
@@ -1677,16 +1656,18 @@ mod tests {
             30_000.0,
             18_000.0,
             4.16,
-            0,
-            2000,
-            15,
-            8_000,
-            75,
-            90,
-            0,
-            0,
-            (0, 0),
-            5,
+            UberDefense {
+                ctc_lifetap_pct: 0,
+                life_bo: 2000,
+                pdr_pct: 15,
+                defense: 8_000,
+                block_pct: 75,
+                fr: 90,
+                lr: 0,
+                cr: 0,
+                light_abs: (0, 0),
+                fhr_frames: 5,
+            },
             &c,
         );
         let bounded = ub.bound_dps_with(30_000.0, 2000, b_fr, b_lr, b_cr, 5, &c);
