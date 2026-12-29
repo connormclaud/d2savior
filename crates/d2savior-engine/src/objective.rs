@@ -1082,7 +1082,7 @@ impl SearchMode {
                 }
             }
             Self::MaxLife => {
-                if c.min_dps > 0 && (offense.uses_caster_dps(c) || offense.uses_dps_tables(c)) {
+                if c.min_dps > 0 && offense.has_dps_model(c) {
                     BuildScore {
                         primary: sum.life_bo,
                         secondary: sum.dps.floor() as i32,

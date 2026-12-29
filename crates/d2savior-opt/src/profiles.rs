@@ -294,11 +294,155 @@ fn optimize_speed_fhr_probe(
     Ok(options)
 }
 
-/// Run a `(DPS, Life)` Pareto frontier sweep for `SearchMode::Power` when `limit > 1`:
-/// - Option #1 (`Max DPS`): exact maximum DPS (breaking ties on Life).
-/// - Intermediate options (`Balanced, Life >= N`): exact maximum DPS at evenly spaced Life floors
-///   between `Max DPS` and `Max Life`, deduplicated by `(dps_floor, skills, life_bo)`.
-/// - Last option (`Max Life`): exact maximum Life (breaking ties on DPS) under the same constraints.
+const POWER_PARETO_MIN_LIFE_GAIN_PCT: f64 = 0.05;
+const POWER_PARETO_MIN_LIFE_GAIN_ABS: f64 = 50.0;
+const POWER_PARETO_MIN_LIFE_PER_DPS_RATIO: f64 = 1.0;
+
+/// Compute descending, deduplicated `min_dps` floors for `SearchMode::MaxLife` probes in
+/// `optimize_power_pareto`.
+fn power_pareto_dps_floors(d0: f64, user_min_dps: i32, limit: usize) -> Vec<i32> {
+    if d0 <= 0.0 || limit <= 1 {
+        return Vec::new();
+    }
+    let fractions: Vec<f64> = if limit <= 3 {
+        vec![0.95, 0.90, 0.85, 0.80]
+    } else {
+        let n = (limit + 1).min(6);
+        (0..n)
+            .map(|i| 0.96 - 0.16 * (i as f64) / ((n - 1) as f64))
+            .collect()
+    };
+
+    let mut floors = Vec::with_capacity(fractions.len());
+    for frac in fractions {
+        let floor = ((d0 * frac + 1e-9).floor() as i32).max(user_min_dps).max(1);
+        if floors.last().copied() != Some(floor) {
+            floors.push(floor);
+        }
+    }
+    floors
+}
+
+/// Select indices and labels of `MaxLife` probe candidates `(dps, life_bo, skills)` against
+/// `#1 Max DPS` `(d0, l0)` using strict `(DPS, Life)` Pareto pruning and marginal efficiency
+/// gating:
+/// - Must strictly improve BO Life over `#1` and not be Pareto-dominated by a higher-DPS candidate.
+/// - Each kept step must add `>= max(5% * prev_life, 50)` BO Life AND achieve marginal efficiency
+///   `ΔLife% / ΔDPS% >= 1.0` relative to the previous kept option.
+fn select_power_pareto_indices(
+    d0: f64,
+    l0: i32,
+    candidates: &[(f64, i32, i32)],
+    limit: usize,
+) -> Vec<(usize, String)> {
+    let max_extra = limit.saturating_sub(1);
+    if max_extra == 0 || d0 <= 0.0 || l0 <= 0 {
+        return Vec::new();
+    }
+
+    // Sort indices descending by DPS, then descending by Life, then descending by Skills so that
+    // a single forward sweep extracts the strict (DPS, Life) Pareto frontier.
+    let mut order: Vec<usize> = candidates
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, life_bo, _))| *life_bo > l0)
+        .map(|(idx, _)| idx)
+        .collect();
+    order.sort_by(|&a, &b| {
+        let (da, la, sa) = candidates[a];
+        let (db, lb, sb) = candidates[b];
+        db.total_cmp(&da)
+            .then_with(|| lb.cmp(&la))
+            .then_with(|| sb.cmp(&sa))
+    });
+
+    let mut frontier: Vec<usize> = Vec::with_capacity(order.len());
+    let mut best_life_seen = l0;
+    for idx in order {
+        let (_, life_bo, _) = candidates[idx];
+        if life_bo > best_life_seen {
+            best_life_seen = life_bo;
+            frontier.push(idx);
+        }
+    }
+
+    // Apply marginal min-life-gain and efficiency gates along the frontier.
+    let mut kept: Vec<usize> = Vec::with_capacity(frontier.len());
+    let mut prev_dps = d0;
+    let mut prev_life = l0;
+    for idx in frontier {
+        let (dps, life_bo, _) = candidates[idx];
+        let life_gain = life_bo - prev_life;
+        let min_gain = (f64::from(prev_life) * POWER_PARETO_MIN_LIFE_GAIN_PCT)
+            .max(POWER_PARETO_MIN_LIFE_GAIN_ABS)
+            .ceil() as i32;
+        if life_gain < min_gain {
+            continue;
+        }
+        let dps_loss_pct = ((prev_dps - dps) / prev_dps).max(0.0);
+        let life_gain_pct = f64::from(life_gain) / f64::from(prev_life);
+        if dps_loss_pct <= 1e-9
+            || (life_gain_pct / dps_loss_pct) >= POWER_PARETO_MIN_LIFE_PER_DPS_RATIO
+        {
+            prev_dps = dps;
+            prev_life = life_bo;
+            kept.push(idx);
+        }
+    }
+
+    // Cap to `max_extra` options if more cleared the gates.
+    let selected: Vec<usize> = if kept.len() <= max_extra {
+        kept
+    } else if max_extra == 1 {
+        let best = kept
+            .into_iter()
+            .max_by(|&a, &b| {
+                let eff = |idx: usize| {
+                    let (dps, life_bo, _) = candidates[idx];
+                    let dl = ((d0 - dps) / d0).max(0.0);
+                    let lg = f64::from(life_bo - l0) / f64::from(l0);
+                    if dl <= 1e-9 { f64::INFINITY } else { lg / dl }
+                };
+                eff(a)
+                    .total_cmp(&eff(b))
+                    .then_with(|| candidates[a].1.cmp(&candidates[b].1))
+            })
+            .unwrap_or(0);
+        vec![best]
+    } else {
+        let n = kept.len();
+        let mut chosen = Vec::with_capacity(max_extra);
+        for k in 0..max_extra {
+            let pos = (k * (n - 1)) / (max_extra - 1);
+            let idx = kept[pos];
+            if chosen.last().copied() != Some(idx) {
+                chosen.push(idx);
+            }
+        }
+        chosen
+    };
+
+    selected
+        .into_iter()
+        .map(|idx| {
+            let (dps, life_bo, _) = candidates[idx];
+            let dps_loss_pct = (((d0 - dps) / d0).max(0.0) * 100.0).round() as i32;
+            let life_gain_pct = ((f64::from(life_bo - l0) / f64::from(l0)) * 100.0).round() as i32;
+            let label = if dps_loss_pct == 0 {
+                format!("Balanced (+{life_gain_pct}% Life)")
+            } else {
+                format!("Balanced (-{dps_loss_pct}% DPS, +{life_gain_pct}% Life)")
+            };
+            (idx, label)
+        })
+        .collect()
+}
+
+/// Run an efficiency-gated `(DPS, Life)` Pareto sweep for `SearchMode::Power` when `limit > 1`:
+/// - Option #1 (`Max DPS`): exact maximum DPS (breaking ties on skills/Life).
+/// - Additional options (`Balanced (-X% DPS, +Y% Life)`): probed via `SearchMode::MaxLife` at
+///   tight DPS floors (`95%` down to `80%` of `#1`), Pareto-pruned, and kept only when each step
+///   adds `>= max(5% Life, 50 Life)` at marginal `ΔLife% / ΔDPS% >= 1.0`.
 fn optimize_power_pareto(
     items: &[ItemSpec],
     charms: &[CharmSpec],
@@ -311,47 +455,38 @@ fn optimize_power_pareto(
     let Some(max_dps_res) = max_dps_vec.into_iter().next() else {
         return Ok(Vec::new());
     };
+    let d0 = max_dps_res.dps;
     let l0 = max_dps_res.life_bo;
+    if limit <= 1 || d0 <= 0.0 || l0 <= 0 || !constraints.offense.has_dps_model(constraints) {
+        return Ok(vec![("Max DPS".to_owned(), max_dps_res)]);
+    }
 
-    let mut c_life = constraints.clone();
-    c_life.mode = engine::SearchMode::MaxLife;
-    c_life.limit = 1;
-    let max_life_res = optimize_builds_core(items, charms, &c_life)?
-        .into_iter()
-        .next();
-
-    let pareto_key = |r: &engine::BuildResult| (r.dps.floor() as i64, r.skills, r.life_bo);
-    let mut options: Vec<(String, engine::BuildResult)> = Vec::with_capacity(limit);
-    let mut seen = std::collections::HashSet::new();
-    seen.insert(pareto_key(&max_dps_res));
-    options.push(("Max DPS".to_owned(), max_dps_res));
-
-    if let Some(ml_res) = max_life_res
-        && ml_res.life_bo > l0
-    {
-        let l_max = ml_res.life_bo;
-        let intermediates = limit.saturating_sub(2);
-        for k in 1..=intermediates {
-            let target_life = l0 + ((l_max - l0) * k as i32) / (limit as i32 - 1);
-            if target_life <= l0 || target_life >= l_max {
-                continue;
-            }
-            let mut c_mid = c_dps.clone();
-            c_mid.min_life = c_mid.min_life.max(target_life);
-            if let Some(mid_res) = optimize_builds_core(items, charms, &c_mid)?
-                .into_iter()
-                .next()
-                && mid_res.life_bo < l_max
-                && seen.insert(pareto_key(&mid_res))
-            {
-                options.push((format!("Balanced, Life >= {target_life}"), mid_res));
-            }
-        }
-        if seen.insert(pareto_key(&ml_res)) {
-            options.push(("Max Life".to_owned(), ml_res));
+    let floors = power_pareto_dps_floors(d0, constraints.min_dps, limit);
+    let mut candidates = Vec::with_capacity(floors.len());
+    for floor in floors {
+        let mut c_probe = constraints.clone();
+        c_probe.mode = engine::SearchMode::MaxLife;
+        c_probe.min_dps = c_probe.min_dps.max(floor);
+        c_probe.limit = 1;
+        if let Some(res) = optimize_builds_core(items, charms, &c_probe)?
+            .into_iter()
+            .next()
+        {
+            candidates.push(res);
         }
     }
 
+    let metrics: Vec<(f64, i32, i32)> = candidates
+        .iter()
+        .map(|r| (r.dps, r.life_bo, r.skills))
+        .collect();
+    let picks = select_power_pareto_indices(d0, l0, &metrics, limit);
+
+    let mut options = Vec::with_capacity(1 + picks.len());
+    options.push(("Max DPS".to_owned(), max_dps_res));
+    for (idx, label) in picks {
+        options.push((label, candidates[idx].clone()));
+    }
     Ok(options)
 }
 
@@ -1050,5 +1185,84 @@ mod tests {
         // Option #2: Spirit Sword + Nokozan hits 150% (142% FHR BP) at same max FRW.
         assert_eq!(opts[1].1.fhr_bp, 142);
         assert_eq!(opts[1].0, "Higher FHR BP (142%, 6f)");
+    }
+
+    #[test]
+    fn test_power_pareto_dps_floors_clamping_and_dedup() {
+        assert!(power_pareto_dps_floors(0.0, 0, 3).is_empty());
+        assert!(power_pareto_dps_floors(1000.0, 0, 1).is_empty());
+
+        // Default limit=3: 95%, 90%, 85%, 80%.
+        assert_eq!(
+            power_pareto_dps_floors(1000.0, 0, 3),
+            vec![950, 900, 850, 800]
+        );
+
+        // User --min-dps clamps and deduplicates repeated lower floors.
+        assert_eq!(power_pareto_dps_floors(1000.0, 880, 3), vec![950, 900, 880]);
+
+        // Larger limit=5 scales up to 6 linearly spaced probes from 96% down to 80%.
+        let floors_5 = power_pareto_dps_floors(10_000.0, 0, 5);
+        assert_eq!(floors_5.len(), 6);
+        assert_eq!(floors_5[0], 9600);
+        assert_eq!(*floors_5.last().unwrap(), 8000);
+    }
+
+    #[test]
+    fn test_select_power_pareto_indices_prunes_dominated_and_enforces_marginal_gate() {
+        let candidates = vec![
+            // 0: Dominated by #1 (same life, lower DPS)
+            (9_000.0, 1250, 14),
+            // 1: Great knee: -5% DPS, +25% Life (ratio 5.0) -> KEEP
+            (9_500.0, 1250, 14),
+            // 2: Bad marginal follow-up: vs #1 (-10.5% DPS for +1.6% Life, ratio 0.15) -> REJECT
+            (8_500.0, 1270, 13),
+            // 3: Strong second step: vs #1 (-15.8% DPS for +24% Life, ratio 1.52) -> KEEP
+            (8_000.0, 1550, 12),
+        ];
+
+        let picks = select_power_pareto_indices(10_000.0, 1000, &candidates, 3);
+        assert_eq!(
+            picks,
+            vec![
+                (1, "Balanced (-5% DPS, +25% Life)".to_owned()),
+                (3, "Balanced (-20% DPS, +55% Life)".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_select_power_pareto_indices_and_gate_extremes_and_bad_trades() {
+        // Low-life leveling char (L0 = 400): +20 Life (+5%) is rejected by the >=50 abs floor.
+        assert!(select_power_pareto_indices(1000.0, 400, &[(980.0, 420, 5)], 3).is_empty());
+
+        // Endgame Hammerdin (L0 = 3500): +80 Life (+2.3%) is rejected by the >=5% floor.
+        assert!(select_power_pareto_indices(20_000.0, 3500, &[(19_800.0, 3580, 20)], 3).is_empty());
+
+        // Nova Sorc dropping 1-2 Sparking GCs (-6.8% DPS / +5.5% Life = 0.81x) -> rejected.
+        let nova_cands = vec![(5760.0, 1926, 14), (5350.0, 2026, 13)];
+        assert!(select_power_pareto_indices(6179.0, 1826, &nova_cands, 3).is_empty());
+
+        // Golden-test Nightmare Sorc (L0 = 1123): #2 (+78 Life / +6.95%, -6.08% DPS = 1.14x) passes,
+        // while #3 (+47 Life over #2 = +3.9%) is rejected.
+        let nm_cands = vec![(9133.0, 1201, 11), (8541.0, 1248, 10)];
+        let picks_nm = select_power_pareto_indices(9724.0, 1123, &nm_cands, 3);
+        assert_eq!(
+            picks_nm,
+            vec![(0, "Balanced (-6% DPS, +7% Life)".to_owned())]
+        );
+    }
+
+    #[test]
+    fn test_select_power_pareto_indices_limit_2_picks_best_efficiency_knee() {
+        let candidates = vec![
+            (9_400.0, 1070, 14), // -6% DPS, +7% Life (1.17x)
+            (8_800.0, 1360, 13), // -12% DPS, +36% Life (3.0x)
+        ];
+        let picks = select_power_pareto_indices(10_000.0, 1000, &candidates, 2);
+        assert_eq!(
+            picks,
+            vec![(1, "Balanced (-12% DPS, +36% Life)".to_owned())]
+        );
     }
 }

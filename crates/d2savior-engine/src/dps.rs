@@ -266,6 +266,11 @@ impl OffenseProfile {
                 .is_some_and(|m| !m.blizz_dmg.is_empty() || !m.spell_dmg.is_empty())
     }
 
+    /// Whether this offense profile evaluates numeric DPS (caster or melee DPS tables).
+    pub fn has_dps_model(self, c: &BuildConstraints) -> bool {
+        self.uses_caster_dps(c) || self.uses_dps_tables(c)
+    }
+
     /// Return `(cast_frames, action_frame)` for Sorceress standard cast (`SC`, FPD=14, AF=7).
     pub(crate) fn sorc_cast_and_action_frames(fcr: i32) -> (i32, i32) {
         if fcr >= 200 {

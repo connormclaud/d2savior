@@ -19,7 +19,7 @@ Option #1: Max DPS (evaluated 108 pruned sets):
       - remove: Russet Grand Charm, Tangerine Grand Charm, Ocher Small Charm of Sustenance, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
       - keep  : Jade Small Charm
       - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Sapphire Large Charm [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
-Option #2: Balanced, Life >= 1185 (evaluated 227 pruned sets):
+Option #2: Balanced (-6% DPS, +7% Life) (evaluated 227 pruned sets):
   DPS: 9133 (Blizz + Glacial Spike) | Skills: +4 | Blizz Avg: 2190 | CM: -135%
   FCR: 105% (BP 105%, 8f) | FHR: 89% (BP 86%, 7f) | FRW: 65% | MF: 50%
   Nightmare Res: F:75%(125) L:75%(132) C:75%(135) P:75%(176)
@@ -33,30 +33,10 @@ Option #2: Balanced, Life >= 1185 (evaluated 227 pruned sets):
     - belt    : Beast Buckle (Rare Sharkskin Belt) (Stash Tab 2)
     - gloves  : Trang-Oul's Claws (Heavy Bracers) (mule_sets Stash)
     - boots   : Natalya's Soul (Mesh Boots) (mule_sets Stash)
-    - ring    : Manald Heal (Ring) (sork Equipped)
     - ring    : Dwarf Star (Ring) (Stash Tab 2)
+    - ring    : Manald Heal (Ring) (sork Equipped)
     - Charms  :
       - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Crimson Grand Charm
       - keep  : Ocher Small Charm of Sustenance, Ocher Large Charm of Life
       - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
-Option #3: Max Life (evaluated 58 pruned sets):
-  DPS: 8541 (Blizz + Glacial Spike) | Skills: +3 | Blizz Avg: 2038 | CM: -130%
-  FCR: 108% (BP 105%, 8f) | FHR: 93% (BP 86%, 7f) | FRW: 30% | MF: 7%
-  Nightmare Res: F:75%(125) L:75%(124) C:75%(130) P:75%(158)
-  Def: 1010 (78% hit) | Block: 6% (FBR 0%, 9f)
-  Life: 1248 | Mana: 368 | Charm slots: 23
-    - weapon  : Spirit (Broad Sword) (sork Equipped)
-    - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
-    - helm    : Cure (Crown) (Stash Tab 1)
-    - armor   : Lionheart (Breast Plate) (sork Merc Equipped)
-    - amulet  : Shadow Clasp (Crafted Amulet) (mule_charms Inv)
-    - belt    : Demon Clasp (Crafted Sharkskin Belt) (sork Equipped)
-    - gloves  : Trang-Oul's Claws (Heavy Bracers) (mule_sets Stash)
-    - boots   : Storm Blazer (Rare Scarabshell Boots) (Stash Tab 2)
-    - ring    : Manald Heal (Ring) (sork Equipped)
-    - ring    : Doom Hold (Rare Ring) (Stash Tab 1)
-    - Charms  :
-      - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Serpent's Large Charm of Inertia, Crimson Grand Charm
-      - keep  : Ocher Small Charm of Sustenance, Ocher Small Charm, Ocher Large Charm of Life
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Strength [Stash Tab 5], Burly Small Charm of Strength [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash]
 
