@@ -123,14 +123,26 @@ fn write_respec_stats_lines(out: &mut String, res: &BuildResult, char_class: Cha
     );
 }
 
+/// Effective single-hit physical HP from BO Life and `% Damage Reduced` (D2R 50% hard cap).
+fn physical_ehp(life_bo: i32, pdr_pct: i32) -> i32 {
+    let pdr = pdr_pct.clamp(0, 50);
+    (f64::from(life_bo.max(0)) / (1.0 - f64::from(pdr) / 100.0)).round() as i32
+}
+
 fn write_def_line(out: &mut String, res: &BuildResult) {
-    if res.defense <= 0 && res.enemy_cth <= 0 && !res.has_shield {
+    let has_def = res.defense > 0 || res.enemy_cth > 0;
+    let has_pdr = res.pdr_pct > 0;
+    if !has_def && !res.has_shield && !has_pdr {
         return;
     }
-    out.push_str("  Def: ");
-    let _ = write!(out, "{}", res.defense);
-    if res.enemy_cth > 0 {
-        let _ = write!(out, " ({}% hit)", res.enemy_cth);
+    out.push_str("  ");
+    let mut need_sep = false;
+    if has_def || res.has_shield {
+        let _ = write!(out, "Def: {}", res.defense);
+        if res.enemy_cth > 0 {
+            let _ = write!(out, " ({}% hit)", res.enemy_cth);
+        }
+        need_sep = true;
     }
     if res.has_shield {
         let hs_suffix = if res.hs_active { " w/ HS" } else { "" };
@@ -139,6 +151,18 @@ fn write_def_line(out: &mut String, res: &BuildResult) {
             " | Block: {}% (FBR {}%, {}f{hs_suffix})",
             res.block_pct, res.fbr, res.fbr_frames
         );
+        need_sep = true;
+    }
+    if has_pdr {
+        if need_sep {
+            out.push_str(" | ");
+        }
+        if res.life_bo > 0 {
+            let ehp = physical_ehp(res.life_bo, res.pdr_pct);
+            let _ = write!(out, "DR: {}% (Phys EHP: {ehp})", res.pdr_pct);
+        } else {
+            let _ = write!(out, "DR: {}%", res.pdr_pct);
+        }
     }
     out.push('\n');
 }
@@ -1052,5 +1076,15 @@ mod tests {
         assert!(!charm_styled.contains("2x "));
         assert!(charm_styled.contains("[0x11112222]"));
         assert!(charm_styled.contains("[0x33334444]"));
+    }
+
+    #[test]
+    fn physical_ehp_clamps_pdr_at_50_and_handles_zero() {
+        assert_eq!(physical_ehp(2000, 0), 2000);
+        assert_eq!(physical_ehp(2018, 10), 2242);
+        assert_eq!(physical_ehp(2181, 18), 2660);
+        assert_eq!(physical_ehp(1800, 50), 3600);
+        // Capped at D2R's 50% hard cap.
+        assert_eq!(physical_ehp(1800, 75), 3600);
     }
 }

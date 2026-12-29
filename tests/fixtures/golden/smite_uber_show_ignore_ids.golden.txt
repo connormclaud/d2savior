@@ -1,9 +1,9 @@
 === Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ===
-Option #1 (evaluated 809 pruned sets):
+Option #1 (evaluated 843 pruned sets):
   DPS: 14693 (Blessed Hammer) | Skills: +6 (Blessed Hammer lvl 28) | CBF: Yes | IAS: 40% (BP 32%, 11f) | CB: 58% | OW: 10% | DR: 15% | LL: 5%
   FHR: 55% (BP 48%, 5f) | FCR: 75% (BP 75%, 10f) | FRW: 30% | MF: 40%
   Hell (Conviction Lv20, Fade Lv15) Res: F:75%(305) L:75%(301) C:75%(300) P:75%(246)
-  Def: 1926 (95% hit) | Block: 75% (FBR 0%, 2f w/ HS)
+  Def: 1926 (95% hit) | Block: 75% (FBR 0%, 2f w/ HS) | DR: 15% (Phys EHP: 2141)
   Life: 1262 (BO lvl 7: 1820) | Mana (BO): 365 | Charm slots: 23
     - weapon  : Heaven's Light (Mighty Scepter) [Shael Rune] (mule_unique Stash) [0x87345D51]
     - shield  : Spirit (Sacred Targe) (smite Equipped) [0xE4816E89]

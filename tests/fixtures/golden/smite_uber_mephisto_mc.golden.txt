@@ -1,9 +1,9 @@
 === Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ===
-Option #1 (evaluated 1866 pruned sets):
+Option #1 (evaluated 2584 pruned sets):
   DPS: 38309 (Smite) | Skills: +3 (Smite lvl 4) | CBF: Yes | IAS: 30% (BP 24%, 7f) | CB: 78% | OW: 50% | DR: 15% | LL: 0%
   FHR: 85% (BP 48%, 5f) | FCR: 35% (BP 30%, 12f) | FRW: 0% | MF: 30%
   Hell (Conviction Lv20, Fade Lv15) Res: F:81%(306) L:90%(315) C:84%(309) P:90%(218)
-  Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS)
+  Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 15% (Phys EHP: 1775)
   Life: 1048 (BO lvl 5: 1509) | Mana (BO): 342 | Charm slots: 23
     - weapon  : Kingslayer (Phase Blade) (Stash Tab 3)
     - shield  : Spirit (Sacred Targe) (smite Equipped)
@@ -24,11 +24,11 @@ Option #1 (evaluated 1866 pruned sets):
     Insight: Primary killer: point-blank PrimeBolt (54% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs).
     Insight: Physical melee causes 40% of deaths (PDR 15%, Def 1269, Block 75%). Higher PDR% or Defiance (Exile) reduces melee spikes.
     Insight: Lv4 Life Tap wand expires mid-fight in 94% of kills (TTK 26.4s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.
-Option #2 (evaluated 1866 pruned sets):
+Option #2 (evaluated 2584 pruned sets):
   DPS: 38309 (Smite) | Skills: +3 (Smite lvl 4) | CBF: Yes | IAS: 30% (BP 24%, 7f) | CB: 78% | OW: 50% | DR: 15% | LL: 0%
   FHR: 85% (BP 48%, 5f) | FCR: 45% (BP 30%, 12f) | FRW: 0% | MF: 30%
   Hell (Conviction Lv20, Fade Lv15) Res: F:82%(307) L:90%(316) C:83%(308) P:90%(240)
-  Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS)
+  Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 15% (Phys EHP: 1765)
   Life: 1042 (BO lvl 5: 1500) | Mana (BO): 350 | Charm slots: 23
     - weapon  : Kingslayer (Phase Blade) (Stash Tab 3)
     - shield  : Spirit (Sacred Targe) (smite Equipped)
