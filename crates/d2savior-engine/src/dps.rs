@@ -243,7 +243,7 @@ impl OffenseProfile {
         matches!(self, Self::Zeal)
     }
 
-    pub(crate) fn uses_fcr(self) -> bool {
+    pub fn uses_fcr(self) -> bool {
         matches!(self, Self::Caster)
     }
 

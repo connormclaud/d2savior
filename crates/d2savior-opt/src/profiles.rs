@@ -473,6 +473,9 @@ fn optimize_power_pareto(
         let mut c_probe = constraints.clone();
         c_probe.mode = engine::SearchMode::MaxLife;
         c_probe.min_dps = c_probe.min_dps.max(floor);
+        if constraints.offense.uses_fcr() {
+            c_probe.min_fcr = c_probe.min_fcr.max(max_dps_res.fcr_bp);
+        }
         // Since floors are descending, any lower-DPS build with life <= best_life_seen is
         // strictly Pareto-dominated; tightening min_life prunes dominated branches early.
         c_probe.min_life = c_probe.min_life.max(best_life_seen + 1);
@@ -1301,5 +1304,65 @@ mod tests {
                 (4, "Balanced (-15% DPS, +70% Life)".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn test_optimize_power_pareto_preserves_opt1_fcr_bp_for_casters() {
+        let mk = |name: &str, slot: engine::Slot, fcr: i32, skills: i32, life: i32| ItemSpec {
+            name: name.to_owned(),
+            slot,
+            stats: engine::Stats {
+                fcr,
+                all_skills: skills,
+                life,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        // Base weapon + shield gives 75% FCR.
+        // Fast Ring (+50 FCR) hits 125% FCR (9f Paladin BP -> max DPS).
+        // Life Ring (+1 skill, +250 life, 0 FCR) drops to 75% FCR (10f) with only ~5% lower DPS
+        // and +25% life — must be rejected because Power Pareto locks Option #1's FCR BP.
+        let items = vec![
+            mk("HotO", engine::Slot::Weapon, 40, 3, 0),
+            mk("Spirit", engine::Slot::Shield, 35, 2, 0),
+            mk("Fast Ring", engine::Slot::Ring, 50, 0, 0),
+            mk("Life Ring", engine::Slot::Ring, 0, 1, 250),
+        ];
+
+        let constraints = BuildConstraints {
+            mode: engine::SearchMode::Power,
+            offense: engine::OffenseProfile::Caster,
+            character: engine::CharacterStats {
+                char_class: engine::CharClass::Paladin,
+                char_level: 90,
+                base_life: 1000,
+                base_hell_res: 0,
+                use_bo: false,
+                ..Default::default()
+            },
+            skills: engine::SkillModel::Caster(engine::CasterSkillModel {
+                spell_dmg: (0..=40).map(|l| 1000.0 + f64::from(l) * 150.0).collect(),
+                ..Default::default()
+            }),
+            min_fcr: 0,
+            min_fhr: 0,
+            min_fr: 0,
+            min_lr: 0,
+            min_cr: 0,
+            min_pr: 0,
+            max_charm_slots: 0,
+            limit: 3,
+            ..Default::default()
+        };
+
+        let opts = optimize_power_pareto(&items, &[], &constraints).expect("pareto ok");
+        assert_eq!(
+            opts.len(),
+            1,
+            "must not drop from 125% FCR to 75% FCR for life"
+        );
+        assert_eq!(opts[0].1.fcr_bp, 125);
     }
 }
