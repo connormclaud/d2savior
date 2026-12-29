@@ -1281,6 +1281,22 @@ impl<'a> CharmSolver<'a> {
             if st.c.min_dps > 0 && ub_dps < st.min_dps_ub_f {
                 return;
             }
+            if st.c.mode == SearchMode::MaxLife && !st.c.character.is_respec() {
+                let node_life_ub = max_life_bo_ub(
+                    st,
+                    g_idx,
+                    rem_slots,
+                    cur_life,
+                    cur_vit_life,
+                    rem_all_sk,
+                    cur.all_skills,
+                );
+                if node_life_ub < mut_ctx.best_score.primary
+                    || st.cutoff.is_some_and(|cut| node_life_ub < cut.0)
+                {
+                    return;
+                }
+            }
             if st.is_mf_speed {
                 let rs = rem_slots.max(0);
                 let max_s = (rs as usize).min(dps.nd_mf_at.len() - 1);

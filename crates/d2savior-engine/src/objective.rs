@@ -1081,22 +1081,43 @@ impl SearchMode {
                     locality: 0,
                 }
             }
-            Self::MaxLife => BuildScore {
-                primary: sum.life_bo,
-                secondary: sum.skills,
-                tertiary: sum.mana_bo,
-                tiebreakers: [
-                    sum.fhr_bp,
-                    eff_fcr_bp,
-                    sum.belt_slots,
-                    sum.broad_skills,
-                    sum.gear_defense,
-                    pr_score,
-                    0,
-                    0,
-                ],
-                locality: 0,
-            },
+            Self::MaxLife => {
+                if c.min_dps > 0 && (offense.uses_caster_dps(c) || offense.uses_dps_tables(c)) {
+                    BuildScore {
+                        primary: sum.life_bo,
+                        secondary: sum.dps.floor() as i32,
+                        tertiary: sum.skills,
+                        tiebreakers: [
+                            sum.mana_bo,
+                            sum.fhr_bp,
+                            eff_fcr_bp,
+                            sum.belt_slots,
+                            sum.broad_skills,
+                            sum.gear_defense,
+                            pr_score,
+                            0,
+                        ],
+                        locality: 0,
+                    }
+                } else {
+                    BuildScore {
+                        primary: sum.life_bo,
+                        secondary: sum.skills,
+                        tertiary: sum.mana_bo,
+                        tiebreakers: [
+                            sum.fhr_bp,
+                            eff_fcr_bp,
+                            sum.belt_slots,
+                            sum.broad_skills,
+                            sum.gear_defense,
+                            pr_score,
+                            0,
+                            0,
+                        ],
+                        locality: 0,
+                    }
+                }
+            }
             Self::MaxRes => BuildScore {
                 primary: res_sum,
                 secondary: eff_primary,

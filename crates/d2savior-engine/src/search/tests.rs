@@ -1121,6 +1121,7 @@ fn brute_force_top_scores(
                             || sum.fire_abs_pct < c.min_fire_abs
                             || sum.mf < c.min_mf
                             || sum.life_bo < c.min_life
+                            || (c.min_dps > 0 && sum.dps < f64::from(c.min_dps))
                             || sum.fr < c.min_fr
                             || sum.lr < c.min_lr
                             || sum.cr < c.min_cr
@@ -8692,6 +8693,135 @@ fn test_power_mode_life_swap_refinement_replaces_suboptimal_greedy_res_charm() {
     );
     assert_eq!(
         validate_and_score_result(&opt[0], &c, SearchMode::Power).without_locality_tuple(),
+        bf[0].without_locality_tuple()
+    );
+}
+
+#[test]
+fn test_max_life_with_min_dps_sunder_and_dps_tiebreak() {
+    let mut c = BuildConstraints {
+        mode: SearchMode::MaxLife,
+        offense: OffenseProfile::Caster,
+        max_charm_slots: 6,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 0,
+        min_lr: 0,
+        min_cr: 0,
+        min_pr: 0,
+        ignore_pr: true,
+        limit: 1,
+        character: CharacterStats {
+            char_class: CharClass::Sorceress,
+            base_life: 500,
+            base_hell_res: 0,
+            use_bo: false,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            cold_immune_pct: 25,
+            ..TargetProfile::default()
+        },
+        skills: SkillModel::Caster(CasterSkillModel {
+            blizz_dmg: (0..=40).map(|l| 1000.0 + f64::from(l) * 200.0).collect(),
+            cm_base_lvl: 10,
+            ..CasterSkillModel::default()
+        }),
+        ..BuildConstraints::default()
+    };
+
+    // Two helms with identical life: Mana Helm has +100 mana, Dmg Helm has +15% cold dmg.
+    // With min_dps > 0, MaxLife must break equal-life ties on DPS (Dmg Helm), not mana.
+    let items = vec![
+        ItemSpec {
+            name: "Mana Helm".into(),
+            slot: Slot::Helm,
+            stats: Stats {
+                life: 50,
+                mana: 100,
+                cr: 100,
+                ..Stats::default()
+            },
+            ..ItemSpec::default()
+        },
+        ItemSpec {
+            name: "Dmg Helm".into(),
+            slot: Slot::Helm,
+            stats: Stats {
+                life: 50,
+                cold_dmg_pct: 15,
+                cr: 100,
+                ..Stats::default()
+            },
+            ..ItemSpec::default()
+        },
+    ];
+    let charms = vec![
+        CharmSpec {
+            name: "Cold Rupture".into(),
+            size: 3,
+            cr: -70,
+            cold_sunder: true,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Vita SC 1".into(),
+            size: 1,
+            life: 20,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Vita SC 2".into(),
+            size: 1,
+            life: 20,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Vita SC 3".into(),
+            size: 1,
+            life: 20,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Vita SC 4".into(),
+            size: 1,
+            life: 20,
+            ..CharmSpec::default()
+        },
+    ];
+
+    // 1) Without min_dps: MaxLife skips Cold Rupture and equips all 4 Vita SCs + Mana Helm.
+    let no_dps = optimize_builds_core(&items, &charms, &c).expect("max-life ok");
+    assert_eq!(no_dps.len(), 1);
+    assert!(!no_dps[0].charms.iter().any(|ch| ch.cold_sunder));
+    assert!(no_dps[0].items.iter().any(|it| it.name == "Mana Helm"));
+
+    // Compute Power-mode max DPS (with Cold Rupture + Dmg Helm).
+    let mut c_pow = c.clone();
+    c_pow.mode = SearchMode::Power;
+    let pow = optimize_builds_core(&items, &charms, &c_pow).expect("power ok");
+    let max_dps = pow[0].dps;
+    assert!(pow[0].charms.iter().any(|ch| ch.cold_sunder));
+
+    // 2) With min_dps = 98% of max DPS (above no-sunder DPS): MaxLife must equip Cold Rupture
+    //    AND pick Dmg Helm over Mana Helm at equal life.
+    c.min_dps = (max_dps * 0.98).floor() as i32;
+    let with_dps = optimize_builds_core(&items, &charms, &c).expect("max-life min_dps ok");
+    assert_eq!(with_dps.len(), 1);
+    assert!(
+        with_dps[0].charms.iter().any(|ch| ch.cold_sunder),
+        "expected MaxLife + min_dps to equip Cold Rupture"
+    );
+    assert!(
+        with_dps[0].items.iter().any(|it| it.name == "Dmg Helm"),
+        "expected MaxLife + min_dps to tie-break equal life on DPS (Dmg Helm)"
+    );
+    assert!(with_dps[0].dps >= f64::from(c.min_dps));
+
+    // Verify brute-force parity (filtering brute-force to builds with sunder since partition forces it).
+    let bf = brute_force_top_scores(&items, &charms, &c, SearchMode::MaxLife);
+    assert_eq!(
+        validate_and_score_result(&with_dps[0], &c, SearchMode::MaxLife).without_locality_tuple(),
         bf[0].without_locality_tuple()
     );
 }

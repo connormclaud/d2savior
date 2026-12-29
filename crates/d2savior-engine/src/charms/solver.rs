@@ -302,8 +302,9 @@ impl<'a> CharmSolver<'a> {
     ) -> Self {
         let class = c.character.char_class;
         let raw_max_slots = c.max_charm_slots.max(0);
+        let allow_max_life_sunder = c.min_dps > 0 && c.target.cold_immune_pct > 0;
         let (sunder_opts, max_slots, pool) =
-            partition_sunder_pool(raw_pool, class, mode, raw_max_slots);
+            partition_sunder_pool(raw_pool, class, mode, raw_max_slots, allow_max_life_sunder);
 
         let mut sum_neg = [0i32; 4];
         for &ch in &pool {
@@ -757,14 +758,14 @@ fn partition_sunder_pool<'a>(
     class: CharClass,
     mode: SearchMode,
     raw_max_slots: i32,
+    allow_max_life_sunder: bool,
 ) -> (Vec<&'a CharmSpec>, i32, Vec<&'a CharmSpec>) {
     let main_val_of = |ch: &CharmSpec| main_val_for_mode(ch, mode);
     let raw_sunders: Vec<&'a CharmSpec> = if class.forces_cold_sunder()
         && !is_res_mode(mode)
-        && !matches!(
-            mode,
-            SearchMode::Speed | SearchMode::Lk | SearchMode::MaxLife
-        ) {
+        && !matches!(mode, SearchMode::Speed | SearchMode::Lk)
+        && (mode != SearchMode::MaxLife || allow_max_life_sunder)
+    {
         raw_pool
             .iter()
             .copied()
