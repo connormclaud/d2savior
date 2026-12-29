@@ -532,6 +532,8 @@ impl fmt::Display for SkillId {
 pub struct StatId(pub u16);
 
 impl StatId {
+    pub const STRENGTH: Self = Self(0);
+    pub const DEXTERITY: Self = Self(2);
     pub const ARMOR_PERCENT: Self = Self(16);
     pub const MAX_DAMAGE_PERCENT: Self = Self(17);
     pub const MIN_DAMAGE_PERCENT: Self = Self(18);
@@ -541,13 +543,41 @@ impl StatId {
     pub const SECONDARY_MAX_DAMAGE: Self = Self(24);
     pub const DAMAGE_PERCENT: Self = Self(25);
     pub const ARMOR_CLASS: Self = Self(31);
+    pub const FIRE_RESIST: Self = Self(39);
+    pub const MAX_FIRE_RESIST: Self = Self(40);
+    pub const LIGHTNING_RESIST: Self = Self(41);
+    pub const MAX_LIGHTNING_RESIST: Self = Self(42);
+    pub const COLD_RESIST: Self = Self(43);
+    pub const MAX_COLD_RESIST: Self = Self(44);
+    pub const POISON_RESIST: Self = Self(45);
+    pub const MAX_POISON_RESIST: Self = Self(46);
+    pub const FIRE_MIN_DAM: Self = Self(48);
+    pub const FIRE_MAX_DAM: Self = Self(49);
+    pub const LIGHT_MIN_DAM: Self = Self(50);
+    pub const LIGHT_MAX_DAM: Self = Self(51);
+    pub const MAGIC_MIN_DAM: Self = Self(52);
+    pub const MAGIC_MAX_DAM: Self = Self(53);
+    pub const COLD_MIN_DAM: Self = Self(54);
+    pub const COLD_MAX_DAM: Self = Self(55);
+    pub const COLD_LENGTH: Self = Self(56);
     pub const POISON_MIN_DAM: Self = Self(57);
     pub const POISON_MAX_DAM: Self = Self(58);
     pub const POISON_LENGTH: Self = Self(59);
+    pub const DURABILITY: Self = Self(72);
+    pub const MAX_DURABILITY: Self = Self(73);
+    pub const MAGIC_FIND: Self = Self(80);
     pub const CLASS_SKILLS: Self = Self(83);
+    pub const DOUBLE_POTION_DURATION: Self = Self(88);
+    pub const LEVEL_REQ: Self = Self(92);
+    pub const IAS: Self = Self(93);
+    pub const FRW: Self = Self(96);
     pub const OSKILL: Self = Self(97);
+    pub const STATE: Self = Self(98);
+    pub const FHR: Self = Self(99);
+    pub const FCR: Self = Self(105);
     pub const SINGLE_SKILL: Self = Self(107);
     pub const NORMAL_DAMAGE: Self = Self(111);
+    pub const HIT_CAUSES_MONSTER_TO_FLEE: Self = Self(112);
     pub const IGNORE_TARGET_AC: Self = Self(115);
     pub const DEMON_TOHIT: Self = Self(123);
     pub const UNDEAD_TOHIT: Self = Self(124);
@@ -558,24 +588,64 @@ impl StatId {
     pub const ITEM_AURA: Self = Self(151);
     pub const INDESTRUCTIBLE: Self = Self(152);
     pub const CANNOT_BE_FROZEN: Self = Self(153);
+    pub const REANIMATE: Self = Self(155);
     pub const EXPLOSIVE_ARROW: Self = Self(158);
+    pub const THROW_MIN_DAMAGE: Self = Self(159);
+    pub const THROW_MAX_DAMAGE: Self = Self(160);
+    pub const TOHIT_VERSUS_MONSTER: Self = Self(179);
+    pub const DAMAGE_VERSUS_MONSTER: Self = Self(180);
     pub const SKILL_TAB: Self = Self(188);
     pub const NUM_SOCKETS: Self = Self(194);
     pub const SKILL_ON_ATTACK: Self = Self(195);
     pub const SKILL_ON_KILL: Self = Self(196);
+    pub const SKILL_ON_DEATH: Self = Self(197);
     pub const SKILL_ON_HIT: Self = Self(198);
+    pub const SKILL_ON_LEVELUP: Self = Self(199);
     pub const SKILL_ON_GETHIT: Self = Self(201);
+    pub const CHARGED_SKILL: Self = Self(204);
     pub const ARMOR_PER_LEVEL: Self = Self(214);
+    pub const ARMOR_PERCENT_PER_LEVEL: Self = Self(215);
     pub const MAX_DAMAGE_PER_LEVEL: Self = Self(218);
     pub const MAX_DAMAGE_PERCENT_PER_LEVEL: Self = Self(219);
+    pub const STRENGTH_PER_LEVEL: Self = Self(220);
+    pub const DEXTERITY_PER_LEVEL: Self = Self(221);
+    pub const COLD_RESIST_PER_LEVEL: Self = Self(230);
+    pub const FIRE_RESIST_PER_LEVEL: Self = Self(231);
+    pub const LIGHTNING_RESIST_PER_LEVEL: Self = Self(232);
+    pub const POISON_RESIST_PER_LEVEL: Self = Self(233);
+    pub const POISON_ABSORB_PER_LEVEL: Self = Self(237);
+    pub const MAGIC_FIND_PER_LEVEL: Self = Self(240);
     pub const CRUSHING_BLOW_PER_LEVEL: Self = Self(247);
     pub const OPEN_WOUNDS_PER_LEVEL: Self = Self(248);
+    pub const DEADLY_STRIKE_PER_LEVEL: Self = Self(250);
+    pub const REPAIR_DURABILITY: Self = Self(252);
+    pub const REPLENISH_QUANTITY: Self = Self(253);
+    pub const TIMED_STAT_FIRST: Self = Self(268);
+    pub const TIMED_STAT_LAST: Self = Self(303);
+    pub const PIERCE_COLD: Self = Self(305);
+    pub const PIERCE_FIRE: Self = Self(306);
+    pub const PIERCE_LTNG: Self = Self(307);
+    pub const PIERCE_POIS: Self = Self(308);
     pub const PASSIVE_FIRE_MASTERY: Self = Self(329);
     pub const PASSIVE_LTNG_MASTERY: Self = Self(330);
     pub const PASSIVE_COLD_MASTERY: Self = Self(331);
     pub const PASSIVE_FIRE_PIERCE: Self = Self(333);
     pub const PASSIVE_LTNG_PIERCE: Self = Self(334);
     pub const PASSIVE_COLD_PIERCE: Self = Self(335);
+    pub const PASSIVE_POIS_PIERCE: Self = Self(336);
+    pub const QUEST_ITEM_DIFFICULTY: Self = Self(356);
+
+    /// Return `true` if this stat scales per character level (`214..=250`).
+    #[must_use]
+    pub const fn is_per_level(self) -> bool {
+        self.0 >= Self::ARMOR_PER_LEVEL.0 && self.0 <= Self::DEADLY_STRIKE_PER_LEVEL.0
+    }
+
+    /// Return `true` if this stat is a time-of-day stat (`268..=303`).
+    #[must_use]
+    pub const fn is_timed(self) -> bool {
+        self.0 >= Self::TIMED_STAT_FIRST.0 && self.0 <= Self::TIMED_STAT_LAST.0
+    }
 
     /// Return the raw numeric stat ID.
     #[must_use]

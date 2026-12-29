@@ -398,8 +398,8 @@ impl TypeSpecificInfo {
         };
 
         let (max_durability, current_durability) = if meta.is_some_and(|m| m.has_dur) {
-            let max_bits = stat_save_bits(data, StatId(73), 8, use_stat_cost);
-            let cur_bits = stat_save_bits(data, StatId(72), 9, use_stat_cost);
+            let max_bits = stat_save_bits(data, StatId::MAX_DURABILITY, 8, use_stat_cost);
+            let cur_bits = stat_save_bits(data, StatId::DURABILITY, 9, use_stat_cost);
             let max_d = bs.read_bits_u32(max_bits)?;
             let cur_d = if max_d > 0 {
                 Some(bs.read_bits_u32(cur_bits)?)
@@ -490,8 +490,8 @@ impl TypeSpecificInfo {
             bs.write_bits(bits, u64::from(self.defence.unwrap_or(0)))?;
         }
         if meta.is_some_and(|m| m.has_dur) {
-            let max_bits = stat_save_bits(data, StatId(73), 8, use_stat_cost);
-            let cur_bits = stat_save_bits(data, StatId(72), 9, use_stat_cost);
+            let max_bits = stat_save_bits(data, StatId::MAX_DURABILITY, 8, use_stat_cost);
+            let cur_bits = stat_save_bits(data, StatId::DURABILITY, 9, use_stat_cost);
             let max_d = self.max_durability.unwrap_or(0);
             bs.write_bits(max_bits, u64::from(max_d))?;
             if max_d > 0 {
@@ -1203,7 +1203,7 @@ fn read_compact_d2r(
         && let Some(type_info) = data.get_item(info.code)
         && type_info.quest > 0
         && type_info.questdiffcheck
-        && let Some(qd_stat) = data.get_stat(StatId(356))
+        && let Some(qd_stat) = data.get_stat(StatId::QUEST_ITEM_DIFFICULTY)
         && qd_stat.save_bits > 0
     {
         let raw = bs.read_bits(usize::from(qd_stat.save_bits))?.cast_signed();
@@ -1229,7 +1229,7 @@ fn write_compact_d2r(
         && let Some(type_info) = data.get_item(info.code)
         && type_info.quest > 0
         && type_info.questdiffcheck
-        && let Some(qd_stat) = data.get_stat(StatId(356))
+        && let Some(qd_stat) = data.get_stat(StatId::QUEST_ITEM_DIFFICULTY)
         && qd_stat.save_bits > 0
     {
         let shifted = if qd_stat.val_shift >= 64 {

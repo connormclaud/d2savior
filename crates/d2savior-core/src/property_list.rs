@@ -29,13 +29,13 @@ pub struct ParsedProperty {
 /// 9-bit stat ID header in D2R (`ItemStatCost`) mode.
 #[must_use]
 pub const fn paired_followers(leader: StatId) -> &'static [StatId] {
-    match leader.raw() {
-        17 => &[StatId(18)],
-        48 => &[StatId(49)],
-        50 => &[StatId(51)],
-        52 => &[StatId(53)],
-        54 => &[StatId(55), StatId(56)],
-        57 => &[StatId(58), StatId(59)],
+    match leader {
+        StatId::MAX_DAMAGE_PERCENT => &[StatId::MIN_DAMAGE_PERCENT],
+        StatId::FIRE_MIN_DAM => &[StatId::FIRE_MAX_DAM],
+        StatId::LIGHT_MIN_DAM => &[StatId::LIGHT_MAX_DAM],
+        StatId::MAGIC_MIN_DAM => &[StatId::MAGIC_MAX_DAM],
+        StatId::COLD_MIN_DAM => &[StatId::COLD_MAX_DAM, StatId::COLD_LENGTH],
+        StatId::POISON_MIN_DAM => &[StatId::POISON_MAX_DAM, StatId::POISON_LENGTH],
         _ => &[],
     }
 }
@@ -43,7 +43,17 @@ pub const fn paired_followers(leader: StatId) -> &'static [StatId] {
 /// Return `true` if `stat_id` is a paired follower serialized implicitly after its leader stat.
 #[must_use]
 pub const fn is_paired_follower(stat_id: StatId) -> bool {
-    matches!(stat_id.raw(), 18 | 49 | 51 | 53 | 55 | 56 | 58 | 59)
+    matches!(
+        stat_id,
+        StatId::MIN_DAMAGE_PERCENT
+            | StatId::FIRE_MAX_DAM
+            | StatId::LIGHT_MAX_DAM
+            | StatId::MAGIC_MAX_DAM
+            | StatId::COLD_MAX_DAM
+            | StatId::COLD_LENGTH
+            | StatId::POISON_MAX_DAM
+            | StatId::POISON_LENGTH
+    )
 }
 
 fn shift_left_i64(value: i64, shift: u8) -> i64 {

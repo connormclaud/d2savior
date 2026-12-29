@@ -120,28 +120,28 @@ const fn skill_tab_modifier_key(class: CharClass, tab: u8) -> Option<&'static st
 }
 
 const fn chance_cast_key_and_fallback(stat_id: StatId) -> Option<(&'static str, &'static str)> {
-    match stat_id.raw() {
-        195 => Some((
+    match stat_id {
+        StatId::SKILL_ON_ATTACK => Some((
             "ItemExpansiveChancX",
             "%d%% Chance to cast level %d %s on attack",
         )),
-        196 => Some((
+        StatId::SKILL_ON_KILL => Some((
             "ModitemskonKill",
             "%d%% Chance to cast level %d %s when you Kill an Enemy",
         )),
-        197 => Some((
+        StatId::SKILL_ON_DEATH => Some((
             "Moditemskondeath",
             "%d%% Chance to cast level %d %s when you Die",
         )),
-        198 => Some((
+        StatId::SKILL_ON_HIT => Some((
             "ItemExpansiveChanc1",
             "%d%% Chance to cast level %d %s on striking",
         )),
-        199 => Some((
+        StatId::SKILL_ON_LEVELUP => Some((
             "ModitemskonLevel",
             "%d%% Chance to cast level %d %s when you Level-Up",
         )),
-        201 => Some((
+        StatId::SKILL_ON_GETHIT => Some((
             "ItemExpansiveChanc2",
             "%d%% Chance to cast level %d %s when struck",
         )),
@@ -150,16 +150,26 @@ const fn chance_cast_key_and_fallback(stat_id: StatId) -> Option<(&'static str, 
 }
 
 const fn simple_stat_fallback(stat_id: StatId) -> Option<&'static str> {
-    match stat_id.raw() {
-        73 => Some("+%d to Maximum Durability"),
-        159 => Some("+%d to Minimum Throw Damage"),
-        160 => Some("+%d to Maximum Throw Damage"),
+    match stat_id {
+        StatId::MAX_DURABILITY => Some("+%d to Maximum Durability"),
+        StatId::THROW_MIN_DAMAGE => Some("+%d to Minimum Throw Damage"),
+        StatId::THROW_MAX_DAMAGE => Some("+%d to Maximum Throw Damage"),
         _ => None,
     }
 }
 
 const fn is_negate_stat(stat_id: StatId) -> bool {
-    matches!(stat_id.raw(), 305..=308 | 333..=336)
+    matches!(
+        stat_id,
+        StatId::PIERCE_COLD
+            | StatId::PIERCE_FIRE
+            | StatId::PIERCE_LTNG
+            | StatId::PIERCE_POIS
+            | StatId::PASSIVE_FIRE_PIERCE
+            | StatId::PASSIVE_LTNG_PIERCE
+            | StatId::PASSIVE_COLD_PIERCE
+            | StatId::PASSIVE_POIS_PIERCE
+    )
 }
 
 const fn is_percent_descfunc(descfunc: i32) -> bool {
@@ -317,11 +327,11 @@ pub fn adjust_property_values(
     stat: Option<&StatInfo>,
     char_level: Option<u32>,
 ) -> Option<ScaledValue> {
-    match stat_id.raw() {
-        54 => {
+    match stat_id {
+        StatId::COLD_MIN_DAM => {
             a[2] = if a[2] != 0 { a[2] / 25 } else { 0 };
         }
-        57 if a[2] != 0 => {
+        StatId::POISON_MIN_DAM if a[2] != 0 => {
             a[0] = if a[0] != 0 {
                 (a[0].saturating_mul(a[2]).saturating_add(128)) >> 8
             } else {
@@ -334,17 +344,17 @@ pub fn adjust_property_values(
             };
             a[2] /= 25;
         }
-        112 => {
+        StatId::HIT_CAUSES_MONSTER_TO_FLEE => {
             a[0] = if a[0] != 0 {
                 a[0].saturating_mul(100) / 127
             } else {
                 0
             };
         }
-        126 => {
+        StatId::ELEM_SKILL => {
             a.swap(0, 1);
         }
-        214..=250 => {
+        id if id.is_per_level() => {
             let shift = stat.map_or(0, |s| {
                 if s.op_param > 0 {
                     s.op_param.cast_unsigned()
@@ -363,7 +373,7 @@ pub fn adjust_property_values(
                 return Some(ScaledValue::Float(rounded));
             }
         }
-        252 | 253 => {
+        StatId::REPAIR_DURABILITY | StatId::REPLENISH_QUANTITY => {
             a[0] = if a[0] != 0 { 100 / a[0] } else { 0 };
         }
         _ if is_negate_stat(stat_id) => {
@@ -383,9 +393,9 @@ fn format_special_property(
 ) -> Option<String> {
     let descstrpos = stat.and_then(|s| (!s.descstrpos.is_empty()).then_some(s.descstrpos.as_str()));
 
-    match stat_id.raw() {
-        56 | 59 => {
-            let elem = if stat_id.raw() == 56 {
+    match stat_id {
+        StatId::COLD_LENGTH | StatId::POISON_LENGTH => {
+            let elem = if stat_id == StatId::COLD_LENGTH {
                 "cold"
             } else {
                 "poison"
@@ -393,7 +403,7 @@ fn format_special_property(
             let seconds = if a[0] != 0 { a[0] / 25 } else { 0 };
             Some(format!("{seconds} seconds {elem} duration"))
         }
-        73 | 159 | 160 => {
+        StatId::MAX_DURABILITY | StatId::THROW_MIN_DAMAGE | StatId::THROW_MAX_DAMAGE => {
             let fb = simple_stat_fallback(stat_id)?;
             Some(format_modifier_template(
                 resolver,
@@ -403,7 +413,7 @@ fn format_special_property(
                 true,
             ))
         }
-        83 => {
+        StatId::CLASS_SKILLS => {
             let cls = u8::try_from(a[0])
                 .map(CharClass::from)
                 .unwrap_or(CharClass::Unknown(u8::MAX));
@@ -417,8 +427,8 @@ fn format_special_property(
                 true,
             ))
         }
-        88 => Some("Double Potion Duration".to_owned()),
-        92 => {
+        StatId::DOUBLE_POTION_DURATION => Some("Double Potion Duration".to_owned()),
+        StatId::LEVEL_REQ => {
             let fb = format!("Required Level: {}", a[0]);
             Some(format_modifier_template(
                 resolver,
@@ -428,7 +438,7 @@ fn format_special_property(
                 false,
             ))
         }
-        97 => {
+        StatId::OSKILL => {
             let skill_name = u16::try_from(a[0])
                 .map(|id| resolver.get_skill_name(SkillId(id)))
                 .unwrap_or("");
@@ -441,8 +451,8 @@ fn format_special_property(
                 true,
             ))
         }
-        98 => Some(format!("Time{}", a[0])),
-        107 => {
+        StatId::STATE => Some(format!("Time{}", a[0])),
+        StatId::SINGLE_SKILL => {
             let sid = u16::try_from(a[0]).ok().map(SkillId);
             let skill_name = sid.map_or("", |id| resolver.get_skill_name(id));
             let mut cls_only = class_only_str(sid.and_then(skill_class), resolver);
@@ -474,7 +484,7 @@ fn format_special_property(
                 .to_owned(),
             )
         }
-        151 => {
+        StatId::ITEM_AURA => {
             let skill_name = u16::try_from(a[0])
                 .map(|id| resolver.get_skill_name(SkillId(id)))
                 .unwrap_or("");
@@ -487,7 +497,7 @@ fn format_special_property(
                 false,
             ))
         }
-        155 => {
+        StatId::REANIMATE => {
             let monster = u16::try_from(a[0]).map_or_else(
                 |_| std::borrow::Cow::Owned(format!("Monster{}", a[0])),
                 |id| resolver.get_localized_monster_name(id),
@@ -501,12 +511,12 @@ fn format_special_property(
                 false,
             ))
         }
-        179 | 180 => {
+        StatId::TOHIT_VERSUS_MONSTER | StatId::DAMAGE_VERSUS_MONSTER => {
             let monster = u16::try_from(a[0]).map_or_else(
                 |_| std::borrow::Cow::Owned(format!("Monster{}", a[0])),
                 |id| resolver.get_localized_monster_name(id),
             );
-            let noun = if stat_id.raw() == 179 {
+            let noun = if stat_id == StatId::TOHIT_VERSUS_MONSTER {
                 "Attack Rating"
             } else {
                 "Damage"
@@ -535,7 +545,7 @@ fn format_special_property(
                 Some(fb)
             }
         }
-        188 => {
+        StatId::SKILL_TAB => {
             let tab = u8::try_from(a[0]).unwrap_or(u8::MAX);
             let cls = u8::try_from(a[1])
                 .map(CharClass::from)
@@ -557,7 +567,12 @@ fn format_special_property(
                 Some(format!("{formatted} {cls_only}").trim().to_owned())
             }
         }
-        195..=199 | 201 => {
+        StatId::SKILL_ON_ATTACK
+        | StatId::SKILL_ON_KILL
+        | StatId::SKILL_ON_DEATH
+        | StatId::SKILL_ON_HIT
+        | StatId::SKILL_ON_LEVELUP
+        | StatId::SKILL_ON_GETHIT => {
             let (key, fb) = chance_cast_key_and_fallback(stat_id)?;
             let skill_name = u16::try_from(a[1])
                 .map(|id| resolver.get_skill_name(SkillId(id)))
@@ -574,7 +589,7 @@ fn format_special_property(
                 false,
             ))
         }
-        204 => {
+        StatId::CHARGED_SKILL => {
             let level = a[0];
             let skill_name = u16::try_from(a[1])
                 .map(|id| resolver.get_skill_name(SkillId(id)))
@@ -593,7 +608,7 @@ fn format_special_property(
                 false,
             ))
         }
-        268..=303 => Some(format!("Time{} +{} to {prop_name}", a[0], a[1])),
+        id if id.is_timed() => Some(format!("Time{} +{} to {prop_name}", a[0], a[1])),
         _ => None,
     }
 }
@@ -638,7 +653,7 @@ pub fn format_property(
     }
 
     let scaled = adjust_property_values(stat_id, &mut a, stat, char_level);
-    if stat_id.raw() == 237 {
+    if stat_id == StatId::POISON_ABSORB_PER_LEVEL {
         let val = scaled.unwrap_or(ScaledValue::Int(a[0]));
         let f = val.as_f64();
         let fb = format!(

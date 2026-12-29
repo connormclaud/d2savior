@@ -24,32 +24,32 @@ struct ElementalTemplate {
 }
 
 const fn elemental_template(min_id: StatId) -> Option<ElementalTemplate> {
-    match min_id.raw() {
-        48 => Some(ElementalTemplate {
+    match min_id {
+        StatId::FIRE_MIN_DAM => Some(ElementalTemplate {
             single_key: "strModFireDamage",
             single_fallback: "%+d fire damage",
             range_key: "strModFireDamageRange",
             range_fallback: "Adds %d-%d fire damage",
         }),
-        50 => Some(ElementalTemplate {
+        StatId::LIGHT_MIN_DAM => Some(ElementalTemplate {
             single_key: "strModLightningDamage",
             single_fallback: "%+d lightning damage",
             range_key: "strModLightningDamageRange",
             range_fallback: "Adds %d-%d lightning damage",
         }),
-        52 => Some(ElementalTemplate {
+        StatId::MAGIC_MIN_DAM => Some(ElementalTemplate {
             single_key: "strModMagicDamage",
             single_fallback: "%+d magic damage",
             range_key: "strModMagicDamageRange",
             range_fallback: "Adds %d-%d magic damage",
         }),
-        54 => Some(ElementalTemplate {
+        StatId::COLD_MIN_DAM => Some(ElementalTemplate {
             single_key: "strModColdDamage",
             single_fallback: "%+d cold damage",
             range_key: "strModColdDamageRange",
             range_fallback: "Adds %d-%d cold damage",
         }),
-        57 => Some(ElementalTemplate {
+        StatId::POISON_MIN_DAM => Some(ElementalTemplate {
             single_key: "strModPoisonDamage",
             single_fallback: "%+d poison damage over %d seconds",
             range_key: "strModPoisonDamageRange",

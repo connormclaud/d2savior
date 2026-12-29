@@ -247,15 +247,15 @@ fn apply_resist_stat(
     stat_id: StatId,
     val: i32,
 ) -> bool {
-    match stat_id.raw() {
-        39 => res.fire += val,
-        41 => res.lightning += val,
-        43 => res.cold += val,
-        45 => res.poison += val,
-        40 => max_res.fire += val,
-        42 => max_res.lightning += val,
-        44 => max_res.cold += val,
-        46 => max_res.poison += val,
+    match stat_id {
+        StatId::FIRE_RESIST => res.fire += val,
+        StatId::LIGHTNING_RESIST => res.lightning += val,
+        StatId::COLD_RESIST => res.cold += val,
+        StatId::POISON_RESIST => res.poison += val,
+        StatId::MAX_FIRE_RESIST => max_res.fire += val,
+        StatId::MAX_LIGHTNING_RESIST => max_res.lightning += val,
+        StatId::MAX_COLD_RESIST => max_res.cold += val,
+        StatId::MAX_POISON_RESIST => max_res.poison += val,
         _ => return false,
     }
     true
@@ -544,27 +544,31 @@ pub fn calculate_advanced_stats(
         ) {
             continue;
         }
-        match prop.stat_id.raw() {
-            93 => stats.ias += p0,
-            96 => stats.frw += p0,
-            99 => stats.fhr += p0,
-            105 => stats.fcr += p0,
-            80 => stats.mf += p0,
-            240 => mf_per_level += p0,
-            127 => stats.all_skills += p0,
-            83 if prop.params.len() >= 2
-                && u8::try_from(prop.params[0]).ok().map(CharClass::from) == Some(char_class) =>
+        match prop.stat_id {
+            StatId::IAS => stats.ias += p0,
+            StatId::FRW => stats.frw += p0,
+            StatId::FHR => stats.fhr += p0,
+            StatId::FCR => stats.fcr += p0,
+            StatId::MAGIC_FIND => stats.mf += p0,
+            StatId::MAGIC_FIND_PER_LEVEL => mf_per_level += p0,
+            StatId::ALL_SKILLS => stats.all_skills += p0,
+            StatId::CLASS_SKILLS
+                if prop.params.len() >= 2
+                    && u8::try_from(prop.params[0]).ok().map(CharClass::from)
+                        == Some(char_class) =>
             {
                 stats.class_skills += sat_i32(prop.params[1]);
             }
-            188 if prop.params.len() >= 3
-                && u8::try_from(prop.params[1]).ok().map(CharClass::from) == Some(char_class) =>
+            StatId::SKILL_TAB
+                if prop.params.len() >= 3
+                    && u8::try_from(prop.params[1]).ok().map(CharClass::from)
+                        == Some(char_class) =>
             {
                 if let Ok(tab) = u8::try_from(prop.params[0]) {
                     *stats.skill_tab_bonuses.entry(tab).or_insert(0) += sat_i32(prop.params[2]);
                 }
             }
-            107 if prop.params.len() >= 2 => {
+            StatId::SINGLE_SKILL if prop.params.len() >= 2 => {
                 if let Ok(raw_skill) = u16::try_from(prop.params[0])
                     && skill_class(SkillId(raw_skill)) == Some(char_class)
                 {
@@ -574,13 +578,13 @@ pub fn calculate_advanced_stats(
                         .or_insert(0) += sat_i32(prop.params[1]);
                 }
             }
-            97 if prop.params.len() >= 2 => {
+            StatId::OSKILL if prop.params.len() >= 2 => {
                 if let Ok(raw_skill) = u16::try_from(prop.params[0]) {
                     *stats.oskill_bonuses.entry(SkillId(raw_skill)).or_insert(0) +=
                         sat_i32(prop.params[1]);
                 }
             }
-            126 if prop.params.len() >= 2 && prop.params[0] == 1 => {
+            StatId::ELEM_SKILL if prop.params.len() >= 2 && prop.params[0] == 1 => {
                 stats.fire_skills += sat_i32(prop.params[1]);
             }
             _ => {}
@@ -753,15 +757,15 @@ pub fn calculate_mercenary_stats(
             if apply_resist_stat(&mut res, &mut max_res, prop.stat_id, val) {
                 continue;
             }
-            match prop.stat_id.raw() {
-                0 => strength += val,
-                2 => dexterity += val,
-                220 => str_per_lvl += val,
-                221 => dex_per_lvl += val,
-                230 => cold_per_lvl += val,
-                231 => fire_per_lvl += val,
-                232 => light_per_lvl += val,
-                233 => poison_per_lvl += val,
+            match prop.stat_id {
+                StatId::STRENGTH => strength += val,
+                StatId::DEXTERITY => dexterity += val,
+                StatId::STRENGTH_PER_LEVEL => str_per_lvl += val,
+                StatId::DEXTERITY_PER_LEVEL => dex_per_lvl += val,
+                StatId::COLD_RESIST_PER_LEVEL => cold_per_lvl += val,
+                StatId::FIRE_RESIST_PER_LEVEL => fire_per_lvl += val,
+                StatId::LIGHTNING_RESIST_PER_LEVEL => light_per_lvl += val,
+                StatId::POISON_RESIST_PER_LEVEL => poison_per_lvl += val,
                 _ => {}
             }
         }
@@ -795,10 +799,10 @@ pub fn calculate_effective_defence(
     let mut flat_def = 0i64;
     for prop in parsed_props {
         let val = prop.params.first().copied().unwrap_or(prop.value);
-        match prop.stat_id.raw() {
-            16 => ed_pct = ed_pct.saturating_add(val),
-            31 => flat_def = flat_def.saturating_add(val),
-            214 | 215 => {
+        match prop.stat_id {
+            StatId::ARMOR_PERCENT => ed_pct = ed_pct.saturating_add(val),
+            StatId::ARMOR_CLASS => flat_def = flat_def.saturating_add(val),
+            StatId::ARMOR_PER_LEVEL | StatId::ARMOR_PERCENT_PER_LEVEL => {
                 if let Some(lvl) = char_level.filter(|&l| l > 0) {
                     let stat = resolver.and_then(|r| r.get_stat(prop.stat_id));
                     let scaled = if stat.is_some() {
@@ -808,7 +812,7 @@ pub fn calculate_effective_defence(
                         Some(ScaledValue::Int(val.saturating_mul(i64::from(lvl)) >> 3))
                     };
                     if let Some(ScaledValue::Int(s)) = scaled {
-                        if prop.stat_id.raw() == 214 {
+                        if prop.stat_id == StatId::ARMOR_PER_LEVEL {
                             flat_def = flat_def.saturating_add(s);
                         } else {
                             ed_pct = ed_pct.saturating_add(s);
@@ -852,12 +856,28 @@ pub const fn convert_poison_damage(d_min: i64, d_max: i64, frames: i64) -> Optio
 }
 
 const DAMAGE_VARIANT_GROUPS: [(StatId, StatId, StatId); 2] = [
-    (StatId(21), StatId(23), StatId(159)),
-    (StatId(22), StatId(24), StatId(160)),
+    (
+        StatId::MIN_DAMAGE,
+        StatId::SECONDARY_MIN_DAMAGE,
+        StatId::THROW_MIN_DAMAGE,
+    ),
+    (
+        StatId::MAX_DAMAGE,
+        StatId::SECONDARY_MAX_DAMAGE,
+        StatId::THROW_MAX_DAMAGE,
+    ),
 ];
 
 const fn is_damage_stat(stat_id: StatId) -> bool {
-    matches!(stat_id.raw(), 21 | 22 | 23 | 24 | 159 | 160)
+    matches!(
+        stat_id,
+        StatId::MIN_DAMAGE
+            | StatId::MAX_DAMAGE
+            | StatId::SECONDARY_MIN_DAMAGE
+            | StatId::SECONDARY_MAX_DAMAGE
+            | StatId::THROW_MIN_DAMAGE
+            | StatId::THROW_MAX_DAMAGE
+    )
 }
 
 fn resolve_damage_group(
@@ -910,7 +930,10 @@ pub fn normalize_damage_props(parsed_props: Vec<ParsedProperty>) -> Vec<ParsedPr
             normalized.push(prop);
             continue;
         }
-        let group_idx = usize::from(!matches!(prop.stat_id.raw(), 21 | 23 | 159));
+        let group_idx = usize::from(!matches!(
+            prop.stat_id,
+            StatId::MIN_DAMAGE | StatId::SECONDARY_MIN_DAMAGE | StatId::THROW_MIN_DAMAGE
+        ));
         let (primary, _, throw_id) = DAMAGE_VARIANT_GROUPS[group_idx];
         let target = if prop.stat_id == throw_id {
             throw_id
@@ -964,11 +987,21 @@ pub struct AggregatedSummaryProps {
 #[must_use]
 pub fn extract_grouped_damage_values(parsed_props: &[ParsedProperty]) -> GroupedDamageValues {
     const ELEMENTAL_GROUPS: [(StatId, StatId, Option<StatId>, bool); 5] = [
-        (StatId(48), StatId(49), None, false),
-        (StatId(50), StatId(51), None, false),
-        (StatId(52), StatId(53), None, false),
-        (StatId(54), StatId(55), Some(StatId(56)), false),
-        (StatId(57), StatId(58), Some(StatId(59)), true),
+        (StatId::FIRE_MIN_DAM, StatId::FIRE_MAX_DAM, None, false),
+        (StatId::LIGHT_MIN_DAM, StatId::LIGHT_MAX_DAM, None, false),
+        (StatId::MAGIC_MIN_DAM, StatId::MAGIC_MAX_DAM, None, false),
+        (
+            StatId::COLD_MIN_DAM,
+            StatId::COLD_MAX_DAM,
+            Some(StatId::COLD_LENGTH),
+            false,
+        ),
+        (
+            StatId::POISON_MIN_DAM,
+            StatId::POISON_MAX_DAM,
+            Some(StatId::POISON_LENGTH),
+            true,
+        ),
     ];
 
     let mut totals: HashMap<StatId, i64> = HashMap::new();
@@ -976,7 +1009,23 @@ pub fn extract_grouped_damage_values(parsed_props: &[ParsedProperty]) -> Grouped
     let mut poison_len_count = 0i64;
 
     for prop in parsed_props {
-        if !matches!(prop.stat_id.raw(), 17 | 18 | 48..=59) {
+        if !matches!(
+            prop.stat_id,
+            StatId::MAX_DAMAGE_PERCENT
+                | StatId::MIN_DAMAGE_PERCENT
+                | StatId::FIRE_MIN_DAM
+                | StatId::FIRE_MAX_DAM
+                | StatId::LIGHT_MIN_DAM
+                | StatId::LIGHT_MAX_DAM
+                | StatId::MAGIC_MIN_DAM
+                | StatId::MAGIC_MAX_DAM
+                | StatId::COLD_MIN_DAM
+                | StatId::COLD_MAX_DAM
+                | StatId::COLD_LENGTH
+                | StatId::POISON_MIN_DAM
+                | StatId::POISON_MAX_DAM
+                | StatId::POISON_LENGTH
+        ) {
             continue;
         }
         let val = prop.params.first().copied().unwrap_or(prop.value);
@@ -984,7 +1033,7 @@ pub fn extract_grouped_damage_values(parsed_props: &[ParsedProperty]) -> Grouped
         if !prop.params.is_empty() {
             first_params.entry(prop.stat_id).or_insert(&prop.params);
         }
-        if prop.stat_id.raw() == 59 && val > 0 {
+        if prop.stat_id == StatId::POISON_LENGTH && val > 0 {
             poison_len_count += 1;
         }
     }
@@ -1053,23 +1102,28 @@ pub fn extract_grouped_damage_values(parsed_props: &[ParsedProperty]) -> Grouped
         });
     }
 
-    let (equal_enhanced_damage, ed_present_ids) =
-        if let (Some(&ed17), Some(&ed18)) = (totals.get(&StatId(17)), totals.get(&StatId(18))) {
-            if ed17 == ed18 {
-                (Some(ed17), vec![StatId(17), StatId(18)])
-            } else {
-                (None, Vec::new())
-            }
-        } else if totals.contains_key(&StatId(17))
-            && let Some(p) = first_params.get(&StatId(17))
-            && p.len() >= 2
-            && p[0] == p[1]
-            && p[0] != 0
-        {
-            (Some(p[0]), vec![StatId(17)])
+    let (equal_enhanced_damage, ed_present_ids) = if let (Some(&ed17), Some(&ed18)) = (
+        totals.get(&StatId::MAX_DAMAGE_PERCENT),
+        totals.get(&StatId::MIN_DAMAGE_PERCENT),
+    ) {
+        if ed17 == ed18 {
+            (
+                Some(ed17),
+                vec![StatId::MAX_DAMAGE_PERCENT, StatId::MIN_DAMAGE_PERCENT],
+            )
         } else {
             (None, Vec::new())
-        };
+        }
+    } else if totals.contains_key(&StatId::MAX_DAMAGE_PERCENT)
+        && let Some(p) = first_params.get(&StatId::MAX_DAMAGE_PERCENT)
+        && p.len() >= 2
+        && p[0] == p[1]
+        && p[0] != 0
+    {
+        (Some(p[0]), vec![StatId::MAX_DAMAGE_PERCENT])
+    } else {
+        (None, Vec::new())
+    };
 
     GroupedDamageValues {
         elemental,
@@ -1096,15 +1150,36 @@ pub fn aggregate_summary_properties(
             prop.params.clone()
         };
         let stat = resolver.get_stat(prop.stat_id);
-        let raw_id = prop.stat_id.raw();
 
-        if stat.is_none() || matches!(raw_id, 98 | 151 | 155 | 195..=199 | 201 | 204) {
+        if stat.is_none()
+            || matches!(
+                prop.stat_id,
+                StatId::STATE
+                    | StatId::ITEM_AURA
+                    | StatId::REANIMATE
+                    | StatId::SKILL_ON_ATTACK
+                    | StatId::SKILL_ON_KILL
+                    | StatId::SKILL_ON_DEATH
+                    | StatId::SKILL_ON_HIT
+                    | StatId::SKILL_ON_LEVELUP
+                    | StatId::SKILL_ON_GETHIT
+                    | StatId::CHARGED_SKILL
+            )
+        {
             let key = SummaryPropKey::Indexed(prop.stat_id, idx);
             ordered_keys.push(key);
             aggregated.insert(key, p_list);
             prop_id_map.insert(key, prop.stat_id);
             raw_val_map.insert(key, prop.value);
-        } else if matches!(raw_id, 83 | 97 | 107 | 179 | 180) && p_list.len() >= 2 {
+        } else if matches!(
+            prop.stat_id,
+            StatId::CLASS_SKILLS
+                | StatId::OSKILL
+                | StatId::SINGLE_SKILL
+                | StatId::TOHIT_VERSUS_MONSTER
+                | StatId::DAMAGE_VERSUS_MONSTER
+        ) && p_list.len() >= 2
+        {
             let key = SummaryPropKey::Param1(prop.stat_id, p_list[0]);
             if let Some(existing) = aggregated.get_mut(&key) {
                 existing[1] += p_list[1];
@@ -1114,7 +1189,7 @@ pub fn aggregate_summary_properties(
                 prop_id_map.insert(key, prop.stat_id);
                 raw_val_map.insert(key, prop.value);
             }
-        } else if raw_id == 188 && p_list.len() >= 3 {
+        } else if prop.stat_id == StatId::SKILL_TAB && p_list.len() >= 3 {
             let key = SummaryPropKey::Param2(prop.stat_id, p_list[0], p_list[1]);
             if let Some(existing) = aggregated.get_mut(&key) {
                 existing[2] += p_list[2];
@@ -1182,10 +1257,10 @@ pub fn aggregate_summary_properties(
     }
 
     let res_keys = [
-        SummaryPropKey::Simple(StatId(39)),
-        SummaryPropKey::Simple(StatId(41)),
-        SummaryPropKey::Simple(StatId(43)),
-        SummaryPropKey::Simple(StatId(45)),
+        SummaryPropKey::Simple(StatId::FIRE_RESIST),
+        SummaryPropKey::Simple(StatId::LIGHTNING_RESIST),
+        SummaryPropKey::Simple(StatId::COLD_RESIST),
+        SummaryPropKey::Simple(StatId::POISON_RESIST),
     ];
     let min_all_res = if res_keys.iter().all(|k| aggregated.contains_key(k)) {
         let vals: [i64; 4] = std::array::from_fn(|i| aggregated[&res_keys[i]][0]);
