@@ -822,13 +822,14 @@ pub(crate) fn uber_effective_dps(
     // All setups precast a Lv4 Life Tap wand at safe range (1.5s cast, 23.2s duration / ~21.2s
     // effective after ~2s walk-in). Fights finishing within 21.2s never see wand expiry (so CtC
     // Life Tap adds no speed/sustain bonus on short kills); once a fight runs past 21.2s, each
-    // 23.2s cycle costs a full 2.0s mid-fight wand swap (ramped smoothly over the first 2.0s past
-    // expiry so kills finishing <2s after expiry aren't forced to swap), while the MC-calibrated
-    // swap death-risk term scales smoothly with `(ttk - 21.2) / 23.2` unless CtC refreshes.
+    // 23.2s cycle costs a 1.6s mid-fight wand swap (matching `uber_mc::WAND_SWAP_FRAMES`, ramped
+    // smoothly over the first 1.6s past expiry so kills finishing <1.6s after expiry aren't forced
+    // to swap), while the MC-calibrated swap death-risk term scales smoothly with
+    // `(ttk - 21.2) / 23.2` unless CtC refreshes during the active swing window (`21.2 / fhr_mult`).
     let rem_after_wand = (ttk_combat - 21.2).max(0.0);
     let full_recasts = (rem_after_wand / 23.2).floor();
     let tail_after_wand = rem_after_wand - full_recasts * 23.2;
-    let n_recast_time = full_recasts + (tail_after_wand / 2.0).clamp(0.0, 1.0);
+    let n_recast_time = full_recasts + (tail_after_wand / 1.6).clamp(0.0, 1.0);
     let n_recast_risk = rem_after_wand / 23.2;
     // Capped Life Tap recovery factors in [0, 1): leech cannot overheal above max life,
     // while low physical DPS erodes steady-state HP between bursts and slows post-swap recovery.
@@ -840,11 +841,14 @@ pub(crate) fn uber_effective_dps(
             0.0
         } else {
             let p_lt = f64::from(ctc_lifetap_pct) / 100.0;
-            (1.0 - p_lt).powf((23.2 * land_rate).max(1.0))
+            let active_swings = ((21.2 / fhr_mult) * land_rate).max(1.0);
+            (1.0 - p_lt).powf(active_swings)
         };
         let n_gap = n_recast_risk * p_drop;
         let e_gap = if n_gap > 0.0 {
-            let m_phys_swap = p_hit * (1.0 - 0.5 * b) * (1.0 - pdr);
+            // A 1H Life Tap wand keeps the swap shield + Holy Shield (near-full block, matching MC).
+            let b_swap = (b - 0.05).max(0.0);
+            let m_phys_swap = p_hit * (1.0 - b_swap) * (1.0 - pdr);
             let d_burst_swap = (2.0 * (880.0 * m_phys_swap + ele_burst)).max(1.0);
             let rec_gap = lt_hps / (lt_hps + d_burst_swap);
             let z_gap = (life * rec_gap) / d_burst_swap;
@@ -852,7 +856,7 @@ pub(crate) fn uber_effective_dps(
         } else {
             0.0
         };
-        (1.5 + 2.0 * n_recast_time * p_drop, e_gap)
+        (1.5 + 1.6 * n_recast_time * p_drop, e_gap)
     } else {
         (1.5, 0.0)
     };
