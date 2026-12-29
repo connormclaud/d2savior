@@ -29,8 +29,8 @@ use crate::craft_recipes::{
 use crate::craft_report::{CraftReport, CraftTargetEval, PresetCraftReport, RecipeUpgradeResult};
 use crate::extract::{ExtractPoolOptions, extract_pool_with_context, resolve_extraction_context};
 use crate::merc::{
-    MercOptimizeOptions, MercTarget, filter_items_for_merc_preset, merc_extraction_context,
-    resolve_merc_presets, validate_act2_merc,
+    MercOptimizeOptions, MercTarget, drop_unowned_auto_infinity, filter_items_for_merc_preset,
+    merc_extraction_context, resolve_merc_presets, validate_act2_merc,
 };
 use crate::monsters::MonsterTable;
 use crate::presets::ConstraintOverrides;
@@ -1603,7 +1603,7 @@ pub fn optimize_crafts(
     }
 
     let preset_specs = if let Some(merc_base) = &merc_base_opt {
-        resolve_merc_presets(
+        let mut presets = resolve_merc_presets(
             primary_char,
             &resolver,
             merc_base,
@@ -1621,7 +1621,9 @@ pub fn optimize_crafts(
                 palette: crate::palette::Palette::plain(),
                 show_id: false,
             },
-        )?
+        )?;
+        drop_unowned_auto_infinity(&mut presets, opts.build, opts.required_auras, &pool.items);
+        presets
     } else {
         let class = engine_class(primary_char.char_class())?;
         resolve_socket_presets(

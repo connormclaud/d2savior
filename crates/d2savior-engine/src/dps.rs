@@ -782,14 +782,14 @@ impl OffenseProfile {
         };
         let total_ar_pct = (leaf.ar_pct + act_ar_pct + aura_ar_pct).max(0);
         let itd_active = !is_smite && leaf.itd > 0 && target_type.allows_itd();
-        let native_conv_red = if is_smite || aura_target_def_tbl.is_empty() {
-            0
-        } else {
-            aura_target_def_tbl[eff_aura.min(aura_target_def_tbl.len() - 1)]
-        };
         let conv_red = if is_smite {
             0
         } else {
+            let native_conv_red = if aura_target_def_tbl.is_empty() {
+                0
+            } else {
+                aura_target_def_tbl[eff_aura.min(aura_target_def_tbl.len() - 1)]
+            };
             native_conv_red.max(leaf.item_conv_def_pct)
         };
         // In D2R, Conviction's defense reduction and gear -% Target Defense stack multiplicatively,

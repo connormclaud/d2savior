@@ -562,7 +562,7 @@ pub fn build_act2_merc_baseline(
     })
 }
 
-/// Resolve a mercenary build expression (`all`, `survival`, `boss`, `dps`, `aura`, `leveling`, comma-separated)
+/// Resolve a mercenary build expression (`all`, `survival`, `boss`, `dps`, `aura`, `infinity`, `leveling`, comma-separated)
 /// into concrete [`SocketPreset`] entries (used by both `optimize merc` and `optimize socket --merc`).
 pub fn resolve_merc_presets(
     char_data: &D2SStruct,
@@ -576,19 +576,16 @@ pub fn resolve_merc_presets(
 
     let raw_expr = opts.build.trim();
     let names: Vec<String> = if raw_expr.is_empty() || raw_expr.eq_ignore_ascii_case("all") {
-        let mut v = vec![
-            "survival".to_owned(),
-            "dps".to_owned(),
-            "leveling".to_owned(),
-        ];
-        let mut insert_at = 2;
+        let mut v = Vec::with_capacity(5);
+        v.push("survival".to_owned());
+        v.push("dps".to_owned());
         if opts.required_auras != 0 || equipped_auras != 0 {
-            v.insert(insert_at, "aura".to_owned());
-            insert_at += 1;
+            v.push("aura".to_owned());
         }
         if opts.required_auras == 0 && (equipped_auras & merc_aura::CONVICTION) == 0 {
-            v.insert(insert_at, "infinity".to_owned());
+            v.push("infinity".to_owned());
         }
+        v.push("leveling".to_owned());
         v
     } else {
         raw_expr
@@ -1085,6 +1082,27 @@ pub fn filter_items_for_merc_preset(
     None
 }
 
+/// Drop the auto-added `infinity` preset from `all` when no item in `items` grants Conviction
+/// (used by `optimize merc` and `optimize craft --merc`, which cannot synthesize Infinity).
+pub fn drop_unowned_auto_infinity(
+    presets: &mut Vec<SocketPreset>,
+    build_expr: &str,
+    required_auras: u32,
+    items: &[ItemSpec],
+) {
+    let raw = build_expr.trim();
+    if !(raw.is_empty() || raw.eq_ignore_ascii_case("all")) || required_auras != 0 {
+        return;
+    }
+    if items
+        .iter()
+        .any(|it| (it.stats.aura_mask & merc_aura::CONVICTION) != 0)
+    {
+        return;
+    }
+    presets.retain(|p| p.constraints.required_auras != merc_aura::CONVICTION);
+}
+
 /// Run Act 2 mercenary optimization across all resolved presets and return formatted reports.
 pub fn run_merc_optimize(
     inputs: OptimizeInputs<'_>,
@@ -1092,7 +1110,8 @@ pub fn run_merc_optimize(
     opts: &MercOptimizeOptions<'_>,
 ) -> Result<Vec<String>, ProfileError> {
     let base = validate_act2_merc(inputs.primary, &inputs.resolver, opts.level_override)?;
-    let presets = resolve_merc_presets(inputs.primary, &inputs.resolver, &base, opts)?;
+    let mut presets = resolve_merc_presets(inputs.primary, &inputs.resolver, &base, opts)?;
+    drop_unowned_auto_infinity(&mut presets, opts.build, opts.required_auras, items);
 
     let mut reports = Vec::with_capacity(presets.len() + 1);
     reports.push(format_merc_header(
@@ -1257,8 +1276,19 @@ mod tests {
         assert!(joined.contains("Merc Survival / Tank"));
         assert!(joined.contains("Merc DPS"));
         assert!(joined.contains("Merc Utility / Aura (Meditation + Survival)"));
-        assert!(joined.contains("Merc Utility / Aura (Conviction + Survival)"));
+        // sork fixture owns no Conviction item, so `optimize merc` skips auto-added `infinity` in `all`
+        // (while `resolve_merc_presets` still includes it for `optimize socket --merc`).
+        assert!(!joined.contains("Merc Utility / Aura (Conviction + Survival)"));
         assert!(joined.contains("Merc Leveling"));
+
+        let all_presets =
+            resolve_merc_presets(&sork, &resolver, &base, &MercOptimizeOptions::default()).unwrap();
+        assert!(
+            all_presets
+                .iter()
+                .any(|p| p.constraints.required_auras == merc_aura::CONVICTION),
+            "`all` must include the Conviction utility preset for socket optimization"
+        );
 
         // Explicit `infinity` / `conviction` preset alias requires Conviction (and merges extra auras).
         let inf_presets = resolve_merc_presets(
