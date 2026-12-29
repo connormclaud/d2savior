@@ -525,11 +525,7 @@ pub(crate) fn lk_defense_and_block_ub(
 }
 
 pub(crate) fn life_bo_upper_bound(ub_ch: Stats, max_inv_vit: i32, c: &BuildConstraints) -> i32 {
-    let eff_base_life = if c.character.is_respec() {
-        c.character.zero_vit_life + c.character.char_class.life_per_vit(max_inv_vit.max(0))
-    } else {
-        c.character.base_life
-    };
+    let eff_base_life = c.character.eff_base_life(max_inv_vit);
     let vit_life = c.character.char_class.life_per_vit(ub_ch.vit);
     let bo_able_life = eff_base_life + ub_ch.life;
     if c.character.use_bo {

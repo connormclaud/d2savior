@@ -532,9 +532,12 @@ impl<'a> CharmSolver<'a> {
             if st.c.character.is_respec() {
                 let max_str = leaf.str_bonus + cur.str_bonus + rem_str_all + st.non_dps_str_ub;
                 let max_dex = leaf.dex_bonus + cur.dex_bonus + rem_dex_all + st.non_dps_dex_ub;
-                let min_inv_str = (st.reqs.0 - max_str).max(0);
-                let min_inv_dex = (st.reqs.1 - max_dex).max(0);
-                if min_inv_str + min_inv_dex > st.c.character.respec_stat_budget {
+                if !st
+                    .c
+                    .character
+                    .respec_budget(max_str, max_dex, st.reqs.0, st.reqs.1)
+                    .feasible()
+                {
                     return;
                 }
             } else if leaf.str_bonus + cur.str_bonus + rem_str_all + st.non_dps_str_ub < st.reqs.0

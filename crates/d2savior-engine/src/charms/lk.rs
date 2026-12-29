@@ -641,11 +641,7 @@ impl<'a> CharmSolver<'a> {
             );
         };
         let is_respec = c.character.is_respec();
-        let eff_base_life = if is_respec {
-            c.character.zero_vit_life + class.life_per_vit(max_inv_vit.max(0))
-        } else {
-            c.character.base_life
-        };
+        let eff_base_life = c.character.eff_base_life(max_inv_vit);
         let b_cur = f64::from((eff_base_life + gear_ub.life).max(0));
         let m_cur = if c.character.use_bo {
             let bo_lvl = c.character.bo_base_bonus + bo_all_sk_ub;
@@ -830,11 +826,14 @@ impl<'a> CharmSolver<'a> {
         // Fast pre-check against global cutoff before building per-leaf sorted UB tables / DP.
         if let Some(cutoff) = input.cutoff {
             let max_inv_vit_pre = if is_respec {
-                let min_s =
-                    (reqs.0 - (c.character.start_str + gear.str_bonus + self.ub.str_bonus)).max(0);
-                let min_d =
-                    (reqs.1 - (c.character.start_dex + gear.dex_bonus + self.ub.dex_bonus)).max(0);
-                (c.character.respec_stat_budget - min_s - min_d).max(0)
+                c.character
+                    .respec_budget(
+                        c.character.start_str + gear.str_bonus + self.ub.str_bonus,
+                        c.character.start_dex + gear.dex_bonus + self.ub.dex_bonus,
+                        reqs.0,
+                        reqs.1,
+                    )
+                    .inv_vit()
             } else {
                 0
             };
@@ -1467,9 +1466,8 @@ impl<'a> CharmSolver<'a> {
             }
 
             let (cur_inv_str, cur_inv_dex, cur_eff_base_life, ub_total_dex) = if ctx.is_respec {
-                let inv_str_cur = (ctx.reqs.0
-                    - (c.character.start_str + ctx.gear.str_bonus + acc.str_bonus))
-                    .max(0);
+                let cur_str = c.character.start_str + ctx.gear.str_bonus + acc.str_bonus;
+                let cur_dex = c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus;
                 let block_min_dex_ub = if c.min_block > 0 && ctx.has_shield {
                     let hs_bonus_ub = ctx.gear.total_skills()
                         + ctx.gear.def_skill
@@ -1495,22 +1493,27 @@ impl<'a> CharmSolver<'a> {
                 } else {
                     0
                 };
-                let inv_dex_cur = (ctx.reqs.1.max(block_min_dex_ub)
-                    - (c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus))
-                    .max(0);
-                let min_inv_str = (inv_str_cur - rem_str_ub).max(0);
-                let min_inv_dex = (inv_dex_cur - rem_dex_ub).max(0);
-                if min_inv_str + min_inv_dex > c.character.respec_stat_budget {
+                let req_dex = ctx.reqs.1.max(block_min_dex_ub);
+                if !c
+                    .character
+                    .respec_budget(
+                        cur_str + rem_str_ub,
+                        cur_dex + rem_dex_ub,
+                        ctx.reqs.0,
+                        req_dex,
+                    )
+                    .feasible()
+                {
                     return;
                 }
-                let cur_inv_vit =
-                    (c.character.respec_stat_budget - inv_str_cur - inv_dex_cur).max(0);
-                let eff_base = c.character.zero_vit_life + ctx.class.life_per_vit(cur_inv_vit);
-                let max_dex =
-                    (c.character.start_dex + ctx.gear.dex_bonus + acc.dex_bonus + rem_dex_ub)
-                        .max(ctx.reqs.1)
-                        .max(ctx.block_max_dex);
-                (inv_str_cur, inv_dex_cur, eff_base, max_dex)
+                let cur_alloc = c
+                    .character
+                    .respec_budget(cur_str, cur_dex, ctx.reqs.0, req_dex);
+                let eff_base = c.character.respec_base_life(cur_alloc.inv_vit());
+                let max_dex = (cur_dex + rem_dex_ub)
+                    .max(ctx.reqs.1)
+                    .max(ctx.block_max_dex);
+                (cur_alloc.inv_str, cur_alloc.inv_dex, eff_base, max_dex)
             } else {
                 if ctx.leaf.str_bonus + acc.str_bonus + rem_str_ub < ctx.reqs.0
                     || ctx.leaf.dex_bonus + acc.dex_bonus + rem_dex_ub < ctx.reqs.1

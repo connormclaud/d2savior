@@ -1542,8 +1542,6 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let mut max_inv_vit = 0i32;
         let mut min_tdex_ub_for_life = 0i32;
         if self.c.character.is_respec() {
-            let min_inv_str = (reqs.0 - ub_ch.str_bonus).max(0);
-            let mut min_inv_dex = (reqs.1 - ub_ch.dex_bonus).max(0);
             if self.c.min_block > 0 {
                 let (hs_base, def_base) = (
                     self.c.skills.holy_shield_base_lvl(),
@@ -1575,12 +1573,17 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     return true;
                 };
                 min_tdex_ub_for_life = min_tdex_ub;
-                min_inv_dex = min_inv_dex.max((min_tdex_ub - ub_ch.dex_bonus).max(0));
             }
-            if min_inv_str + min_inv_dex > self.c.character.respec_stat_budget {
+            let alloc = self.c.character.respec_budget(
+                ub_ch.str_bonus,
+                ub_ch.dex_bonus,
+                reqs.0,
+                reqs.1.max(min_tdex_ub_for_life),
+            );
+            if !alloc.feasible() {
                 return true;
             }
-            max_inv_vit = self.c.character.respec_stat_budget - min_inv_str - min_inv_dex;
+            max_inv_vit = alloc.inv_vit();
             let budget = self.c.character.respec_stat_budget;
             ub_ch_score.str_bonus = ub_ch
                 .str_bonus
@@ -1881,12 +1884,15 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     } else {
                         0
                     };
-                    let base_inv_str = (final_req_str - leaf.str_bonus).max(0);
-                    let base_inv_dex =
-                        (final_req_dex.max(block_dex_target) - leaf.dex_bonus).max(0);
-                    let over = base_inv_str + base_inv_dex - self.c.character.respec_stat_budget;
-                    let max_c_str = self.ch.str_bonus.min(base_inv_str);
-                    let max_c_dex = self.ch.dex_bonus.min(base_inv_dex);
+                    let alloc = self.c.character.respec_budget(
+                        leaf.str_bonus,
+                        leaf.dex_bonus,
+                        final_req_str,
+                        final_req_dex.max(block_dex_target),
+                    );
+                    let over = alloc.over_budget();
+                    let max_c_str = self.ch.str_bonus.min(alloc.inv_str);
+                    let max_c_dex = self.ch.dex_bonus.min(alloc.inv_dex);
                     if over > 0 && max_c_str + max_c_dex >= over {
                         let s_first = over.min(max_c_str);
                         let d_after_s = (over - s_first).min(max_c_dex);
@@ -2148,12 +2154,15 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         };
         let class = self.c.character.char_class;
         let (eff_base_life, include_stat_vit) = if self.c.character.is_respec() {
-            let gear_inv_str = (reqs.0 - ub.str_bonus).max(0);
-            let gear_inv_dex = (reqs.1.max(min_tdex_ub) - ub.dex_bonus).max(0);
-            let gear_inv_vit = self.c.character.respec_stat_budget - gear_inv_str - gear_inv_dex;
+            let alloc = self.c.character.respec_budget(
+                ub.str_bonus,
+                ub.dex_bonus,
+                reqs.0,
+                reqs.1.max(min_tdex_ub),
+            );
             (
-                self.c.character.zero_vit_life + class.life_per_vit(gear_inv_vit),
-                gear_inv_str > 0 || gear_inv_dex > 0,
+                self.c.character.respec_base_life(alloc.remaining),
+                alloc.inv_str > 0 || alloc.inv_dex > 0,
             )
         } else {
             (self.c.character.base_life, false)
@@ -2225,12 +2234,15 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         };
         let class = self.c.character.char_class;
         let (eff_base_life, include_stat_vit) = if self.c.character.is_respec() {
-            let gear_inv_str = (cur.reqs.0 - cur.acc.str_bonus).max(0);
-            let gear_inv_dex = (cur.reqs.1 - cur.acc.dex_bonus).max(0);
-            let gear_inv_vit = self.c.character.respec_stat_budget - gear_inv_str - gear_inv_dex;
+            let alloc = self.c.character.respec_budget(
+                cur.acc.str_bonus,
+                cur.acc.dex_bonus,
+                cur.reqs.0,
+                cur.reqs.1,
+            );
             (
-                self.c.character.zero_vit_life + class.life_per_vit(gear_inv_vit),
-                gear_inv_str > 0 || gear_inv_dex > 0,
+                self.c.character.respec_base_life(alloc.remaining),
+                alloc.inv_str > 0 || alloc.inv_dex > 0,
             )
         } else {
             (self.c.character.base_life, false)

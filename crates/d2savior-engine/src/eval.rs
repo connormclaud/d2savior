@@ -539,32 +539,31 @@ pub(crate) fn eval_build_summary_with_reqs(
         if c.character.is_respec() {
             let bonus_str = gear.str_bonus + charm_str;
             let bonus_dex = gear.dex_bonus + charm_dex;
-            let inv_str = (reqs.0 - (c.character.start_str + bonus_str)).max(0);
-            let inv_dex_gear = (reqs.1 - (c.character.start_dex + bonus_dex)).max(0);
-            let (block_ok, inv_dex_block) = if c.min_block > 0 {
+            let (block_ok, block_dex_req) = if c.min_block > 0 {
                 if !has_shield {
                     (false, 0)
                 } else if let Some(min_tdex) =
                     min_dex_for_block(c.min_block, pre_shield_block, c.character.char_level)
                 {
-                    (
-                        true,
-                        (min_tdex - (c.character.start_dex + bonus_dex)).max(0),
-                    )
+                    (true, min_tdex)
                 } else {
                     (false, 0)
                 }
             } else {
                 (true, 0)
             };
-            let inv_dex = inv_dex_gear.max(inv_dex_block);
-            let remaining = c.character.respec_stat_budget - inv_str - inv_dex;
-            let feasible = block_ok && remaining >= 0;
-            let inv_vit = remaining.max(0);
+            let alloc = c.character.respec_budget(
+                c.character.start_str + bonus_str,
+                c.character.start_dex + bonus_dex,
+                reqs.0,
+                reqs.1.max(block_dex_req),
+            );
+            let feasible = block_ok && alloc.feasible();
+            let inv_vit = alloc.inv_vit();
             (
-                c.character.start_str + inv_str,
-                c.character.start_dex + inv_dex,
-                c.character.zero_vit_life + class.life_per_vit(inv_vit),
+                c.character.start_str + alloc.inv_str,
+                c.character.start_dex + alloc.inv_dex,
+                c.character.respec_base_life(inv_vit),
                 feasible,
                 c.character.start_vit + inv_vit,
                 c.character.start_ene,

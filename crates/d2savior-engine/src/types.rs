@@ -1178,6 +1178,32 @@ pub struct CharacterStats {
     pub zero_vit_life: i32,
 }
 
+/// Computed Strength/Dexterity investment and remaining stat budget for respec mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RespecStatBudget {
+    pub inv_str: i32,
+    pub inv_dex: i32,
+    /// `respec_stat_budget - inv_str - inv_dex` (negative when over budget).
+    pub remaining: i32,
+}
+
+impl RespecStatBudget {
+    #[inline]
+    pub(crate) fn feasible(self) -> bool {
+        self.remaining >= 0
+    }
+
+    #[inline]
+    pub(crate) fn inv_vit(self) -> i32 {
+        self.remaining.max(0)
+    }
+
+    #[inline]
+    pub(crate) fn over_budget(self) -> i32 {
+        (-self.remaining).max(0)
+    }
+}
+
 impl CharacterStats {
     #[inline]
     pub(crate) fn base_ele_res(&self) -> i32 {
@@ -1187,6 +1213,43 @@ impl CharacterStats {
     #[inline]
     pub(crate) fn is_respec(&self) -> bool {
         self.respec_stat_budget >= 0
+    }
+
+    /// Compute required Str/Dex investments and remaining stat budget for respec mode,
+    /// given total available Str/Dex (including `start_str`/`start_dex`) and target requirements.
+    #[inline]
+    pub(crate) fn respec_budget(
+        &self,
+        avail_str: i32,
+        avail_dex: i32,
+        req_str: i32,
+        req_dex: i32,
+    ) -> RespecStatBudget {
+        let inv_str = (req_str - avail_str).max(0);
+        let inv_dex = (req_dex - avail_dex).max(0);
+        let remaining = self.respec_stat_budget - inv_str - inv_dex;
+        RespecStatBudget {
+            inv_str,
+            inv_dex,
+            remaining,
+        }
+    }
+
+    /// Base life in respec mode given `inv_vit` points invested into Vitality.
+    #[inline]
+    pub(crate) fn respec_base_life(&self, inv_vit: i32) -> i32 {
+        self.zero_vit_life + self.char_class.life_per_vit(inv_vit)
+    }
+
+    /// Effective base life: `respec_base_life(max_inv_vit.max(0))` in respec mode,
+    /// or `self.base_life` when respec is disabled.
+    #[inline]
+    pub(crate) fn eff_base_life(&self, max_inv_vit: i32) -> i32 {
+        if self.is_respec() {
+            self.respec_base_life(max_inv_vit.max(0))
+        } else {
+            self.base_life
+        }
     }
 
     #[inline]
