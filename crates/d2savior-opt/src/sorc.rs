@@ -299,7 +299,8 @@ pub fn detect_sorc_spec(
         && let Some(info) = sorc_spec_for_skill(active_left)
         && sorc_hard_pts(char_data, info.skill_id) > 0
     {
-        let keep_blizz_filler = blizz_pts > 0 && sorc_filler_name(info.skill_id).is_some();
+        let keep_blizz_filler =
+            right_skill.is_none() && blizz_pts > 0 && sorc_filler_name(info.skill_id).is_some();
         if !keep_blizz_filler {
             return info.spec;
         }
@@ -467,11 +468,6 @@ pub fn select_sorc_presets(
     let spec_name = detect_sorc_spec(char_data, opts.left_skill, opts.right_skill);
     let spec_info = sorc_spec_info(spec_name).unwrap_or(SORC_SPECS[0]);
     let is_blizzard = spec_name == "blizzard";
-    let (blizz_base_lvl, blizz_syn_pts, cm_base_lvl) = if is_blizzard {
-        extract_blizz_base_skills(char_data)
-    } else {
-        (0, 0, 0)
-    };
     let sorc_dps = formulas.build_sorc_dps_tables(
         char_data,
         opts.left_skill,
@@ -502,8 +498,13 @@ pub fn select_sorc_presets(
                 )
             },
             |rp| {
-                let (r, hp, cr, pr, blk, mlvl) = rp.resolve(diff, monsters_ref, monster.target_hp);
-                (Some(r), hp, cr, pr, blk, mlvl)
+                let (r, hp, er, pr, blk, mlvl) = rp.resolve_for_element(
+                    diff,
+                    monsters_ref,
+                    monster.target_hp,
+                    spec_info.element.as_u8(),
+                );
+                (Some(r), hp, er, pr, blk, mlvl)
             },
         );
     let gear_policy = resolve_fixed_gear(&opts.keep_equipped)?;
@@ -549,9 +550,9 @@ pub fn select_sorc_presets(
         },
         skills: SkillModel::Caster(if is_blizzard {
             CasterSkillModel {
-                blizz_base_lvl,
-                blizz_syn_pts,
-                cm_base_lvl,
+                blizz_base_lvl: sorc_dps.blizz_base_lvl,
+                blizz_syn_pts: sorc_dps.blizz_syn_pts,
+                cm_base_lvl: sorc_dps.cm_base_lvl,
                 blizz_dmg: sorc_dps.blizz_dmg,
                 filler_dmg: sorc_dps.filler_dmg,
                 filler_is_aoe: sorc_dps.filler_is_aoe,
@@ -728,7 +729,11 @@ mod tests {
             ),
             "blizzard"
         );
-        // Explicit disabling of right skill lets --left-skill ice-blast become primary.
+        // Explicit disabling of right skill lets bound left-click Ice Blast become primary.
+        assert_eq!(
+            detect_sorc_spec(&blizz_sorc, None, Some(SkillOverride::Disabled)),
+            "ice-blast"
+        );
         assert_eq!(
             detect_sorc_spec(
                 &blizz_sorc,
@@ -832,5 +837,25 @@ mod tests {
         assert_eq!(orb_caster.spell_element, SorcElement::Cold.as_u8());
         assert_eq!(orb_caster.spell_cooldown_frames, 25);
         assert!(orb_caster.cm_base_lvl > 0);
+
+        // Explicit --right-skill blizzard on non-Blizzard Sorc populates synthetic Blizzard table.
+        let blizz_on_cb = select_sorc_presets(
+            &sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                build: "power",
+                right_skill: Some(SkillOverride::Skill(SkillId::BLIZZARD)),
+                char_level_override: Some(89),
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        let blizz_caster = blizz_on_cb[0].1.skills.caster().unwrap();
+        assert!(!blizz_caster.blizz_dmg.is_empty());
+        assert_eq!(blizz_caster.blizz_base_lvl, 20);
+        assert_eq!(blizz_caster.cm_base_lvl, 20);
     }
 }

@@ -260,8 +260,10 @@ impl Stats {
         if !(need_caster_dps && (c.target.target_cold_res >= 100 || c.target.cold_immune_pct > 0)) {
             self.cold_sunder = 0;
         }
-        if !(matches!(mode, SearchMode::Power | SearchMode::MfSpeed)
-            && offense == OffenseProfile::Caster)
+        if !(need_caster_dps
+            && c.skills
+                .caster()
+                .is_some_and(|m| !m.blizz_dmg.is_empty() || m.spell_element == 1))
         {
             self.cm_skills = 0;
         }

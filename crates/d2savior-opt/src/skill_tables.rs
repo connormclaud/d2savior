@@ -82,6 +82,8 @@ pub struct PaladinCasterDpsTables {
 /// 1D Sorceress damage tables indexed by bonus skill level (`0..=max_bonus`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SorcDpsTables {
+    pub blizz_base_lvl: i32,
+    pub blizz_syn_pts: i32,
     pub blizz_dmg: Vec<f64>,
     pub filler_dmg: Vec<f64>,
     pub filler_is_aoe: bool,
@@ -954,15 +956,29 @@ impl SkillFormulas {
             };
         }
 
-        let base_blizz = hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::BLIZZARD);
+        let hard_blizz = hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::BLIZZARD);
         let Some(bf) = self.formulas.get(&SkillId::BLIZZARD) else {
             return SorcDpsTables::default();
         };
-        if base_blizz <= 0 {
+        let explicit_blizz = matches!(right_skill, Some(SkillOverride::Skill(SkillId::BLIZZARD)))
+            || matches!(left_skill, Some(SkillOverride::Skill(SkillId::BLIZZARD)));
+        if hard_blizz <= 0 && !explicit_blizz {
             return SorcDpsTables::default();
         }
-
-        let blizz_syn = self.synergy_pct(skill_levels, SORC_SKILL_BASE, bf);
+        let char_lvl =
+            char_level_override.unwrap_or_else(|| crate::common::effective_char_level(char_data));
+        let (base_blizz, blizz_syn, blizz_syn_pts, cm_base_lvl) = if hard_blizz > 0 {
+            let syn = self.synergy_pct(skill_levels, SORC_SKILL_BASE, bf);
+            let syn_pts = hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::ICE_BOLT)
+                + hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::ICE_BLAST)
+                + hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::GLACIAL_SPIKE);
+            let cm = hard_pts(skill_levels, SORC_SKILL_BASE, SkillId::COLD_MASTERY);
+            (hard_blizz, syn, syn_pts, cm)
+        } else {
+            let b = (char_lvl - 24 + 1).clamp(1, 20);
+            let cm = (char_lvl - 29).clamp(0, 20);
+            (b, 0, 0, cm)
+        };
         let blizz_dmg = eval_skill_dmg_table(
             bf,
             base_blizz,
@@ -983,17 +999,23 @@ impl SkillFormulas {
                 max_bonus,
             );
             return SorcDpsTables {
+                blizz_base_lvl: base_blizz,
+                blizz_syn_pts,
                 blizz_dmg,
                 filler_dmg,
                 filler_is_aoe: fid == SkillId::GLACIAL_SPIKE,
                 filler_skill_id: Some(fid),
                 filler_skill_name: sorc_filler_name(fid),
+                cm_base_lvl,
                 ..SorcDpsTables::default()
             };
         }
 
         SorcDpsTables {
+            blizz_base_lvl: base_blizz,
+            blizz_syn_pts,
             blizz_dmg,
+            cm_base_lvl,
             ..SorcDpsTables::default()
         }
     }

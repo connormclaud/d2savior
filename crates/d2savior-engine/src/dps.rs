@@ -343,6 +343,15 @@ impl OffenseProfile {
 }
 
 #[inline]
+fn cm_pierce_at(has_cm: bool, cm_lvl: i32) -> i32 {
+    if has_cm && cm_lvl >= 1 {
+        -(20 + 5 * (cm_lvl - 1))
+    } else {
+        0
+    }
+}
+
+#[inline]
 fn compute_ele_res_mult(
     target_res: i32,
     immune_pct: i32,
@@ -503,16 +512,7 @@ impl<'a> CasterDpsPrecomp<'a> {
                     };
                     return base_dmg * aura_mult * scale;
                 }
-                let cm_pierce = if has_cm {
-                    let cm_lvl = base_cm_lvl + add_class_skills;
-                    if cm_lvl >= 1 {
-                        -(20 + 5 * (cm_lvl - 1))
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
+                let cm_pierce = cm_pierce_at(has_cm, base_cm_lvl + add_class_skills);
                 let ele_res_mult = compute_ele_res_mult(
                     target_res,
                     immune_pct,
@@ -547,16 +547,7 @@ impl<'a> CasterDpsPrecomp<'a> {
                 k_over,
                 inv_over,
             } => {
-                let cm_pierce = if has_cm {
-                    let cm_lvl = base_cm_lvl + add_class_skills;
-                    if cm_lvl >= 1 {
-                        -(20 + 5 * (cm_lvl - 1))
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                };
+                let cm_pierce = cm_pierce_at(has_cm, base_cm_lvl + add_class_skills);
                 let cold_res_mult = compute_ele_res_mult(
                     target_cr,
                     cold_immune_pct,

@@ -3053,9 +3053,15 @@ fn optimize_builds_with_baseline_impl<'s>(
         global_sets: &global_sets,
         raw_pool: &raw_pool,
     };
+    let sunder_elem = c.skills.caster().map_or(0, |m| m.spell_element);
     let strict_floor = baseline
         .filter(|b| {
-            b.cr >= c.min_cr
+            let res_ok = match sunder_elem {
+                2 => b.lr >= c.min_lr,
+                3 => b.fr >= c.min_fr,
+                _ => b.cr >= c.min_cr,
+            };
+            res_ok
                 && b.block_pct >= c.min_block
                 && (c.min_dps <= 0 || b.dps >= f64::from(c.min_dps))
         })
@@ -3068,10 +3074,22 @@ fn optimize_builds_with_baseline_impl<'s>(
         should_stop.as_deref_mut(),
         shared_charms,
     )?;
-    if results.is_empty() && strict_floor.is_none() && has_cold_sunder && c.min_cr > RELAXED_MIN_CR
+    let sunder_min_res = match sunder_elem {
+        2 => c.min_lr,
+        3 => c.min_fr,
+        _ => c.min_cr,
+    };
+    if results.is_empty()
+        && strict_floor.is_none()
+        && has_cold_sunder
+        && sunder_min_res > RELAXED_MIN_CR
     {
         let mut relaxed = c.clone();
-        relaxed.min_cr = RELAXED_MIN_CR;
+        match sunder_elem {
+            2 => relaxed.min_lr = RELAXED_MIN_CR,
+            3 => relaxed.min_fr = RELAXED_MIN_CR,
+            _ => relaxed.min_cr = RELAXED_MIN_CR,
+        }
         let relaxed_floor = baseline.map(|b| build_score_of_result(b, &relaxed));
         return Ok(run_search_pass(
             &pool,

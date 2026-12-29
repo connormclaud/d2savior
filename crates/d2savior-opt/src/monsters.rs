@@ -18,6 +18,7 @@ pub struct MonStatsEntry {
     pub a1_max_d: [i32; 3],
     pub a1_th: [i32; 3],
     pub res_dm: [i32; 3],
+    pub res_fi: [i32; 3],
     pub res_co: [i32; 3],
     pub res_li: [i32; 3],
     pub to_block: [i32; 3],
@@ -27,6 +28,11 @@ pub struct MonStatsEntry {
 
 impl MonStatsEntry {
     #[must_use]
+    pub const fn fire_res(&self, diff: Difficulty) -> i32 {
+        self.res_fi[diff_index(diff)]
+    }
+
+    #[must_use]
     pub const fn cold_res(&self, diff: Difficulty) -> i32 {
         self.res_co[diff_index(diff)]
     }
@@ -34,6 +40,16 @@ impl MonStatsEntry {
     #[must_use]
     pub const fn light_res(&self, diff: Difficulty) -> i32 {
         self.res_li[diff_index(diff)]
+    }
+
+    /// Return elemental resistance for `element` (`1` = Cold, `2` = Lightning, `3` = Fire).
+    #[must_use]
+    pub const fn element_res(&self, diff: Difficulty, element: u8) -> i32 {
+        match element {
+            2 => self.light_res(diff),
+            3 => self.fire_res(diff),
+            _ => self.cold_res(diff),
+        }
     }
 
     #[must_use]
@@ -176,6 +192,11 @@ impl MonsterTable {
                     row.get_int("ResDm", 0),
                     row.get_int("ResDm(N)", 0),
                     row.get_int("ResDm(H)", 0),
+                ],
+                res_fi: [
+                    row.get_int("ResFi", 0),
+                    row.get_int("ResFi(N)", 0),
+                    row.get_int("ResFi(H)", 0),
                 ],
                 res_co: [
                     row.get_int("ResCo", 0),
@@ -426,6 +447,18 @@ impl MfRoutePreset {
         monsters: &MonsterTable,
         fallback_hp: i32,
     ) -> (MfSpeedRoute, i32, i32, i32, i32, Option<i32>) {
+        self.resolve_for_element(diff, monsters, fallback_hp, 1)
+    }
+
+    /// Resolve route parameters using the target's resistance for `element` (`1`=Cold, `2`=Light, `3`=Fire).
+    #[must_use]
+    pub fn resolve_for_element(
+        self,
+        diff: Difficulty,
+        monsters: &MonsterTable,
+        fallback_hp: i32,
+        element: u8,
+    ) -> (MfSpeedRoute, i32, i32, i32, i32, Option<i32>) {
         let entry = self.monster_id().and_then(|id| monsters.get(id));
         // Nihlathak's Temple area-derived level for Pindleskin is 86 in Hell (vs monstats Level(H)=85).
         let mlvl_ov = match (self, diff) {
@@ -443,7 +476,10 @@ impl MfRoutePreset {
             _ => (1, 0),
         };
         let single_hp = base_hp.saturating_mul(su_mult);
-        let cold_res = entry.map_or_else(|| self.default_cold_res(diff), |e| e.cold_res(diff));
+        let cold_res = entry.map_or_else(
+            || self.default_cold_res(diff),
+            |e| e.element_res(diff, element),
+        );
         let phys_res = entry.map_or(0, |e| e.phys_res(diff));
         let block_pct = entry.map_or(0, |e| e.block_pct(diff));
         let mlvl = mlvl_ov.or_else(|| entry.map(|e| e.level_for(diff)).filter(|&l| l > 0));

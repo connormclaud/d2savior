@@ -440,6 +440,11 @@ fn apply_sorc_prop(
             acc.class_skills += bonus;
             acc.full_class_skills += bonus;
         }
+        StatId::ELEM_SKILL
+            if params.len() >= 2 && params[0] == 1 && element == SorcElement::Fire =>
+        {
+            acc.class_skills += params[1] as i32;
+        }
         StatId::PASSIVE_COLD_MASTERY if element == SorcElement::Cold => {
             acc.cold_dmg_pct += pval;
         }
@@ -1662,5 +1667,24 @@ mod tests {
         );
         assert_eq!(acc_gear.cold_pierce, 35);
         assert_eq!(acc_gear.cold_dmg_pct, 15);
+
+        // +N to Fire Skills (Magefist, Flickering Flame) applies to Fire Sorc, not Lightning.
+        let fire_ctx = ExtractionContext {
+            char_class: CharClass::Sorceress,
+            sorc_spec: String::from("fire-ball"),
+            ..ExtractionContext::default()
+        };
+        let mut acc_fire = PropAcc::default();
+        apply_sorc_prop(&mut acc_fire, StatId::ELEM_SKILL, 3, &[1, 3], &fire_ctx);
+        assert_eq!(acc_fire.class_skills, 3);
+        let mut acc_non_fire = PropAcc::default();
+        apply_sorc_prop(
+            &mut acc_non_fire,
+            StatId::ELEM_SKILL,
+            3,
+            &[1, 3],
+            &light_ctx,
+        );
+        assert_eq!(acc_non_fire.class_skills, 0);
     }
 }
