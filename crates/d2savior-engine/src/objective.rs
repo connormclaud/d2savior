@@ -778,10 +778,6 @@ pub(crate) fn uber_effective_dps(
         return dps_combat.max(0.0);
     }
     let h0 = f64::from(c.target.target_hp);
-    // MC-calibrated stun/block recovery uptime inflation: Paladin FHR frames (9f..3f) add
-    // ~1.5% TTK per frame on top of baseline block/hit-recovery interruptions (~1.25x).
-    let fhr_mult = 1.25 + 0.015 * f64::from(fhr_frames.clamp(1, 15));
-    let ttk_combat = (h0 / dps_combat) * fhr_mult;
     let p_hit = if c.target.target_ar > 0 {
         enemy_hit_prob(
             defense,
@@ -810,6 +806,18 @@ pub(crate) fn uber_effective_dps(
     };
     let d_burst_act = (2.0 * (880.0 * m_phys_act + ele_burst)).max(1.0);
     let life = f64::from(life_bo.max(0));
+    // MC-calibrated stun/block recovery uptime inflation: baseline block/hit-recovery overhead
+    // (~1.25x) plus FHR frame penalty scaled by incoming burst-to-life severity (in D2R, hits
+    // below 1/12 max HP do not trigger hit recovery). Clamped to [0.15, 1.0] so FHR remains
+    // strictly monotone while high-Life/Res/PDR builds pay less FHR tax.
+    let hit_ratio = if life > 0.0 {
+        (d_burst_act / life).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let fhr_scale = (hit_ratio / 0.28).clamp(0.15, 1.0);
+    let fhr_mult = 1.25 + 0.015 * fhr_scale * f64::from(fhr_frames.clamp(1, 15));
+    let ttk_combat = (h0 / dps_combat) * fhr_mult;
     let lt_hps = 0.5 * phys_dps.max(0.0);
     // All setups precast a Lv4 Life Tap wand at safe range (1.5s cast, 23.2s duration / ~21.2s
     // effective after ~2s walk-in). Fights finishing within 21.2s never see wand expiry (so CtC

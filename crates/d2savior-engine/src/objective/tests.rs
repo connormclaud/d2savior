@@ -2188,6 +2188,79 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         tgods_95 >= tgods_85 && (tgods_95 - tgods_85) / tgods_85 < 0.01,
         "at 85% LR + 20 flat abs, PrimeBolt is fully absorbed: 85={tgods_85:.1}, 95={tgods_95:.1}"
     );
+
+    // Hit-severity-scaled FHR penalty: improving FHR from 9f -> 4f helps a fragile 75%-res build
+    // (taking frequent >=1/12 HP hits) more in relative terms than a tanky 90%-res / 50%-PDR / 3000-HP build.
+    let fragile_9f = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1800,
+        10,
+        4_000,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        9,
+        &c,
+    );
+    let fragile_4f = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        1800,
+        10,
+        4_000,
+        75,
+        75,
+        75,
+        75,
+        (0, 0),
+        4,
+        &c,
+    );
+    let tank_9f = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        3000,
+        50,
+        15_000,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        9,
+        &c,
+    );
+    let tank_4f = uber_effective_dps(
+        60_000.0,
+        20_000.0,
+        4.167,
+        15,
+        3000,
+        50,
+        15_000,
+        75,
+        90,
+        90,
+        90,
+        (0, 0),
+        4,
+        &c,
+    );
+    let fragile_gain = (fragile_4f - fragile_9f) / fragile_9f;
+    let tank_gain = (tank_4f - tank_9f) / tank_9f;
+    assert!(
+        tank_4f > tank_9f && fragile_gain > tank_gain * 1.5,
+        "FHR gain should be strictly positive for both and much smaller on tanky builds: fragile={fragile_gain:.4}, tank={tank_gain:.4}"
+    );
 }
 
 #[test]
