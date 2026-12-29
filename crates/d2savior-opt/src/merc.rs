@@ -30,10 +30,10 @@ use crate::profiles::{OptimizeInputs, ProfileError, SocketPreset};
 pub use engine::ACT2_MERC_FHR_FRAMES;
 
 /// Built-in mercenary preset names and short descriptions.
-pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 6] = [
+pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 7] = [
     (
         "all",
-        "Run default Act 2 mercenary presets (survival, dps, aura, leveling; use 'boss' for boss lockdown)",
+        "Run default Act 2 mercenary presets (survival, dps, aura, infinity, leveling; use 'boss' for boss lockdown)",
     ),
     (
         "survival",
@@ -50,6 +50,10 @@ pub const MERC_PRESET_DESCRIPTIONS: [(&str, &str); 6] = [
     (
         "aura",
         "Utility / Aura (keep required or currently equipped item auras + optimize survival)",
+    ),
+    (
+        "infinity",
+        "Utility / Conviction (require Conviction aura + optimize survival; alias: conviction)",
     ),
     (
         "leveling",
@@ -77,7 +81,7 @@ pub enum MercError {
     )]
     UnknownAura { raw: String, valid: String },
     #[error(
-        "Unknown mercenary build preset '{raw}'; expected one of: all, survival, boss, dps, aura, leveling"
+        "Unknown mercenary build preset '{raw}'; expected one of: all, survival, boss, dps, aura, infinity, leveling"
     )]
     UnknownPreset { raw: String },
 }
@@ -577,8 +581,13 @@ pub fn resolve_merc_presets(
             "dps".to_owned(),
             "leveling".to_owned(),
         ];
+        let mut insert_at = 2;
         if opts.required_auras != 0 || equipped_auras != 0 {
-            v.insert(2, "aura".to_owned());
+            v.insert(insert_at, "aura".to_owned());
+            insert_at += 1;
+        }
+        if opts.required_auras == 0 && (equipped_auras & merc_aura::CONVICTION) == 0 {
+            v.insert(insert_at, "infinity".to_owned());
         }
         v
     } else {
@@ -647,6 +656,18 @@ pub fn resolve_merc_presets(
                             true,
                         )
                     }
+                }
+                "infinity" | "conviction" => {
+                    let eff_auras = opts.required_auras | merc_aura::CONVICTION;
+                    let aura_names = merc_aura::format_mask(eff_auras).join(" + ");
+                    (
+                        format!("Merc Utility / Aura ({aura_names} + Survival)"),
+                        SearchMode::Survival,
+                        TargetType::Champion,
+                        0,
+                        eff_auras,
+                        false,
+                    )
                 }
                 "leveling" | "level" => (
                     if opts.target.is_some_and(|t| t.leech_eff_pct(diff) == 0) {
@@ -1236,7 +1257,47 @@ mod tests {
         assert!(joined.contains("Merc Survival / Tank"));
         assert!(joined.contains("Merc DPS"));
         assert!(joined.contains("Merc Utility / Aura (Meditation + Survival)"));
+        assert!(joined.contains("Merc Utility / Aura (Conviction + Survival)"));
         assert!(joined.contains("Merc Leveling"));
+
+        // Explicit `infinity` / `conviction` preset alias requires Conviction (and merges extra auras).
+        let inf_presets = resolve_merc_presets(
+            &sork,
+            &resolver,
+            &base,
+            &MercOptimizeOptions {
+                build: "conviction",
+                required_auras: merc_aura::CLEANSING,
+                ..MercOptimizeOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(inf_presets.len(), 1);
+        assert_eq!(
+            inf_presets[0].constraints.required_auras,
+            merc_aura::CONVICTION | merc_aura::CLEANSING
+        );
+
+        // Passing `--require-aura infinity` with `all` does not duplicate Conviction.
+        let dedup_presets = resolve_merc_presets(
+            &sork,
+            &resolver,
+            &base,
+            &MercOptimizeOptions {
+                build: "all",
+                required_auras: merc_aura::CONVICTION,
+                ..MercOptimizeOptions::default()
+            },
+        )
+        .unwrap();
+        let conv_count = dedup_presets
+            .iter()
+            .filter(|p| {
+                p.title
+                    .contains("Merc Utility / Aura (Conviction + Survival)")
+            })
+            .count();
+        assert_eq!(conv_count, 1);
 
         let sock_report = optimize_socket_quests(
             &sork,
