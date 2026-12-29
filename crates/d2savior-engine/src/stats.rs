@@ -37,6 +37,7 @@ macro_rules! with_stat_fields {
             ar_pct: i32 => add,
             itd: i32 => add,
             target_def_pct: i32 => add,
+            item_conv_def_pct: i32 => max,
             fcr: i32 => add,
             fhr: i32 => add,
             frw: i32 => add,
@@ -296,6 +297,7 @@ impl Stats {
             self.ar_pct = 0;
             self.itd = 0;
             self.target_def_pct = 0;
+            self.item_conv_def_pct = 0;
         } else {
             if !c.target.target_type.allows_itd() {
                 self.itd = 0;
@@ -323,6 +325,7 @@ impl Stats {
                 self.ar_pct = 0;
                 self.itd = 0;
                 self.target_def_pct = 0;
+                self.item_conv_def_pct = 0;
             }
         }
         if matches!(

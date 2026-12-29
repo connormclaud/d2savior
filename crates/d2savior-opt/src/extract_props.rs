@@ -114,6 +114,7 @@ pub struct PropAcc {
     pub ar_pct: i32,
     pub itd: i32,
     pub target_def_pct: i32,
+    pub item_conv_def_pct: i32,
     pub fcr: i32,
     pub fhr: i32,
     pub frw: i32,
@@ -195,6 +196,7 @@ impl PropAcc {
             || self.ar_pct != 0
             || self.itd != 0
             || self.target_def_pct != 0
+            || self.item_conv_def_pct != 0
             || self.fcr != 0
             || self.fhr != 0
             || self.frw != 0
@@ -267,6 +269,7 @@ impl PropAcc {
             ar_pct: self.ar_pct,
             itd: self.itd,
             target_def_pct: self.target_def_pct,
+            item_conv_def_pct: self.item_conv_def_pct,
             fcr: self.fcr,
             fhr: self.fhr,
             frw: self.frw,
@@ -819,6 +822,10 @@ fn apply_act2_merc_prop(
                     SkillId::CLEANSING => {
                         // Cleansing (skills.txt): dm34(30, 90) curse/poison length reduction.
                         acc.clr_pct += 30 + (60 * ((110 * slvl) / (slvl + 6))) / 100;
+                    }
+                    SkillId::CONVICTION => {
+                        let def_red = formulas.compute_conviction_effect(slvl).def_reduction_pct;
+                        acc.item_conv_def_pct = acc.item_conv_def_pct.max(def_red);
                     }
                     _ => {}
                 }
@@ -1512,5 +1519,45 @@ mod tests {
         );
         assert!(acc.has_useful_stats());
         assert_eq!(acc.to_stats(0).item_defiance_lvl, 16);
+    }
+
+    #[test]
+    fn act2_merc_conviction_aura_extracts_item_conv_def_pct() {
+        use d2savior_core::resolver::GameDataContext;
+        use std::path::PathBuf;
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let source = FsDataSource::new(root.join("data"));
+        let ctx_data = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let resolver = ctx_data.resolver(SaveVersion::D2R);
+
+        let merc_ctx = ExtractionContext {
+            is_act2_merc: true,
+            char_level: 89,
+            ..ExtractionContext::default()
+        };
+        let conv12 = prop(
+            StatId(151),
+            12,
+            vec![i64::from(SkillId::CONVICTION.raw()), 12],
+        );
+        let mut acc = PropAcc::default();
+        apply_props_to_acc(
+            &mut acc,
+            &[conv12],
+            &resolver,
+            &formulas,
+            &merc_ctx,
+            false,
+            true,
+        );
+        assert_eq!(acc.item_conv_def_pct, 83);
+        assert_eq!(
+            acc.aura_mask & engine::merc_aura::CONVICTION,
+            engine::merc_aura::CONVICTION
+        );
+        assert!(acc.has_useful_stats());
+        assert_eq!(acc.to_stats(0).item_conv_def_pct, 83);
     }
 }

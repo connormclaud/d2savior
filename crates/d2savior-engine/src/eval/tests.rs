@@ -452,6 +452,16 @@ fn test_ar_and_chance_to_hit_scaling() {
     assert_eq!(res_eth_conv_boss.cth, 84);
     assert!((res_eth_conv_boss.dps - expected_dps_eth_conv_champ).abs() < 1e-6);
 
+    // Item-granted Conviction (e.g. Infinity Lv12 = -83% target def) applies unhalved on Boss
+    // and stacks multiplicatively with gear -% Target Defense (halved on Boss: 50% -> 25%):
+    // eff_dr = 300 * 0.17 * 0.75 = 38.25 -> CTH = 518 / (518 + 38.25) = 93.12%.
+    let mut wep_inf = wep_eth.clone();
+    wep_inf.stats.item_conv_def_pct = 83;
+    let res_inf_boss = eval_build_core(&[&wep_inf, &ring_ar], &[&charm_ar], &c_boss, 1);
+    let expected_cth_inf_boss = 518.0 / (518.0 + 300.0 * 0.17 * 0.75);
+    assert_eq!(res_inf_boss.cth, 93);
+    assert!((res_inf_boss.dps - 100.0 * expected_cth_inf_boss * zeal_eff_rate).abs() < 1e-6);
+
     // target_type="trash": full -50% Target Defense (weapon) * -50% (Conviction) =>
     // eff_dr = 300 * 0.5 * 0.5 = 75 -> CTH = 579 / (579 + 75) = 579 / 654 (~89%).
     let c_trash = BuildConstraints {
