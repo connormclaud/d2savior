@@ -296,6 +296,50 @@ fn spec_skill_template(
             &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
             &["Frozen Orb", "Cold Mastery", "Ice Bolt"],
         )),
+        (CharClass::Sorceress, "nova") => Some((
+            &["Teleport", "Warmth", "Frozen Armor"],
+            &["Nova", "Lightning Mastery", "Static Field"],
+        )),
+        (CharClass::Sorceress, "lightning") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &[
+                "Lightning",
+                "Lightning Mastery",
+                "Chain Lightning",
+                "Charged Bolt",
+                "Nova",
+            ],
+        )),
+        (CharClass::Sorceress, "chain-lightning") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &[
+                "Chain Lightning",
+                "Lightning Mastery",
+                "Lightning",
+                "Charged Bolt",
+                "Nova",
+            ],
+        )),
+        (CharClass::Sorceress, "charged-bolt") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &["Charged Bolt", "Lightning Mastery", "Lightning"],
+        )),
+        (CharClass::Sorceress, "fire-ball") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &["Fire Ball", "Fire Mastery", "Fire Bolt", "Meteor"],
+        )),
+        (CharClass::Sorceress, "meteor") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &["Meteor", "Fire Mastery", "Fire Ball", "Fire Bolt"],
+        )),
+        (CharClass::Sorceress, "hydra") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &["Hydra", "Fire Mastery", "Fire Ball", "Fire Bolt"],
+        )),
+        (CharClass::Sorceress, "fire-wall") => Some((
+            &["Teleport", "Static Field", "Warmth", "Frozen Armor"],
+            &["Fire Wall", "Fire Mastery", "Warmth", "Inferno"],
+        )),
         _ => None,
     }
 }
@@ -313,6 +357,14 @@ const fn skill_id_to_spec(char_class: CharClass, skill_id: SkillId) -> Option<&'
         (CharClass::Paladin, SkillId::VENGEANCE) => Some("vengeance"),
         (CharClass::Sorceress, SkillId::BLIZZARD) => Some("blizzard"),
         (CharClass::Sorceress, SkillId::FROZEN_ORB) => Some("frozen-orb"),
+        (CharClass::Sorceress, SkillId::NOVA) => Some("nova"),
+        (CharClass::Sorceress, SkillId::LIGHTNING) => Some("lightning"),
+        (CharClass::Sorceress, SkillId::CHAIN_LIGHTNING) => Some("chain-lightning"),
+        (CharClass::Sorceress, SkillId::CHARGED_BOLT) => Some("charged-bolt"),
+        (CharClass::Sorceress, SkillId::FIRE_BALL) => Some("fire-ball"),
+        (CharClass::Sorceress, SkillId::METEOR) => Some("meteor"),
+        (CharClass::Sorceress, SkillId::HYDRA) => Some("hydra"),
+        (CharClass::Sorceress, SkillId::FIRE_WALL) => Some("fire-wall"),
         _ => None,
     }
 }
