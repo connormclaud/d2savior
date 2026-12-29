@@ -104,6 +104,8 @@ pub(crate) struct CharmSolver<'a> {
     pub(super) max_slots: i32,
     pub(super) sum_neg: [i32; 4],
     pub(super) ub: StatTotals,
+    pub(super) life_lagrange_ub: [i32; 8],
+    pub(super) life_lagrange_no_stat_ub: [i32; 8],
     pub(super) non_dps: Arc<NonDpsIndex>,
     pub(super) greedy_filler: Arc<GreedyFillerIndex>,
     pub(super) cache: FastHashMap<CharmCacheKey, Option<(i32, Vec<usize>)>>,
@@ -161,6 +163,17 @@ impl<'a> CharmSolver<'a> {
             }
         }
         score_pre.finalize(best_raw)
+    }
+
+    /// Precomputed 0/1 knapsack charm Lagrangian upper bounds for `LIFE_LAGRANGE_WEIGHTS`:
+    /// `max_{slots <= max_slots} (2 * charm_life_ub + w_res * charm_res_pos + w_fhr * charm_fhr)`.
+    #[inline]
+    pub(crate) fn life_lagrange_charm_ub(&self, include_stat_vit: bool) -> &[i32; 8] {
+        if include_stat_vit {
+            &self.life_lagrange_ub
+        } else {
+            &self.life_lagrange_no_stat_ub
+        }
     }
 
     pub(crate) fn charm_ub_stats(&self) -> Stats {
@@ -253,6 +266,8 @@ impl<'a> CharmSolver<'a> {
             max_slots: self.max_slots,
             sum_neg: self.sum_neg,
             ub: self.ub,
+            life_lagrange_ub: self.life_lagrange_ub,
+            life_lagrange_no_stat_ub: self.life_lagrange_no_stat_ub,
             non_dps: Arc::clone(&self.non_dps),
             greedy_filler: Arc::clone(&self.greedy_filler),
             cache: FastHashMap::default(),
@@ -301,6 +316,13 @@ impl<'a> CharmSolver<'a> {
         }
 
         let ub = StatTotals::from_pool_ub(&pool, max_slots);
+        let life_lagrange_no_stat_ub =
+            build_life_lagrange_charm_ub(&pool, &sunder_opts, c, max_slots, false);
+        let life_lagrange_ub = if c.character.is_respec() {
+            build_life_lagrange_charm_ub(&pool, &sunder_opts, c, max_slots, true)
+        } else {
+            life_lagrange_no_stat_ub
+        };
 
         let non_dps = build_non_dps_index(&pool, c, mode, max_slots);
         let greedy_filler = GreedyFillerIndex::build(&pool, c, mode);
@@ -357,6 +379,8 @@ impl<'a> CharmSolver<'a> {
             max_slots,
             sum_neg,
             ub,
+            life_lagrange_ub,
+            life_lagrange_no_stat_ub,
             non_dps: Arc::new(non_dps),
             greedy_filler: Arc::new(greedy_filler),
             cache: FastHashMap::default(),
@@ -525,6 +549,91 @@ fn build_mf_speed_caster_frontier(
         frontier.push((base_sk, base_mf, base_frw));
     }
     frontier
+}
+
+/// Shared `(w_res, w_fcr, w_fhr)` Lagrangian multiplier weights (scaled by 2 relative to BO life)
+/// used jointly across gear slots and charms to bound `life_bo` under resist/FCR/FHR constraints.
+pub(crate) const LIFE_LAGRANGE_WEIGHTS: [(i32, i32, i32); 8] = [
+    (0, 0, 0),
+    (2, 0, 0),
+    (4, 0, 0),
+    (0, 6, 0),
+    (0, 12, 0),
+    (2, 6, 4),
+    (4, 10, 6),
+    (6, 16, 10),
+];
+
+fn build_life_lagrange_charm_ub(
+    pool: &[&CharmSpec],
+    sunder_opts: &[&CharmSpec],
+    c: &BuildConstraints,
+    max_slots: i32,
+    include_stat_vit: bool,
+) -> [i32; 8] {
+    let class = c.character.char_class;
+    let active_pr = !c.ignore_pr;
+    let cap = max_slots.max(0) as usize;
+
+    let charm_val = |ch: &CharmSpec, w_res: i32, w_fhr: i32| -> i32 {
+        let stat_vit = if include_stat_vit {
+            class.life_per_vit(ch.str_bonus.max(0) + ch.dex_bonus.max(0))
+        } else {
+            0
+        };
+        let life_v = ch.life.max(0) + class.life_per_vit(ch.vit.max(0)) + stat_vit;
+        let res_v =
+            ch.fr.max(0) + ch.lr.max(0) + ch.cr.max(0) + if active_pr { ch.pr.max(0) } else { 0 };
+        let fhr_v = ch.fhr.max(0);
+        // Scale charm BO-able life by 2 (caller multiplies by max_bo_mult? No, caller scales
+        // charm life by m_node; store raw 2 * life_v + w_res * res_v + w_fhr * fhr_v, where
+        // w_res/w_fhr are in raw BO-able life units).
+        2 * life_v + w_res * res_v + w_fhr * fhr_v
+    };
+
+    let mut out = [0i32; 8];
+    for (idx, &(w_res, _w_fcr, w_fhr)) in LIFE_LAGRANGE_WEIGHTS.iter().enumerate() {
+        let sunder_add = sunder_opts
+            .iter()
+            .map(|ch| charm_val(ch, w_res, w_fhr))
+            .max()
+            .unwrap_or(0);
+        let mut dp = vec![0i32; cap + 1];
+        let mut unique_groups: BTreeMap<i32, Vec<(usize, i32)>> = BTreeMap::new();
+        for &ch in pool {
+            let sz = ch.size.max(1) as usize;
+            if sz > cap {
+                continue;
+            }
+            let v = charm_val(ch, w_res, w_fhr);
+            if v <= 0 {
+                continue;
+            }
+            if let Some(uid) = ch.unique_id {
+                unique_groups.entry(uid).or_default().push((sz, v));
+            } else {
+                for s in (sz..=cap).rev() {
+                    let cand = dp[s - sz] + v;
+                    if cand > dp[s] {
+                        dp[s] = cand;
+                    }
+                }
+            }
+        }
+        for group in unique_groups.values() {
+            let prev = dp.clone();
+            for &(sz, v) in group {
+                for s in sz..=cap {
+                    let cand = prev[s - sz] + v;
+                    if cand > dp[s] {
+                        dp[s] = cand;
+                    }
+                }
+            }
+        }
+        out[idx] = dp[cap] + sunder_add;
+    }
+    out
 }
 
 fn build_salv_skill_split<'a>(

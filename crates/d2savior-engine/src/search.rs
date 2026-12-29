@@ -29,7 +29,7 @@ fn is_sequential_search() -> bool {
     SEQUENTIAL_SEARCH_DEPTH.with(Cell::get) > 0
 }
 
-use crate::charms::{CharmSolver, DpsBest, DpsLeafInput, SharedCharmCaches};
+use crate::charms::{CharmSolver, DpsBest, DpsLeafInput, LIFE_LAGRANGE_WEIGHTS, SharedCharmCaches};
 use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
 use crate::eval::eval_build_summary;
@@ -38,8 +38,7 @@ use crate::eval::{
     min_dex_for_block, res_caps,
 };
 use crate::objective::{
-    BuildScore, ScoreTuple, life_bo_upper_bound, score_eval_summary, uber_ele_res_ub,
-    uses_uber_death_cost,
+    BuildScore, ScoreTuple, score_eval_summary, uber_ele_res_ub, uses_uber_death_cost,
 };
 use crate::stats::{
     SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
@@ -422,7 +421,7 @@ fn item_sort_key(
             s.belt_slots,
         ),
         SearchMode::MaxLife => (
-            s.life + s.vit * 2 + s.pct_life * 10 + s.all_skills * 15,
+            s.life + s.life_per_lvl + s.vit * 2 + s.pct_life * 10 + s.all_skills * 15,
             s.primary_power_skills(),
             eff_fcr,
             s.fhr,
@@ -1071,6 +1070,8 @@ struct SearchPool<'a> {
     groups: &'a [Vec<ItemSpec>],
     ring_pairs: &'a [ItemPair],
     suf: &'a [Stats],
+    suf_life_lagrange: &'a [[i32; 8]],
+    min_bo_mult: f64,
     suf_max_reqs: &'a [(i32, i32)],
     min_non_hand_block: i32,
     global_sets: &'a GlobalSetBounds,
@@ -1338,6 +1339,8 @@ struct SearchState<'a, 'b, 's> {
     groups: &'a [Vec<ItemSpec>],
     ring_pairs: &'a [ItemPair],
     suf: &'a [Stats],
+    suf_life_lagrange: &'a [[i32; 8]],
+    min_bo_mult: f64,
     suf_max_reqs: &'a [(i32, i32)],
     min_non_hand_block: i32,
     global_sets: &'a GlobalSetBounds,
@@ -1521,27 +1524,23 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
             }
             return false;
         }
+        let total_res_def = ele_def
+            + if self.c.ignore_pr {
+                0
+            } else {
+                (min_pr - ub.pr).max(0)
+            };
         let mut ub_ch = *ub;
         ub_ch.add_assign(&self.ch);
         if self.c.min_life > 0 {
-            let max_inv_vit = if self.c.character.is_respec() {
-                self.c.character.respec_stat_budget.max(0)
-            } else {
-                0
-            };
-            let mut life_ub_stats = ub_ch;
-            if hand.is_some() {
-                let h = &self.hands[self.chosen_hand];
-                let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
-                life_ub_stats.all_skills =
-                    (ub.all_skills - wep_shield_all).max(0) + self.ch.all_skills;
-            }
-            if life_bo_upper_bound(life_ub_stats, max_inv_vit, self.c) < self.c.min_life {
+            let life_ub = self.tight_life_bo_ub(ub, reqs, 0, hand, total_res_def);
+            if life_ub < self.c.min_life {
                 return true;
             }
         }
         let mut ub_ch_score = ub_ch;
         let mut max_inv_vit = 0i32;
+        let mut min_tdex_ub_for_life = 0i32;
         if self.c.character.is_respec() {
             let min_inv_str = (reqs.0 - ub_ch.str_bonus).max(0);
             let mut min_inv_dex = (reqs.1 - ub_ch.dex_bonus).max(0);
@@ -1575,6 +1574,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                 ) else {
                     return true;
                 };
+                min_tdex_ub_for_life = min_tdex_ub;
                 min_inv_dex = min_inv_dex.max((min_tdex_ub - ub_ch.dex_bonus).max(0));
             }
             if min_inv_str + min_inv_dex > self.c.character.respec_stat_budget {
@@ -1680,14 +1680,8 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         }
         if self.c.mode == SearchMode::MaxLife {
             if let Some(cutoff) = self.top_results.kth_cutoff() {
-                let mut life_ub_stats = ub_ch_score;
-                if hand.is_some() {
-                    let h = &self.hands[self.chosen_hand];
-                    let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
-                    life_ub_stats.all_skills =
-                        (ub.all_skills - wep_shield_all).max(0) + self.ch.all_skills;
-                }
-                let life_ub = life_bo_upper_bound(life_ub_stats, max_inv_vit, self.c);
+                let life_ub =
+                    self.tight_life_bo_ub(ub, reqs, min_tdex_ub_for_life, hand, total_res_def);
                 return life_ub < cutoff.primary;
             }
             return false;
@@ -2136,6 +2130,139 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         }
     }
 
+    #[inline]
+    fn tight_life_bo_ub(
+        &self,
+        ub: &Stats,
+        reqs: (i32, i32),
+        min_tdex_ub: i32,
+        hand: Option<(HandWeapon, i32, bool)>,
+        total_res_def: i32,
+    ) -> i32 {
+        let bo_all_sk = if hand.is_some() {
+            let h = &self.hands[self.chosen_hand];
+            let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
+            (ub.all_skills - wep_shield_all).max(0) + self.ch.all_skills
+        } else {
+            ub.all_skills + self.ch.all_skills
+        };
+        let class = self.c.character.char_class;
+        let (eff_base_life, include_stat_vit) = if self.c.character.is_respec() {
+            let gear_inv_str = (reqs.0 - ub.str_bonus).max(0);
+            let gear_inv_dex = (reqs.1.max(min_tdex_ub) - ub.dex_bonus).max(0);
+            let gear_inv_vit = self.c.character.respec_stat_budget - gear_inv_str - gear_inv_dex;
+            (
+                self.c.character.zero_vit_life + class.life_per_vit(gear_inv_vit),
+                gear_inv_str > 0 || gear_inv_dex > 0,
+            )
+        } else {
+            (self.c.character.base_life, false)
+        };
+        let charm_lag = self.charm_solver.life_lagrange_charm_ub(include_stat_vit);
+        let mut charm_life = i32::MAX;
+        for (i, &(w_res, _w_fcr, w_fhr)) in LIFE_LAGRANGE_WEIGHTS.iter().enumerate() {
+            let fhr_def = (self.c.min_fhr - ub.fhr).max(0);
+            let b = (charm_lag[i] - w_res * total_res_def - w_fhr * fhr_def + 1)
+                .div_euclid(2)
+                .max(0);
+            if b < charm_life {
+                charm_life = b;
+            }
+        }
+        let bo_able_life = eff_base_life + ub.life + charm_life;
+        let vit_life = class.life_per_vit(ub.vit);
+        if self.c.character.use_bo {
+            let bo_lvl = self.c.character.bo_base_bonus + bo_all_sk;
+            let bo_pct = 32 + 3 * bo_lvl;
+            (f64::from(bo_able_life) * (1.0 + f64::from(bo_pct + ub.pct_life) / 100.0)) as i32
+                + vit_life
+                + ub.life_per_lvl
+        } else {
+            (f64::from(bo_able_life) * (1.0 + f64::from(ub.pct_life) / 100.0)) as i32
+                + vit_life
+                + ub.life_per_lvl
+        }
+    }
+
+    #[inline]
+    fn item_bo_able_life_ub(&self, s: Stats) -> i32 {
+        let class = self.c.character.char_class;
+        let bo_part = s.life.max(0)
+            + if self.c.character.is_respec() {
+                class.life_per_vit(s.str_bonus.max(0) + s.dex_bonus.max(0))
+            } else {
+                0
+            };
+        let flat_part = class.life_per_vit(s.vit.max(0)) + s.life_per_lvl.max(0);
+        bo_part + (f64::from(flat_part) / self.min_bo_mult).ceil() as i32
+    }
+
+    #[inline]
+    fn dfs_slot_life_bo_ub(
+        &self,
+        cur: &DfsNode,
+        ub: &Stats,
+        set_ub: Stats,
+        idx: usize,
+        hand: Option<(HandWeapon, i32, bool)>,
+    ) -> i32 {
+        let res_def = (self.c.min_fr - cur.acc.fr - set_ub.fr).max(0)
+            + (self.c.min_lr - cur.acc.lr - set_ub.lr).max(0)
+            + (self.c.min_cr - cur.acc.cr - set_ub.cr).max(0)
+            + if self.c.ignore_pr {
+                0
+            } else {
+                (self.c.min_pr - cur.acc.pr - set_ub.pr).max(0)
+            };
+        let fcr_def = (self.c.min_fcr - cur.acc.fcr - set_ub.fcr).max(0);
+        let fhr_def = (self.c.min_fhr - cur.acc.fhr - set_ub.fhr).max(0);
+        let bo_all_sk = if hand.is_some() {
+            let h = &self.hands[self.chosen_hand];
+            let wep_shield_all = h.first.stats.all_skills + h.second.stats.all_skills;
+            (ub.all_skills - wep_shield_all).max(0) + self.ch.all_skills
+        } else {
+            ub.all_skills + self.ch.all_skills
+        };
+        let class = self.c.character.char_class;
+        let (eff_base_life, include_stat_vit) = if self.c.character.is_respec() {
+            let gear_inv_str = (cur.reqs.0 - cur.acc.str_bonus).max(0);
+            let gear_inv_dex = (cur.reqs.1 - cur.acc.dex_bonus).max(0);
+            let gear_inv_vit = self.c.character.respec_stat_budget - gear_inv_str - gear_inv_dex;
+            (
+                self.c.character.zero_vit_life + class.life_per_vit(gear_inv_vit),
+                gear_inv_str > 0 || gear_inv_dex > 0,
+            )
+        } else {
+            (self.c.character.base_life, false)
+        };
+        let gear_lag = &self.suf_life_lagrange[idx];
+        let charm_lag = self.charm_solver.life_lagrange_charm_ub(include_stat_vit);
+        let mut rem_plus_charm_bo_able = i32::MAX;
+        for (i, &(w_res, w_fcr, w_fhr)) in LIFE_LAGRANGE_WEIGHTS.iter().enumerate() {
+            let b =
+                (gear_lag[i] + charm_lag[i] - w_res * res_def - w_fcr * fcr_def - w_fhr * fhr_def
+                    + 1)
+                .div_euclid(2);
+            if b < rem_plus_charm_bo_able {
+                rem_plus_charm_bo_able = b;
+            }
+        }
+        let bo_able_life = eff_base_life
+            + cur.acc.life
+            + rem_plus_charm_bo_able
+            + self.item_bo_able_life_ub(set_ub);
+        let m_node = if self.c.character.use_bo {
+            let bo_lvl = self.c.character.bo_base_bonus + bo_all_sk;
+            let bo_pct = 32 + 3 * bo_lvl;
+            1.0 + f64::from(bo_pct + ub.pct_life) / 100.0
+        } else {
+            1.0 + f64::from(ub.pct_life) / 100.0
+        };
+        (f64::from(bo_able_life) * m_node) as i32
+            + class.life_per_vit(cur.acc.vit)
+            + cur.acc.life_per_lvl
+    }
+
     fn dfs(&mut self, idx: usize, cur: DfsNode) {
         if self.found_first || self.check_interrupted() {
             return;
@@ -2143,12 +2270,14 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         self.refresh_shared_cutoff();
         let possible_g =
             cur.g_two | (cur.g_one & self.global_sets.suf_one[idx]) | self.global_sets.suf_two[idx];
-        let mut ub = cur.acc;
-        ub.add_assign(&self.suf[idx]);
+        let mut set_ub = Stats::default();
         if possible_g != 0 || self.has_overflow_set_ub {
             self.global_sets
-                .add_ub_for_mask(&mut ub, possible_g, self.has_overflow_set_ub);
+                .add_ub_for_mask(&mut set_ub, possible_g, self.has_overflow_set_ub);
         }
+        let mut ub = cur.acc;
+        ub.add_assign(&self.suf[idx]);
+        ub.add_assign(&set_ub);
         let hand_opt = (idx > 0).then(|| {
             let h = &self.hands[self.chosen_hand];
             let has_shield = h.second.slot == Slot::Shield && !h.second.is_empty();
@@ -2157,6 +2286,20 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let ub_max_reqs = merge_reqs(cur.max_reqs, self.suf_max_reqs[idx]);
         if self.can_prune_ub(&ub, cur.reqs, ub_max_reqs, hand_opt) {
             return;
+        }
+        if self.c.min_life > 0 || self.c.mode == SearchMode::MaxLife {
+            let life_floor = if self.c.mode == SearchMode::MaxLife {
+                self.top_results
+                    .kth_cutoff()
+                    .map_or(self.c.min_life, |cut| self.c.min_life.max(cut.primary))
+            } else {
+                self.c.min_life
+            };
+            if life_floor > 0
+                && self.dfs_slot_life_bo_ub(&cur, &ub, set_ub, idx, hand_opt) < life_floor
+            {
+                return;
+            }
         }
 
         if idx == self.groups.len() + 1 {
@@ -2436,6 +2579,8 @@ fn run_search_pass<'a, 'b, 's>(
         groups: pool.groups,
         ring_pairs: pool.ring_pairs,
         suf: pool.suf,
+        suf_life_lagrange: pool.suf_life_lagrange,
+        min_bo_mult: pool.min_bo_mult,
         suf_max_reqs: pool.suf_max_reqs,
         min_non_hand_block: pool.min_non_hand_block,
         global_sets: pool.global_sets,
@@ -2728,6 +2873,8 @@ fn run_parallel_search_pass(
                     groups: pool.groups,
                     ring_pairs: pool.ring_pairs,
                     suf: pool.suf,
+                    suf_life_lagrange: pool.suf_life_lagrange,
+                    min_bo_mult: pool.min_bo_mult,
                     suf_max_reqs: pool.suf_max_reqs,
                     min_non_hand_block: pool.min_non_hand_block,
                     global_sets: pool.global_sets,
@@ -3043,11 +3190,75 @@ fn optimize_builds_with_baseline_impl<'s>(
                 && (!class.excludes_light_skill_charms() || ch.light_skills == 0)
         })
         .collect();
+    let min_bo_mult = if c.character.use_bo {
+        1.0 + f64::from(32 + 3 * c.character.bo_base_bonus) / 100.0
+    } else {
+        1.0
+    };
+    let active_pr = !c.ignore_pr;
+    let slot_lag_vec = |s: Stats| -> [i32; 8] {
+        let bo_part = s.life.max(0)
+            + if c.character.is_respec() {
+                class.life_per_vit(s.str_bonus.max(0) + s.dex_bonus.max(0))
+            } else {
+                0
+            };
+        let flat_part = class.life_per_vit(s.vit.max(0)) + s.life_per_lvl.max(0);
+        let life_v = bo_part + (f64::from(flat_part) / min_bo_mult).ceil() as i32;
+        let res_v =
+            s.fr.max(0) + s.lr.max(0) + s.cr.max(0) + if active_pr { s.pr.max(0) } else { 0 };
+        let fcr_v = s.fcr.max(0);
+        let fhr_v = s.fhr.max(0);
+        let mut v = [0i32; 8];
+        for (i, &(w_res, w_fcr, w_fhr)) in LIFE_LAGRANGE_WEIGHTS.iter().enumerate() {
+            v[i] = 2 * life_v + w_res * res_v + w_fcr * fcr_v + w_fhr * fhr_v;
+        }
+        v
+    };
+    let merge_max = |a: [i32; 8], b: [i32; 8]| -> [i32; 8] {
+        let mut out = a;
+        for i in 0..8 {
+            if b[i] > out[i] {
+                out[i] = b[i];
+            }
+        }
+        out
+    };
+    let add_arr = |a: [i32; 8], b: [i32; 8]| -> [i32; 8] {
+        let mut out = [0i32; 8];
+        for i in 0..8 {
+            out[i] = a[i] + b[i];
+        }
+        out
+    };
+    let mut suf_life_lagrange = vec![[0i32; 8]; n + 1];
+    suf_life_lagrange[n - 1] = ring_pairs
+        .iter()
+        .map(|rp| slot_lag_vec(rp.max_stats))
+        .reduce(merge_max)
+        .unwrap_or([0; 8]);
+    for k in (0..groups.len()).rev() {
+        let slot_max = groups[k]
+            .iter()
+            .map(|it| slot_lag_vec(it.max_total_stats()))
+            .reduce(merge_max)
+            .unwrap_or([0; 8]);
+        suf_life_lagrange[k + 1] = add_arr(suf_life_lagrange[k + 2], slot_max);
+    }
+    let hands_max = hands
+        .iter()
+        .map(|h| slot_lag_vec(h.max_stats))
+        .reduce(merge_max)
+        .unwrap_or([0; 8]);
+    suf_life_lagrange[0] = add_arr(suf_life_lagrange[1], hands_max);
+
     let pool = SearchPool {
         hands: &hands,
         groups: &groups,
         ring_pairs: &ring_pairs,
         suf: &suf,
+        suf_life_lagrange: &suf_life_lagrange,
+        min_bo_mult,
         suf_max_reqs: &suf_max_reqs,
         min_non_hand_block,
         global_sets: &global_sets,

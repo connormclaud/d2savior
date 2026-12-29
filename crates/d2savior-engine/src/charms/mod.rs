@@ -6,7 +6,7 @@ mod lk;
 mod solver;
 
 pub(crate) use dps::{DpsBest, DpsLeafInput};
-pub(crate) use solver::{CharmSolver, SharedCharmCaches};
+pub(crate) use solver::{CharmSolver, LIFE_LAGRANGE_WEIGHTS, SharedCharmCaches};
 
 #[cfg(test)]
 use crate::dps::HandWeapon;
