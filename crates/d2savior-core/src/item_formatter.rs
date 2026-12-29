@@ -217,7 +217,7 @@ impl FindPattern {
 
 /// Return `true` if `item` or any of its socketed items match `pattern`.
 #[must_use]
-pub fn item_matches_pattern(
+pub(crate) fn item_matches_pattern(
     item: &D2Item,
     pattern: &FindPattern,
     resolver: &GameDataResolver<'_>,
@@ -330,7 +330,7 @@ fn format_raw_fallback(stat_id: StatId, raw_val: i64, params: &[i64]) -> String 
 
 /// Format parsed property entries into display lines, grouping paired elemental/ED stats.
 #[must_use]
-pub fn format_property_entries(
+pub(crate) fn format_property_entries(
     parsed_props: &[ParsedProperty],
     resolver: &GameDataResolver<'_>,
     char_level: Option<u32>,
@@ -906,7 +906,7 @@ fn write_item_info(
 }
 
 /// Append detailed multi-line item information directly into `out` (with a trailing newline).
-pub fn write_item_info_to(
+pub(crate) fn write_item_info_to(
     out: &mut String,
     item: &D2Item,
     resolver: &GameDataResolver<'_>,

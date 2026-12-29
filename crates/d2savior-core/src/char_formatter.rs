@@ -24,7 +24,7 @@ use crate::versions::SaveVersion;
 
 /// Format [`CharStatus`] bitflags into a `" | "`-separated label (or `"Normal"` if none set).
 #[must_use]
-pub fn format_char_type_name(status: CharStatus) -> String {
+fn format_char_type_name(status: CharStatus) -> String {
     let mut flags = Vec::new();
     if status.contains(CharStatus::HARDCORE) {
         flags.push("Hardcore");
@@ -47,7 +47,7 @@ pub fn format_char_type_name(status: CharStatus) -> String {
 
 /// Format character mode summary (`Ladder | Hardcore/Softcore | Died before`).
 #[must_use]
-pub fn format_char_status_summary(char_data: &D2SStruct) -> String {
+fn format_char_status_summary(char_data: &D2SStruct) -> String {
     let mut parts = Vec::with_capacity(3);
     if char_data.is_ladder() {
         parts.push("Ladder");
@@ -77,7 +77,7 @@ pub fn format_timestamp(ts: u32) -> String {
 
 /// Format a play-time duration in seconds (e.g. `"2d 3h 15m 4s"`), or `"N/A"` if unset.
 #[must_use]
-pub fn format_duration(seconds: u32) -> String {
+fn format_duration(seconds: u32) -> String {
     if seconds == u32::MAX {
         return "N/A".to_owned();
     }
@@ -230,15 +230,6 @@ fn write_waypoints_section(
     }
 }
 
-/// Format the standalone Waypoints section.
-#[must_use]
-pub fn format_waypoints_info(char_data: &D2SStruct, resolver: &GameDataResolver<'_>) -> String {
-    let mut out = String::new();
-    write_waypoints_section(&mut out, char_data, resolver);
-    out.truncate(out.trim_end_matches('\n').len());
-    out
-}
-
 fn write_quests_section(out: &mut String, char_data: &D2SStruct, resolver: &GameDataResolver<'_>) {
     let loc = resolver.loc();
     let _ = writeln!(out, "=== Quests ===");
@@ -313,15 +304,6 @@ fn write_quests_section(out: &mut String, char_data: &D2SStruct, resolver: &Game
             }
         }
     }
-}
-
-/// Format the standalone Quests section.
-#[must_use]
-pub fn format_quests_info(char_data: &D2SStruct, resolver: &GameDataResolver<'_>) -> String {
-    let mut out = String::new();
-    write_quests_section(&mut out, char_data, resolver);
-    out.truncate(out.trim_end_matches('\n').len());
-    out
 }
 
 fn write_advanced_stats_section(

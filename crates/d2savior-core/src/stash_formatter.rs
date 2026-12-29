@@ -23,13 +23,36 @@ struct GemCounts {
     ordinary: usize,
 }
 
-fn append_counted_summaries<'a>(
-    out: &mut String,
+/// Aggregated currency/stack counts extracted from an Advanced shared stash tab.
+#[derive(Debug, Clone, Default)]
+struct AdvancedTabSummary {
+    runes: Vec<(String, usize)>,
+    gems: Vec<(String, GemCounts)>,
+    materials: Vec<(String, usize)>,
+    other: Vec<(String, usize)>,
+}
+
+/// Deduplicated item summary line with occurrence count (preserving first-seen order).
+#[derive(Debug, Clone)]
+struct CountedSummary {
+    summary: String,
+    count: usize,
+}
+
+/// Matching items collected from a single shared stash tab for `--find`.
+struct StashTabMatches<'a> {
+    tab_idx: usize,
+    tab_type: StashTabType,
+    version: SaveVersion,
+    items: Vec<&'a D2Item>,
+}
+
+fn collect_counted_summaries<'a>(
     items: impl IntoIterator<Item = &'a D2Item>,
     resolver: &GameDataResolver<'_>,
     version: SaveVersion,
     include_properties: bool,
-) {
+) -> Vec<CountedSummary> {
     let mut item_counts: HashMap<String, usize> = HashMap::new();
     let mut item_order: Vec<String> = Vec::new();
     for it in items {
@@ -41,20 +64,171 @@ fn append_counted_summaries<'a>(
             item_counts.insert(summary, 1);
         }
     }
+    item_order
+        .into_iter()
+        .map(|summary| {
+            let count = item_counts[&summary];
+            CountedSummary { summary, count }
+        })
+        .collect()
+}
 
-    for summary in item_order {
-        let count = item_counts[&summary];
-        if count > 1 {
-            let plural = if summary == "Jewel" {
+fn render_counted_summaries(out: &mut String, entries: &[CountedSummary]) {
+    for entry in entries {
+        if entry.count > 1 {
+            let plural = if entry.summary == "Jewel" {
                 "Jewels"
             } else {
-                summary.as_str()
+                entry.summary.as_str()
             };
-            let _ = writeln!(out, "  - {count}x {plural}");
+            let _ = writeln!(out, "  - {}x {plural}", entry.count);
         } else {
-            let _ = writeln!(out, "  - {summary}");
+            let _ = writeln!(out, "  - {}", entry.summary);
         }
     }
+}
+
+fn collect_advanced_tab_summary(
+    items: &[D2Item],
+    resolver: &GameDataResolver<'_>,
+    slot_order_map: &HashMap<ItemCode, usize>,
+) -> Option<AdvancedTabSummary> {
+    let mut active: Vec<&D2Item> = items
+        .iter()
+        .filter(|it| it.stash_stack_size() > 0)
+        .collect();
+    if active.is_empty() {
+        return None;
+    }
+    active.sort_by_key(|it| {
+        slot_order_map
+            .get(&it.code())
+            .copied()
+            .unwrap_or(usize::MAX)
+    });
+
+    let mut summary = AdvancedTabSummary::default();
+    let mut gem_stats = [GemCounts::default(); GEM_TYPE_NAMES.len()];
+
+    for it in active {
+        let code = it.code();
+        let code_str = it.code_str();
+        let stack_size = usize::from(it.stash_stack_size());
+
+        if let Some((gem_family, tier)) = gem_info_for_code(code)
+            && let Some(idx) = GEM_TYPE_NAMES.iter().position(|&n| n == gem_family)
+        {
+            match tier {
+                GemTier::Perfect => gem_stats[idx].perfect += stack_size,
+                GemTier::Flawless => gem_stats[idx].flawless += stack_size,
+                GemTier::Ordinary => gem_stats[idx].ordinary += stack_size,
+            }
+        } else if is_rune_code(code) {
+            let display_name = resolver.get_localized_rune_short_name(&code_str);
+            summary.runes.push((display_name.to_owned(), stack_size));
+        } else if is_material_code(code) {
+            let item_name = localized_base_name(&code_str, resolver);
+            summary.materials.push((item_name.to_owned(), stack_size));
+        } else {
+            let item_name = localized_base_name(&code_str, resolver);
+            summary.other.push((item_name.to_owned(), stack_size));
+        }
+    }
+
+    for (idx, &g_type) in GEM_TYPE_NAMES.iter().enumerate() {
+        let counts = gem_stats[idx];
+        if counts.perfect > 0 || counts.flawless > 0 || counts.ordinary > 0 {
+            let loc_g_type = resolver.get_localized_gem_type_name(g_type);
+            summary.gems.push((loc_g_type.to_owned(), counts));
+        }
+    }
+
+    Some(summary)
+}
+
+fn render_advanced_tab_summary(out: &mut String, summary: &AdvancedTabSummary) {
+    if !summary.runes.is_empty() {
+        let runes: Vec<String> = summary
+            .runes
+            .iter()
+            .map(|(n, c)| format!("{n}: {c}"))
+            .collect();
+        let _ = writeln!(out, "  Runes: {}", runes.join(", "));
+    }
+    if !summary.gems.is_empty() {
+        let gems: Vec<String> = summary
+            .gems
+            .iter()
+            .map(|(n, c)| format!("{n}: p {}, f {}, o {}", c.perfect, c.flawless, c.ordinary))
+            .collect();
+        let _ = writeln!(
+            out,
+            "  Gems (p=perfect, f=flawless, o=other): {}",
+            gems.join(", ")
+        );
+    }
+    if !summary.materials.is_empty() {
+        let mats: Vec<String> = summary
+            .materials
+            .iter()
+            .map(|(n, c)| format!("{n}: {c}"))
+            .collect();
+        let _ = writeln!(out, "  Materials: {}", mats.join(", "));
+    }
+    if !summary.other.is_empty() {
+        let other: Vec<String> = summary
+            .other
+            .iter()
+            .map(|(n, c)| format!("{n}: {c}"))
+            .collect();
+        let _ = writeln!(out, "  Other: {}", other.join(", "));
+    }
+}
+
+fn collect_stash_find_matches<'a>(
+    stash: &'a SharedStash,
+    pattern: &FindPattern,
+    resolver: &GameDataResolver<'_>,
+    tab_num: Option<usize>,
+) -> Vec<StashTabMatches<'a>> {
+    if pattern.is_empty() {
+        return Vec::new();
+    }
+    let filter_idx = match tab_num {
+        Some(n) => match n.checked_sub(1) {
+            Some(i) => Some(i),
+            None => return Vec::new(),
+        },
+        None => None,
+    };
+
+    let mut matched_tabs = Vec::new();
+    for (tab_idx, tab) in stash.tabs.iter().enumerate() {
+        if let Some(target) = filter_idx
+            && tab_idx != target
+        {
+            continue;
+        }
+        let version = tab.item_format.or_default_d2r();
+        let tab_resolver = resolver.for_version(version);
+        let is_advanced = tab.tab_type == StashTabType::Advanced;
+
+        let items: Vec<&D2Item> = tab
+            .items()
+            .iter()
+            .filter(|it| !is_advanced || it.stash_stack_size() > 0)
+            .filter(|it| item_matches_pattern(it, pattern, &tab_resolver))
+            .collect();
+        if !items.is_empty() {
+            matched_tabs.push(StashTabMatches {
+                tab_idx,
+                tab_type: tab.tab_type,
+                version,
+                items,
+            });
+        }
+    }
+    matched_tabs
 }
 
 fn localized_base_name<'a>(code_str: &'a str, resolver: &GameDataResolver<'a>) -> &'a str {
@@ -155,89 +329,18 @@ fn write_stash_tab_summary(
     let cur_resolver = resolver.for_version(version);
 
     if tab.tab_type == StashTabType::Advanced {
-        let mut active: Vec<&D2Item> = items
-            .iter()
-            .filter(|it| it.stash_stack_size() > 0)
-            .collect();
-        if active.is_empty() {
-            let _ = writeln!(out, "  (empty)");
-        } else {
-            active.sort_by_key(|it| {
-                slot_order_map
-                    .get(&it.code())
-                    .copied()
-                    .unwrap_or(usize::MAX)
-            });
-
-            let mut runes_list = Vec::new();
-            let mut materials_list = Vec::new();
-            let mut other_list = Vec::new();
-            let mut gem_stats = [GemCounts::default(); GEM_TYPE_NAMES.len()];
-
-            for it in active {
-                let code = it.code();
-                let code_str = it.code_str();
-                let stack_size = usize::from(it.stash_stack_size());
-
-                if let Some((gem_family, tier)) = gem_info_for_code(code)
-                    && let Some(idx) = GEM_TYPE_NAMES.iter().position(|&n| n == gem_family)
-                {
-                    match tier {
-                        GemTier::Perfect => gem_stats[idx].perfect += stack_size,
-                        GemTier::Flawless => gem_stats[idx].flawless += stack_size,
-                        GemTier::Ordinary => gem_stats[idx].ordinary += stack_size,
-                    }
-                } else if is_rune_code(code) {
-                    let display_name = cur_resolver.get_localized_rune_short_name(&code_str);
-                    runes_list.push(format!("{display_name}: {stack_size}"));
-                } else if is_material_code(code) {
-                    let item_name = localized_base_name(&code_str, &cur_resolver);
-                    materials_list.push(format!("{item_name}: {stack_size}"));
-                } else {
-                    let item_name = localized_base_name(&code_str, &cur_resolver);
-                    other_list.push(format!("{item_name}: {stack_size}"));
-                }
+        match collect_advanced_tab_summary(items, &cur_resolver, slot_order_map) {
+            None => {
+                let _ = writeln!(out, "  (empty)");
             }
-
-            let mut gems_list = Vec::new();
-            for (idx, &g_type) in GEM_TYPE_NAMES.iter().enumerate() {
-                let counts = gem_stats[idx];
-                if counts.perfect > 0 || counts.flawless > 0 || counts.ordinary > 0 {
-                    let loc_g_type = cur_resolver.get_localized_gem_type_name(g_type);
-                    gems_list.push(format!(
-                        "{loc_g_type}: p {}, f {}, o {}",
-                        counts.perfect, counts.flawless, counts.ordinary
-                    ));
-                }
-            }
-
-            if !runes_list.is_empty() {
-                let _ = writeln!(out, "  Runes: {}", runes_list.join(", "));
-            }
-            if !gems_list.is_empty() {
-                let _ = writeln!(
-                    out,
-                    "  Gems (p=perfect, f=flawless, o=other): {}",
-                    gems_list.join(", ")
-                );
-            }
-            if !materials_list.is_empty() {
-                let _ = writeln!(out, "  Materials: {}", materials_list.join(", "));
-            }
-            if !other_list.is_empty() {
-                let _ = writeln!(out, "  Other: {}", other_list.join(", "));
-            }
+            Some(summary) => render_advanced_tab_summary(out, &summary),
         }
     } else if items.is_empty() {
         let _ = writeln!(out, "  (empty)");
     } else {
-        append_counted_summaries(
-            out,
-            items.iter(),
-            &cur_resolver,
-            version,
-            include_properties,
-        );
+        let entries =
+            collect_counted_summaries(items.iter(), &cur_resolver, version, include_properties);
+        render_counted_summaries(out, &entries);
     }
 }
 
@@ -309,61 +412,8 @@ fn format_stash_find_filtered(
     summary: bool,
     tab_num: Option<usize>,
 ) -> Option<String> {
-    if pattern.is_empty() {
-        return None;
-    }
-
-    let filter_idx = match tab_num {
-        Some(n) => Some(n.checked_sub(1)?),
-        None => None,
-    };
-
-    let mut tab_sections: Vec<String> = Vec::new();
-
-    for (tab_idx, tab) in stash.tabs.iter().enumerate() {
-        if let Some(target) = filter_idx
-            && tab_idx != target
-        {
-            continue;
-        }
-        let version = tab.item_format.or_default_d2r();
-        let tab_resolver = resolver.for_version(version);
-        let is_advanced = tab.tab_type == StashTabType::Advanced;
-
-        let matching: Vec<&D2Item> = tab
-            .items()
-            .iter()
-            .filter(|it| !is_advanced || it.stash_stack_size() > 0)
-            .filter(|it| item_matches_pattern(it, pattern, &tab_resolver))
-            .collect();
-        if matching.is_empty() {
-            continue;
-        }
-
-        let mut sec = String::new();
-        let _ = writeln!(sec, "=== Tab {} ({}) ===", tab_idx + 1, tab.tab_type);
-        if summary {
-            if is_advanced {
-                for it in matching {
-                    let _ = writeln!(
-                        sec,
-                        "  - {}",
-                        format_item_summary(it, &tab_resolver, version, true, None)
-                    );
-                }
-            } else {
-                append_counted_summaries(&mut sec, matching, &tab_resolver, version, true);
-            }
-        } else {
-            for (item_idx, it) in matching.into_iter().enumerate() {
-                let _ = writeln!(sec, "--- Item {item_idx} ---");
-                write_item_info_to(&mut sec, it, &tab_resolver, "  ", Some(version), None);
-            }
-        }
-        tab_sections.push(sec);
-    }
-
-    if tab_sections.is_empty() {
+    let matched_tabs = collect_stash_find_matches(stash, pattern, resolver, tab_num);
+    if matched_tabs.is_empty() {
         return None;
     }
 
@@ -373,8 +423,29 @@ fn format_stash_find_filtered(
     } else {
         let _ = writeln!(out, "=== Diablo II Shared Stash ===");
     }
-    for sec in tab_sections {
-        out.push_str(&sec);
+    for m in matched_tabs {
+        let tab_resolver = resolver.for_version(m.version);
+        let is_advanced = m.tab_type == StashTabType::Advanced;
+        let _ = writeln!(out, "=== Tab {} ({}) ===", m.tab_idx + 1, m.tab_type);
+        if summary {
+            if is_advanced {
+                for it in m.items {
+                    let _ = writeln!(
+                        out,
+                        "  - {}",
+                        format_item_summary(it, &tab_resolver, m.version, true, None)
+                    );
+                }
+            } else {
+                let entries = collect_counted_summaries(m.items, &tab_resolver, m.version, true);
+                render_counted_summaries(&mut out, &entries);
+            }
+        } else {
+            for (item_idx, it) in m.items.into_iter().enumerate() {
+                let _ = writeln!(out, "--- Item {item_idx} ---");
+                write_item_info_to(&mut out, it, &tab_resolver, "  ", Some(m.version), None);
+            }
+        }
         out.push('\n');
     }
     out.truncate(out.trim_end_matches('\n').len());
