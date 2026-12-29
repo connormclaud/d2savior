@@ -438,11 +438,35 @@ fn select_power_pareto_indices(
         .collect()
 }
 
+const SORC_LIGHT_FCR_BPS: [i32; 9] = [0, 7, 15, 23, 35, 52, 78, 117, 194];
+
+fn opt1_fcr_floor(res: &engine::BuildResult, constraints: &BuildConstraints) -> i32 {
+    if !constraints.offense.uses_fcr() {
+        return 0;
+    }
+    let mut floor = res.fcr_bp;
+    if constraints
+        .skills
+        .caster()
+        .is_some_and(|m| m.spell_uses_light_fcr)
+    {
+        let light_bp = SORC_LIGHT_FCR_BPS
+            .iter()
+            .copied()
+            .rev()
+            .find(|&bp| res.fcr >= bp)
+            .unwrap_or(0);
+        floor = floor.max(light_bp);
+    }
+    floor
+}
+
 /// Run an efficiency-gated `(DPS, Life)` Pareto sweep for `SearchMode::Power` when `limit > 1`:
 /// - Option #1 (`Max DPS`): exact maximum DPS (breaking ties on skills/Life).
 /// - Additional options (`Balanced (-X% DPS, +Y% Life)`): probed via `SearchMode::MaxLife` at
-///   tight DPS floors (`95%` down to `80%` of `#1`), Pareto-pruned, and kept only when each step
-///   adds `>= max(5% Life, 50 Life)` at marginal `ΔLife% / ΔDPS% >= 1.0`.
+///   tight DPS floors (`95%` down to `80%` of `#1`) while preserving Option #1's FCR breakpoint
+///   for casters, Pareto-pruned, and kept only when each step adds `>= max(5% Life, 50 Life)` at
+///   marginal `ΔLife% / ΔDPS% >= 1.0`.
 fn optimize_power_pareto(
     items: &[ItemSpec],
     charms: &[CharmSpec],
@@ -466,6 +490,7 @@ fn optimize_power_pareto(
         return Ok(vec![("Max DPS".to_owned(), max_dps_res)]);
     }
 
+    let fcr_floor = opt1_fcr_floor(&max_dps_res, constraints);
     let floors = power_pareto_dps_floors(d0, constraints.min_dps, limit);
     let mut candidates = Vec::with_capacity(floors.len());
     let mut best_life_seen = l0;
@@ -473,9 +498,7 @@ fn optimize_power_pareto(
         let mut c_probe = constraints.clone();
         c_probe.mode = engine::SearchMode::MaxLife;
         c_probe.min_dps = c_probe.min_dps.max(floor);
-        if constraints.offense.uses_fcr() {
-            c_probe.min_fcr = c_probe.min_fcr.max(max_dps_res.fcr_bp);
-        }
+        c_probe.min_fcr = c_probe.min_fcr.max(fcr_floor);
         // Since floors are descending, any lower-DPS build with life <= best_life_seen is
         // strictly Pareto-dominated; tightening min_life prunes dominated branches early.
         c_probe.min_life = c_probe.min_life.max(best_life_seen + 1);
@@ -1364,5 +1387,46 @@ mod tests {
             "must not drop from 125% FCR to 75% FCR for life"
         );
         assert_eq!(opts[0].1.fcr_bp, 125);
+
+        // Positive case: a second 125% FCR option trading 1 skill for +250 life IS surfaced.
+        let mut items_with_safe = items.clone();
+        items_with_safe.push(mk("Safe Ring", engine::Slot::Ring, 50, -1, 250));
+        // Give Fast Ring +1 skill so Safe Ring is a pure -1 skill / +250 life trade at 125% FCR.
+        items_with_safe[2].stats.all_skills = 1;
+        items_with_safe[4].stats.all_skills = 0;
+        let opts_safe =
+            optimize_power_pareto(&items_with_safe, &[], &constraints).expect("pareto safe ok");
+        assert_eq!(opts_safe.len(), 2);
+        assert_eq!(opts_safe[1].1.fcr_bp, 125);
+        assert_eq!(opts_safe[1].1.life_bo, 1500);
+
+        // Lightning Sorc case: Option #1 at 117% FCR must not drop to 105% FCR.
+        let light_items = vec![
+            mk("HotO", engine::Slot::Weapon, 40, 3, 0),
+            mk("Spirit", engine::Slot::Shield, 35, 2, 0),
+            mk("Viper", engine::Slot::Armor, 30, 1, 0),
+            mk("Fast Ring", engine::Slot::Ring, 12, 0, 0),
+            mk("Life Ring", engine::Slot::Ring, 0, 1, 250),
+        ];
+        let light_constraints = BuildConstraints {
+            character: engine::CharacterStats {
+                char_class: engine::CharClass::Sorceress,
+                ..constraints.character
+            },
+            skills: engine::SkillModel::Caster(engine::CasterSkillModel {
+                spell_dmg: (0..=40).map(|l| 1000.0 + f64::from(l) * 150.0).collect(),
+                spell_uses_light_fcr: true,
+                ..Default::default()
+            }),
+            ..constraints
+        };
+        let light_opts =
+            optimize_power_pareto(&light_items, &[], &light_constraints).expect("light pareto ok");
+        assert_eq!(
+            light_opts.len(),
+            1,
+            "Lightning Sorc must not drop from 117% FCR to 105% FCR"
+        );
+        assert!(light_opts[0].1.fcr >= 117);
     }
 }
