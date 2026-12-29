@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="674" viewBox="0 0 790 674" role="img" aria-label="d2savior optimize sork -b mf-speed --limit 1">
+  <defs>
+    <style>
+      .term { font-family: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; white-space: pre; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 12px; fill: #8b949e; }
+      .bold { font-weight: 700; }
+    </style>
+    <clipPath id="card"><rect width="790" height="674" rx="10" ry="10"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="790" height="674" fill="#0d1117"/>
+    <rect width="790" height="34" fill="#161b22"/>
+    <line x1="0" y1="34" x2="790" y2="34" stroke="#30363d" stroke-width="1"/>
+    <circle cx="18" cy="17" r="5.5" fill="#ff5f56"/>
+    <circle cx="36" cy="17" r="5.5" fill="#ffbd2e"/>
+    <circle cx="54" cy="17" r="5.5" fill="#27c93f"/>
+    <text x="395" y="21" text-anchor="middle" class="title">d2savior — d2savior optimize sork -b mf-speed --limit 1</text>
+    <text x="20" y="65.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#7f849c" class="bold">$ </tspan><tspan fill="#e6edf3" class="bold">d2savior optimize sork -b mf-speed --limit 1</tspan></text>
+    <text x="20" y="104.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#ffd7af" class="bold">=== 2A. Max MF &amp; Boss Farm — Speed (105% FCR, 60% FHR, 75% F/L/C) ===</tspan></text>
+    <text x="20" y="123.5" class="term" fill="#c9d1d9" xml:space="preserve"><tspan class="bold">Option #1</tspan> <tspan fill="#8a8a8a">(evaluated 5 pruned sets):</tspan></text>
+    <text x="20" y="143.0" class="term" fill="#c9d1d9" xml:space="preserve">  DPS: 7450 (Blizz + Glacial Spike) | <tspan fill="#87d7ff">Skills:</tspan> +1 | Blizz Avg: 1760 | CM: -120%</text>
+    <text x="20" y="162.5" class="term" fill="#c9d1d9" xml:space="preserve">  FCR: 105% (BP 105%, 8f) | FHR: 65% (BP 60%, 8f) | FRW: 30% | MF: 49%</text>
+    <text x="20" y="182.0" class="term" fill="#c9d1d9" xml:space="preserve">  Nightmare Res: <tspan fill="#ff5f5f">F:</tspan><tspan fill="#ff5f5f">75%</tspan><tspan fill="#8a8a8a">(126)</tspan> <tspan fill="#ffd700">L:</tspan><tspan fill="#ffd700">75%</tspan><tspan fill="#8a8a8a">(118)</tspan> <tspan fill="#5fd7ff">C:</tspan><tspan fill="#5fd7ff">75%</tspan><tspan fill="#8a8a8a">(117)</tspan> <tspan fill="#5faf5f">P:</tspan><tspan fill="#5faf5f">75%</tspan><tspan fill="#8a8a8a">(115)</tspan></text>
+    <text x="20" y="201.5" class="term" fill="#c9d1d9" xml:space="preserve">  Def: 427 (90% hit) | Block: 3% (FBR 0%, 9f)</text>
+    <text x="20" y="221.0" class="term" fill="#c9d1d9" xml:space="preserve">  <tspan fill="#ff5f5f">Life:</tspan> 947 | <tspan fill="#5fafff">Mana:</tspan> 229 | Charm slots: 23</text>
+    <text x="20" y="240.5" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ weapon  :</tspan> <tspan fill="#d7af87">Suicide Branch</tspan><tspan fill="#8a8a8a"> (Burnt Wand)</tspan> <tspan fill="#5fd700">(Stash Tab 3)</tspan></text>
+    <text x="20" y="260.0" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ shield  :</tspan> <tspan fill="#d7af87" class="bold">Ancients&#x27; Pledge</tspan><tspan fill="#8a8a8a"> (Large Shield)</tspan> <tspan fill="#5fd700">(sork Stash)</tspan></text>
+    <text x="20" y="279.5" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ helm    :</tspan> <tspan fill="#d7af87">Stealskull</tspan><tspan fill="#8a8a8a"> (Casque)</tspan> <tspan fill="#5fd700">(Stash Tab 3)</tspan></text>
+    <text x="20" y="299.0" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#8a8a8a">= armor   :</tspan> <tspan fill="#d7af87" class="bold">Stealth</tspan><tspan fill="#8a8a8a"> (Studded Leather)</tspan> <tspan fill="#8787af">(sork Equipped)</tspan></text>
+    <text x="20" y="318.5" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ amulet  :</tspan> <tspan fill="#5fafff">Amulet of the Apprentice</tspan> <tspan fill="#5fd700">(sork Stash)</tspan></text>
+    <text x="20" y="338.0" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ belt    :</tspan> <tspan fill="#ffff5f">Bitter Buckle</tspan><tspan fill="#8a8a8a"> (Rare Belt)</tspan> <tspan fill="#5fd700">(sork Stash)</tspan></text>
+    <text x="20" y="357.5" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ gloves  :</tspan> <tspan fill="#5fafff">Coral Chain Gloves of Dexterity</tspan> <tspan fill="#5fd700">(sork Stash)</tspan></text>
+    <text x="20" y="377.0" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ boots   :</tspan> <tspan fill="#5fafff">Sapphire Chain Boots of Thawing</tspan> <tspan fill="#5fd700">(sork Stash)</tspan></text>
+    <text x="20" y="396.5" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#8a8a8a">= ring    :</tspan> <tspan fill="#d7af87">Manald Heal</tspan><tspan fill="#8a8a8a"> (Ring)</tspan> <tspan fill="#8787af">(sork Equipped)</tspan></text>
+    <text x="20" y="416.0" class="term" fill="#c9d1d9" xml:space="preserve">    <tspan fill="#5fd700">+ ring    :</tspan> <tspan fill="#5fafff">Glowing Ring of the Apprentice</tspan> <tspan fill="#5fd700">(sork Stash)</tspan></text>
+    <text x="20" y="435.5" class="term" fill="#c9d1d9" xml:space="preserve">    - Charms  :</text>
+    <text x="20" y="455.0" class="term" fill="#c9d1d9" xml:space="preserve">      <tspan fill="#ff0000" class="bold">- remove:</tspan> </text>
+    <text x="20" y="474.5" class="term" fill="#c9d1d9" xml:space="preserve">        <tspan fill="#5fafff">Jade Small Charm</tspan>, <tspan fill="#5fafff">Tangerine Grand Charm</tspan>, <tspan fill="#5fafff">Ocher Large Charm of Life</tspan></text>
+    <text x="20" y="494.0" class="term" fill="#c9d1d9" xml:space="preserve">      <tspan fill="#8a8a8a">= keep  :</tspan> </text>
+    <text x="20" y="513.5" class="term" fill="#c9d1d9" xml:space="preserve">        <tspan fill="#5fafff">Russet Grand Charm</tspan>, <tspan fill="#5fafff">Ocher Small Charm of Sustenance</tspan>, <tspan fill="#5fafff">Azure Grand Charm</tspan>,</text>
+    <text x="20" y="533.0" class="term" fill="#c9d1d9" xml:space="preserve">        <tspan fill="#5fafff">Ocher Small Charm</tspan>, <tspan fill="#5fafff">Serpent&#x27;s Large Charm of Inertia</tspan>, <tspan fill="#5fafff">Crimson Grand Charm</tspan></text>
+    <text x="20" y="552.5" class="term" fill="#c9d1d9" xml:space="preserve">      <tspan fill="#5fd700">+ add   :</tspan> </text>
+    <text x="20" y="572.0" class="term" fill="#c9d1d9" xml:space="preserve">        <tspan fill="#8787af">[sork Stash]</tspan></text>
+    <text x="20" y="591.5" class="term" fill="#c9d1d9" xml:space="preserve">          <tspan fill="#5fafff">Large Charm of Strength</tspan></text>
+    <text x="20" y="611.0" class="term" fill="#c9d1d9" xml:space="preserve">        <tspan fill="#8787af">[Stash Tab 5]</tspan></text>
+    <text x="20" y="630.5" class="term" fill="#c9d1d9" xml:space="preserve">          <tspan fill="#5fafff">Bronze Small Charm of Balance</tspan>, <tspan fill="#5fafff">Iron Large Charm of Sustenance</tspan>, <tspan fill="#5fafff">Large Charm of Balance</tspan>,</text>
+    <text x="20" y="650.0" class="term" fill="#c9d1d9" xml:space="preserve">          <tspan fill="#5fafff">Small Charm of Fortune</tspan>, <tspan fill="#5fafff">Small Charm of Strength</tspan>, <tspan fill="#5fafff">Burly Small Charm of Strength</tspan></text>
+  </g>
+  <rect x="0.5" y="0.5" width="789" height="673" rx="10" ry="10" fill="none" stroke="#30363d" stroke-width="1"/>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1103" height="401" viewBox="0 0 1103 401" role="img" aria-label="d2savior optimize craft sork -b tz --recommend">
+  <defs>
+    <style>
+      .term { font-family: ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, 'Liberation Mono', monospace; font-size: 13px; white-space: pre; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 12px; fill: #8b949e; }
+      .bold { font-weight: 700; }
+    </style>
+    <clipPath id="card"><rect width="1103" height="401" rx="10" ry="10"/></clipPath>
+  </defs>
+  <g clip-path="url(#card)">
+    <rect width="1103" height="401" fill="#0d1117"/>
+    <rect width="1103" height="34" fill="#161b22"/>
+    <line x1="0" y1="34" x2="1103" y2="34" stroke="#30363d" stroke-width="1"/>
+    <circle cx="18" cy="17" r="5.5" fill="#ff5f56"/>
+    <circle cx="36" cy="17" r="5.5" fill="#ffbd2e"/>
+    <circle cx="54" cy="17" r="5.5" fill="#27c93f"/>
+    <text x="551" y="21" text-anchor="middle" class="title">d2savior — d2savior optimize craft sork -b tz --recommend</text>
+    <text x="20" y="65.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#7f849c" class="bold">$ </tspan><tspan fill="#e6edf3" class="bold">d2savior optimize craft sork -b tz --recommend</tspan></text>
+    <text x="20" y="104.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#ffd7af" class="bold">=== Craft Recommendations: sork (Sorceress) | Lv 74 | Nightmare ===</tspan></text>
+    <text x="20" y="123.5" class="term" fill="#c9d1d9" xml:space="preserve">Budget: 50 rolls @ 65% confidence (min 2.08% / roll) | Owned: 22 Jewels, 1 PGem (Ruby:0(+3) Amethyst:0(+3) Sapphire:1(+6) Emerald:0(+3))</text>
+    <text x="20" y="162.5" class="term" fill="#c9d1d9" xml:space="preserve"><tspan class="bold">Perfect Amethyst (3 owned) — Caster:</tspan></text>
+    <text x="20" y="182.0" class="term" fill="#c9d1d9" xml:space="preserve">  - <tspan fill="#ff8700">Caster Amulet</tspan> (3 crafts owned, 9% chance in 3; 3.0% / roll any upgrade, ~33 rolls) <tspan fill="#ffaf00">(TZ amulets or wait Lv 93)</tspan></text>
+    <text x="20" y="201.5" class="term" fill="#c9d1d9" xml:space="preserve">    Target: ≥18% FCR | 3. Max Power &amp; Terror Zones (105% FCR, 86% FHR, 75% All Res): <tspan fill="#5fd700">Unlocks feasible build!</tspan></text>
+    <text x="20" y="240.5" class="term" fill="#c9d1d9" xml:space="preserve"><tspan class="bold">Perfect Ruby (3 owned) — Blood:</tspan></text>
+    <text x="20" y="260.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#8a8a8a">  No upgrades within budget — save gems.</tspan></text>
+    <text x="20" y="299.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan class="bold">Perfect Sapphire (7 owned) — Hit Power:</tspan></text>
+    <text x="20" y="318.5" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#8a8a8a">  No upgrades within budget — save gems.</tspan></text>
+    <text x="20" y="357.5" class="term" fill="#c9d1d9" xml:space="preserve"><tspan class="bold">Perfect Emerald (3 owned) — Safety:</tspan></text>
+    <text x="20" y="377.0" class="term" fill="#c9d1d9" xml:space="preserve"><tspan fill="#8a8a8a">  No upgrades within budget — save gems.</tspan></text>
+  </g>
+  <rect x="0.5" y="0.5" width="1102" height="400" rx="10" ry="10" fill="none" stroke="#30363d" stroke-width="1"/>
+</svg>
