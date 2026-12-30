@@ -22,6 +22,26 @@ pub enum PalAuraMode {
     Skill(SkillId),
 }
 
+/// Which mercenary archetype (if any) an [`ExtractionContext`] is extracting items for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MercKind {
+    Act2,
+    Act5Frenzy,
+    Act5TwoHand,
+}
+
+impl MercKind {
+    #[must_use]
+    pub const fn is_act5(self) -> bool {
+        matches!(self, Self::Act5Frenzy | Self::Act5TwoHand)
+    }
+
+    #[must_use]
+    pub const fn is_dual_wield(self) -> bool {
+        matches!(self, Self::Act5Frenzy)
+    }
+}
+
 /// Per-character class/skill context threaded through item and charm extraction.
 #[derive(Debug, Clone)]
 pub struct ExtractionContext {
@@ -33,8 +53,16 @@ pub struct ExtractionContext {
     pub sorc_filler_id: Option<SkillId>,
     pub sorc_armor_id: Option<SkillId>,
     pub pal_aura: PalAuraMode,
-    pub is_act2_merc: bool,
+    pub merc_kind: Option<MercKind>,
     pub include_merc_procs: bool,
+}
+
+impl ExtractionContext {
+    /// True when extracting gear for any mercenary archetype.
+    #[must_use]
+    pub const fn is_merc(&self) -> bool {
+        self.merc_kind.is_some()
+    }
 }
 
 impl Default for ExtractionContext {
@@ -48,7 +76,7 @@ impl Default for ExtractionContext {
             sorc_filler_id: None,
             sorc_armor_id: None,
             pal_aura: PalAuraMode::Auto,
-            is_act2_merc: false,
+            merc_kind: None,
             include_merc_procs: false,
         }
     }
@@ -1030,7 +1058,7 @@ pub fn apply_props_to_acc(
                 acc.ctc_teleport = true;
             }
             31 if include_defense_props => acc.defense += pval,
-            _ if ctx.is_act2_merc => {
+            _ if ctx.is_merc() => {
                 apply_act2_merc_prop(acc, prop, resolver, formulas, ctx, is_weapon);
             }
             _ => match ctx.char_class {
@@ -1271,7 +1299,7 @@ mod tests {
 
         let ctx_on = ExtractionContext {
             char_level: 89,
-            is_act2_merc: true,
+            merc_kind: Some(MercKind::Act2),
             include_merc_procs: true,
             ..ExtractionContext::default()
         };
@@ -1487,7 +1515,7 @@ mod tests {
         assert_eq!(pal_acc.ow, 50);
 
         let merc_ctx = ExtractionContext {
-            is_act2_merc: true,
+            merc_kind: Some(MercKind::Act2),
             char_level: 80,
             ..ExtractionContext::default()
         };
@@ -1582,7 +1610,7 @@ mod tests {
         let resolver = ctx_data.resolver(SaveVersion::D2R);
 
         let merc_ctx = ExtractionContext {
-            is_act2_merc: true,
+            merc_kind: Some(MercKind::Act2),
             char_level: 89,
             ..ExtractionContext::default()
         };

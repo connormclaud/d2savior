@@ -237,7 +237,7 @@ impl Stats {
             && offense.uses_dps_tables(c);
         let is_uber_death_cost = is_leveling && crate::objective::uses_uber_death_cost(c);
         if !(c.min_fcr > 0
-            || (is_mf_speed && c.character.char_class != CharClass::Act2Merc)
+            || (is_mf_speed && !c.character.char_class.is_merc())
             || (offense.uses_fcr() && mode != SearchMode::Power)
             || (offense.uses_fcr() && caster_dps))
         {

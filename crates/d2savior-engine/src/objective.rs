@@ -133,7 +133,7 @@ pub(crate) fn min_mf_for_effective_mf(target_emf: i32) -> i32 {
 #[inline]
 pub(crate) fn has_teleport(gear_flags: u32, char_class: CharClass) -> bool {
     char_class == CharClass::Sorceress
-        || (char_class != CharClass::Act2Merc && (gear_flags & gear_flag::TELEPORT) != 0)
+        || (!char_class.is_merc() && (gear_flags & gear_flag::TELEPORT) != 0)
 }
 
 #[inline]
@@ -697,7 +697,10 @@ pub(crate) fn uber_ref_defense_and_block_ub(
 
 #[inline]
 pub(crate) fn uses_uber_death_cost(c: &BuildConstraints) -> bool {
-    c.no_life_tap_override && c.target.target_hp > 0 && c.offense.uses_dps_tables(c)
+    !c.character.char_class.is_merc()
+        && c.no_life_tap_override
+        && c.target.target_hp > 0
+        && c.offense.uses_dps_tables(c)
 }
 
 /// Physical + poison Uber boss (e.g. Uber Lilith / `uberandariel`): deals physical + poison

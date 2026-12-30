@@ -1513,7 +1513,7 @@ pub fn optimize_crafts(
             stashes,
             resolver,
             opts.exclude_equipped,
-            ctx.is_act2_merc,
+            ctx.is_merc(),
         )
     });
 

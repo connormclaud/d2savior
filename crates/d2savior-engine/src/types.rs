@@ -573,6 +573,18 @@ impl CharClass {
         }
     }
 
+    /// True if this class represents a mercenary rather than a playable character.
+    #[must_use]
+    pub const fn is_merc(self) -> bool {
+        matches!(self, Self::Act2Merc)
+    }
+
+    /// True if this class dual-wields two one-handed weapons (e.g. Act 5 Frenzy merc).
+    #[must_use]
+    pub const fn is_dual_wield(self) -> bool {
+        false
+    }
+
     pub(crate) fn life_per_vit(self, vit: i32) -> i32 {
         match self {
             Self::Sorceress => vit * 2,

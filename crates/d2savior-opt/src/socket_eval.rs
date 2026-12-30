@@ -539,7 +539,7 @@ pub fn optimize_socket_quests(
             theoretical: opts.theoretical,
             ignore_ids: opts.ignore_ids,
             exclude_equipped: opts.exclude_equipped,
-            is_merc: ctx.is_act2_merc,
+            is_merc: ctx.is_merc(),
         },
     );
 

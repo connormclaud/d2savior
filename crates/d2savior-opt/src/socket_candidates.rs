@@ -653,7 +653,7 @@ pub fn collect_eligible_items<'a>(
     let keep_all = opts.kept_slots.len() == ALL_GEAR_SLOTS.len();
     let mut dedup: HashMap<CandidateDedupKey, CandidateItem<'a>> = HashMap::new();
 
-    let pool_entries = if opts.ctx.is_act2_merc {
+    let pool_entries = if opts.ctx.is_merc() {
         collect_merc_pool_items(
             primary_char,
             extra_chars,
@@ -696,7 +696,7 @@ pub fn collect_eligible_items<'a>(
             (range, 0, 0)
         };
 
-        let Some((slot, _, _)) = (if opts.ctx.is_act2_merc {
+        let Some((slot, _, _)) = (if opts.ctx.is_merc() {
             classify_act2_merc_slot(entry.item, &entry.resolver)
         } else {
             classify_slot(entry.item, &entry.resolver, opts.ctx.char_class)
@@ -959,7 +959,7 @@ pub fn synthesize_theoretical_bases(
         if raw_type.is_empty() {
             continue;
         }
-        let Some((slot, _, _)) = (if ctx.is_act2_merc {
+        let Some((slot, _, _)) = (if ctx.is_merc() {
             classify_act2_merc_slot_by_code(&info.code, &resolver)
         } else {
             classify_slot_by_code(&info.code, &resolver, ctx.char_class)
@@ -987,10 +987,10 @@ pub fn synthesize_theoretical_bases(
     }
     all_bases.sort_by(|a, b| a.info.code.cmp(&b.info.code));
 
-    let is_caster = !ctx.is_act2_merc
+    let is_caster = !ctx.is_merc()
         && (ctx.char_class == CharClass::Sorceress
             || ctx.pal_offense == engine::OffenseProfile::Caster);
-    let is_smite = !ctx.is_act2_merc
+    let is_smite = !ctx.is_merc()
         && ctx.char_class == CharClass::Paladin
         && ctx.pal_offense == engine::OffenseProfile::Smite;
 
@@ -1023,7 +1023,7 @@ pub fn synthesize_theoretical_bases(
             continue;
         }
 
-        let eth_modes: &[bool] = if ctx.is_act2_merc {
+        let eth_modes: &[bool] = if ctx.is_merc() {
             &[true]
         } else if rw_is_eth_safe(rw, &resolver) {
             &[false, true]
@@ -1089,7 +1089,7 @@ pub fn synthesize_theoretical_bases(
                             (String::new(), [-info.speed, -eff_reqstr, -eff_reqdex, 0, 0])
                         } else {
                             // Skip bows/crossbows for melee Paladin.
-                            if !ctx.is_act2_merc
+                            if !ctx.is_merc()
                                 && (resolver.is_descendant(&base.item_type, "bow")
                                     || resolver.is_descendant(&base.item_type, "xbw"))
                             {
@@ -1105,7 +1105,7 @@ pub fn synthesize_theoretical_bases(
                             } else {
                                 avg_dmg_2x
                             };
-                            let wclass = if ctx.is_act2_merc {
+                            let wclass = if ctx.is_merc() {
                                 String::new()
                             } else if base.slot == "weapon2h" && !info.two_handed_wclass.is_empty()
                             {
@@ -1370,7 +1370,7 @@ pub fn synthesize_theoretical_uniques(
         if info.quest != 0 {
             continue;
         }
-        let Some((slot, _, _)) = (if ctx.is_act2_merc {
+        let Some((slot, _, _)) = (if ctx.is_merc() {
             classify_act2_merc_slot_by_code(&info.code, &resolver)
         } else {
             classify_slot_by_code(&info.code, &resolver, ctx.char_class)

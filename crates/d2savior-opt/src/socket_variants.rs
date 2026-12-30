@@ -573,7 +573,7 @@ pub fn build_runeword_variants(
         }
         if cand.is_theoretical_base
             && cand.item.is_ethereal()
-            && !env.ctx.is_act2_merc
+            && !env.ctx.is_merc()
             && !item_info.nodurability
             && !has_eth_safe_prop(&extra_props)
         {
@@ -864,8 +864,7 @@ pub fn build_gear_socket_variants(
     // Breakable ethereal items (where unsocketed `base_spec` was filtered out) require at least
     // one Zod rune (`r33`) to be equippable; seed multi-socket combos with a Zod prefix so
     // `Zod + <other socketables>` combos are still discovered while non-Zod fills are rejected.
-    let zod_prefix = if cand.item.is_ethereal() && cand.base_spec.is_none() && !env.ctx.is_act2_merc
-    {
+    let zod_prefix = if cand.item.is_ethereal() && cand.base_spec.is_none() && !env.ctx.is_merc() {
         socketables
             .iter()
             .find(|s| {

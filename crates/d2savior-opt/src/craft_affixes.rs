@@ -551,7 +551,7 @@ pub fn build_crafted_item_spec(
     let ctx = env.ctx;
     let ignore_reqs = env.theoretical;
     let is_weapon = slot == CraftSlot::Weapon;
-    let engine_slot = if is_weapon && (base.two_handed || ctx.is_act2_merc) {
+    let engine_slot = if is_weapon && (base.two_handed || ctx.is_merc()) {
         "weapon2h"
     } else {
         slot.engine_slot()
@@ -598,7 +598,7 @@ pub fn build_crafted_item_spec(
     let mut can_zeal = false;
     if is_weapon {
         wsm = base.speed;
-        wclass = if !base.two_handed_wclass.is_empty() && (base.two_handed || ctx.is_act2_merc) {
+        wclass = if !base.two_handed_wclass.is_empty() && (base.two_handed || ctx.is_merc()) {
             base.two_handed_wclass.clone()
         } else {
             base.wclass.clone()
@@ -607,7 +607,7 @@ pub fn build_crafted_item_spec(
         wep_dex_pct = base.dex_bonus;
         can_zeal = true;
 
-        let (bmin, bmax) = if (base.two_handed || ctx.is_act2_merc) && base.two_hand_maxdam > 0 {
+        let (bmin, bmax) = if (base.two_handed || ctx.is_merc()) && base.two_hand_maxdam > 0 {
             (base.two_hand_mindam, base.two_hand_maxdam)
         } else {
             (base.mindam, base.maxdam)
@@ -1479,12 +1479,12 @@ pub fn generate_craft_candidates_with_pool(
         if !env.thresholds.stats_meet_floors(recipe, &spec.stats) {
             return;
         }
-        let engine_slot =
-            if recipe.slot == CraftSlot::Weapon && (base.two_handed || ctx.is_act2_merc) {
-                "weapon2h"
-            } else {
-                recipe.slot.engine_slot()
-            };
+        let engine_slot = if recipe.slot == CraftSlot::Weapon && (base.two_handed || ctx.is_merc())
+        {
+            "weapon2h"
+        } else {
+            recipe.slot.engine_slot()
+        };
 
         candidates.push(CraftCandidate {
             recipe_name: recipe.name,

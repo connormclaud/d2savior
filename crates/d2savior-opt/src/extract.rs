@@ -686,7 +686,7 @@ pub fn item_to_spec(
 
     let code = item.code_str().trim().to_ascii_lowercase();
     if let Some(size) = charm_size(&code) {
-        if ctx.is_act2_merc {
+        if ctx.is_merc() {
             return None;
         }
         let props = collect_item_properties(item, resolver, version, None, false);
@@ -715,7 +715,7 @@ pub fn item_to_spec(
         )));
     }
 
-    let (slot, base_req_str, base_req_dex) = if ctx.is_act2_merc {
+    let (slot, base_req_str, base_req_dex) = if ctx.is_merc() {
         classify_act2_merc_slot(item, resolver)?
     } else {
         classify_slot(item, resolver, ctx.char_class)?
@@ -762,7 +762,7 @@ pub fn item_to_spec(
     }
 
     if !keep_kept_slot
-        && !ctx.is_act2_merc
+        && !ctx.is_merc()
         && let Some(info) = item_info
         && is_eth_breakable(item, info, &props)
     {
@@ -826,7 +826,7 @@ pub fn item_to_spec(
     let has_useful_stat = acc.has_useful_stats();
     let has_weapon_dps = is_weapon
         && wep_phys_2x > 0
-        && (ctx.is_act2_merc
+        && (ctx.is_merc()
             || (matches!(
                 ctx.pal_offense,
                 engine::OffenseProfile::Zeal | engine::OffenseProfile::Melee
@@ -972,7 +972,7 @@ pub fn resolve_extraction_context(
         sorc_filler_id,
         sorc_armor_id,
         pal_aura,
-        is_act2_merc: false,
+        merc_kind: None,
         include_merc_procs: false,
     }
 }
@@ -1005,7 +1005,7 @@ pub fn extract_pool_with_context(
     let mut items_ranked: Vec<((usize, i32), ItemSpec)> = Vec::new();
     let mut charms_ranked: Vec<((usize, i32, u16, u16), CharmSpec)> = Vec::new();
 
-    let pool_entries = if eff_ctx.is_act2_merc {
+    let pool_entries = if eff_ctx.is_merc() {
         collect_merc_pool_items(
             primary_char,
             extra_chars,

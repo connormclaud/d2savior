@@ -171,7 +171,7 @@ pub fn merc_extraction_context(
         sorc_filler_id: None,
         sorc_armor_id: None,
         pal_aura: crate::extract_props::PalAuraMode::Disabled,
-        is_act2_merc: true,
+        merc_kind: Some(crate::extract_props::MercKind::Act2),
         include_merc_procs: include_procs,
     }
 }
