@@ -2199,6 +2199,49 @@ fn uber_effective_dps_monotone_across_all_axes_and_six_setup_ranking() {
         grief_salv_75 > kingslayer_salv_75 * 1.15,
         "Grief 75LR ({grief_salv_75:.1}) must decisively beat Kingslayer 75LR ({kingslayer_salv_75:.1})"
     );
+    // Regression: on Salvation + Guardian Angel + Exile at 89% LR, Grief (51.5k DPS, ~5k phys,
+    // 0.00% MC deaths) must still beat low-phys Kingslayer (53.4k DPS, ~1k phys, 0.36% no-rejuv
+    // MC deaths from multi-hit melee-crit attrition).
+    let grief_ga_89 = uber_effective_dps(
+        51_550.0,
+        5_000.0,
+        4.167,
+        UberDefense {
+            ctc_lifetap_pct: 15,
+            life_bo: 1682,
+            pdr_pct: 15,
+            defense: 9_549,
+            block_pct: 75,
+            fr: 84,
+            lr: 89,
+            cr: 89,
+            light_abs: (0, 0),
+            fhr_frames: 6,
+        },
+        &c,
+    );
+    let kingslayer_ga_89 = uber_effective_dps(
+        53_406.0,
+        1_000.0,
+        4.167,
+        UberDefense {
+            ctc_lifetap_pct: 15,
+            life_bo: 1736,
+            pdr_pct: 15,
+            defense: 9_281,
+            block_pct: 75,
+            fr: 84,
+            lr: 89,
+            cr: 75,
+            light_abs: (0, 0),
+            fhr_frames: 6,
+        },
+        &c,
+    );
+    assert!(
+        grief_ga_89 > kingslayer_ga_89,
+        "Grief 89LR GA ({grief_ga_89:.1}) must beat low-phys Kingslayer 89LR GA ({kingslayer_ga_89:.1})"
+    );
     // Zero physical DPS edge case must remain finite and strictly positive.
     let zero_phys = uber_effective_dps(
         20_000.0,

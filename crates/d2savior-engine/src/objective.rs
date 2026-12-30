@@ -904,7 +904,13 @@ pub(crate) fn uber_effective_dps(
     };
     let rec_sustain = lt_hps / (lt_hps + 0.75 * d_burst_act);
     let z_sustain = (life * rec_sustain) / d_burst_act;
-    let e_deaths_sustain = (ttk_combat / 2.0) * (-5.0 * z_sustain * z_sustain).exp();
+    // Gaussian core captures catastrophic sustain collapse; the small `(1 - rec_sustain)^2`
+    // linear-in-z tail captures rare multi-hit melee-crit attrition on low-phys builds at high
+    // elemental res without distorting high-leech setups.
+    let deficit_frac = 1.0 - rec_sustain;
+    let e_deaths_sustain = (ttk_combat / 2.0)
+        * ((-5.0 * z_sustain * z_sustain).exp()
+            + 0.35 * deficit_frac * deficit_frac * (-1.8 * z_sustain).exp());
     let e_deaths_pb = if uber_has_prime_bolt(c) {
         // Uber Mephisto Hell slvl 27 PrimeBolt (29 bolts, 1-482 light/bolt, forward cone 8-24 bolts).
         // Calibrated against D2R-verified Uber MC: captures 1-frame deletion risk across 50%-95% LR,

@@ -1,52 +1,51 @@
 === Uber Mephisto (Hell Boss, Conviction Lv20, Max Block, CBF, CB>=50%, OW>=10%) [boss] ===
-Option #1 (evaluated 2537 pruned sets):
-  DPS: 38309 (Smite) | Skills: +3 (Smite lvl 4) | CBF: Yes | IAS: 30% (BP 24%, 7f) | CB: 78% | OW: 50% | DR: 15% | LL: 0%
-  FHR: 85% (BP 48%, 5f) | FCR: 35% (BP 30%, 12f) | FRW: 0% | MF: 30%
-  Hell (Conviction Lv20, Fade Lv15) Res: F:81%(306) L:90%(316) C:84%(309) P:90%(218)
-  Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 15% (Phys EHP: 1775)
-  Life: 1048 (BO lvl 5: 1509) | Mana (BO): 342 | Charm slots: 23
+Option #1 (evaluated 4775 pruned sets):
+  DPS: 34656 (Smite) | Skills: +4 (Smite lvl 5) | CBF: Yes | IAS: 30% (BP 24%, 7f) | CB: 68% | OW: 50% | DR: 25% | LL: 5%
+  FHR: 85% (BP 48%, 5f) | FCR: 35% (BP 30%, 12f) | FRW: 0% | MF: 7%
+  Hell (Conviction Lv20, Fade Lv15) Res: F:86%(311) L:90%(315) C:90%(315) P:90%(218)
+  Def: 1425 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 25% (Phys EHP: 2139)
+  Life: 1119 (BO lvl 6: 1604) | Mana (BO): 349 | Charm slots: 23
     - weapon  : Kingslayer (Phase Blade) (Stash Tab 3)
     - shield  : Spirit (Sacred Targe) (smite Equipped)
-    - helm    : Guillaume's Face (Winged Helm) (mule_sets Stash)
+    - helm    : Rockstopper (Sallet) (smite Stash)
     - armor   : Guardian Angel (Templar Coat) (mule_armor Inv)
     - amulet  : Grim Eye (Rare Amulet) (Stash Tab 2)
     - belt    : Death's Guard (Demonhide Sash) (smite Equipped)
     - gloves  : Horazon's Hold (Demonhide Gloves) (smite Stash)
-    - boots   : Brimstone Stalker (Rare Mesh Boots) (mule_armor Stash)
+    - boots   : Goblin Toe (Light Plated Boots) (mule_armor Stash)
+    - ring    : Bul-Kathos' Wedding Band (Ring) (smite Equipped)
     - ring    : Entropy Finger (Rare Ring) (smite Stash)
-    - ring    : Garnet Ring of Lethargy (mule_charms Stash)
     - Charms  :
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance, Lion Branded Grand Charm of Life
       - keep  : none
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Ruby Grand Charm of Storms [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash]
-  Uber MC (2000x): Deaths: 15.80% (no rejuv) / 0.80% (w/ rejuv, 1-frame: 0.00%) | TTK: 26.4s | p99 1f burst: 963 | p05 min HP: 181 | Avg rejuvs: 0.7
-    Kill causes (no rejuv): PrimeBolt 51%, Melee 41%, Cold 2%, Mages 7%
-    Insight: Primary killer: point-blank PrimeBolt (51% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs).
-    Insight: Physical melee causes 41% of deaths (PDR 15%, Def 1269, Block 75%). Higher PDR% or Defiance (Exile) reduces melee spikes.
-    Insight: Lv4 Life Tap wand expires mid-fight in 95% of kills (TTK 26.4s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.
-Option #2 (evaluated 2537 pruned sets):
-  DPS: 38309 (Smite) | Skills: +3 (Smite lvl 4) | CBF: Yes | IAS: 30% (BP 24%, 7f) | CB: 78% | OW: 50% | DR: 15% | LL: 0%
-  FHR: 85% (BP 48%, 5f) | FCR: 45% (BP 30%, 12f) | FRW: 0% | MF: 30%
-  Hell (Conviction Lv20, Fade Lv15) Res: F:82%(307) L:90%(316) C:83%(308) P:90%(240)
-  Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 15% (Phys EHP: 1765)
-  Life: 1042 (BO lvl 5: 1500) | Mana (BO): 350 | Charm slots: 23
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ruby Grand Charm of Storms [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Amber Small Charm of Blight [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash]
+  Uber MC (2000x): Deaths: 4.45% (no rejuv) / 0.20% (w/ rejuv, 1-frame: 0.00%) | TTK: 28.8s | p99 1f burst: 852 | p05 min HP: 321 | Avg rejuvs: 0.3
+    Kill causes (no rejuv): PrimeBolt 60%, PrimeLight 1%, Melee 31%, Mages 8%
+    Insight: Primary killer: point-blank PrimeBolt (60% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs).
+    Insight: Lv4 Life Tap wand expires mid-fight in 100% of kills (TTK 28.8s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.
+Option #2 (evaluated 4775 pruned sets):
+  DPS: 34656 (Smite) | Skills: +4 (Smite lvl 5) | CBF: Yes | IAS: 50% (BP 24%, 7f) | CB: 68% | OW: 50% | DR: 25% | LL: 8%
+  FHR: 85% (BP 48%, 5f) | FCR: 35% (BP 30%, 12f) | FRW: 0% | MF: 7%
+  Hell (Conviction Lv20, Fade Lv15) Res: F:86%(311) L:90%(315) C:90%(315) P:90%(218)
+  Def: 1395 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 25% (Phys EHP: 2081)
+  Life: 1090 (BO lvl 6: 1561) | Mana (BO): 349 | Charm slots: 23
     - weapon  : Kingslayer (Phase Blade) (Stash Tab 3)
     - shield  : Spirit (Sacred Targe) (smite Equipped)
-    - helm    : Guillaume's Face (Winged Helm) (mule_sets Stash)
+    - helm    : Rockstopper (Sallet) (smite Stash)
     - armor   : Guardian Angel (Templar Coat) (mule_armor Inv)
     - amulet  : Grim Eye (Rare Amulet) (Stash Tab 2)
     - belt    : Death's Guard (Demonhide Sash) (smite Equipped)
-    - gloves  : Horazon's Hold (Demonhide Gloves) (smite Stash)
-    - boots   : Brimstone Stalker (Rare Mesh Boots) (mule_armor Stash)
+    - gloves  : Rune Claw (Crafted Heavy Gloves) (Stash Tab 3)
+    - boots   : Goblin Toe (Light Plated Boots) (mule_armor Stash)
+    - ring    : Bul-Kathos' Wedding Band (Ring) (smite Equipped)
     - ring    : Entropy Finger (Rare Ring) (smite Stash)
-    - ring    : Blood Coil (Rare Ring) (smite Equipped)
     - Charms  :
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance, Lion Branded Grand Charm of Life
       - keep  : none
-      - add   : Ocher Small Charm of Sustenance [Stash Tab 5], Ruby Grand Charm of Storms [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Garnet Small Charm of Sustenance [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Sapphire Grand Charm [mule_charms Stash]
-  Uber MC (2000x): Deaths: 15.90% (no rejuv) / 0.90% (w/ rejuv, 1-frame: 0.00%) | TTK: 26.4s | p99 1f burst: 962 | p05 min HP: 174 | Avg rejuvs: 0.7
-    Kill causes (no rejuv): PrimeBolt 51%, PrimeLight 0%, Melee 41%, Cold 2%, Mages 6%
-    Insight: Primary killer: point-blank PrimeBolt (51% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs).
-    Insight: Physical melee causes 41% of deaths (PDR 15%, Def 1269, Block 75%). Higher PDR% or Defiance (Exile) reduces melee spikes.
-    Insight: Lv4 Life Tap wand expires mid-fight in 95% of kills (TTK 26.4s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ruby Grand Charm of Storms [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Amber Small Charm of Blight [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash]
+  Uber MC (2000x): Deaths: 5.25% (no rejuv) / 0.25% (w/ rejuv, 1-frame: 0.00%) | TTK: 28.9s | p99 1f burst: 852 | p05 min HP: 286 | Avg rejuvs: 0.4
+    Kill causes (no rejuv): PrimeBolt 59%, Melee 35%, Mages 6%
+    Insight: Primary killer: point-blank PrimeBolt (59% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs).
+    Insight: Physical melee causes 35% of deaths (PDR 25%, Def 1395, Block 75%). Higher PDR% or Defiance (Exile) reduces melee spikes.
+    Insight: Lv4 Life Tap wand expires mid-fight in 100% of kills (TTK 28.9s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.
 
