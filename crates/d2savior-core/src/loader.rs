@@ -993,6 +993,7 @@ fn load_monsters(content: &str) -> HashMap<u16, String> {
 struct LoadedSkills {
     skills: HashMap<SkillId, String>,
     skills_by_name: HashMap<String, SkillId>,
+    skill_desc_aliases: HashMap<SkillId, SkillId>,
     aura_ids: HashSet<SkillId>,
     fire_ids: HashSet<SkillId>,
 }
@@ -1000,6 +1001,8 @@ struct LoadedSkills {
 fn load_skills(content: &str) -> LoadedSkills {
     let mut skills = HashMap::new();
     let mut skills_by_name = HashMap::new();
+    let mut canonical_by_desc: HashMap<String, SkillId> = HashMap::new();
+    let mut non_class_descs: Vec<(SkillId, String)> = Vec::new();
     let mut aura_ids = HashSet::new();
     let mut fire_ids = HashSet::new();
 
@@ -1014,6 +1017,15 @@ fn load_skills(content: &str) -> LoadedSkills {
             skills_by_name.insert(name.trim().to_ascii_lowercase(), skill_id);
             skills.insert(skill_id, name.to_owned());
         }
+        let skilldesc = row.get("skilldesc").trim();
+        if !skilldesc.is_empty() {
+            let desc_key = skilldesc.to_ascii_lowercase();
+            if row.get("charclass").trim().is_empty() {
+                non_class_descs.push((skill_id, desc_key));
+            } else {
+                canonical_by_desc.entry(desc_key).or_insert(skill_id);
+            }
+        }
         if row.get_int("aura", 0) == 1 {
             aura_ids.insert(skill_id);
         }
@@ -1021,9 +1033,20 @@ fn load_skills(content: &str) -> LoadedSkills {
             fire_ids.insert(skill_id);
         }
     }
+
+    let skill_desc_aliases = non_class_descs
+        .into_iter()
+        .filter_map(|(skill_id, desc_key)| {
+            canonical_by_desc
+                .get(&desc_key)
+                .map(|&canonical_id| (skill_id, canonical_id))
+        })
+        .collect();
+
     LoadedSkills {
         skills,
         skills_by_name,
+        skill_desc_aliases,
         aura_ids,
         fire_ids,
     }
@@ -1317,6 +1340,7 @@ pub fn load_version_data(
     let loaded_skills = load_skills(&skills_txt);
     vd.skills = loaded_skills.skills;
     vd.skills_by_name = loaded_skills.skills_by_name;
+    vd.skill_desc_aliases = loaded_skills.skill_desc_aliases;
     vd.aura_skill_ids = loaded_skills.aura_ids;
     vd.fire_skill_ids = loaded_skills.fire_ids;
 

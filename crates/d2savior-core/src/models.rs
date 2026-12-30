@@ -702,6 +702,7 @@ pub struct VersionData {
     pub monsters: HashMap<u16, String>,
     pub skills: HashMap<SkillId, String>,
     pub skills_by_name: HashMap<String, SkillId>,
+    pub skill_desc_aliases: HashMap<SkillId, SkillId>,
     pub aura_skill_ids: HashSet<SkillId>,
     pub fire_skill_ids: HashSet<SkillId>,
     pub type_ancestors: HashMap<String, HashSet<String>>,
@@ -737,6 +738,7 @@ impl Default for VersionData {
             monsters: HashMap::new(),
             skills: HashMap::new(),
             skills_by_name: HashMap::new(),
+            skill_desc_aliases: HashMap::new(),
             aura_skill_ids: HashSet::new(),
             fire_skill_ids: HashSet::new(),
             type_ancestors: HashMap::new(),
@@ -853,6 +855,13 @@ impl VersionData {
     #[must_use]
     pub fn get_skill_name(&self, skill_id: SkillId) -> Option<&str> {
         self.skills.get(&skill_id).map(String::as_str)
+    }
+
+    /// Look up the canonical playable-class [`SkillId`] sharing the same `skilldesc`
+    /// (e.g. `DiabWall` (197) -> `Firestorm` (225) for Hellfire Torch).
+    #[must_use]
+    pub fn get_skill_display_id(&self, skill_id: SkillId) -> Option<SkillId> {
+        self.skill_desc_aliases.get(&skill_id).copied()
     }
 
     /// Look up a runeword by ID.

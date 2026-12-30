@@ -121,13 +121,20 @@ impl<'a> GameDataResolver<'a> {
 
     #[must_use]
     pub fn get_skill_name(&self, skill_id: SkillId) -> &str {
-        if let Some(loc) = self.loc
-            && let Some(name) = loc.get_skill_name_by_id(skill_id)
-            && name != "Unknown Skill"
-        {
-            return name;
+        let canonical_id = self.data.get_skill_display_id(skill_id);
+        if let Some(loc) = self.loc {
+            for candidate in [Some(skill_id), canonical_id].into_iter().flatten() {
+                if let Some(name) = loc.get_skill_name_by_id(candidate)
+                    && name != "Unknown Skill"
+                {
+                    return name;
+                }
+            }
         }
-        self.data.get_skill_name(skill_id).unwrap_or("")
+        canonical_id
+            .and_then(|id| self.data.get_skill_name(id))
+            .or_else(|| self.data.get_skill_name(skill_id))
+            .unwrap_or("")
     }
 
     #[must_use]
@@ -1014,6 +1021,11 @@ mod tests {
         assert_eq!(resolver.get_localized_item_name("uap", ""), "Shako");
         assert_eq!(resolver.get_localized_rune_short_name("r01"), "El");
         assert_eq!(resolver.get_skill_name(SkillId::BLIZZARD), "Blizzard");
+        // Hellfire Torch procs Diablo's Firestorm (skill 197, `DiabWall`), which shares
+        // `skilldesc = firestorm` with Druid Firestorm (225) and displays as "Firestorm".
+        assert_eq!(resolver.get_skill_name(SkillId(197)), "Firestorm");
+        let unlocalized = GameDataResolver::new(&ctx.game_data, None, SaveVersion::D2R_3X);
+        assert_eq!(unlocalized.get_skill_name(SkillId(197)), "Firestorm");
 
         // Ral rune in armor/helm grants Fire Resist; in weapon grants Fire Damage.
         let ral_helm = resolver.get_socket_properties_for_code(Some("uap"), "r08");
