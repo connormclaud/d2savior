@@ -274,6 +274,11 @@ fn enemy_hit_prob_for(ar: f64, mlvl: f64, defense: i32, char_level: i32) -> f64 
 /// Apply exact D2R elemental damage order: `MDR -> Res% -> %Absorb (cap 40%) -> Flat Absorb`.
 ///
 /// In D2R, absorb heals *first* (capped at `max_life`) and then the remaining damage is applied.
+struct ElemHit {
+    hp_loss: f64,
+    net_dmg: f64,
+}
+
 #[inline]
 fn apply_elem_hit(
     hp: &mut f64,
@@ -283,14 +288,20 @@ fn apply_elem_hit(
     res_pct: i32,
     abs_pct: i32,
     abs_flat: f64,
-) -> f64 {
+) -> ElemHit {
     if *hp <= 0.0 {
-        return 0.0;
+        return ElemHit {
+            hp_loss: 0.0,
+            net_dmg: 0.0,
+        };
     }
     let after_mdr = (raw_dmg - mdr).max(0.0);
     let after_res = after_mdr * (1.0 - f64::from(res_pct.clamp(-100, 95)) / 100.0);
     if after_res <= 0.0 {
-        return 0.0;
+        return ElemHit {
+            hp_loss: 0.0,
+            net_dmg: 0.0,
+        };
     }
     let abs_frac = f64::from(abs_pct.clamp(0, 40)) / 100.0;
     let pct_healed = after_res * abs_frac;
@@ -301,7 +312,10 @@ fn apply_elem_hit(
     let before = *hp;
     *hp = (*hp + pct_healed + flat_healed).min(max_hp);
     *hp -= net_dmg;
-    (before - *hp).max(0.0)
+    ElemHit {
+        hp_loss: (before - *hp).max(0.0),
+        net_dmg,
+    }
 }
 
 /// Apply physical hit: `DR flat -> PDR% (cap 50%)`.
@@ -464,7 +478,7 @@ fn step_mephisto_actions(
             let mut bolt_dmg = 0.0f64;
             for _ in 0..bolts {
                 let raw = rng.range_f64(1.0, 482.0);
-                let bd = apply_elem_hit(
+                let hit = apply_elem_hit(
                     &mut st.hp,
                     ctx.max_hp,
                     raw,
@@ -473,15 +487,15 @@ fn step_mephisto_actions(
                     inp.light_abs_pct,
                     ctx.light_abs_flat,
                 );
-                ctx.trigger_fhr(bd, rng, st);
-                bolt_dmg += bd;
+                ctx.trigger_fhr(hit.net_dmg, rng, st);
+                bolt_dmg += hit.hp_loss;
             }
             st.frame_dmg += bolt_dmg;
             st.last_source = DamageSource::PrimeBolt;
         } else if roll < 0.75 {
             // PrimeLightning (Hell slvl 13): 15-390 light, unblockable
             let raw = rng.range_f64(15.0, 390.0);
-            let dmg = apply_elem_hit(
+            let hit = apply_elem_hit(
                 &mut st.hp,
                 ctx.max_hp,
                 raw,
@@ -490,8 +504,8 @@ fn step_mephisto_actions(
                 inp.light_abs_pct,
                 ctx.light_abs_flat,
             );
-            ctx.trigger_fhr(dmg, rng, st);
-            st.frame_dmg += dmg;
+            ctx.trigger_fhr(hit.net_dmg, rng, st);
+            st.frame_dmg += hit.hp_loss;
             st.last_source = DamageSource::PrimeLightning;
         } else if roll < 0.90 {
             // MephistoMissile / Ice Ball (Hell slvl 12): 234-270 cold + 108-112 phys, blockable
@@ -511,8 +525,8 @@ fn step_mephisto_actions(
                     ctx.cold_abs_flat,
                 );
                 let dp = apply_phys_hit(&mut st.hp, raw_p, ctx.dr_flat, inp.pdr_pct);
-                ctx.trigger_fhr(dc + dp, rng, st);
-                st.frame_dmg += dc + dp;
+                ctx.trigger_fhr(dc.net_dmg + dp, rng, st);
+                st.frame_dmg += dc.hp_loss + dp;
                 st.last_source = DamageSource::Cold;
             }
         } else {
@@ -522,7 +536,7 @@ fn step_mephisto_actions(
             } else {
                 rng.range_f64(270.0, 311.0)
             };
-            let dmg = apply_elem_hit(
+            let hit = apply_elem_hit(
                 &mut st.hp,
                 ctx.max_hp,
                 raw_c,
@@ -531,8 +545,8 @@ fn step_mephisto_actions(
                 inp.cold_abs_pct,
                 ctx.cold_abs_flat,
             );
-            ctx.trigger_fhr(dmg, rng, st);
-            st.frame_dmg += dmg;
+            ctx.trigger_fhr(hit.net_dmg, rng, st);
+            st.frame_dmg += hit.hp_loss;
             st.last_source = DamageSource::Cold;
         }
     }
@@ -543,7 +557,7 @@ fn step_mephisto_actions(
         *mage_cd = rng.range_i32(12, 22);
         let raw = rng.range_f64(90.0, 180.0);
         let elem = rng.range_i32(0, 2);
-        let md = match elem {
+        let hit = match elem {
             0 => apply_elem_hit(
                 &mut st.hp,
                 ctx.max_hp,
@@ -572,11 +586,11 @@ fn step_mephisto_actions(
                 ctx.cold_abs_flat,
             ),
         };
-        ctx.trigger_fhr(md, rng, st);
-        if md > st.frame_dmg {
+        ctx.trigger_fhr(hit.net_dmg, rng, st);
+        if hit.hp_loss > st.frame_dmg {
             st.last_source = DamageSource::SkeletonMage;
         }
-        st.frame_dmg += md;
+        st.frame_dmg += hit.hp_loss;
     }
 
     // Summoned Skeleton Warriors / Archers (~1.2 physical attacks/s, 160-240 raw, blockable)
@@ -706,7 +720,9 @@ fn run_mc_pass(
 ) -> UberMcPassStats {
     const MAX_TTK_FRAMES: i32 = 15_000; // 10-minute safety cap against degenerate low-DPS inputs
     let n = trials.max(1);
-    let mut rng = Rng::new(seed);
+    // Seed each trial independently from `trial_seeder` so paired no-rejuv / with-rejuv passes
+    // share identical Common Random Numbers per trial even when a no-rejuv trial dies early.
+    let mut trial_seeder = Rng::new(seed);
     let (boss_hp, boss_ar, boss_lvl, default_source) = match boss {
         UberMcBoss::Mephisto => (
             UBER_MEPH_HP,
@@ -769,6 +785,7 @@ fn run_mc_pass(
     let mut max_frame_dmgs: Vec<i32> = Vec::with_capacity(n);
 
     for _ in 0..n {
+        let mut rng = Rng::new(trial_seeder.next_u64());
         let mut st = TrialFrame {
             hp: ctx.max_hp,
             recovery_rem: 0,
@@ -939,7 +956,7 @@ fn generate_lilith_insights(
 
     if with_rjv.one_frame_death_rate >= 0.005 {
         insights.push(format!(
-            "1-frame burst risk ({:.1}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
+            "1-frame burst risk ({:.2}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
             with_rjv.one_frame_death_rate * 100.0,
             with_rjv.p99_1frame_dmg,
             inp.life_bo
@@ -979,7 +996,7 @@ fn generate_lilith_insights(
             ));
         } else {
             insights.push(format!(
-                "Manageable with Full Rejuvs ({:.1}% death rate, avg {:.1} rejuvs/kill; Def {} -> {hit_pct}% hit vs 30.7k AR, p99 1-frame hit {} vs {} Life).",
+                "Manageable with Full Rejuvs ({:.2}% death rate, avg {:.1} rejuvs/kill; Def {} -> {hit_pct}% hit vs 30.7k AR, p99 1-frame hit {} vs {} Life).",
                 with_rjv.death_rate * 100.0,
                 with_rjv.mean_rejuvs,
                 inp.defense,
@@ -1011,7 +1028,7 @@ fn generate_insights(
 
     if with_rjv.one_frame_death_rate >= 0.005 {
         insights.push(format!(
-            "1-frame burst risk ({:.1}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
+            "1-frame burst risk ({:.2}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
             with_rjv.one_frame_death_rate * 100.0,
             with_rjv.p99_1frame_dmg,
             inp.life_bo
@@ -1046,7 +1063,7 @@ fn generate_insights(
             ));
         } else {
             insights.push(format!(
-                "Manageable with Full Rejuvs ({:.1}% death rate, avg {:.1} rejuvs/kill; p99 1-frame hit {} vs {} Life).",
+                "Manageable with Full Rejuvs ({:.2}% death rate, avg {:.1} rejuvs/kill; p99 1-frame hit {} vs {} Life).",
                 with_rjv.death_rate * 100.0,
                 with_rjv.mean_rejuvs,
                 with_rjv.p99_1frame_dmg,
@@ -1075,7 +1092,7 @@ pub fn simulate_uber_lilith(inp: &UberMcInput, trials: usize) -> UberMcReport {
 pub fn simulate_uber_boss(boss: UberMcBoss, inp: &UberMcInput, trials: usize) -> UberMcReport {
     let n = trials.max(1);
     let no_rejuv = run_mc_pass(boss, inp, n, false, DEFAULT_SEED);
-    let with_rejuv = run_mc_pass(boss, inp, n, true, DEFAULT_SEED ^ 0x5555_AAAA_3333_CCCC);
+    let with_rejuv = run_mc_pass(boss, inp, n, true, DEFAULT_SEED);
     let mean_ttk_s = with_rejuv.mean_ttk_s;
     let insights = match boss {
         UberMcBoss::Mephisto => generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv),
@@ -1106,7 +1123,7 @@ pub fn format_uber_mc_report(rep: &UberMcReport, palette: &Palette) -> String {
         palette.good
     };
     let rate_str = format!(
-        "Deaths: {no_rjv_rate:.1}% (no rejuv) / {rjv_rate:.2}% (w/ rejuv, 1-frame: {one_f_rate:.2}%)"
+        "Deaths: {no_rjv_rate:.2}% (no rejuv) / {rjv_rate:.2}% (w/ rejuv, 1-frame: {one_f_rate:.2}%)"
     );
     let label = match rep.boss {
         UberMcBoss::Mephisto => format!("Uber MC ({}x):", rep.trials),
@@ -1304,5 +1321,55 @@ mod tests {
         let text = format_uber_mc_report(&rep_fragile, &Palette::plain());
         assert!(text.contains("Uber Lilith MC (5000x):"));
         assert!(!text.contains("PrimeBolt"));
+    }
+
+    #[test]
+    fn crn_keeps_rejuv_deaths_le_no_rejuv_and_formats_matching_precision() {
+        // Low-death-rate endgame smiter (~0.01-0.05% deaths) where independent RNG streams
+        // or asymmetric :.1% vs :.2% formatting previously displayed w/ rejuv > no rejuv.
+        let mut safe = base_smiter();
+        safe.dps_combat = 53_000.0;
+        safe.phys_dps = 17_000.0;
+        safe.life_bo = 2_100;
+        safe.pdr_pct = 23;
+        safe.ctc_lifetap_pct = 15;
+        safe.defense = 10_500;
+        safe.fhr_frames = 6;
+        let rep = simulate_uber_mephisto(&safe, 25_000);
+        assert!(
+            rep.no_rejuv.total_deaths > 0,
+            "test setup must produce non-zero no-rejuv deaths so CRN check is non-vacuous"
+        );
+        assert!(
+            rep.with_rejuv.total_deaths <= rep.no_rejuv.total_deaths,
+            "with-rejuv deaths ({}) must not exceed no-rejuv deaths ({}) under per-trial CRN",
+            rep.with_rejuv.total_deaths,
+            rep.no_rejuv.total_deaths
+        );
+
+        let text = format_uber_mc_report(&rep, &Palette::plain());
+        let expected_no_rjv = format!("{:.2}% (no rejuv)", rep.no_rejuv.death_rate * 100.0);
+        let expected_rjv = format!("{:.2}% (w/ rejuv", rep.with_rejuv.death_rate * 100.0);
+        assert!(
+            text.contains(&expected_no_rjv) && text.contains(&expected_rjv),
+            "expected matching 2-decimal precision for both rates in:\n{text}"
+        );
+
+        // Also exercise elemental absorb (TGods + Raven Frost) so FHR uses HP-independent
+        // net_dmg and never desynchronizes per-trial RNG coupling when rejuvs heal to max_hp.
+        let mut with_abs = base_smiter();
+        with_abs.life_bo = 1_500;
+        with_abs.lr = 80;
+        with_abs.light_abs_flat = 20;
+        with_abs.cold_abs_pct = 20;
+        with_abs.fhr_frames = 6;
+        let rep_abs = simulate_uber_mephisto(&with_abs, 10_000);
+        assert!(rep_abs.no_rejuv.total_deaths > 0);
+        assert!(
+            rep_abs.with_rejuv.total_deaths <= rep_abs.no_rejuv.total_deaths,
+            "absorb build with-rejuv deaths ({}) exceeded no-rejuv deaths ({})",
+            rep_abs.with_rejuv.total_deaths,
+            rep_abs.no_rejuv.total_deaths
+        );
     }
 }
