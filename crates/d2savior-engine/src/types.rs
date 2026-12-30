@@ -27,6 +27,8 @@ pub(crate) const PALADIN_HS_FBR_FRAMES: &[i32] = &[2, 1];
 pub(crate) const ACT2_MERC_FCR_BPS: &[i32] = &[0];
 pub(crate) const ACT2_MERC_FHR_BPS: &[i32] = &[0, 5, 9, 14, 20, 30, 42, 60, 86, 142, 280];
 pub(crate) const ACT2_MERC_FHR_FRAMES_TABLE: &[i32] = &[15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5];
+pub(crate) const ACT5_MERC_FHR_BPS: &[i32] = &[0, 7, 15, 27, 48, 86, 200];
+pub(crate) const ACT5_MERC_FHR_FRAMES_TABLE: &[i32] = &[9, 8, 7, 6, 5, 4, 3];
 
 /// Bitmask constants and helpers for "Aura When Equipped" item stats (e.g. Insight, Infinity, Cure).
 pub mod merc_aura {
@@ -547,13 +549,23 @@ pub enum CharClass {
     Sorceress,
     Paladin,
     Act2Merc,
+    Act5FrenzyMerc,
+    Act5TwoHandMerc,
 }
 
 impl CharClass {
     pub const SORCERESS_ID: u8 = 1;
     pub const PALADIN_ID: u8 = 3;
     pub const ACT2_MERC_ID: u8 = 100;
-    pub const ALL_NAMES: &'static [&'static str] = &["sorceress", "paladin", "act2-merc"];
+    pub const ACT5_FRENZY_MERC_ID: u8 = 101;
+    pub const ACT5_TWOHAND_MERC_ID: u8 = 102;
+    pub const ALL_NAMES: &'static [&'static str] = &[
+        "sorceress",
+        "paladin",
+        "act2-merc",
+        "act5-frenzy-merc",
+        "act5-2h-merc",
+    ];
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -561,6 +573,8 @@ impl CharClass {
             Self::Sorceress => "Sorceress",
             Self::Paladin => "Paladin",
             Self::Act2Merc => "Act 2 Mercenary",
+            Self::Act5FrenzyMerc => "Act 5 Frenzy Mercenary",
+            Self::Act5TwoHandMerc => "Act 5 2H Mercenary",
         }
     }
 
@@ -570,26 +584,43 @@ impl CharClass {
             Self::Sorceress => Self::SORCERESS_ID,
             Self::Paladin => Self::PALADIN_ID,
             Self::Act2Merc => Self::ACT2_MERC_ID,
+            Self::Act5FrenzyMerc => Self::ACT5_FRENZY_MERC_ID,
+            Self::Act5TwoHandMerc => Self::ACT5_TWOHAND_MERC_ID,
         }
     }
 
     /// True if this class represents a mercenary rather than a playable character.
     #[must_use]
     pub const fn is_merc(self) -> bool {
-        matches!(self, Self::Act2Merc)
+        matches!(
+            self,
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc
+        )
     }
 
     /// True if this class dual-wields two one-handed weapons (e.g. Act 5 Frenzy merc).
     #[must_use]
     pub const fn is_dual_wield(self) -> bool {
-        false
+        matches!(self, Self::Act5FrenzyMerc)
+    }
+
+    /// Native mercenary passive regeneration rate as a fraction of max life per second.
+    ///
+    /// D2R Act 5 Barbarian mercenaries regenerate 100% HP in 16.4s vs 41s for Act 2 (2.5x faster).
+    /// Returns the excess over Act 2's baseline for Act 5 mercs so Act 2 baseline scores stay unchanged.
+    #[must_use]
+    pub const fn extra_native_regen_per_sec(self) -> f64 {
+        match self {
+            Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => (1.0 / 16.4) - (1.0 / 41.0),
+            _ => 0.0,
+        }
     }
 
     pub(crate) fn life_per_vit(self, vit: i32) -> i32 {
         match self {
             Self::Sorceress => vit * 2,
             Self::Paladin => vit * 3,
-            Self::Act2Merc => 0,
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => 0,
         }
     }
 
@@ -597,7 +628,7 @@ impl CharClass {
         match self {
             Self::Sorceress => ene * 2,
             Self::Paladin => (ene * 3) / 2,
-            Self::Act2Merc => 0,
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => 0,
         }
     }
 
@@ -605,7 +636,7 @@ impl CharClass {
         match self {
             Self::Sorceress => (5 * dex - 50).max(0),
             Self::Paladin => (5 * dex - 15).max(0),
-            Self::Act2Merc => (5 * dex).max(0),
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => (5 * dex).max(0),
         }
     }
 
@@ -613,7 +644,7 @@ impl CharClass {
         match self {
             Self::Sorceress => SORCERESS_FCR_BPS,
             Self::Paladin => PALADIN_FCR_BPS,
-            Self::Act2Merc => ACT2_MERC_FCR_BPS,
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => ACT2_MERC_FCR_BPS,
         }
     }
 
@@ -622,6 +653,7 @@ impl CharClass {
             Self::Sorceress => SORCERESS_FHR_BPS,
             Self::Paladin => PALADIN_FHR_BPS,
             Self::Act2Merc => ACT2_MERC_FHR_BPS,
+            Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => ACT5_MERC_FHR_BPS,
         }
     }
 
@@ -630,6 +662,7 @@ impl CharClass {
             Self::Sorceress => SORCERESS_FHR_FRAMES,
             Self::Paladin => PALADIN_FHR_FRAMES,
             Self::Act2Merc => ACT2_MERC_FHR_FRAMES_TABLE,
+            Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => ACT5_MERC_FHR_FRAMES_TABLE,
         }
     }
 
@@ -651,7 +684,7 @@ impl CharClass {
         match self {
             Self::Sorceress => 20,
             Self::Paladin => 30,
-            Self::Act2Merc => 0,
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => 0,
         }
     }
 
@@ -660,7 +693,7 @@ impl CharClass {
             Self::Sorceress => (SORCERESS_FBR_BPS, SORCERESS_FBR_FRAMES),
             Self::Paladin if holy_shield_active => (PALADIN_HS_FBR_BPS, PALADIN_HS_FBR_FRAMES),
             Self::Paladin => (PALADIN_FBR_BPS, PALADIN_FBR_FRAMES),
-            Self::Act2Merc => return (0, 0),
+            Self::Act2Merc | Self::Act5FrenzyMerc | Self::Act5TwoHandMerc => return (0, 0),
         };
         let mut best = (bps[0], frames[0]);
         for (&bp, &fr) in bps.iter().zip(frames.iter()) {
@@ -692,10 +725,18 @@ impl TryFrom<u8> for CharClass {
             Self::SORCERESS_ID => Ok(Self::Sorceress),
             Self::PALADIN_ID => Ok(Self::Paladin),
             Self::ACT2_MERC_ID => Ok(Self::Act2Merc),
+            Self::ACT5_FRENZY_MERC_ID => Ok(Self::Act5FrenzyMerc),
+            Self::ACT5_TWOHAND_MERC_ID => Ok(Self::Act5TwoHandMerc),
             _ => Err(ParseEnumError::new(
                 "char_class",
                 id.to_string(),
-                &["1 (Sorceress)", "3 (Paladin)", "100 (Act 2 Mercenary)"],
+                &[
+                    "1 (Sorceress)",
+                    "3 (Paladin)",
+                    "100 (Act 2 Mercenary)",
+                    "101 (Act 5 Frenzy Mercenary)",
+                    "102 (Act 5 2H Mercenary)",
+                ],
             )),
         }
     }
@@ -715,6 +756,15 @@ impl FromStr for CharClass {
             || trimmed.eq_ignore_ascii_case("merc")
         {
             Ok(Self::Act2Merc)
+        } else if trimmed.eq_ignore_ascii_case("act5-frenzy-merc")
+            || trimmed.eq_ignore_ascii_case("act5-frenzy")
+            || trimmed.eq_ignore_ascii_case("act5-merc")
+        {
+            Ok(Self::Act5FrenzyMerc)
+        } else if trimmed.eq_ignore_ascii_case("act5-2h-merc")
+            || trimmed.eq_ignore_ascii_case("act5-2h")
+        {
+            Ok(Self::Act5TwoHandMerc)
         } else {
             Err(ParseEnumError::new("char_class", trimmed, Self::ALL_NAMES))
         }
@@ -1675,6 +1725,14 @@ pub struct MeleeSkillModel {
     /// Fire/Lightning/Cold resist bonus from an active defensive aura (e.g. Salvation),
     /// indexed by `eff_aura_bonus` (`skills + aura_skill_bonus`).
     pub aura_ele_res: Vec<i32>,
+    /// Skill EIAS bonus from the action skill itself (e.g. Act 5 Frenzy), indexed by `eff_action`.
+    pub action_ias: Vec<i32>,
+    /// Act 5 Frenzy merc base Iron Skin level (adds `30 + 10*(slvl-1)`% defense).
+    pub iron_skin_base_lvl: i32,
+    /// Act 5 Frenzy merc base Taunt level (reduces Trash enemy damage/AR).
+    pub taunt_base_lvl: i32,
+    /// Act 5 2H merc base Battle Cry level (reduces enemy defense/damage).
+    pub battle_cry_base_lvl: i32,
 }
 
 /// Class-specific skill model attached to `BuildConstraints`.
@@ -1777,6 +1835,18 @@ impl SkillModel {
             Self::Caster(m) => m.defiance_base_lvl,
             Self::Melee(m) => m.defiance_base_lvl,
         }
+    }
+
+    pub fn iron_skin_base_lvl(&self) -> i32 {
+        self.melee().map_or(0, |m| m.iron_skin_base_lvl)
+    }
+
+    pub fn taunt_base_lvl(&self) -> i32 {
+        self.melee().map_or(0, |m| m.taunt_base_lvl)
+    }
+
+    pub fn battle_cry_base_lvl(&self) -> i32 {
+        self.melee().map_or(0, |m| m.battle_cry_base_lvl)
     }
 }
 

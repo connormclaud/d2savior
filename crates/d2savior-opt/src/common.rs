@@ -70,7 +70,9 @@ impl OptClass {
         match class {
             engine::CharClass::Sorceress => Some(Self::Sorceress),
             engine::CharClass::Paladin => Some(Self::Paladin),
-            engine::CharClass::Act2Merc => None,
+            engine::CharClass::Act2Merc
+            | engine::CharClass::Act5FrenzyMerc
+            | engine::CharClass::Act5TwoHandMerc => None,
         }
     }
 

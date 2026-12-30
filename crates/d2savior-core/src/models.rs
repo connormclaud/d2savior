@@ -512,6 +512,8 @@ pub struct HirelingLevelInfo {
     pub skill_1_lvl_per_lvl: i32,
     pub skill_2_lvl: i32,
     pub skill_2_lvl_per_lvl: i32,
+    pub skill_3_lvl: i32,
+    pub skill_3_lvl_per_lvl: i32,
 }
 
 /// Metadata and level progression for a mercenary hireling type from `hireling.txt`.
@@ -526,6 +528,7 @@ pub struct HirelingInfo {
     pub hire_desc: String,
     pub skill_1: String,
     pub skill_2: String,
+    pub skill_3: String,
     pub levels: Vec<HirelingLevelInfo>,
 }
 

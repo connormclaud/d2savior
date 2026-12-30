@@ -372,6 +372,20 @@ pub(crate) fn skill_defense_pct(
             };
             def_aura + chilling_proc
         }
+        CharClass::Act5FrenzyMerc | CharClass::Act5TwoHandMerc => {
+            let iron_skin = if c.skills.iron_skin_base_lvl() > 0 {
+                let is_slvl = (c.skills.iron_skin_base_lvl() + skills).max(1);
+                30 + 10 * (is_slvl - 1)
+            } else {
+                0
+            };
+            let chilling_proc = if def_skill > 0 {
+                60 + 9 * (def_skill - 1)
+            } else {
+                0
+            };
+            iron_skin + chilling_proc
+        }
         _ => 0,
     }
 }

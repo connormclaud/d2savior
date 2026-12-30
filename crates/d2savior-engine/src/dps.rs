@@ -148,6 +148,8 @@ pub enum OffenseProfile {
     Zeal,
     Smite,
     Jab,
+    Frenzy,
+    Bash,
 }
 
 impl FromStr for OffenseProfile {
@@ -165,6 +167,10 @@ impl FromStr for OffenseProfile {
             Ok(Self::Smite)
         } else if trimmed.eq_ignore_ascii_case("jab") {
             Ok(Self::Jab)
+        } else if trimmed.eq_ignore_ascii_case("frenzy") {
+            Ok(Self::Frenzy)
+        } else if trimmed.eq_ignore_ascii_case("bash") {
+            Ok(Self::Bash)
         } else {
             Err(ParseEnumError::new("offense profile", s, Self::ALL_NAMES))
         }
@@ -200,7 +206,8 @@ pub(crate) struct NonSkillDeltas {
 }
 
 impl OffenseProfile {
-    pub const ALL_NAMES: &'static [&'static str] = &["caster", "melee", "zeal", "smite", "jab"];
+    pub const ALL_NAMES: &'static [&'static str] =
+        &["caster", "melee", "zeal", "smite", "jab", "frenzy", "bash"];
 
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -210,6 +217,8 @@ impl OffenseProfile {
             Self::Zeal => "zeal",
             Self::Smite => "smite",
             Self::Jab => "jab",
+            Self::Frenzy => "frenzy",
+            Self::Bash => "bash",
         }
     }
 
@@ -226,7 +235,19 @@ impl OffenseProfile {
                 class,
             });
         }
-        if class == CharClass::Paladin && self == Self::Jab {
+        if class == CharClass::Act5FrenzyMerc && self != Self::Frenzy {
+            return Err(EngineError::OffenseNotForClass {
+                offense: self,
+                class,
+            });
+        }
+        if class == CharClass::Act5TwoHandMerc && self != Self::Bash {
+            return Err(EngineError::OffenseNotForClass {
+                offense: self,
+                class,
+            });
+        }
+        if class == CharClass::Paladin && matches!(self, Self::Jab | Self::Frenzy | Self::Bash) {
             return Err(EngineError::OffenseNotForClass {
                 offense: self,
                 class,
@@ -248,11 +269,17 @@ impl OffenseProfile {
     }
 
     pub(crate) fn uses_ar(self) -> bool {
-        matches!(self, Self::Melee | Self::Zeal | Self::Jab)
+        matches!(
+            self,
+            Self::Melee | Self::Zeal | Self::Jab | Self::Frenzy | Self::Bash
+        )
     }
 
     pub(crate) fn is_melee_dps(self) -> bool {
-        matches!(self, Self::Melee | Self::Zeal | Self::Smite | Self::Jab)
+        matches!(
+            self,
+            Self::Melee | Self::Zeal | Self::Smite | Self::Jab | Self::Frenzy | Self::Bash
+        )
     }
 
     pub(crate) fn uses_dps_tables(self, c: &BuildConstraints) -> bool {
@@ -641,6 +668,18 @@ impl OffenseProfile {
             let f = (256 * fpd + speed - 1) / speed;
             let ms = (256 * fpd + f - 1) / f;
             (f, ms)
+        } else if self == Self::Frenzy {
+            // Act 5 Frenzy Mercenary sequence: 17-frame base delivering 2 hits per cycle (max 10f = 5.0 fpa).
+            let fpd = 17;
+            let f = (256 * fpd + speed - 1) / speed;
+            let ms = (256 * fpd + f - 1) / f;
+            (f, ms)
+        } else if self == Self::Bash {
+            // Act 5 2H Mercenary Bash: 16-frame base sword animation (1 hit per cycle).
+            let fpd = 16;
+            let f = (256 * fpd + speed - 1) / speed - 1;
+            let ms = (256 * fpd + f) / (f + 1);
+            (f, ms)
         } else if self == Self::Smite {
             let fpd = 12;
             let f = (256 * fpd + speed - 1) / speed - 1;
@@ -683,6 +722,32 @@ impl OffenseProfile {
                 rate,
                 Self::ias_bp_for_min_speed(ms, hand.wsm, skill_eias),
                 f_jab,
+                0,
+                false,
+            )
+        } else if self == Self::Frenzy {
+            // Act 5 Frenzy Mercenary: 17-frame base sequence delivering 2 hits per cycle.
+            let fpd = 17;
+            let f_frenzy = (256 * fpd + speed - 1) / speed;
+            let ms = (256 * fpd + f_frenzy - 1) / f_frenzy;
+            let rate = 50.0 / f64::from(f_frenzy.max(1));
+            (
+                rate,
+                Self::ias_bp_for_min_speed(ms, hand.wsm, skill_eias),
+                f_frenzy,
+                0,
+                false,
+            )
+        } else if self == Self::Bash {
+            // Act 5 2H Mercenary Bash: 16-frame base sword swing (1 hit per cycle).
+            let fpd = 16;
+            let f_bash = (256 * fpd + speed - 1) / speed - 1;
+            let ms = (256 * fpd + f_bash) / (f_bash + 1);
+            let rate = 25.0 / f64::from(f_bash.max(1));
+            (
+                rate,
+                Self::ias_bp_for_min_speed(ms, hand.wsm, skill_eias),
+                f_bash,
                 0,
                 false,
             )
@@ -783,6 +848,7 @@ impl OffenseProfile {
         let aura_pulse_tbl = melee.map_or(&[][..], |m| m.aura_pulse_dps.as_slice());
         let aura_ed_tbl = melee.map_or(&[][..], |m| m.aura_ed.as_slice());
         let aura_ias_tbl = melee.map_or(&[][..], |m| m.aura_ias.as_slice());
+        let action_ias_tbl = melee.map_or(&[][..], |m| m.action_ias.as_slice());
         let aura_is_fire = !is_smite && melee.is_some_and(|m| m.aura_is_fire);
         let holy_shield_base_lvl = c.skills.holy_shield_base_lvl();
 
@@ -796,18 +862,27 @@ impl OffenseProfile {
         } else {
             action_hits[eff_action.min(action_hits.len() - 1)].max(1)
         };
-        let skill_eias = if !aura_ias_tbl.is_empty() {
+        let aura_eias = if !aura_ias_tbl.is_empty() {
             aura_ias_tbl[eff_aura.min(aura_ias_tbl.len() - 1)]
         } else {
             0
         };
-        let (rate, ias_bp, display_frames, last_frames, used_zeal) =
-            self.attack_rate_and_frames(hand, leaf.ias, hits, skill_eias);
-        let action_ed = if (used_zeal || is_smite || is_jab) && !action_ed_tbl.is_empty() {
-            action_ed_tbl[eff_action.min(action_ed_tbl.len() - 1)]
+        let action_eias = if !action_ias_tbl.is_empty() {
+            action_ias_tbl[eff_action.min(action_ias_tbl.len() - 1)]
         } else {
             0
         };
+        let skill_eias = aura_eias + action_eias;
+        let (rate, ias_bp, display_frames, last_frames, used_zeal) =
+            self.attack_rate_and_frames(hand, leaf.ias, hits, skill_eias);
+        let action_ed =
+            if (used_zeal || is_smite || is_jab || matches!(self, Self::Frenzy | Self::Bash))
+                && !action_ed_tbl.is_empty()
+            {
+                action_ed_tbl[eff_action.min(action_ed_tbl.len() - 1)]
+            } else {
+                0
+            };
         let aura_ed = if !aura_ed_tbl.is_empty() {
             aura_ed_tbl[eff_aura.min(aura_ed_tbl.len() - 1)]
         } else {
@@ -854,7 +929,10 @@ impl OffenseProfile {
         let class = c.character.char_class;
         let dex_base_ar = c.character.base_ar + class.base_ar_from_dex(total_dex);
         let act_ar_pct = if !is_smite
-            && (used_zeal || is_jab || (self == Self::Melee && !hand.wclass.is_ranged()))
+            && (used_zeal
+                || is_jab
+                || matches!(self, Self::Frenzy | Self::Bash)
+                || (self == Self::Melee && !hand.wclass.is_ranged()))
             && !action_ar_tbl.is_empty()
         {
             action_ar_tbl[eff_action.min(action_ar_tbl.len() - 1)]
@@ -1119,7 +1197,9 @@ impl OffenseProfile {
     pub(crate) fn score(self, eff_primary: i32, ias_bp: i32, cb: i32) -> i32 {
         match self {
             Self::Caster => eff_primary,
-            Self::Melee | Self::Zeal | Self::Jab => eff_primary * 20 + (ias_bp.min(80) * 3) / 2,
+            Self::Melee | Self::Zeal | Self::Jab | Self::Frenzy | Self::Bash => {
+                eff_primary * 20 + (ias_bp.min(80) * 3) / 2
+            }
             Self::Smite => cb.min(100) * 4 + ias_bp.min(80) * 2 + eff_primary * 10,
         }
     }

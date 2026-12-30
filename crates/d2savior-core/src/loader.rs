@@ -921,6 +921,7 @@ fn load_hirelings(content: &str) -> HashMap<u16, HirelingInfo> {
                     hire_desc: row.get("HireDesc").to_owned(),
                     skill_1: row.get("Skill1").to_owned(),
                     skill_2: row.get("Skill2").to_owned(),
+                    skill_3: row.get("Skill3").to_owned(),
                     levels: Vec::new(),
                 },
                 Vec::new(),
@@ -954,6 +955,8 @@ fn load_hirelings(content: &str) -> HashMap<u16, HirelingInfo> {
             skill_1_lvl_per_lvl: row.get_int("LvlPerLvl1", 0),
             skill_2_lvl: row.get_int("Level2", 0),
             skill_2_lvl_per_lvl: row.get_int("LvlPerLvl2", 0),
+            skill_3_lvl: row.get_int("Level3", 0),
+            skill_3_lvl_per_lvl: row.get_int("LvlPerLvl3", 0),
         });
     }
 

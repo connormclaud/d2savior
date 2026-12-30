@@ -865,6 +865,34 @@ fn apply_act2_merc_prop(
     let params = &prop.params;
 
     match stat_id.raw() {
+        83 if ctx.merc_kind.is_some_and(MercKind::is_act5)
+            && params.len() >= 2
+            && params[0] == i64::from(CharClass::Barbarian.raw()) =>
+        {
+            acc.class_skills += params[1] as i32;
+            return;
+        }
+        188 if ctx.merc_kind.is_some_and(MercKind::is_act5)
+            && params.len() >= 3
+            && params[1] == i64::from(CharClass::Barbarian.raw()) =>
+        {
+            let tab = params[0] as i32;
+            let val = params[2] as i32;
+            // Barbarian skill tabs: 0 = Combat Skills (Frenzy/Bash), 1 = Masteries (Iron Skin), 2 = Warcries (Taunt/Battle Cry)
+            if tab == 0 {
+                acc.action_skill_bonus += val;
+            }
+            return;
+        }
+        107 if ctx.merc_kind.is_some_and(MercKind::is_act5) && params.len() >= 2 => {
+            let sid = params[0] as u16;
+            let val = params[1] as i32;
+            let is_frenzy = ctx.merc_kind == Some(MercKind::Act5Frenzy);
+            if (is_frenzy && sid == 147) || (!is_frenzy && sid == 126) {
+                acc.action_skill_bonus += val;
+            }
+            return;
+        }
         93 => {
             acc.ias += pval;
             return;

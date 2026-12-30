@@ -745,7 +745,9 @@ fn partial_to_resolved(
     let default_mode = match class {
         engine::CharClass::Sorceress => SearchMode::Power,
         engine::CharClass::Paladin => SearchMode::LevelingRes,
-        engine::CharClass::Act2Merc => SearchMode::Survival,
+        engine::CharClass::Act2Merc
+        | engine::CharClass::Act5FrenzyMerc
+        | engine::CharClass::Act5TwoHandMerc => SearchMode::Survival,
     };
     ResolvedPreset {
         name,

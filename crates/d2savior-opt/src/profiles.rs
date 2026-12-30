@@ -184,7 +184,9 @@ pub fn run_optimize(
     match class {
         engine::CharClass::Sorceress => run_sorc_optimize(inputs, items, charms, opts),
         engine::CharClass::Paladin => run_paladin_optimize(inputs, items, charms, opts),
-        engine::CharClass::Act2Merc => Err(ProfileError::UnsupportedClass {
+        engine::CharClass::Act2Merc
+        | engine::CharClass::Act5FrenzyMerc
+        | engine::CharClass::Act5TwoHandMerc => Err(ProfileError::UnsupportedClass {
             actual: inputs.primary.char_class(),
             expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
         }),
@@ -204,7 +206,9 @@ pub fn resolve_socket_presets(
         engine::CharClass::Paladin => {
             resolve_paladin_socket_presets(inputs, base_items, charms, opts)
         }
-        engine::CharClass::Act2Merc => Err(ProfileError::UnsupportedClass {
+        engine::CharClass::Act2Merc
+        | engine::CharClass::Act5FrenzyMerc
+        | engine::CharClass::Act5TwoHandMerc => Err(ProfileError::UnsupportedClass {
             actual: inputs.primary.char_class(),
             expected: supported_classes_label(&SUPPORTED_OPTIMIZER_CLASSES),
         }),

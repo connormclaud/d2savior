@@ -563,6 +563,7 @@ pub fn build_paladin_baseline(
             aura_slow_pct: Vec::new(),
             aura_heal_hps: Vec::new(),
             aura_ele_res,
+            ..MeleeSkillModel::default()
         })
     } else {
         let t = formulas.build_paladin_caster_dps_tables(

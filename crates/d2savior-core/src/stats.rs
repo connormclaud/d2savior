@@ -231,6 +231,8 @@ pub struct MercenaryBaseStats {
     pub skill_1_lvl: i32,
     pub skill_2: String,
     pub skill_2_lvl: i32,
+    pub skill_3: String,
+    pub skill_3_lvl: i32,
 }
 
 /// Passive Paladin max resist bonuses from Resist Fire/Lightning/Cold hard points.
@@ -632,33 +634,19 @@ pub fn calculate_mercenary_level(experience: u32, info: &HirelingInfo, max_level
     level
 }
 
-/// Calculate naked (unequipped) mercenary base stats from save data and `hireling.txt`.
-///
-/// If `level_override` is `Some(lvl)`, computes stats at `lvl.clamp(1, 98)` instead of the
-/// mercenary's current experience level.
+/// Calculate naked (unequipped) mercenary base stats for an arbitrary `hireling.txt` ID at `level`.
 #[must_use]
-pub fn calculate_mercenary_base_stats(
-    char_data: &D2SStruct,
+pub fn calculate_hireling_base_stats(
+    hireling_id: u16,
+    level: i32,
     resolver: &GameDataResolver<'_>,
-    level_override: Option<i32>,
 ) -> Option<MercenaryBaseStats> {
-    if !char_data.is_expansion() || !char_data.has_mercenary() {
-        return None;
-    }
-    let version = if char_data.version.is_valid() {
-        char_data.version
-    } else {
-        SaveVersion::D2R_1X
-    };
-    let char_resolver = resolver.for_version(version);
-    let hireling = char_resolver.get_hireling(char_data.merc_type_id())?;
+    let hireling = resolver.get_hireling(hireling_id)?;
     if hireling.levels.is_empty() {
         return None;
     }
 
-    let level = level_override
-        .map(|lvl| lvl.clamp(1, 98))
-        .unwrap_or_else(|| calculate_mercenary_level(char_data.merc_experience(), hireling, 98));
+    let level = level.clamp(1, 98);
     let row = hireling.level_stats_for(level)?;
     let level_ups = level - row.level;
 
@@ -686,6 +674,11 @@ pub fn calculate_mercenary_base_stats(
     } else {
         (row.skill_2_lvl + (level_ups * row.skill_2_lvl_per_lvl) / 32).max(1)
     };
+    let skill_3_lvl = if hireling.skill_3.is_empty() {
+        0
+    } else {
+        (row.skill_3_lvl + (level_ups * row.skill_3_lvl_per_lvl) / 32).max(1)
+    };
 
     Some(MercenaryBaseStats {
         hireling_id: hireling.hireling_id,
@@ -703,7 +696,39 @@ pub fn calculate_mercenary_base_stats(
         skill_1_lvl,
         skill_2: hireling.skill_2.clone(),
         skill_2_lvl,
+        skill_3: hireling.skill_3.clone(),
+        skill_3_lvl,
     })
+}
+
+/// Calculate naked (unequipped) mercenary base stats from save data and `hireling.txt`.
+///
+/// If `level_override` is `Some(lvl)`, computes stats at `lvl.clamp(1, 98)` instead of the
+/// mercenary's current experience level.
+#[must_use]
+pub fn calculate_mercenary_base_stats(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    level_override: Option<i32>,
+) -> Option<MercenaryBaseStats> {
+    if !char_data.is_expansion() || !char_data.has_mercenary() {
+        return None;
+    }
+    let version = if char_data.version.is_valid() {
+        char_data.version
+    } else {
+        SaveVersion::D2R_1X
+    };
+    let char_resolver = resolver.for_version(version);
+    let hireling = char_resolver.get_hireling(char_data.merc_type_id())?;
+    if hireling.levels.is_empty() {
+        return None;
+    }
+
+    let level = level_override
+        .map(|lvl| lvl.clamp(1, 98))
+        .unwrap_or_else(|| calculate_mercenary_level(char_data.merc_experience(), hireling, 98));
+    calculate_hireling_base_stats(hireling.hireling_id, level, &char_resolver)
 }
 
 /// Calculate mercenary level, attributes, and resistances from save data and equipped gear.
@@ -1333,5 +1358,34 @@ mod tests {
                 poison: 8,
             }
         );
+    }
+
+    #[test]
+    fn act5_hirelings_load_skill3_and_synthesize_stats() {
+        let root = repo_root();
+        let ctx = GameDataContext::load_from_dir(root.join("data"), "enUS").unwrap();
+        let resolver = ctx.resolver(SaveVersion::D2R_1X);
+
+        // Act 5 Frenzy (Hell, ID 38): Frenzy / Iron Skin / Taunt
+        let frenzy = calculate_hireling_base_stats(38, 90, &resolver)
+            .expect("Act 5 Frenzy hireling ID 38 exists");
+        assert_eq!(frenzy.act, 5);
+        assert_eq!(frenzy.level, 90);
+        assert_eq!(frenzy.skill_1, "Frenzy");
+        assert_eq!(frenzy.skill_2, "Iron Skin");
+        assert_eq!(frenzy.skill_3, "Taunt");
+        assert!(frenzy.skill_1_lvl >= 15);
+        assert!(frenzy.skill_2_lvl >= 13);
+        assert!(frenzy.skill_3_lvl >= 18);
+
+        // Act 5 2H (Hell, ID 28): Bash / Stun / Battle Cry
+        let bash = calculate_hireling_base_stats(28, 98, &resolver)
+            .expect("Act 5 2H hireling ID 28 exists");
+        assert_eq!(bash.act, 5);
+        assert_eq!(bash.level, 98);
+        assert_eq!(bash.skill_1, "Bash");
+        assert_eq!(bash.skill_2, "Stun");
+        assert_eq!(bash.skill_3, "Battle Cry");
+        assert!(bash.skill_3_lvl >= 20);
     }
 }

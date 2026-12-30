@@ -639,7 +639,9 @@ pub(crate) fn merc_survival_score(
     let d_ele = BASE_ELE_DPS * m_ele * m_mdr;
 
     let d_in = (d_phys + d_ele).max(1.0);
-    let s_eff = inp.leech_hps.max(0.0) + 1.5 * inp.regen_hps.max(0.0);
+    let native_regen =
+        c.character.char_class.extra_native_regen_per_sec() * f64::from(inp.life_bo.max(0));
+    let s_eff = inp.leech_hps.max(0.0) + 1.5 * (inp.regen_hps.max(0.0) + native_regen);
     let m_sus = 1.0 + 2.0 * (s_eff / (s_eff + d_in));
     let fhr_f = f64::from(inp.fhr_frames.clamp(1, 20));
     let m_fhr = 1.0 / (1.0 + 0.015 * (fhr_f - 5.0));

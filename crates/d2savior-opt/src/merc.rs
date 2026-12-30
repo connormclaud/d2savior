@@ -260,6 +260,68 @@ pub fn build_act2_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
         aura_slow_pct,
         aura_heal_hps,
         aura_ele_res: Vec::new(),
+        ..MeleeSkillModel::default()
+    })
+}
+
+/// Build the [`SkillModel`] for an Act 5 Frenzy Mercenary (Frenzy + Iron Skin + Taunt from `hireling.txt`).
+#[must_use]
+pub fn build_act5_frenzy_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
+    let frenzy_base = base.skill_1_lvl.max(1);
+    let iron_skin_base = base.skill_2_lvl.max(0);
+    let taunt_base = base.skill_3_lvl.max(0);
+    let len = MAX_SKILL_TABLE_BONUS + 1;
+
+    let mut action_hits = Vec::with_capacity(len);
+    let mut action_ed = Vec::with_capacity(len);
+    let mut action_ar_pct = Vec::with_capacity(len);
+    let mut action_ias = Vec::with_capacity(len);
+    let taunt_synergy_ed = 8 * taunt_base;
+    for bonus in 0..len {
+        let slvl = frenzy_base + bonus as i32;
+        action_hits.push(2);
+        // Frenzy (skills.txt): 90 + 5*(slvl-1) + 8*Taunt_hard_pts, AR: 100 + 7*(slvl-1), EIAS: dm34(7, 50)
+        action_ed.push(90 + 5 * (slvl - 1) + taunt_synergy_ed);
+        action_ar_pct.push(100 + 7 * (slvl - 1));
+        let eias = 7 + ((110 * slvl) / (slvl + 6)) * 43 / 100;
+        action_ias.push(eias);
+    }
+
+    SkillModel::Melee(MeleeSkillModel {
+        action_ed,
+        action_hits,
+        action_ar_pct,
+        action_ias,
+        iron_skin_base_lvl: iron_skin_base,
+        taunt_base_lvl: taunt_base,
+        ..MeleeSkillModel::default()
+    })
+}
+
+/// Build the [`SkillModel`] for an Act 5 2H Mercenary (Bash + Stun + Battle Cry from `hireling.txt`).
+#[must_use]
+pub fn build_act5_twohand_merc_skill_model(base: &MercenaryBaseStats) -> SkillModel {
+    let bash_base = base.skill_1_lvl.max(1);
+    let battle_cry_base = base.skill_3_lvl.max(0);
+    let len = MAX_SKILL_TABLE_BONUS + 1;
+
+    let mut action_hits = Vec::with_capacity(len);
+    let mut action_ed = Vec::with_capacity(len);
+    let mut action_ar_pct = Vec::with_capacity(len);
+    for bonus in 0..len {
+        let slvl = bash_base + bonus as i32;
+        action_hits.push(1);
+        // Bash (skills.txt): ED% = 50 + 5*(slvl-1), AR% = 20 + 5*(slvl-1)
+        action_ed.push(50 + 5 * (slvl - 1));
+        action_ar_pct.push(20 + 5 * (slvl - 1));
+    }
+
+    SkillModel::Melee(MeleeSkillModel {
+        action_ed,
+        action_hits,
+        action_ar_pct,
+        battle_cry_base_lvl: battle_cry_base,
+        ..MeleeSkillModel::default()
     })
 }
 
