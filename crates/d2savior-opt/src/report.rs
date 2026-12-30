@@ -843,11 +843,8 @@ fn write_common_option_body(
     {
         // Uber Mephisto has Lv20 Conviction (-125% F/L/C res); apply any missing portion when
         // running --monte-carlo on a non-Conviction preset (e.g. -b uber or -b max-res).
-        // Uber Lilith has no Conviction aura, so keep resistances unmodified.
-        let extra_conv_pen = match ctx.uber_mc_boss {
-            crate::uber_mc::UberMcBoss::Mephisto => (-125 - ctx.ele_res_penalty).min(0),
-            crate::uber_mc::UberMcBoss::Lilith => 0,
-        };
+        // Uber Lilith and Diablo Clone have no Conviction aura, so keep resistances unmodified.
+        let extra_conv_pen = ctx.uber_mc_boss.extra_ele_res_penalty(ctx.ele_res_penalty);
         let mc_inp =
             crate::uber_mc::UberMcInput::from_build_result(res, ctx.char_level, extra_conv_pen);
         let mc_rep =

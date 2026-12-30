@@ -176,7 +176,7 @@ struct SharedOptimizeArgs {
     #[arg(long = "show-id")]
     show_id: bool,
 
-    /// Run frame-level Uber Mephisto Monte Carlo simulation on Paladin results (default: 10000 trials; --monte-carlo=50000)
+    /// Run frame-level Uber/DClone Monte Carlo simulation on Paladin results (default: 10000 trials; --monte-carlo=50000)
     #[arg(
         long = "monte-carlo",
         value_name = "N",

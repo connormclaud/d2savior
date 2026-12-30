@@ -1,12 +1,13 @@
-//! Frame-level Monte Carlo simulator for Uber Mephisto and Uber Lilith Smite/melee encounters.
+//! Frame-level Monte Carlo simulator for Uber Mephisto, Uber Lilith, and Diablo Clone encounters.
 //!
-//! Uses D2R `monstats.txt` (`ubermephisto`, `uberandariel`), `monlvl.txt` (mlvl 110),
+//! Uses D2R `monstats.txt` (`ubermephisto`, `uberandariel`, `diabloclone`), `monlvl.txt` (mlvl 110),
 //! `DifficultyLevels.txt` (`MonsterSkillBonus = +7` in Hell), and `skills.txt`
 //! (`PrimeBolt` slvl 27 / 29 bolts, `PrimeLightning` slvl 13, `MephistoMissile` slvl 12,
-//! `MephFrostNova` slvl 8, `Blizzard` slvl 12; `AndrialSpray` & `AndyPoisonBolt` w/ Multiple Shots)
-//! plus exact D2R damage/absorb order (`MDR/DR -> Res% -> %Abs -> FlatAbs`) to estimate death
-//! rates (with and without Full Rejuvs), 1-frame burst risk, kill causes, and actionable
-//! defensive insights.
+//! `MephFrostNova` slvl 8, `Blizzard` slvl 12; `AndrialSpray` & `AndyPoisonBolt` w/ Multiple Shots;
+//! `DiabWall`/Firestorm slvl 9, `DiabLight`/Hose slvl 9, `DiabFire`/Fire Nova slvl 11,
+//! `DiabCold` slvl 9, `Diablogeddon`/Armageddon slvl 12) plus exact D2R damage/absorb order
+//! (`MDR/DR -> Res% -> %Abs -> FlatAbs`) to estimate death rates (with and without Full Rejuvs),
+//! 1-frame burst risk, kill causes, and actionable defensive insights.
 
 use std::fmt::Write as _;
 
@@ -21,6 +22,12 @@ const UBER_MEPH_LVL: f64 = 110.0;
 const UBER_LILITH_HP: f64 = 655_000.0;
 const UBER_LILITH_AR: f64 = 30_700.0;
 const UBER_LILITH_LVL: f64 = 110.0;
+// Hell Diablo Clone (`diabloclone`): minHP/maxHP=6427 * L-HP(H)=10000 / 100 = 642,700 HP;
+// A1TH(H)=215 * L-TH(H)=6532 / 100 = 14,043 AR; Diablogeddon slvl 12 duration = 1000 + 50*12 = 1600f.
+const DCLONE_HP: f64 = 642_700.0;
+const DCLONE_AR: f64 = 14_043.0;
+const DCLONE_LVL: f64 = 110.0;
+const DCLONE_ARMAGEDDON_FRAMES: i32 = 1_600;
 // Hell Uber Lilith (`uberandariel`) poison rates (dmg/frame, 25 fps) and durations (frames):
 // Melee A1 (El1 + Poison Enchanted): 1 + 164/256 dmg/f over 450f (18.0s, ~740 total raw)
 const LILITH_MELEE_POIS_RATE: f64 = 1.0 + 164.0 / 256.0;
@@ -40,6 +47,7 @@ pub enum UberMcBoss {
     #[default]
     Mephisto,
     Lilith,
+    DClone,
 }
 
 impl UberMcBoss {
@@ -48,7 +56,18 @@ impl UberMcBoss {
     pub fn from_monster_id(monster_id: Option<&str>) -> Self {
         match monster_id {
             Some("uberandariel") => Self::Lilith,
+            Some("diabloclone") => Self::DClone,
             _ => Self::Mephisto,
+        }
+    }
+
+    /// Additional elemental resistance penalty to apply when running MC on a preset that did not
+    /// already include this boss's aura (only Uber Mephisto has Lv20 Conviction `-125%`).
+    #[must_use]
+    pub fn extra_ele_res_penalty(self, preset_ele_res_penalty: i32) -> i32 {
+        match self {
+            Self::Mephisto => (-125 - preset_ele_res_penalty).min(0),
+            Self::Lilith | Self::DClone => 0,
         }
     }
 }
@@ -103,7 +122,7 @@ impl Rng {
     }
 }
 
-/// Player combat and defensive parameters extracted from a [`BuildResult`] for Uber Mephisto MC.
+/// Player combat and defensive parameters extracted from a [`BuildResult`] for Uber/DClone MC.
 #[derive(Debug, Clone, Copy)]
 pub struct UberMcInput {
     pub char_level: i32,
@@ -229,6 +248,10 @@ enum DamageSource {
     SkeletonMage,
     PoisonSpray,
     PoisonBolt,
+    Firestorm,
+    LightningHose,
+    Armageddon,
+    FireNova,
 }
 
 /// Summary of one Monte Carlo batch (with or without Full Rejuvs).
@@ -249,6 +272,10 @@ pub struct UberMcPassStats {
     pub deaths_mages: usize,
     pub deaths_poison_spray: usize,
     pub deaths_poison_bolt: usize,
+    pub deaths_firestorm: usize,
+    pub deaths_lightning_hose: usize,
+    pub deaths_armageddon: usize,
+    pub deaths_fire_nova: usize,
     pub total_deaths: usize,
 }
 
@@ -369,7 +396,27 @@ struct TrialFrame {
     smite_cd: i32,
     cur_blk: f64,
     frame_dmg: f64,
+    max_source_dmg: f64,
     last_source: DamageSource,
+}
+
+impl TrialFrame {
+    #[inline]
+    fn record_dmg(&mut self, dmg: f64, source: DamageSource) {
+        if dmg > self.max_source_dmg {
+            self.max_source_dmg = dmg;
+            self.last_source = source;
+        }
+        self.frame_dmg += dmg;
+    }
+}
+
+struct DCloneState {
+    dclone_cd: i32,
+    firestorm_rem: i32,
+    hose_rem: i32,
+    armageddon_rem: i32,
+    arma_boulder_cd: i32,
 }
 
 enum BossState {
@@ -383,6 +430,7 @@ enum BossState {
         poison_rate: f64,
         poison_rem: i32,
     },
+    DClone(DCloneState),
 }
 
 impl BossState {
@@ -398,29 +446,40 @@ impl BossState {
                 poison_rate: 0.0,
                 poison_rem: 0,
             },
+            UberMcBoss::DClone => Self::DClone(DCloneState {
+                dclone_cd: rng.range_i32(1, 24),
+                firestorm_rem: 0,
+                hose_rem: 0,
+                armageddon_rem: 0,
+                arma_boulder_cd: 0,
+            }),
         }
     }
 
     #[inline]
-    fn tick_dot(&mut self, ctx: &FrameCtx<'_>, st: &mut TrialFrame) {
-        if let Self::Lilith {
-            poison_rate,
-            poison_rem,
-            ..
-        } = self
-            && *poison_rem > 0
-        {
-            *poison_rem -= 1;
-            // In D2R, poison DoT cannot reduce player HP below 1 on its own.
-            let tick = (*poison_rate * ctx.pr_mult).max(0.0);
-            if st.hp > 1.0 && tick > 0.0 {
-                let before = st.hp;
-                st.hp = (st.hp - tick).max(1.0);
-                st.frame_dmg += before - st.hp;
+    fn tick_hazards(&mut self, ctx: &FrameCtx<'_>, st: &mut TrialFrame, rng: &mut Rng) {
+        match self {
+            Self::Mephisto { .. } => {}
+            Self::Lilith {
+                poison_rate,
+                poison_rem,
+                ..
+            } => {
+                if *poison_rem > 0 {
+                    *poison_rem -= 1;
+                    // In D2R, poison DoT cannot reduce player HP below 1 on its own.
+                    let tick = (*poison_rate * ctx.pr_mult).max(0.0);
+                    if st.hp > 1.0 && tick > 0.0 {
+                        let before = st.hp;
+                        st.hp = (st.hp - tick).max(1.0);
+                        st.frame_dmg += before - st.hp;
+                    }
+                    if *poison_rem == 0 {
+                        *poison_rate = 0.0;
+                    }
+                }
             }
-            if *poison_rem == 0 {
-                *poison_rate = 0.0;
-            }
+            Self::DClone(dc) => tick_dclone_hazards(ctx, st, rng, dc),
         }
     }
 
@@ -436,6 +495,7 @@ impl BossState {
                 poison_rate,
                 poison_rem,
             } => step_lilith_actions(ctx, st, rng, lilith_cd, poison_rate, poison_rem),
+            Self::DClone(dc) => step_dclone_actions(ctx, st, rng, dc),
         }
     }
 }
@@ -711,6 +771,180 @@ fn step_lilith_actions(
     }
 }
 
+fn tick_dclone_hazards(
+    ctx: &FrameCtx<'_>,
+    st: &mut TrialFrame,
+    rng: &mut Rng,
+    dc: &mut DCloneState,
+) {
+    let inp = ctx.inp;
+    // DiabWall / Firestorm (Hell slvl 9): creeping overlapping fire trails hitting every frame
+    // (~30-65 raw fire + 12-24 raw phys per frame at point-blank melee, unblockable).
+    if dc.firestorm_rem > 0 {
+        dc.firestorm_rem -= 1;
+        let raw_f = rng.range_f64(30.0, 65.0);
+        let raw_p = rng.range_f64(12.0, 24.0);
+        let df = apply_elem_hit(
+            &mut st.hp,
+            ctx.max_hp,
+            raw_f,
+            ctx.mdr,
+            inp.fr,
+            inp.fire_abs_pct,
+            0.0,
+        );
+        let dp = apply_phys_hit(&mut st.hp, raw_p, ctx.dr_flat, inp.pdr_pct);
+        ctx.trigger_fhr(df.net_dmg + dp, rng, st);
+        st.record_dmg(df.hp_loss + dp, DamageSource::Firestorm);
+    }
+
+    // DiabLight / Red Lightning Hose (Hell slvl 9): channeled 50% phys / 50% light stream
+    // ticking every other frame (~76-195 raw light + 44-95 raw phys per tick, unblockable).
+    if dc.hose_rem > 0 {
+        dc.hose_rem -= 1;
+        if dc.hose_rem % 2 == 0 {
+            let raw_l = rng.range_f64(76.0, 195.0);
+            let raw_p = rng.range_f64(44.0, 95.0);
+            let dl = apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw_l,
+                ctx.mdr,
+                inp.lr,
+                inp.light_abs_pct,
+                ctx.light_abs_flat,
+            );
+            let dp = apply_phys_hit(&mut st.hp, raw_p, ctx.dr_flat, inp.pdr_pct);
+            ctx.trigger_fhr(dl.net_dmg + dp, rng, st);
+            st.record_dmg(dl.hp_loss + dp, DamageSource::LightningHose);
+        }
+    }
+
+    // Diablogeddon / Armageddon (Hell slvl 12 from skills.txt): drops fiery boulders
+    // around DClone for 1600f (64s); each direct hit deals 56-72 phys + 210-275 fire.
+    if dc.armageddon_rem > 0 {
+        dc.armageddon_rem -= 1;
+        dc.arma_boulder_cd -= 1;
+        if dc.arma_boulder_cd <= 0 {
+            dc.arma_boulder_cd = rng.range_i32(30, 65);
+            let raw_f = rng.range_f64(210.0, 275.0);
+            let raw_p = rng.range_f64(56.0, 72.0);
+            let df = apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw_f,
+                ctx.mdr,
+                inp.fr,
+                inp.fire_abs_pct,
+                0.0,
+            );
+            let dp = apply_phys_hit(&mut st.hp, raw_p, ctx.dr_flat, inp.pdr_pct);
+            ctx.trigger_fhr(df.net_dmg + dp, rng, st);
+            st.record_dmg(df.hp_loss + dp, DamageSource::Armageddon);
+        }
+    }
+}
+
+fn step_dclone_actions(
+    ctx: &FrameCtx<'_>,
+    st: &mut TrialFrame,
+    rng: &mut Rng,
+    dc: &mut DCloneState,
+) {
+    let inp = ctx.inp;
+    // Diablo Clone AI action (aidel(H)=12 + ~10-16f anim = 22-28 frames = 0.88-1.12s)
+    dc.dclone_cd -= 1;
+    if dc.dclone_cd > 0 {
+        return;
+    }
+    dc.dclone_cd = rng.range_i32(22, 28);
+    let roll = rng.f64();
+
+    if dc.armageddon_rem <= 0 && roll < 0.20 {
+        // Cast Diablogeddon (Hell slvl 12: 1600 frames = 64s)
+        dc.armageddon_rem = DCLONE_ARMAGEDDON_FRAMES;
+        dc.arma_boulder_cd = rng.range_i32(20, 45);
+        return;
+    }
+
+    if roll < 0.34 {
+        // Melee A1/A2: 130-299 phys (5% crit 2x -> 260-598), 14,043 AR + block apply.
+        if rng.f64() < ctx.p_hit {
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let mut raw = rng.range_f64(130.0, 299.0);
+                let is_crit = rng.f64() < 0.05;
+                if is_crit {
+                    raw *= 2.0;
+                }
+                let dmg = apply_phys_hit(&mut st.hp, raw, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(dmg, rng, st);
+                st.record_dmg(
+                    dmg,
+                    if is_crit {
+                        DamageSource::MeleeCrit
+                    } else {
+                        DamageSource::Melee
+                    },
+                );
+            }
+        }
+    } else if roll < 0.56 {
+        // DiabWall / Firestorm (Hell slvl 9): multi-frame ground fire streams (14-22 frames).
+        dc.firestorm_rem = dc.firestorm_rem.max(rng.range_i32(14, 22));
+    } else if roll < 0.74 {
+        // DiabLight / Red Lightning Hose (Hell slvl 9): in Hell the beam spawns slightly away
+        // from Diablo's center, so point-blank melee clips ~40% of casts (knockback/reposition).
+        if rng.f64() < 0.40 {
+            dc.hose_rem = dc.hose_rem.max(rng.range_i32(8, 18));
+        }
+    } else if roll < 0.88 {
+        // DiabFire / Fire Nova (Hell slvl 11): 1-2 fireballs at point-blank, 100-130 raw fire.
+        let hits = rng.range_i32(1, 2);
+        let mut nova_dmg = 0.0f64;
+        for _ in 0..hits {
+            let raw = rng.range_f64(100.0, 130.0);
+            let hit = apply_elem_hit(
+                &mut st.hp,
+                ctx.max_hp,
+                raw,
+                ctx.mdr,
+                inp.fr,
+                inp.fire_abs_pct,
+                0.0,
+            );
+            ctx.trigger_fhr(hit.net_dmg, rng, st);
+            nova_dmg += hit.hp_loss;
+        }
+        st.record_dmg(nova_dmg, DamageSource::FireNova);
+    } else {
+        // DiabCold / Cold Touch (Hell slvl 9): melee-range cold slam, 87-121 cold + 130-247 phys.
+        if rng.f64() < ctx.p_hit {
+            if rng.f64() < st.cur_blk {
+                st.recovery_rem = st.recovery_rem.max(ctx.fbr_frames);
+                st.smite_cd = ctx.attack_frames;
+            } else {
+                let raw_c = rng.range_f64(87.0, 121.0);
+                let raw_p = rng.range_f64(130.0, 247.0);
+                let dc = apply_elem_hit(
+                    &mut st.hp,
+                    ctx.max_hp,
+                    raw_c,
+                    ctx.mdr,
+                    inp.cr,
+                    inp.cold_abs_pct,
+                    ctx.cold_abs_flat,
+                );
+                let dp = apply_phys_hit(&mut st.hp, raw_p, ctx.dr_flat, inp.pdr_pct);
+                ctx.trigger_fhr(dc.net_dmg + dp, rng, st);
+                st.record_dmg(dc.hp_loss + dp, DamageSource::Cold);
+            }
+        }
+    }
+}
+
 fn run_mc_pass(
     boss: UberMcBoss,
     inp: &UberMcInput,
@@ -736,6 +970,7 @@ fn run_mc_pass(
             UBER_LILITH_LVL,
             DamageSource::Melee,
         ),
+        UberMcBoss::DClone => (DCLONE_HP, DCLONE_AR, DCLONE_LVL, DamageSource::Firestorm),
     };
     let ctx = FrameCtx {
         inp,
@@ -780,6 +1015,10 @@ fn run_mc_pass(
     let mut deaths_mages = 0usize;
     let mut deaths_poison_spray = 0usize;
     let mut deaths_poison_bolt = 0usize;
+    let mut deaths_firestorm = 0usize;
+    let mut deaths_lightning_hose = 0usize;
+    let mut deaths_armageddon = 0usize;
+    let mut deaths_fire_nova = 0usize;
 
     let mut min_hps: Vec<i32> = Vec::with_capacity(n);
     let mut max_frame_dmgs: Vec<i32> = Vec::with_capacity(n);
@@ -792,6 +1031,7 @@ fn run_mc_pass(
             smite_cd: ctx.attack_frames,
             cur_blk: blk_full,
             frame_dmg: 0.0,
+            max_source_dmg: 0.0,
             last_source: default_source,
         };
         let mut min_hp = ctx.max_hp;
@@ -813,6 +1053,7 @@ fn run_mc_pass(
             elapsed_frames += 1;
             let mut hp_start_of_frame = st.hp;
             st.frame_dmg = 0.0;
+            st.max_source_dmg = 0.0;
             st.last_source = default_source;
 
             if lt_rem > 0 {
@@ -839,7 +1080,6 @@ fn run_mc_pass(
                 did_recast = true;
             }
 
-            boss_state.tick_dot(&ctx, &mut st);
             st.cur_blk = if swap_rem > 0 { blk_swap } else { blk_full };
 
             // Player attack frame (paused during wand swap, FHR hit recovery, or FBR block recovery)
@@ -859,6 +1099,9 @@ fn run_mc_pass(
                 }
             }
 
+            // Apply persistent boss hazards and boss AI actions after player swing so lethal
+            // hazards cannot be resurrected by same-frame Life Tap leech (preserving CRN coupling).
+            boss_state.tick_hazards(&ctx, &mut st, &mut rng);
             boss_state.step_actions(&ctx, &mut st, &mut rng);
 
             if st.frame_dmg > max_frame_dmg {
@@ -883,6 +1126,10 @@ fn run_mc_pass(
                     DamageSource::SkeletonMage => deaths_mages += 1,
                     DamageSource::PoisonSpray => deaths_poison_spray += 1,
                     DamageSource::PoisonBolt => deaths_poison_bolt += 1,
+                    DamageSource::Firestorm => deaths_firestorm += 1,
+                    DamageSource::LightningHose => deaths_lightning_hose += 1,
+                    DamageSource::Armageddon => deaths_armageddon += 1,
+                    DamageSource::FireNova => deaths_fire_nova += 1,
                 }
                 break;
             }
@@ -933,8 +1180,87 @@ fn run_mc_pass(
         deaths_mages,
         deaths_poison_spray,
         deaths_poison_bolt,
+        deaths_firestorm,
+        deaths_lightning_hose,
+        deaths_armageddon,
+        deaths_fire_nova,
         total_deaths,
     }
+}
+
+fn generate_dclone_insights(
+    inp: &UberMcInput,
+    mean_ttk_s: f64,
+    no_rjv: &UberMcPassStats,
+    with_rjv: &UberMcPassStats,
+) -> Vec<String> {
+    let mut insights = Vec::new();
+    let fire_deaths = no_rjv.deaths_firestorm + no_rjv.deaths_armageddon + no_rjv.deaths_fire_nova;
+    let fire_share = if no_rjv.total_deaths > 0 {
+        (fire_deaths as f64 / no_rjv.total_deaths as f64) * 100.0
+    } else {
+        0.0
+    };
+    let hose_share = if no_rjv.total_deaths > 0 {
+        (no_rjv.deaths_lightning_hose as f64 / no_rjv.total_deaths as f64) * 100.0
+    } else {
+        0.0
+    };
+    let hit_pct = (enemy_hit_prob_for(DCLONE_AR, DCLONE_LVL, inp.defense, inp.char_level) * 100.0)
+        .round() as i32;
+
+    if with_rjv.one_frame_death_rate >= 0.005 {
+        insights.push(format!(
+            "1-frame burst risk ({:.2}% even w/ rejuvs): p99 single-frame hit ({}) rivals {} Life — Full Rejuvs cannot save a 1-frame deletion.",
+            with_rjv.one_frame_death_rate * 100.0,
+            with_rjv.p99_1frame_dmg,
+            inp.life_bo
+        ));
+    }
+    if no_rjv.death_rate >= 0.01 && fire_share >= 40.0 && (inp.fr < 85 || inp.fire_abs_pct == 0) {
+        insights.push(format!(
+            "Fire skills (Firestorm/Armageddon/Fire Nova) cause {fire_share:.0}% of deaths (FR {}%, Fire Abs {}%). Add +Max FR (Hotspur / Waterwalk / Guardian Angel) or Fire Absorb (Dwarf Star).",
+            inp.fr, inp.fire_abs_pct
+        ));
+    }
+    if no_rjv.death_rate >= 0.01
+        && hose_share >= 35.0
+        && (inp.lr < 85 || (inp.light_abs_flat == 0 && inp.pdr_pct < 25))
+    {
+        insights.push(format!(
+            "Red Lightning Hose (50% Phys / 50% Light) causes {hose_share:.0}% of deaths (LR {}%, PDR {}%). Add TGods (+10% Max LR + 20 Light Abs) or PDR% (Verdungo / String / Fade).",
+            inp.lr, inp.pdr_pct
+        ));
+    }
+    if inp.ctc_lifetap_pct == 0 && no_rjv.wand_recast_rate >= 0.10 {
+        insights.push(format!(
+            "Lv4 Life Tap wand expires mid-fight in {:.0}% of kills (TTK {:.1}s > 21.2s); CtC Life Tap (Dracul's / Exile) eliminates mid-fight swap gaps.",
+            no_rjv.wand_recast_rate * 100.0,
+            mean_ttk_s
+        ));
+    }
+    if insights.is_empty() {
+        if with_rjv.death_rate < 0.001 && no_rjv.death_rate < 0.01 {
+            insights.push(format!(
+                "Very safe fight: {:.2}% death rate w/ rejuvs (Def {} -> {hit_pct}% hit vs 14.0k AR, p99 1-frame hit {} vs {} Life, p05 lowest HP {}).",
+                with_rjv.death_rate * 100.0,
+                inp.defense,
+                with_rjv.p99_1frame_dmg,
+                inp.life_bo,
+                with_rjv.p05_min_hp
+            ));
+        } else {
+            insights.push(format!(
+                "Manageable with Full Rejuvs ({:.2}% death rate, avg {:.1} rejuvs/kill; Def {} -> {hit_pct}% hit vs 14.0k AR, p99 1-frame hit {} vs {} Life).",
+                with_rjv.death_rate * 100.0,
+                with_rjv.mean_rejuvs,
+                inp.defense,
+                with_rjv.p99_1frame_dmg,
+                inp.life_bo
+            ));
+        }
+    }
+    insights
 }
 
 fn generate_lilith_insights(
@@ -1087,6 +1413,13 @@ pub fn simulate_uber_lilith(inp: &UberMcInput, trials: usize) -> UberMcReport {
     simulate_uber_boss(UberMcBoss::Lilith, inp, trials)
 }
 
+/// Run the Diablo Clone (`diabloclone`) Monte Carlo simulation (`trials` each for no-rejuv and
+/// with-rejuv).
+#[must_use]
+pub fn simulate_dclone(inp: &UberMcInput, trials: usize) -> UberMcReport {
+    simulate_uber_boss(UberMcBoss::DClone, inp, trials)
+}
+
 /// Dispatch Monte Carlo simulation to the requested [`UberMcBoss`].
 #[must_use]
 pub fn simulate_uber_boss(boss: UberMcBoss, inp: &UberMcInput, trials: usize) -> UberMcReport {
@@ -1097,6 +1430,7 @@ pub fn simulate_uber_boss(boss: UberMcBoss, inp: &UberMcInput, trials: usize) ->
     let insights = match boss {
         UberMcBoss::Mephisto => generate_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv),
         UberMcBoss::Lilith => generate_lilith_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv),
+        UberMcBoss::DClone => generate_dclone_insights(inp, mean_ttk_s, &no_rejuv, &with_rejuv),
     };
     UberMcReport {
         boss,
@@ -1128,6 +1462,7 @@ pub fn format_uber_mc_report(rep: &UberMcReport, palette: &Palette) -> String {
     let label = match rep.boss {
         UberMcBoss::Mephisto => format!("Uber MC ({}x):", rep.trials),
         UberMcBoss::Lilith => format!("Uber Lilith MC ({}x):", rep.trials),
+        UberMcBoss::DClone => format!("DClone MC ({}x):", rep.trials),
     };
     let _ = writeln!(
         out,
@@ -1155,6 +1490,15 @@ pub fn format_uber_mc_report(rep: &UberMcReport, palette: &Palette) -> String {
                 ("MeleeCrit", rep.no_rejuv.deaths_melee_crit),
                 ("PoisonSpray", rep.no_rejuv.deaths_poison_spray),
                 ("PoisonBolt", rep.no_rejuv.deaths_poison_bolt),
+            ],
+            UberMcBoss::DClone => &[
+                ("Firestorm", rep.no_rejuv.deaths_firestorm),
+                ("LightningHose", rep.no_rejuv.deaths_lightning_hose),
+                ("Armageddon", rep.no_rejuv.deaths_armageddon),
+                ("FireNova", rep.no_rejuv.deaths_fire_nova),
+                ("Melee", rep.no_rejuv.deaths_melee),
+                ("MeleeCrit", rep.no_rejuv.deaths_melee_crit),
+                ("Cold", rep.no_rejuv.deaths_cold),
             ],
         };
         let cause_str: Vec<String> = parts
@@ -1371,5 +1715,72 @@ mod tests {
             rep_abs.with_rejuv.total_deaths,
             rep_abs.no_rejuv.total_deaths
         );
+    }
+
+    #[test]
+    fn dclone_fire_light_mitigation_and_ctc_lifetap_reduce_deaths_with_crn() {
+        assert_eq!(
+            UberMcBoss::from_monster_id(Some("diabloclone")),
+            UberMcBoss::DClone
+        );
+        assert_eq!(UberMcBoss::DClone.extra_ele_res_penalty(0), 0);
+
+        // Undercapped Fire/Light res, 0% PDR, low Life, wand-only smiter facing DClone
+        // (Firestorm + Red Lightning Hose + Diablogeddon + Fire Nova) should face real death risk.
+        let mut fragile = base_smiter();
+        fragile.dps_combat = 24_000.0;
+        fragile.phys_dps = 10_000.0;
+        fragile.life_bo = 1_100;
+        fragile.pdr_pct = 0;
+        fragile.fr = 20;
+        fragile.lr = 20;
+        let rep_fragile = simulate_dclone(&fragile, 5_000);
+        assert_eq!(rep_fragile.boss, UberMcBoss::DClone);
+        assert!(
+            rep_fragile.no_rejuv.death_rate > 0.05,
+            "undercapped fragile smiter should have high DClone death risk, got {:.4}",
+            rep_fragile.no_rejuv.death_rate
+        );
+        assert!(
+            rep_fragile.with_rejuv.total_deaths <= rep_fragile.no_rejuv.total_deaths,
+            "DClone with-rejuv deaths ({}) must not exceed no-rejuv deaths ({}) under per-trial CRN",
+            rep_fragile.with_rejuv.total_deaths,
+            rep_fragile.no_rejuv.total_deaths
+        );
+        assert_eq!(
+            rep_fragile.no_rejuv.deaths_prime_bolt, 0,
+            "DClone MC must never report Mephisto PrimeBolt deaths"
+        );
+        assert_eq!(
+            rep_fragile.no_rejuv.deaths_poison_spray, 0,
+            "DClone MC must never report Lilith PoisonSpray deaths"
+        );
+
+        // Capped/overcapped FR+LR + Fire/Light absorb + PDR + CtC Life Tap should sharply cut deaths.
+        let mut tanky = fragile;
+        tanky.fr = 85;
+        tanky.lr = 85;
+        tanky.fire_abs_pct = 15;
+        tanky.light_abs_flat = 20;
+        tanky.pdr_pct = 25;
+        tanky.ctc_lifetap_pct = 15;
+        let rep_tanky = simulate_dclone(&tanky, 5_000);
+        assert!(
+            rep_tanky.no_rejuv.death_rate < rep_fragile.no_rejuv.death_rate * 0.15,
+            "85% FR/LR + absorb + PDR + CtC LT must sharply cut DClone deaths: {:.4} vs {:.4}",
+            rep_tanky.no_rejuv.death_rate,
+            rep_fragile.no_rejuv.death_rate
+        );
+        assert!(
+            rep_tanky.with_rejuv.total_deaths <= rep_tanky.no_rejuv.total_deaths,
+            "tanky DClone with-rejuv deaths ({}) must not exceed no-rejuv deaths ({})",
+            rep_tanky.with_rejuv.total_deaths,
+            rep_tanky.no_rejuv.total_deaths
+        );
+
+        let text = format_uber_mc_report(&rep_fragile, &Palette::plain());
+        assert!(text.contains("DClone MC (5000x):"));
+        assert!(!text.contains("PrimeBolt"));
+        assert!(!text.contains("PoisonSpray"));
     }
 }

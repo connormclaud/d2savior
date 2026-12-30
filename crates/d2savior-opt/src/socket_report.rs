@@ -337,10 +337,7 @@ pub fn format_socket_report_with_options(
         ));
         let run_mc =
             monte_carlo_trials > 0 && report.char_class == ReportClass::Player(OptClass::Paladin);
-        let extra_conv_pen = match p.uber_mc_boss {
-            crate::uber_mc::UberMcBoss::Mephisto => (-125 - p.ele_res_penalty).min(0),
-            crate::uber_mc::UberMcBoss::Lilith => 0,
-        };
+        let extra_conv_pen = p.uber_mc_boss.extra_ele_res_penalty(p.ele_res_penalty);
         let push_mc_lines = |lines: &mut Vec<String>, res: &BuildResult, indent: &str| {
             if run_mc && (res.raw_dps > 0.0 || res.dps > 0.0) {
                 let mc_inp = crate::uber_mc::UberMcInput::from_build_result(
