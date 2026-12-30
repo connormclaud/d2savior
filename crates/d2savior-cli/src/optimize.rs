@@ -26,8 +26,9 @@ use d2savior_opt::craft_recipes::{CraftFamily, CraftSlot};
 use d2savior_opt::craft_report::{format_craft_recommendations_styled, format_craft_report_styled};
 use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_context};
 use d2savior_opt::merc::{
-    MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, merc_extraction_context,
-    parse_required_auras, run_merc_optimize, validate_act2_merc,
+    MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, MercTheoreticalOptions, MercType,
+    merc_extraction_context_for, parse_required_auras, resolve_merc_base_stats, run_merc_optimize,
+    synthesize_merc_theoretical_items, validate_act2_merc,
 };
 use d2savior_opt::monsters::{MfRoutePreset, MonsterTable};
 use d2savior_opt::palette::Palette;
@@ -376,7 +377,7 @@ pub(crate) struct OptimizeCommand {
 
 #[derive(Debug, Subcommand)]
 enum OptimizeSubcommand {
-    /// Optimize Act 2 Desert Mercenary gear across characters and shared stash
+    /// Optimize Act 2 or Act 5 mercenary gear across characters and shared stash
     Merc(Box<OptimizeMercArgs>),
     /// Find the best unsocketed gear or runeword base for Larzuk's Socket Quest across characters and shared stash
     Socket(Box<OptimizeSocketArgs>),
@@ -410,6 +411,26 @@ struct OptimizeMercArgs {
     /// Named target / boss profile with D2R drain effectiveness (andariel, mephisto, diablo, baal, unleechable)
     #[arg(long, value_name = "TARGET")]
     target: Option<MercTarget>,
+
+    /// Override mercenary archetype (act2-prayer, act2-might, act2-hf, act2-defiance, act2-ba, act2-thorns, act5-frenzy, act5-2h)
+    #[arg(long = "merc-type", value_name = "TYPE")]
+    merc_type: Option<MercType>,
+
+    /// Evaluate theoretical runewords (all runes, lvl 98 default, Str/Dex reqs unbound)
+    #[arg(long, alias = "ideal")]
+    theoretical: bool,
+
+    /// Synthesize best-in-slot theoretical white/grey bases for runewords (combine with --theoretical)
+    #[arg(long = "theoretical-bases")]
+    theoretical_bases: bool,
+
+    /// Synthesize theoretical unique items (ethereal for merc-safe bases; avg rolls by default, or --max-rolls)
+    #[arg(long = "theoretical-unique", alias = "theoretical-uniques")]
+    theoretical_unique: bool,
+
+    /// Use perfect (maximum) rolls when synthesizing theoretical uniques
+    #[arg(long = "max-rolls", requires = "theoretical_unique")]
+    max_rolls: bool,
 }
 
 #[derive(Debug, Args)]
@@ -1205,18 +1226,21 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             return Ok(ExitCode::from(2));
         }
     };
-    let prep = match prepare_optimize(&args.shared, args.level, true)? {
+    let eff_level = args.level.or_else(|| args.theoretical.then_some(98));
+    let prep = match prepare_optimize(&args.shared, eff_level, true)? {
         PrepareOutcome::Ready(p) => *p,
         PrepareOutcome::Exit(code) => return Ok(code),
     };
-    let resolver = prep.ctx.resolver(prep.primary.version.or_default_d2r());
-    let merc_base = match validate_act2_merc(&prep.primary, &resolver, args.level) {
-        Ok(b) => b,
-        Err(err) => {
-            eprintln!("Error: {err}");
-            return Ok(ExitCode::FAILURE);
-        }
-    };
+    let ver = prep.primary.version.or_default_d2r();
+    let resolver = prep.ctx.resolver(ver);
+    let (merc_base, merc_kind) =
+        match resolve_merc_base_stats(&prep.primary, &resolver, args.merc_type, eff_level) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!("Error: {err}");
+                return Ok(ExitCode::FAILURE);
+            }
+        };
     let include_procs = !args.no_procs;
     warn_unmatched_exclude_equipped(
         &args.shared.exclude_equipped,
@@ -1224,8 +1248,9 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
         &prep.extras,
         true,
     );
-    let mctx = merc_extraction_context(&prep.primary, merc_base.level, include_procs);
-    let pool = match extract_pool_with_context(
+    let mctx =
+        merc_extraction_context_for(&prep.primary, merc_base.level, merc_kind, include_procs);
+    let mut pool = match extract_pool_with_context(
         &prep.primary,
         &prep.extras,
         &prep.stashes,
@@ -1247,6 +1272,22 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
         }
     };
 
+    if args.theoretical || args.theoretical_bases || args.theoretical_unique {
+        let synth = synthesize_merc_theoretical_items(
+            resolver,
+            ver,
+            &prep.formulas,
+            &mctx,
+            MercTheoreticalOptions {
+                theoretical_runes: args.theoretical,
+                theoretical_bases: args.theoretical_bases,
+                theoretical_unique: args.theoretical_unique,
+                max_rolls: args.max_rolls,
+            },
+        );
+        pool.items.extend(synth);
+    }
+
     let reports = match run_merc_optimize(
         OptimizeInputs {
             primary: &prep.primary,
@@ -1261,12 +1302,13 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             limit: args.limit,
             keep_gear: prep.keep_gear,
             right_skill: prep.right_skill,
+            merc_type: args.merc_type,
             targets: args.shared.targets,
             target_type: prep.target_type,
             target: args.target,
             required_auras,
             overrides: prep.overrides.as_ref(),
-            level_override: args.level,
+            level_override: eff_level,
             include_procs,
             palette: Palette::for_color(resolve_use_color(&args.shared)),
             show_id: args.shared.show_id,

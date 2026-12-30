@@ -9,8 +9,9 @@ use d2savior_core::enums::{CharClass as CoreCharClass, ItemLocation, SkillId, St
 use d2savior_core::item_formatter::get_item_display_name;
 use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stats::{
-    MercenaryBaseStats, calculate_advanced_stats, calculate_mercenary_base_stats,
-    collect_item_properties, current_difficulty, difficulty_resist_penalty,
+    MercenaryBaseStats, calculate_advanced_stats, calculate_hireling_base_stats,
+    calculate_mercenary_base_stats, collect_item_properties, current_difficulty,
+    difficulty_resist_penalty,
 };
 use engine::{
     BuildConstraints, BuildResult, CharClass, CharacterStats, GearPolicy, Half, ItemSpec,
@@ -89,6 +90,151 @@ pub enum MercError {
     UnknownPreset { raw: String },
 }
 
+/// Mercenary archetype override for `--merc-type` (synthesized from `hireling.txt` Hell entries).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MercType {
+    Act2Prayer,
+    Act2Defiance,
+    Act2BlessedAim,
+    Act2Thorns,
+    Act2HolyFreeze,
+    Act2Might,
+    Act5Frenzy,
+    Act5TwoHand,
+}
+
+impl MercType {
+    pub const ALL_NAMES: &'static [&'static str] = &[
+        "act2-prayer",
+        "act2-might",
+        "act2-hf",
+        "act2-defiance",
+        "act2-ba",
+        "act2-thorns",
+        "act5-frenzy",
+        "act5-2h",
+    ];
+
+    /// Hell `hireling.txt` ID for this mercenary archetype.
+    #[must_use]
+    pub const fn hireling_id(self) -> u16 {
+        match self {
+            Self::Act2Prayer => 12,
+            Self::Act2Defiance => 13,
+            Self::Act2BlessedAim => 14,
+            Self::Act2Thorns => 33,
+            Self::Act2HolyFreeze => 34,
+            Self::Act2Might => 35,
+            Self::Act5Frenzy => 38,
+            Self::Act5TwoHand => 28,
+        }
+    }
+
+    #[must_use]
+    pub const fn merc_kind(self) -> crate::extract_props::MercKind {
+        match self {
+            Self::Act5Frenzy => crate::extract_props::MercKind::Act5Frenzy,
+            Self::Act5TwoHand => crate::extract_props::MercKind::Act5TwoHand,
+            _ => crate::extract_props::MercKind::Act2,
+        }
+    }
+
+    #[must_use]
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Act2Prayer => "Act 2 Desert Mercenary (Hell, Prayer)",
+            Self::Act2Defiance => "Act 2 Desert Mercenary (Hell, Defiance)",
+            Self::Act2BlessedAim => "Act 2 Desert Mercenary (Hell, Blessed Aim)",
+            Self::Act2Thorns => "Act 2 Desert Mercenary (Hell, Thorns)",
+            Self::Act2HolyFreeze => "Act 2 Desert Mercenary (Hell, Holy Freeze)",
+            Self::Act2Might => "Act 2 Desert Mercenary (Hell, Might)",
+            Self::Act5Frenzy => "Act 5 Barbarian Mercenary (Hell, Frenzy / Dual 1H)",
+            Self::Act5TwoHand => "Act 5 Barbarian Mercenary (Hell, Bash / 2H)",
+        }
+    }
+}
+
+impl FromStr for MercType {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let norm = s.trim().to_ascii_lowercase().replace(['_', ' '], "-");
+        match norm.as_str() {
+            "act2-prayer" | "prayer" => Ok(Self::Act2Prayer),
+            "act2-defiance" | "defiance" => Ok(Self::Act2Defiance),
+            "act2-ba" | "act2-blessed-aim" | "blessed-aim" => Ok(Self::Act2BlessedAim),
+            "act2-thorns" | "thorns" => Ok(Self::Act2Thorns),
+            "act2-hf" | "act2-holy-freeze" | "holy-freeze" | "hf" => Ok(Self::Act2HolyFreeze),
+            "act2-might" | "might" => Ok(Self::Act2Might),
+            "act5-frenzy" | "act5" | "frenzy" => Ok(Self::Act5Frenzy),
+            "act5-2h" | "act5-bash" | "bash" => Ok(Self::Act5TwoHand),
+            other => Err(format!(
+                "unknown merc type '{other}'; expected one of: {}",
+                Self::ALL_NAMES.join(", ")
+            )),
+        }
+    }
+}
+
+impl fmt::Display for MercType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.display_name())
+    }
+}
+
+/// Infer [`MercKind`] from a mercenary's base stats (`act` and `skill_1`).
+#[must_use]
+pub fn merc_kind_from_base(base: &MercenaryBaseStats) -> crate::extract_props::MercKind {
+    if base.act == 5 {
+        if base.skill_1.eq_ignore_ascii_case("frenzy") {
+            crate::extract_props::MercKind::Act5Frenzy
+        } else {
+            crate::extract_props::MercKind::Act5TwoHand
+        }
+    } else {
+        crate::extract_props::MercKind::Act2
+    }
+}
+
+/// Resolve mercenary base stats and [`MercKind`], either from an explicit `--merc-type` override
+/// or from the character's currently hired Act 2 / Act 5 mercenary.
+pub fn resolve_merc_base_stats(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    merc_type: Option<MercType>,
+    level_override: Option<i32>,
+) -> Result<(MercenaryBaseStats, crate::extract_props::MercKind), MercError> {
+    let char_name = char_data.char_name().into_owned();
+    if let Some(mt) = merc_type {
+        let ver = char_data.version.or_default_d2r();
+        let ver_res = resolver.for_version(ver);
+        let fallback_lvl = calculate_mercenary_base_stats(char_data, resolver, None).map_or_else(
+            || i32::from(char_data.char_level()).clamp(1, 98),
+            |b| b.level,
+        );
+        let lvl = level_override.unwrap_or(fallback_lvl).clamp(1, 98);
+        let base = calculate_hireling_base_stats(mt.hireling_id(), lvl, &ver_res)
+            .ok_or(MercError::NoMercenary { name: char_name })?;
+        return Ok((base, mt.merc_kind()));
+    }
+
+    let Some(base) = calculate_mercenary_base_stats(char_data, resolver, level_override) else {
+        return Err(MercError::NoMercenary { name: char_name });
+    };
+    if base.act != 2 && base.act != 5 {
+        let ver = char_data.version.or_default_d2r();
+        let ver_res = resolver.for_version(ver);
+        let details = ver_res.get_localized_mercenary_details(char_data.merc_type_id());
+        return Err(MercError::UnsupportedMercAct {
+            name: char_name,
+            act: base.act,
+            details,
+        });
+    }
+    let kind = merc_kind_from_base(&base);
+    Ok((base, kind))
+}
+
 /// Validate that `char_data` has an Act 2 Desert Mercenary and return its naked base stats.
 pub fn validate_act2_merc(
     char_data: &D2SStruct,
@@ -158,11 +304,12 @@ pub fn detect_merc_equipped_auras(char_data: &D2SStruct, resolver: &GameDataReso
     mask
 }
 
-/// Build the [`ExtractionContext`] for an Act 2 Desert Mercenary.
+/// Build the [`ExtractionContext`] for a specific mercenary archetype.
 #[must_use]
-pub fn merc_extraction_context(
+pub fn merc_extraction_context_for(
     char_data: &D2SStruct,
     merc_level: i32,
+    merc_kind: crate::extract_props::MercKind,
     include_procs: bool,
 ) -> ExtractionContext {
     ExtractionContext {
@@ -174,9 +321,24 @@ pub fn merc_extraction_context(
         sorc_filler_id: None,
         sorc_armor_id: None,
         pal_aura: crate::extract_props::PalAuraMode::Disabled,
-        merc_kind: Some(crate::extract_props::MercKind::Act2),
+        merc_kind: Some(merc_kind),
         include_merc_procs: include_procs,
     }
+}
+
+/// Build the [`ExtractionContext`] for an Act 2 Desert Mercenary.
+#[must_use]
+pub fn merc_extraction_context(
+    char_data: &D2SStruct,
+    merc_level: i32,
+    include_procs: bool,
+) -> ExtractionContext {
+    merc_extraction_context_for(
+        char_data,
+        merc_level,
+        crate::extract_props::MercKind::Act2,
+        include_procs,
+    )
 }
 
 /// Build the [`SkillModel`] for an Act 2 Desert Mercenary (Jab + native aura from `hireling.txt`).
@@ -595,18 +757,18 @@ pub fn detect_owner_merc_context(
                 Some((active_right, false))
             } else {
                 [
-                    SkillId::CONCENTRATION,
-                    SkillId::FANATICISM,
-                    SkillId::MIGHT,
-                    SkillId::BLESSED_AIM,
+                    (4, SkillId::CONCENTRATION),
+                    (3, SkillId::FANATICISM),
+                    (2, SkillId::MIGHT),
+                    (1, SkillId::BLESSED_AIM),
                 ]
                 .into_iter()
-                .filter_map(|sid| {
+                .filter_map(|(prio, sid)| {
                     let pts = paladin_skill_hard_pts(char_data, sid);
-                    (pts > 0).then_some((pts, sid))
+                    (pts > 0).then_some((pts, prio, sid))
                 })
-                .max_by_key(|&(pts, _)| pts)
-                .map(|(_, sid)| (sid, false))
+                .max_by_key(|&(pts, prio, _)| (pts, prio))
+                .map(|(_, _, sid)| (sid, false))
             }
         }
         _ => None,
@@ -732,6 +894,8 @@ pub struct MercOptimizeOptions<'a> {
     pub keep_gear: KeepGearSpec,
     /// Optional owner `--right-skill` override for party aura detection (e.g. `concentration`, `fanaticism`).
     pub right_skill: Option<SkillOverride>,
+    /// Optional mercenary archetype override (`--merc-type`, e.g. `act5-frenzy`, `act2-prayer`).
+    pub merc_type: Option<MercType>,
     /// Optional explicit target count override (`None` uses 5 for pack Survival/Aura, 1 for Boss/DPS).
     pub targets: Option<i32>,
     pub target_type: Option<TargetType>,
@@ -752,6 +916,7 @@ impl Default for MercOptimizeOptions<'_> {
             limit: 3,
             keep_gear: KeepGearSpec::None,
             right_skill: None,
+            merc_type: None,
             targets: None,
             target_type: None,
             target: None,
@@ -765,22 +930,42 @@ impl Default for MercOptimizeOptions<'_> {
     }
 }
 
-/// Build base [`BuildConstraints`] for an Act 2 Desert Mercenary.
-pub fn build_act2_merc_baseline(
+/// Build base [`BuildConstraints`] for a mercenary archetype (Act 2, Act 5 Frenzy, or Act 5 2H).
+pub fn build_merc_baseline(
     char_data: &D2SStruct,
     base: &MercenaryBaseStats,
+    merc_kind: crate::extract_props::MercKind,
     keep_gear: &KeepGearSpec,
     targets: i32,
     target_type: TargetType,
     mode: SearchMode,
 ) -> Result<BuildConstraints, ProfileError> {
+    use crate::extract_props::MercKind;
+
     let diff = current_difficulty(char_data);
     let penalty = difficulty_resist_penalty(char_data, Some(diff));
     let monster = synthesize_monster_stats(diff, target_type, base.level);
     let gear_policy = resolve_fixed_gear(keep_gear)?;
 
-    // Act 2 mercs have equal innate Fire/Cold/Light/Poison resistances in hireling.txt.
+    // Act 2 and Act 5 mercs have equal innate Fire/Cold/Light/Poison resistances in hireling.txt.
     let net_base_res = base.resistances.fire + penalty;
+    let (char_class, offense, skills) = match merc_kind {
+        MercKind::Act2 => (
+            CharClass::Act2Merc,
+            OffenseProfile::Jab,
+            build_act2_merc_skill_model(base),
+        ),
+        MercKind::Act5Frenzy => (
+            CharClass::Act5FrenzyMerc,
+            OffenseProfile::Frenzy,
+            build_act5_frenzy_merc_skill_model(base),
+        ),
+        MercKind::Act5TwoHand => (
+            CharClass::Act5TwoHandMerc,
+            OffenseProfile::Bash,
+            build_act5_twohand_merc_skill_model(base),
+        ),
+    };
 
     Ok(BuildConstraints {
         min_fcr: 0,
@@ -793,9 +978,9 @@ pub fn build_act2_merc_baseline(
         mode,
         limit: 3,
         gear_policy,
-        offense: OffenseProfile::Jab,
+        offense,
         character: CharacterStats {
-            char_class: CharClass::Act2Merc,
+            char_class,
             char_level: base.level,
             base_life: base.hp,
             base_mana: 0,
@@ -841,9 +1026,29 @@ pub fn build_act2_merc_baseline(
             },
             ..TargetProfile::default()
         },
-        skills: build_act2_merc_skill_model(base),
+        skills,
         ..BuildConstraints::default()
     })
+}
+
+/// Build base [`BuildConstraints`] for an Act 2 Desert Mercenary.
+pub fn build_act2_merc_baseline(
+    char_data: &D2SStruct,
+    base: &MercenaryBaseStats,
+    keep_gear: &KeepGearSpec,
+    targets: i32,
+    target_type: TargetType,
+    mode: SearchMode,
+) -> Result<BuildConstraints, ProfileError> {
+    build_merc_baseline(
+        char_data,
+        base,
+        crate::extract_props::MercKind::Act2,
+        keep_gear,
+        targets,
+        target_type,
+        mode,
+    )
 }
 
 /// Resolve a mercenary build expression (`all`, `survival`, `boss`, `dps`, `aura`, `infinity`, `leveling`, comma-separated)
@@ -854,7 +1059,14 @@ pub fn resolve_merc_presets(
     base: &MercenaryBaseStats,
     opts: &MercOptimizeOptions<'_>,
 ) -> Result<Vec<SocketPreset>, ProfileError> {
-    let equipped_auras = detect_merc_equipped_auras(char_data, resolver);
+    let merc_kind = opts
+        .merc_type
+        .map_or_else(|| merc_kind_from_base(base), MercType::merc_kind);
+    let equipped_auras = if opts.merc_type.is_some() && merc_kind.is_act5() {
+        0
+    } else {
+        detect_merc_equipped_auras(char_data, resolver)
+    };
     let diff = current_difficulty(char_data);
     let diff_name = diff.to_string();
 
@@ -866,7 +1078,10 @@ pub fn resolve_merc_presets(
         if opts.required_auras != 0 || equipped_auras != 0 {
             v.push("aura".to_owned());
         }
-        if opts.required_auras == 0 && (equipped_auras & merc_aura::CONVICTION) == 0 {
+        if !merc_kind.is_act5()
+            && opts.required_auras == 0
+            && (equipped_auras & merc_aura::CONVICTION) == 0
+        {
             v.push("infinity".to_owned());
         }
         v.push("leveling".to_owned());
@@ -877,6 +1092,12 @@ pub fn resolve_merc_presets(
             .map(|s| s.trim().to_ascii_lowercase())
             .filter(|s| !s.is_empty())
             .collect()
+    };
+
+    let atk_name = match merc_kind {
+        crate::extract_props::MercKind::Act5Frenzy => "Frenzy",
+        crate::extract_props::MercKind::Act5TwoHand => "Bash",
+        crate::extract_props::MercKind::Act2 => "Jab",
     };
 
     let mut presets = Vec::with_capacity(names.len());
@@ -901,9 +1122,9 @@ pub fn resolve_merc_presets(
                 ),
                 "dps" => (
                     if opts.target.is_some_and(|t| t.leech_eff_pct(diff) == 0) {
-                        "Merc DPS (Jab IAS, Weapon DPS, CB, DS)".to_owned()
+                        format!("Merc DPS ({atk_name} IAS, Weapon DPS, CB, DS)")
                     } else {
-                        "Merc DPS (Jab IAS, Weapon DPS, CB, DS, LL>=5%)".to_owned()
+                        format!("Merc DPS ({atk_name} IAS, Weapon DPS, CB, DS, LL>=5%)")
                     },
                     SearchMode::Leveling,
                     TargetType::Boss,
@@ -952,9 +1173,9 @@ pub fn resolve_merc_presets(
                 }
                 "leveling" | "level" => (
                     if opts.target.is_some_and(|t| t.leech_eff_pct(diff) == 0) {
-                        "Merc Leveling (Balanced Resists & Jab DPS)".to_owned()
+                        format!("Merc Leveling (Balanced Resists & {atk_name} DPS)")
                     } else {
-                        "Merc Leveling (Balanced Resists, Jab DPS, LL>=5%)".to_owned()
+                        format!("Merc Leveling (Balanced Resists, {atk_name} DPS, LL>=5%)")
                     },
                     SearchMode::LevelingRes,
                     TargetType::Champion,
@@ -981,9 +1202,10 @@ pub fn resolve_merc_presets(
             (SearchMode::Survival, _) => 5,
             _ => 1,
         });
-        let mut bc = build_act2_merc_baseline(
+        let mut bc = build_merc_baseline(
             char_data,
             base,
+            merc_kind,
             &opts.keep_gear,
             eff_targets,
             target_type,
@@ -1087,34 +1309,61 @@ fn format_merc_header(
     char_data: &D2SStruct,
     resolver: &GameDataResolver<'_>,
     base: &MercenaryBaseStats,
+    merc_type: Option<MercType>,
+    owner_ctx: &OwnerMercContext,
     include_procs: bool,
     palette: &Palette,
 ) -> String {
     let ver = char_data.version.or_default_d2r();
     let ver_res = resolver.for_version(ver);
-    let merc_name = ver_res.get_localized_mercenary_name(
-        char_data.merc_type_id(),
-        usize::from(char_data.merc_name_id()),
-    );
-    let details = ver_res.get_localized_mercenary_details(char_data.merc_type_id());
+    let merc_kind = merc_type.map_or_else(|| merc_kind_from_base(base), MercType::merc_kind);
     let diff = current_difficulty(char_data);
     let penalty = difficulty_resist_penalty(char_data, Some(diff));
     let net_res = base.resistances.fire + penalty;
-    let aura_desc = if base.skill_2.is_empty() {
-        "None".to_owned()
-    } else {
-        format!("{} (Lv{})", base.skill_2, base.skill_2_lvl)
-    };
 
     let mut out = String::new();
-    let head = format!(
-        "Mercenary: {merc_name} ({details}) | Owner: {}",
-        char_data.char_name()
+    let head = merc_type.map_or_else(
+        || {
+            let merc_name = ver_res.get_localized_mercenary_name(
+                char_data.merc_type_id(),
+                usize::from(char_data.merc_name_id()),
+            );
+            let details = ver_res.get_localized_mercenary_details(char_data.merc_type_id());
+            format!(
+                "Mercenary: {merc_name} ({details}) | Owner: {}",
+                char_data.char_name()
+            )
+        },
+        |mt| {
+            format!(
+                "Mercenary: {} (synthesized via --merc-type) | Owner: {}",
+                mt.display_name(),
+                char_data.char_name()
+            )
+        },
     );
     let _ = writeln!(out, "{}", palette.paint(palette.option_header, &head));
+    let skills_desc = match merc_kind {
+        crate::extract_props::MercKind::Act2 => {
+            let aura_desc = if base.skill_2.is_empty() {
+                "None".to_owned()
+            } else {
+                format!("{} (Lv{})", base.skill_2, base.skill_2_lvl)
+            };
+            format!("Jab Lv{} | Aura: {aura_desc}", base.skill_1_lvl)
+        }
+        crate::extract_props::MercKind::Act5Frenzy => format!(
+            "Frenzy Lv{} | Iron Skin Lv{} | Taunt Lv{}",
+            base.skill_1_lvl, base.skill_2_lvl, base.skill_3_lvl
+        ),
+        crate::extract_props::MercKind::Act5TwoHand => format!(
+            "Bash Lv{} | Stun Lv{} | Battle Cry Lv{}",
+            base.skill_1_lvl, base.skill_2_lvl, base.skill_3_lvl
+        ),
+    };
     let _ = writeln!(
         out,
-        "  Base Stats (Lv{}): {} {} | Str {} | Dex {} | AR {} | Def {} | Base {} Res {}% | Jab Lv{} | Aura: {}",
+        "  Base Stats (Lv{}): {} {} | Str {} | Dex {} | AR {} | Def {} | Base {} Res {}% | {skills_desc}",
         base.level,
         palette.paint(palette.life, "HP"),
         base.hp,
@@ -1124,10 +1373,17 @@ fn format_merc_header(
         base.defense,
         diff,
         net_res,
-        base.skill_1_lvl,
-        aura_desc,
     );
-    if let Some(merc_items) = &char_data.mercenary.items
+    if let Some(ref aura_label) = owner_ctx.aura_label {
+        let lt_note = if owner_ctx.forbids_life_tap_override {
+            " | Life Tap override guard active"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "  Owner Aura: {aura_label}{lt_note}");
+    }
+    if merc_type.is_none()
+        && let Some(merc_items) = &char_data.mercenary.items
         && !merc_items.items.is_empty()
     {
         let names: Vec<String> = merc_items
@@ -1171,6 +1427,7 @@ fn format_merc_header(
 #[derive(Clone, Copy, Debug)]
 pub struct MercReportContext<'a> {
     pub diff_name: &'a str,
+    pub char_class: CharClass,
     pub native_aura_name: &'a str,
     pub native_aura_base: i32,
     pub target_type: TargetType,
@@ -1195,6 +1452,7 @@ pub fn format_merc_build_report(
         results,
         &MercReportContext {
             diff_name,
+            char_class: CharClass::Act2Merc,
             native_aura_name,
             native_aura_base,
             target_type,
@@ -1205,7 +1463,7 @@ pub fn format_merc_build_report(
     )
 }
 
-/// Format a single preset's Act 2 mercenary optimization results with ANSI styling.
+/// Format a single preset's mercenary optimization results with ANSI styling.
 #[must_use]
 pub fn format_merc_build_report_styled(
     title: &str,
@@ -1214,6 +1472,7 @@ pub fn format_merc_build_report_styled(
 ) -> String {
     let &MercReportContext {
         diff_name,
+        char_class,
         native_aura_name,
         native_aura_base,
         target_type,
@@ -1236,9 +1495,23 @@ pub fn format_merc_build_report_styled(
         return out;
     }
 
+    let (atk_label, is_two_hit) = match char_class {
+        CharClass::Act5FrenzyMerc => ("Frenzy", true),
+        CharClass::Act5TwoHandMerc => ("Bash", false),
+        _ => ("Jab", true),
+    };
+
     for (idx, res) in results.iter().enumerate() {
-        let fhr_frames = engine::act2_merc_fhr_frames(res.fhr_bp);
-        let jab_fpa = f64::from(res.ias_frames) / 2.0;
+        let fhr_frames = char_class.fhr_bp_and_frames(res.fhr_bp).1;
+        let frame_desc = if is_two_hit {
+            format!(
+                "{:.1} fpa / {}f {atk_label}",
+                f64::from(res.ias_frames) / 2.0,
+                res.ias_frames
+            )
+        } else {
+            format!("{}f {atk_label}", res.ias_frames)
+        };
         let aura_str = if !native_aura_name.is_empty() && native_aura_base > 0 {
             format!(
                 " | {} Lv{}",
@@ -1250,9 +1523,17 @@ pub fn format_merc_build_report_styled(
         };
 
         let opt_head = format!("Option {}:", idx + 1);
+        let skill_label = if matches!(
+            char_class,
+            CharClass::Act5FrenzyMerc | CharClass::Act5TwoHandMerc
+        ) {
+            "Skills"
+        } else {
+            "All Skills"
+        };
         let _ = writeln!(
             out,
-            "\n{} {} All Skills{aura_str} | {} {} | Jab DPS {:.0} (raw {:.0}, AR {}, CTH {}%)",
+            "\n{} {} {skill_label}{aura_str} | {} {} | {atk_label} DPS {:.0} (raw {:.0}, AR {}, CTH {}%)",
             palette.paint(palette.option_header, &opt_head),
             palette.paint(palette.skill, &format!("+{}", res.skills)),
             palette.paint(palette.life, "HP"),
@@ -1291,11 +1572,9 @@ pub fn format_merc_build_report_styled(
         };
         let _ = writeln!(
             out,
-            "  Combat: IAS {}% (BP {}%, {:.1} fpa / {}f Jab) | CB {}% | LL {}% (~{:.0} HP/s){regen_str} | PDR {}% | CBF {cbf_styled}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
+            "  Combat: IAS {}% (BP {}%, {frame_desc}) | CB {}% | LL {}% (~{:.0} HP/s){regen_str} | PDR {}% | CBF {cbf_styled}{slow_str} | FHR {}% (BP {}%, {}f) | Def {} (Enemy CTH {}%)",
             res.ias,
             res.ias_bp,
-            jab_fpa,
-            res.ias_frames,
             res.cb,
             res.life_leech,
             res.leech_hps,
@@ -1320,28 +1599,40 @@ pub fn format_merc_build_report_styled(
         }
 
         let _ = writeln!(out, "  Gear:");
-        for slot in [Slot::Weapon2h, Slot::Helm, Slot::Armor] {
-            if let Some(item) = res.items.iter().find(|it| it.slot == slot) {
-                let slot_label = match slot {
-                    Slot::Weapon2h => "weapon",
-                    Slot::Helm => "helm",
-                    Slot::Armor => "armor",
-                    other => other.as_str(),
-                };
-                let styled_name =
-                    palette.item_name(&item.name, item.rarity, item.is_runeword, item.is_ethereal);
-                let id_suffix = if show_id && item.guid != 0 {
-                    let tag = format!("[{}]", crate::common::format_item_id(item.guid));
-                    format!(" {}", palette.paint(palette.muted, &tag))
-                } else {
-                    String::new()
-                };
-                let _ = writeln!(
-                    out,
-                    "    {slot_label:8}: {styled_name} {}{id_suffix}",
-                    palette.loc_brackets(&item.loc)
-                );
+        let mut wep_idx = 0usize;
+        for item in &res.items {
+            if item.is_empty() {
+                continue;
             }
+            if !matches!(
+                item.slot,
+                Slot::Weapon | Slot::Weapon2h | Slot::Helm | Slot::Armor
+            ) {
+                continue;
+            }
+            let slot_label = match item.slot {
+                Slot::Weapon => {
+                    wep_idx += 1;
+                    if wep_idx == 1 { "weapon1" } else { "weapon2" }
+                }
+                Slot::Weapon2h => "weapon",
+                Slot::Helm => "helm",
+                Slot::Armor => "armor",
+                other => other.as_str(),
+            };
+            let styled_name =
+                palette.item_name(&item.name, item.rarity, item.is_runeword, item.is_ethereal);
+            let id_suffix = if show_id && item.guid != 0 {
+                let tag = format!("[{}]", crate::common::format_item_id(item.guid));
+                format!(" {}", palette.paint(palette.muted, &tag))
+            } else {
+                String::new()
+            };
+            let _ = writeln!(
+                out,
+                "    {slot_label:8}: {styled_name} {}{id_suffix}",
+                palette.loc_brackets(&item.loc)
+            );
         }
     }
     out
@@ -1392,13 +1683,19 @@ pub fn drop_unowned_auto_infinity(
     presets.retain(|p| p.constraints.required_auras != merc_aura::CONVICTION);
 }
 
-/// Run Act 2 mercenary optimization across all resolved presets and return formatted reports.
+/// Run mercenary optimization across all resolved presets and return formatted reports.
 pub fn run_merc_optimize(
     inputs: OptimizeInputs<'_>,
     items: &[ItemSpec],
     opts: &MercOptimizeOptions<'_>,
 ) -> Result<Vec<String>, ProfileError> {
-    let base = validate_act2_merc(inputs.primary, &inputs.resolver, opts.level_override)?;
+    let (base, _merc_kind) = resolve_merc_base_stats(
+        inputs.primary,
+        &inputs.resolver,
+        opts.merc_type,
+        opts.level_override,
+    )?;
+    let owner_ctx = detect_owner_merc_context(inputs.primary, &inputs.resolver, opts.right_skill);
     let mut presets = resolve_merc_presets(inputs.primary, &inputs.resolver, &base, opts)?;
     drop_unowned_auto_infinity(&mut presets, opts.build, opts.required_auras, items);
 
@@ -1407,6 +1704,8 @@ pub fn run_merc_optimize(
         inputs.primary,
         &inputs.resolver,
         &base,
+        opts.merc_type,
+        &owner_ctx,
         opts.include_procs,
         &opts.palette,
     ));
@@ -1429,6 +1728,7 @@ pub fn run_merc_optimize(
             &res,
             &MercReportContext {
                 diff_name: &preset.diff_name,
+                char_class: preset.constraints.character.char_class,
                 native_aura_name: &base.skill_2,
                 native_aura_base: base.skill_2_lvl,
                 target_type: preset.constraints.target.target_type,
@@ -1440,6 +1740,171 @@ pub fn run_merc_optimize(
     }
 
     Ok(reports)
+}
+
+/// Options for synthesizing theoretical runewords and uniques into the mercenary item pool.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MercTheoreticalOptions {
+    pub theoretical_runes: bool,
+    pub theoretical_bases: bool,
+    pub theoretical_unique: bool,
+    pub max_rolls: bool,
+}
+
+/// Synthesize theoretical runewords (into theoretical bases) and/or theoretical uniques for
+/// joint multi-slot mercenary optimization (`optimize merc --theoretical ...`).
+#[must_use]
+pub fn synthesize_merc_theoretical_items(
+    resolver: GameDataResolver<'_>,
+    version: d2savior_core::versions::SaveVersion,
+    formulas: &crate::skill_tables::SkillFormulas,
+    ctx: &ExtractionContext,
+    opts: MercTheoreticalOptions,
+) -> Vec<ItemSpec> {
+    use std::collections::{BTreeSet, HashMap};
+
+    use crate::extract::{ExtractEnv, ExtractedSpec, ItemToSpecOptions, item_to_spec};
+    use crate::socket_candidates::{synthesize_theoretical_bases, synthesize_theoretical_uniques};
+
+    let mut out = Vec::new();
+    let kept_slots: BTreeSet<&'static str> = BTreeSet::new();
+    let mut set_group_ids = HashMap::new();
+    let mut global_set_cache = HashMap::new();
+    let ver_res = resolver.for_version(version);
+    let extract_env = ExtractEnv {
+        resolver: &ver_res,
+        formulas,
+        version,
+        ctx,
+    };
+
+    if opts.theoretical_runes && opts.theoretical_bases {
+        let empty_counts = HashMap::new();
+        let bases = synthesize_theoretical_bases(
+            ver_res,
+            version,
+            ctx,
+            &kept_slots,
+            &empty_counts,
+            &empty_counts,
+            true,
+            true,
+        );
+        for sb in &bases {
+            let code = sb.item.code_str().trim().to_ascii_lowercase();
+            let Some(item_info) = ver_res.data().get_item(code.as_str()) else {
+                continue;
+            };
+            let item_type = item_info.item_class.trim().to_ascii_lowercase();
+            for rw in &ver_res.data().active_runewords {
+                if rw.rune_codes.len() != usize::from(sb.sockets) || rw.itypes.is_empty() {
+                    continue;
+                }
+                if !rw
+                    .itypes
+                    .iter()
+                    .any(|t| ver_res.is_descendant(&item_type, t))
+                    || rw
+                        .etypes
+                        .iter()
+                        .any(|t| ver_res.is_descendant(&item_type, t))
+                {
+                    continue;
+                }
+                let rw_lvlreq = rw
+                    .rune_codes
+                    .iter()
+                    .map(|rc| {
+                        ver_res
+                            .data()
+                            .get_item(rc.as_str())
+                            .map_or(0, |info| info.levelreq)
+                    })
+                    .max()
+                    .unwrap_or(0);
+                if rw_lvlreq > ctx.char_level {
+                    continue;
+                }
+                let mut extra_props = Vec::new();
+                for m in &rw.mods {
+                    extra_props.extend(ver_res.set_mod_to_properties(m));
+                }
+                for rc in &rw.rune_codes {
+                    extra_props.extend(ver_res.get_socket_properties_for_code(Some(&code), rc));
+                }
+                let loc_rw = ver_res.get_localized_runeword_name(rw.runeword_id);
+                let rw_name = if loc_rw.is_empty() {
+                    rw.name.as_str()
+                } else {
+                    loc_rw
+                };
+                let variant_name = format!("{rw_name} ({})", sb.base_name);
+                let item_opts = ItemToSpecOptions {
+                    skip_useful_check: true,
+                    extra_props: &extra_props,
+                    extra_levelreq: rw_lvlreq,
+                    name_override: Some(&variant_name),
+                    ignore_reqs: true,
+                    ..ItemToSpecOptions::default()
+                };
+                if let Some(ExtractedSpec::Item(mut spec)) = item_to_spec(
+                    &sb.item,
+                    &sb.loc,
+                    &extract_env,
+                    Some(&mut set_group_ids),
+                    Some(&mut global_set_cache),
+                    &item_opts,
+                ) {
+                    spec.guid = 0;
+                    spec.is_runeword = true;
+                    out.push(*spec);
+                }
+            }
+        }
+    }
+
+    if opts.theoretical_unique {
+        let uniques =
+            synthesize_theoretical_uniques(ver_res, version, ctx, &kept_slots, opts.max_rolls);
+        for su in uniques {
+            let mut item = su.item;
+            let code = item.code_str().trim().to_ascii_lowercase();
+            // Mercenaries prefer ethereal copies of non-indestructible, non-nodurability uniques.
+            let is_indestructible = su
+                .extra_props
+                .iter()
+                .any(|p| p.stat_id == StatId::INDESTRUCTIBLE);
+            let mut display_name = su.base_name.clone();
+            if let Some(info) = ver_res.data().get_item(code.as_str())
+                && !info.nodurability
+                && !is_indestructible
+                && !item.is_ethereal()
+            {
+                item.flags |= d2savior_core::item::ItemFlags::ETHEREAL;
+                display_name.push_str(" (eth)");
+            }
+            let item_opts = ItemToSpecOptions {
+                skip_useful_check: true,
+                extra_props: &su.extra_props,
+                name_override: Some(&display_name),
+                ignore_reqs: true,
+                ..ItemToSpecOptions::default()
+            };
+            if let Some(ExtractedSpec::Item(mut spec)) = item_to_spec(
+                &item,
+                &su.loc,
+                &extract_env,
+                Some(&mut set_group_ids),
+                Some(&mut global_set_cache),
+                &item_opts,
+            ) {
+                spec.guid = 0;
+                out.push(*spec);
+            }
+        }
+    }
+
+    out
 }
 
 #[cfg(test)]

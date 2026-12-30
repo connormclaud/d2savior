@@ -1605,6 +1605,7 @@ pub fn optimize_crafts(
                 limit: opts.limit,
                 keep_gear: opts.keep_equipped.clone(),
                 right_skill: None,
+                merc_type: None,
                 targets: opts.targets,
                 target_type: opts.target_type,
                 target: opts.merc_target,
