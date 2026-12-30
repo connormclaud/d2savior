@@ -520,6 +520,120 @@ impl CharmTotals {
     }
 }
 
+/// Compute `(life_no_bo, life_bo)` from BO-able life, non-BO vitality life, and gear/BO bonuses.
+#[inline]
+pub(crate) fn compute_life_no_bo_and_bo(
+    bo_able_life: i32,
+    vit_life: i32,
+    gear: Stats,
+    use_bo: bool,
+    bo_lvl: i32,
+) -> (i32, i32) {
+    let life_no_bo = (f64::from(bo_able_life) * (1.0 + f64::from(gear.pct_life) / 100.0)) as i32
+        + vit_life
+        + gear.life_per_lvl;
+    let life_bo = if use_bo {
+        let bo_pct = 32 + 3 * bo_lvl;
+        (f64::from(bo_able_life) * (1.0 + f64::from(bo_pct + gear.pct_life) / 100.0)) as i32
+            + vit_life
+            + gear.life_per_lvl
+    } else {
+        life_no_bo
+    };
+    (life_no_bo, life_bo)
+}
+
+/// Returns true if swapping `out` for `cand` leaves skills, sunder, stats/block, and all
+/// active DPS/defense/Holy Shield inputs unchanged, allowing an O(1) incremental `EvalSummary`
+/// update.
+#[inline]
+pub(crate) fn is_non_dps_charm_swap(
+    out: &CharmSpec,
+    cand: &CharmSpec,
+    c: &BuildConstraints,
+) -> bool {
+    out.all_skills == cand.all_skills
+        && out.skills == cand.skills
+        && out.action_skills == cand.action_skills
+        && out.aura_skills == cand.aura_skills
+        && out.cold_sunder == cand.cold_sunder
+        && out.dex_bonus == cand.dex_bonus
+        && (c.offense != OffenseProfile::Jab || out.fhr == cand.fhr)
+        && ((out.str_bonus == cand.str_bonus)
+            || (!c.character.is_respec() && !c.offense.uses_dps_tables(c)))
+        && (!c.offense.uses_dps_tables(c)
+            || (out.ar == cand.ar
+                && out.flat_phys_2x == cand.flat_phys_2x
+                && out.flat_fire_2x == cand.flat_fire_2x
+                && out.flat_elem_2x == cand.flat_elem_2x
+                && out.psn_dps_2x == cand.psn_dps_2x))
+}
+
+/// Fast O(1) `EvalSummary` update for swaps satisfying [`is_non_dps_charm_swap`].
+#[inline]
+pub(crate) fn eval_summary_non_dps_charm_swap(
+    base: &EvalSummary,
+    gear: Stats,
+    cand_totals: CharmTotals,
+    out: &CharmSpec,
+    cand: &CharmSpec,
+    c: &BuildConstraints,
+) -> EvalSummary {
+    let mut s = *base;
+    let class = c.character.char_class;
+    if cand.fhr != out.fhr {
+        s.fhr += cand.fhr - out.fhr;
+        s.fhr_bp = bp_tier(s.fhr, class.fhr_bps());
+    }
+    s.frw += cand.frw - out.frw;
+    s.mf += cand.mf - out.mf;
+    if cand.fr != out.fr {
+        s.fr_raw += cand.fr - out.fr;
+        s.fr = s.fr_raw.min(s.max_fr);
+    }
+    if cand.lr != out.lr {
+        s.lr_raw += cand.lr - out.lr;
+        s.lr = s.lr_raw.min(s.max_lr);
+    }
+    if cand.cr != out.cr {
+        s.cr_raw += cand.cr - out.cr;
+        s.cr = s.cr_raw.min(s.max_cr);
+    }
+    if cand.pr != out.pr {
+        s.pr_raw += cand.pr - out.pr;
+        s.pr = s.pr_raw.min(s.max_pr);
+    }
+    s.charm_slots = cand_totals.charm_slots;
+    s.charm_str = cand_totals.str_bonus;
+    if cand.life != out.life || cand.vit != out.vit {
+        let eff_base_life = if c.character.is_respec() {
+            c.character
+                .respec_base_life(s.alloc_vit - c.character.start_vit)
+        } else {
+            c.character.base_life
+        };
+        let vit_life = class.life_per_vit(gear.vit + cand_totals.vit);
+        let bo_able_life = eff_base_life + gear.life + cand_totals.life;
+        (s.life_no_bo, s.life_bo) =
+            compute_life_no_bo_and_bo(bo_able_life, vit_life, gear, c.character.use_bo, s.bo_lvl);
+    }
+    if cand.mana != out.mana || cand.ene != out.ene {
+        let ene_mana = class.mana_per_ene(gear.ene + cand_totals.ene);
+        let bo_able_mana = c.character.base_mana + gear.mana + cand_totals.mana;
+        s.mana_bo = if c.character.use_bo {
+            let bo_pct = 32 + 3 * s.bo_lvl;
+            (f64::from(bo_able_mana) * (1.0 + f64::from(bo_pct + gear.pct_mana) / 100.0)) as i32
+                + ene_mana
+                + gear.mana_per_lvl
+        } else {
+            (f64::from(bo_able_mana) * (1.0 + f64::from(gear.pct_mana) / 100.0)) as i32
+                + ene_mana
+                + gear.mana_per_lvl
+        };
+    }
+    s
+}
+
 pub(crate) fn eval_build_summary_with_reqs(
     gear: Stats,
     all_sk_non_wep: i32,
@@ -671,27 +785,22 @@ pub(crate) fn eval_build_summary_with_totals(
 
     let bo_able_life = eff_base_life + gear.life + charm_life;
     let bo_able_mana = c.character.base_mana + gear.mana + charm_mana;
-    let life_no_bo = (f64::from(bo_able_life) * (1.0 + f64::from(gear.pct_life) / 100.0)) as i32
-        + vit_life
-        + gear.life_per_lvl;
-    let (bo_lvl, life_bo, mana_bo) = if c.character.use_bo {
-        let bo_lvl = c.character.bo_base_bonus + all_sk_non_wep + charm_all_skills;
-        let bo_pct = 32 + 3 * bo_lvl;
-        let life_bo = (f64::from(bo_able_life) * (1.0 + f64::from(bo_pct + gear.pct_life) / 100.0))
-            as i32
-            + vit_life
-            + gear.life_per_lvl;
-        let mana_bo = (f64::from(bo_able_mana) * (1.0 + f64::from(bo_pct + gear.pct_mana) / 100.0))
-            as i32
-            + ene_mana
-            + gear.mana_per_lvl;
-        (bo_lvl, life_bo, mana_bo)
+    let bo_lvl = if c.character.use_bo {
+        c.character.bo_base_bonus + all_sk_non_wep + charm_all_skills
     } else {
-        let mana_no_bo = (f64::from(bo_able_mana) * (1.0 + f64::from(gear.pct_mana) / 100.0))
-            as i32
+        0
+    };
+    let (life_no_bo, life_bo) =
+        compute_life_no_bo_and_bo(bo_able_life, vit_life, gear, c.character.use_bo, bo_lvl);
+    let mana_bo = if c.character.use_bo {
+        let bo_pct = 32 + 3 * bo_lvl;
+        (f64::from(bo_able_mana) * (1.0 + f64::from(bo_pct + gear.pct_mana) / 100.0)) as i32
             + ene_mana
-            + gear.mana_per_lvl;
-        (0, life_no_bo, mana_no_bo)
+            + gear.mana_per_lvl
+    } else {
+        (f64::from(bo_able_mana) * (1.0 + f64::from(gear.pct_mana) / 100.0)) as i32
+            + ene_mana
+            + gear.mana_per_lvl
     };
 
     let (_, blizz_avg_base, cm_pierce) = if class.has_blizzard_calc() {

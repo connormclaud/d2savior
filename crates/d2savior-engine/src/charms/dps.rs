@@ -326,6 +326,13 @@ impl<'a> CharmSolver<'a> {
                 return None;
             }
         }
+        if self.c.mode == SearchMode::Power
+            && caster_mode
+            && let Some(cut) = cutoff
+            && (global_ub_dps.floor() as i32) < cut.0
+        {
+            return None;
+        }
         Some(DpsLeafPrep {
             is_leveling,
             is_uber_death_cost,
@@ -887,6 +894,14 @@ fn dfs_dps<'b, 'a>(
             let cand_dps = st.c.offense.compute_caster_dps(leaf_d, st.c);
             if st.c.min_dps > 0 && cand_dps < st.min_dps_ub_f {
                 return;
+            }
+            if st.c.mode == SearchMode::Power {
+                let cand_primary = cand_dps.floor() as i32;
+                if cand_primary < mut_ctx.best_score.primary
+                    || st.cutoff.is_some_and(|cut| cand_primary < cut.0)
+                {
+                    return;
+                }
             }
             let charm_reqs = if st.c.character.is_respec() {
                 (0, 0)

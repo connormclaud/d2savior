@@ -95,8 +95,97 @@ pub(super) struct SalvSkillSplit<'a> {
     pub(super) rest_solver: CharmSolver<'a>,
 }
 
+pub(crate) struct LifeRefineIndex {
+    ptr_to_idx: Option<FastHashMap<usize, usize>>,
+    pub(crate) candidates: Vec<usize>,
+}
+
+impl LifeRefineIndex {
+    pub(crate) fn map_chosen_into(
+        &self,
+        pool: &[&CharmSpec],
+        charms_sel: &[&CharmSpec],
+        chosen_pool_idx: &mut Vec<Option<usize>>,
+        in_chosen: &mut Vec<bool>,
+    ) {
+        chosen_pool_idx.clear();
+        chosen_pool_idx.reserve(charms_sel.len());
+        in_chosen.clear();
+        in_chosen.resize(pool.len(), false);
+        if let Some(ptr_map) = &self.ptr_to_idx {
+            for &ch in charms_sel {
+                let p_idx = ptr_map
+                    .get(&(std::ptr::from_ref(ch) as usize))
+                    .copied()
+                    .filter(|&i| !in_chosen[i]);
+                if let Some(i) = p_idx {
+                    in_chosen[i] = true;
+                }
+                chosen_pool_idx.push(p_idx);
+            }
+        } else {
+            for &ch in charms_sel {
+                let p_idx = pool
+                    .iter()
+                    .enumerate()
+                    .find(|&(i, &p)| !in_chosen[i] && std::ptr::eq(p, ch))
+                    .map(|(i, _)| i);
+                if let Some(i) = p_idx {
+                    in_chosen[i] = true;
+                }
+                chosen_pool_idx.push(p_idx);
+            }
+        }
+    }
+
+    fn build(pool: &[&CharmSpec], c: &BuildConstraints) -> Self {
+        let mut ptr_to_idx = FastHashMap::default();
+        ptr_to_idx.reserve(pool.len());
+        let mut unique_ptrs = true;
+        for (i, &ch) in pool.iter().enumerate() {
+            if ptr_to_idx
+                .insert(std::ptr::from_ref(ch) as usize, i)
+                .is_some()
+            {
+                unique_ptrs = false;
+                break;
+            }
+        }
+        let is_respec = c.character.is_respec();
+        let class = c.character.char_class;
+        let mut candidates: Vec<usize> = pool
+            .iter()
+            .enumerate()
+            .filter_map(|(i, ch)| {
+                let can_improve = ch.life > 0
+                    || ch.vit > 0
+                    || ch.all_skills > 0
+                    || (is_respec && (ch.str_bonus > 0 || ch.dex_bonus > 0));
+                can_improve.then_some(i)
+            })
+            .collect();
+        candidates.sort_by(|&a, &b| {
+            let ca = pool[a];
+            let cb = pool[b];
+            let key = |ch: &CharmSpec| {
+                (
+                    ch.life + class.life_per_vit(ch.vit),
+                    ch.all_skills,
+                    ch.str_bonus + ch.dex_bonus,
+                )
+            };
+            key(cb).cmp(&key(ca)).then_with(|| a.cmp(&b))
+        });
+        Self {
+            ptr_to_idx: unique_ptrs.then_some(ptr_to_idx),
+            candidates,
+        }
+    }
+}
+
 pub(crate) struct CharmSolver<'a> {
     pub(crate) pool: Arc<Vec<&'a CharmSpec>>,
+    pub(crate) life_refine_index: Arc<LifeRefineIndex>,
     pub(super) sunder_opts: Arc<Vec<&'a CharmSpec>>,
     pub(super) c: &'a BuildConstraints,
     pub(super) mode: SearchMode,
@@ -259,6 +348,7 @@ impl<'a> CharmSolver<'a> {
         });
         Self {
             pool: Arc::clone(&self.pool),
+            life_refine_index: Arc::clone(&self.life_refine_index),
             sunder_opts: Arc::clone(&self.sunder_opts),
             c: self.c,
             mode: self.mode,
@@ -373,8 +463,18 @@ impl<'a> CharmSolver<'a> {
             None
         };
 
+        let life_refine_index = if build_dps_refiner_flag {
+            LifeRefineIndex::build(&pool, c)
+        } else {
+            LifeRefineIndex {
+                ptr_to_idx: None,
+                candidates: Vec::new(),
+            }
+        };
+
         Self {
             pool: Arc::new(pool),
+            life_refine_index: Arc::new(life_refine_index),
             sunder_opts: Arc::new(sunder_opts),
             c,
             mode,
