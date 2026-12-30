@@ -640,6 +640,29 @@ fn apply_shield_base_stats(
     }
 }
 
+/// Qualify unique charms that roll a random class skill (e.g. Hellfire Torch) with their class
+/// name so off-class stat-stick Torches remain distinguishable in reports.
+fn qualify_unique_charm_name(name: String, props: &[ParsedProperty]) -> String {
+    let class_name = props.iter().find_map(|p| {
+        if p.stat_id == StatId::CLASS_SKILLS && p.params.len() >= 2 {
+            u8::try_from(p.params[0])
+                .ok()
+                .and_then(|raw| CharClass::from(raw).name())
+        } else {
+            None
+        }
+    });
+    let Some(class_name) = class_name else {
+        return name;
+    };
+    for suffix in [" (Large Charm)", " (Grand Charm)", " (Small Charm)"] {
+        if let Some(base) = name.strip_suffix(suffix) {
+            return format!("{base} ({class_name}){suffix}");
+        }
+    }
+    format!("{name} ({class_name})")
+}
+
 /// Convert a single [`D2Item`] into an [`ItemSpec`] or [`CharmSpec`], or `None` if filtered out.
 #[must_use]
 pub fn item_to_spec(
@@ -670,12 +693,17 @@ pub fn item_to_spec(
         let mut acc = PropAcc::default();
         apply_props_to_acc(&mut acc, &props, resolver, formulas, ctx, false, false);
         acc.defense = compute_item_defense(item, &props, resolver, ctx.char_level);
-        let name = get_item_display_name(item, resolver);
-        let guid = item.ext_info().map_or(0, |ext| ext.guid);
         let unique_id = item
             .ext_info()
             .and_then(|ext| ext.unique_id())
             .map(i32::from);
+        let raw_name = get_item_display_name(item, resolver);
+        let name = if unique_id.is_some() {
+            qualify_unique_charm_name(raw_name, &props)
+        } else {
+            raw_name
+        };
+        let guid = item.ext_info().map_or(0, |ext| ext.guid);
         return Some(ExtractedSpec::Charm(acc.to_charm_spec(
             name,
             size,
@@ -1207,5 +1235,28 @@ mod tests {
         assert!(!filtered_charms.iter().any(|c| c.guid == sample_charm_guid));
         assert!(filtered_items.len() < items.len());
         assert!(filtered_charms.len() < charms.len());
+    }
+
+    #[test]
+    fn qualify_unique_charm_name_tags_class_for_torch_and_leaves_others_unchanged() {
+        let druid_props = [ParsedProperty {
+            stat_id: StatId::CLASS_SKILLS,
+            value: 3,
+            params: vec![i64::from(CharClass::Druid.raw()), 3],
+        }];
+        assert_eq!(
+            qualify_unique_charm_name("Hellfire Torch (Large Charm)".to_owned(), &druid_props),
+            "Hellfire Torch (Druid) (Large Charm)"
+        );
+
+        let anni_props = [ParsedProperty {
+            stat_id: StatId::ALL_SKILLS,
+            value: 1,
+            params: vec![1],
+        }];
+        assert_eq!(
+            qualify_unique_charm_name("Annihilus (Small Charm)".to_owned(), &anni_props),
+            "Annihilus (Small Charm)"
+        );
     }
 }

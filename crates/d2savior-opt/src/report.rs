@@ -176,12 +176,6 @@ fn format_id_suffix(guid: u32, show_id: bool, palette: &Palette) -> String {
     format!(" {}", palette.paint(palette.muted, &tag))
 }
 
-fn format_charm_styled(c: &CharmSpec, show_id: bool, palette: &Palette) -> String {
-    let styled = palette.item_name(&c.name, c.rarity, false, false);
-    let id_suffix = format_id_suffix(c.guid, show_id, palette);
-    format!("{styled}{id_suffix}")
-}
-
 fn format_charm_plain(c: &CharmSpec, show_id: bool) -> String {
     if show_id && c.guid != 0 {
         format!("{} [{}]", c.name, format_item_id(c.guid))
@@ -190,57 +184,287 @@ fn format_charm_plain(c: &CharmSpec, show_id: bool) -> String {
     }
 }
 
-fn write_wrapped_charm_names(
+fn charm_size_tag(size: i32) -> &'static str {
+    match size {
+        3 => "GC",
+        2 => "LC",
+        1 => "SC",
+        _ => "??",
+    }
+}
+
+/// Strip redundant `Grand/Large/Small Charm` base words since the `GC`/`LC`/`SC` prefix carries size.
+fn shorten_charm_name(name: &str) -> String {
+    let mut base = name;
+    for suffix in [" (Grand Charm)", " (Large Charm)", " (Small Charm)"] {
+        if let Some(stripped) = base.strip_suffix(suffix)
+            && !stripped.is_empty()
+        {
+            base = stripped;
+            break;
+        }
+    }
+    for token in [" Grand Charm ", " Large Charm ", " Small Charm "] {
+        if let Some((prefix, suffix)) = base.split_once(token) {
+            return format!("{prefix} {suffix}");
+        }
+    }
+    for suffix in [" Grand Charm", " Large Charm", " Small Charm"] {
+        if let Some(prefix) = base.strip_suffix(suffix)
+            && !prefix.is_empty()
+        {
+            return prefix.to_owned();
+        }
+    }
+    for prefix in ["Grand Charm ", "Large Charm ", "Small Charm "] {
+        if let Some(suffix) = base.strip_prefix(prefix)
+            && !suffix.is_empty()
+        {
+            return suffix.to_owned();
+        }
+    }
+    base.to_owned()
+}
+
+fn format_signed_half_stat(raw_2x: i32) -> String {
+    if raw_2x % 2 == 0 {
+        format!("{:+}", raw_2x / 2)
+    } else {
+        format!("{:+.1}", f64::from(raw_2x) / 2.0)
+    }
+}
+
+fn format_charm_stats(c: &CharmSpec) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if c.all_skills != 0 {
+        parts.push(format!("{:+} All", c.all_skills));
+    }
+    if c.skills != 0 {
+        let label = if c.skills.abs() == 1 {
+            "Skill"
+        } else {
+            "Skills"
+        };
+        parts.push(format!("{:+} {label}", c.skills));
+    }
+    if c.action_skills != 0 {
+        let label = if c.action_skills.abs() == 1 {
+            "Skill"
+        } else {
+            "Skills"
+        };
+        parts.push(format!("{:+} {label}", c.action_skills));
+    }
+    if c.aura_skills != 0 {
+        let label = if c.aura_skills.abs() == 1 {
+            "Aura"
+        } else {
+            "Auras"
+        };
+        parts.push(format!("{:+} {label}", c.aura_skills));
+    }
+    if c.light_skills != 0 {
+        parts.push(format!("{:+} Light", c.light_skills));
+    }
+    if c.cold_sunder {
+        parts.push("Cold Sunder".to_owned());
+    }
+    if c.fr == c.lr && c.lr == c.cr && c.cr == c.pr && c.fr > 0 {
+        parts.push(format!("+{} AllRes", c.fr));
+    } else {
+        if c.fr != 0 {
+            parts.push(format!("{:+}% FR", c.fr));
+        }
+        if c.lr != 0 {
+            parts.push(format!("{:+}% LR", c.lr));
+        }
+        if c.cr != 0 {
+            parts.push(format!("{:+}% CR", c.cr));
+        }
+        if c.pr != 0 {
+            parts.push(format!("{:+}% PR", c.pr));
+        }
+    }
+    if c.life != 0 {
+        parts.push(format!("{:+} Life", c.life));
+    }
+    if c.mana != 0 {
+        parts.push(format!("{:+} Mana", c.mana));
+    }
+    if c.fhr != 0 {
+        parts.push(format!("{:+}% FHR", c.fhr));
+    }
+    if c.frw != 0 {
+        parts.push(format!("{:+}% FRW", c.frw));
+    }
+    if c.mf != 0 {
+        parts.push(format!("{:+}% MF", c.mf));
+    }
+    if c.str_bonus == c.dex_bonus && c.dex_bonus == c.vit && c.vit == c.ene && c.str_bonus > 0 {
+        parts.push(format!("+{} Attr", c.str_bonus));
+    } else {
+        if c.str_bonus != 0 {
+            parts.push(format!("{:+} Str", c.str_bonus));
+        }
+        if c.dex_bonus != 0 {
+            parts.push(format!("{:+} Dex", c.dex_bonus));
+        }
+        if c.vit != 0 {
+            parts.push(format!("{:+} Vit", c.vit));
+        }
+        if c.ene != 0 {
+            parts.push(format!("{:+} Ene", c.ene));
+        }
+    }
+    if c.flat_phys_2x.raw() != 0 {
+        parts.push(format!(
+            "{} Phys",
+            format_signed_half_stat(c.flat_phys_2x.raw())
+        ));
+    }
+    if c.flat_fire_2x.raw() != 0 {
+        parts.push(format!(
+            "{} Fire",
+            format_signed_half_stat(c.flat_fire_2x.raw())
+        ));
+    }
+    if c.flat_elem_2x.raw() != 0 {
+        parts.push(format!(
+            "{} Elem",
+            format_signed_half_stat(c.flat_elem_2x.raw())
+        ));
+    }
+    if c.psn_dps_2x.raw() != 0 {
+        parts.push(format!(
+            "{} Psn/s",
+            format_signed_half_stat(c.psn_dps_2x.raw())
+        ));
+    }
+    if c.ar != 0 {
+        parts.push(format!("{:+} AR", c.ar));
+    }
+    parts.join(", ")
+}
+
+struct CharmDisplayRow {
+    size: i32,
+    rarity: engine::ItemRarity,
+    short_name: String,
+    stats: String,
+    guid: u32,
+    count: usize,
+}
+
+impl CharmDisplayRow {
+    fn left_plain_len(&self, show_id: bool) -> usize {
+        let qty_len = if self.count > 1 {
+            self.count.ilog10() as usize + 3 // "<count>x "
+        } else {
+            0
+        };
+        let id_len = if show_id && self.guid != 0 { 13 } else { 0 };
+        // "{size_tag}  {qty}{short_name}{id}"
+        4 + qty_len + self.short_name.chars().count() + id_len
+    }
+}
+
+fn group_charm_rows(charms: &[&CharmSpec], show_id: bool) -> Vec<CharmDisplayRow> {
+    let mut counts: HashMap<(i32, engine::ItemRarity, String, String, u32), usize> = HashMap::new();
+    for &c in charms {
+        let key = (
+            c.size,
+            c.rarity,
+            shorten_charm_name(&c.name),
+            format_charm_stats(c),
+            if show_id { c.guid } else { 0 },
+        );
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    let mut rows: Vec<CharmDisplayRow> = counts
+        .into_iter()
+        .map(
+            |((size, rarity, short_name, stats, guid), count)| CharmDisplayRow {
+                size,
+                rarity,
+                short_name,
+                stats,
+                guid,
+                count,
+            },
+        )
+        .collect();
+    rows.sort_by(|a, b| {
+        b.size
+            .cmp(&a.size)
+            .then_with(|| {
+                (a.rarity != engine::ItemRarity::Unique)
+                    .cmp(&(b.rarity != engine::ItemRarity::Unique))
+            })
+            .then_with(|| a.short_name.cmp(&b.short_name))
+            .then_with(|| a.stats.cmp(&b.stats))
+            .then_with(|| (a.rarity as u8).cmp(&(b.rarity as u8)))
+            .then_with(|| a.guid.cmp(&b.guid))
+    });
+    rows
+}
+
+fn format_size_breakdown(charms: &[&CharmSpec]) -> String {
+    let mut gc = 0usize;
+    let mut lc = 0usize;
+    let mut sc = 0usize;
+    let mut other = 0usize;
+    for c in charms {
+        match c.size {
+            3 => gc += 1,
+            2 => lc += 1,
+            1 => sc += 1,
+            _ => other += 1,
+        }
+    }
+    let mut parts = Vec::new();
+    if gc > 0 {
+        parts.push(format!("{gc} GC"));
+    }
+    if lc > 0 {
+        parts.push(format!("{lc} LC"));
+    }
+    if sc > 0 {
+        parts.push(format!("{sc} SC"));
+    }
+    if other > 0 {
+        parts.push(format!("{other} other"));
+    }
+    parts.join(", ")
+}
+
+fn write_charm_rows(
     out: &mut String,
-    charms: &[&CharmSpec],
+    rows: &[CharmDisplayRow],
     indent: &str,
+    align_col: usize,
     palette: &Palette,
     show_id: bool,
 ) {
-    // Collapse identical consecutive/repeated names within the group with a `Nx ` prefix
-    // (unless `show_id` is enabled and items have distinct non-zero GUIDs).
-    let mut order: Vec<(&str, engine::ItemRarity, u32, usize)> = Vec::new();
-    let mut seen: HashMap<(&str, engine::ItemRarity, u32), usize> = HashMap::new();
-    for c in charms {
-        let guid_key = if show_id { c.guid } else { 0 };
-        let key = (c.name.as_str(), c.rarity, guid_key);
-        if let Some(&idx) = seen.get(&key) {
-            order[idx].3 += 1;
+    for row in rows {
+        let size_tag = palette.paint(palette.muted, charm_size_tag(row.size));
+        let qty = if row.count > 1 {
+            format!("{}x ", row.count)
         } else {
-            seen.insert(key, order.len());
-            order.push((c.name.as_str(), c.rarity, guid_key, 1));
-        }
-    }
-
-    const MAX_LINE_COLS: usize = 96;
-    let mut col = indent.len();
-    out.push_str(indent);
-    for (i, (name, rarity, guid, count)) in order.into_iter().enumerate() {
-        let id_plain_len = if show_id && guid != 0 { 13 } else { 0 }; // " [0xXXXXXXXX]"
-        let plain_len = if count > 1 {
-            format!("{count}x {name}").len() + id_plain_len
-        } else {
-            name.len() + id_plain_len
+            String::new()
         };
-        let sep_len = if i > 0 { 2 } else { 0 };
-        if i > 0 && col + sep_len + plain_len > MAX_LINE_COLS {
-            out.push_str(",\n");
-            out.push_str(indent);
-            col = indent.len();
-        } else if i > 0 {
-            out.push_str(", ");
-            col += 2;
+        let styled_name = palette.item_name(&row.short_name, row.rarity, false, false);
+        let id_suffix = format_id_suffix(row.guid, show_id, palette);
+        let _ = write!(out, "{indent}{size_tag}  {qty}{styled_name}{id_suffix}");
+        if !row.stats.is_empty() {
+            let left_col = indent.len() + row.left_plain_len(show_id);
+            let pad = align_col.saturating_sub(left_col).max(2);
+            for _ in 0..pad {
+                out.push(' ');
+            }
+            let _ = write!(out, "{}", palette.paint(palette.muted, &row.stats));
         }
-        if count > 1 {
-            let qty = format!("{count}x ");
-            let _ = write!(out, "{qty}");
-            col += qty.len();
-        }
-        out.push_str(&palette.item_name(name, rarity, false, false));
-        out.push_str(&format_id_suffix(guid, show_id, palette));
-        col += name.len() + id_plain_len;
+        out.push('\n');
     }
-    out.push('\n');
 }
 
 fn write_styled_charm_diff(
@@ -251,51 +475,137 @@ fn write_styled_charm_diff(
     palette: &Palette,
     show_id: bool,
 ) {
-    let _ = writeln!(out, "    - Charms  :");
-    let _ = write!(out, "      {} ", palette.paint(palette.bad, "- remove:"));
-    if remove.is_empty() {
-        let _ = writeln!(out, "{}", palette.paint(palette.muted, "none"));
-    } else if remove.len() == 1 {
-        let _ = writeln!(out, "{}", format_charm_styled(remove[0], show_id, palette));
-    } else {
-        out.push('\n');
-        write_wrapped_charm_names(out, remove, "        ", palette, show_id);
-    }
+    const FLAT_INDENT: &str = "        ";
+    const LOC_INDENT: &str = "          ";
 
-    let _ = write!(out, "      {} ", palette.paint(palette.muted, "= keep  :"));
-    if keep.is_empty() {
-        let _ = writeln!(out, "{}", palette.paint(palette.muted, "none"));
-    } else if keep.len() == 1 {
-        let _ = writeln!(out, "{}", format_charm_styled(keep[0], show_id, palette));
-    } else {
-        out.push('\n');
-        write_wrapped_charm_names(out, keep, "        ", palette, show_id);
-    }
+    let used_slots: i32 = keep.iter().chain(add.iter()).map(|c| c.size).sum();
+    let compact_remove = !show_id && remove.len() > keep.len() && remove.len() > 3;
 
-    let _ = write!(out, "      {} ", palette.paint(palette.good, "+ add   :"));
-    if add.is_empty() {
-        let _ = writeln!(out, "{}", palette.paint(palette.muted, "none"));
-    } else {
-        let mut groups: Vec<(&str, Vec<&CharmSpec>)> = Vec::new();
-        let mut group_idx: HashMap<&str, usize> = HashMap::new();
-        for &c in add {
-            let loc = c.loc.as_str();
-            if let Some(&idx) = group_idx.get(loc) {
-                groups[idx].1.push(c);
-            } else {
-                group_idx.insert(loc, groups.len());
-                groups.push((loc, vec![c]));
-            }
+    let keep_rows = group_charm_rows(keep, show_id);
+    let mut add_group_idx: HashMap<&str, usize> = HashMap::new();
+    let mut add_raw_groups: Vec<(&str, Vec<&CharmSpec>)> = Vec::new();
+    for &c in add {
+        let loc = c.loc.as_str();
+        if let Some(&idx) = add_group_idx.get(loc) {
+            add_raw_groups[idx].1.push(c);
+        } else {
+            add_group_idx.insert(loc, add_raw_groups.len());
+            add_raw_groups.push((loc, vec![c]));
         }
-        out.push('\n');
-        for (loc, list) in groups {
+    }
+    let add_groups: Vec<(&str, Vec<CharmDisplayRow>)> = add_raw_groups
+        .into_iter()
+        .map(|(loc, list)| (loc, group_charm_rows(&list, show_id)))
+        .collect();
+    let remove_rows = if compact_remove {
+        Vec::new()
+    } else {
+        group_charm_rows(remove, show_id)
+    };
+
+    let max_align_col = if show_id { 61 } else { 48 };
+    let max_left_col = keep_rows
+        .iter()
+        .map(|r| (FLAT_INDENT.len(), r))
+        .chain(add_groups.iter().flat_map(|(loc, rows)| {
+            let ind = if loc.is_empty() {
+                FLAT_INDENT.len()
+            } else {
+                LOC_INDENT.len()
+            };
+            rows.iter().map(move |r| (ind, r))
+        }))
+        .chain(remove_rows.iter().map(|r| (FLAT_INDENT.len(), r)))
+        .filter(|(_, r)| !r.stats.is_empty())
+        .map(|(ind, r)| ind + r.left_plain_len(show_id))
+        .max()
+        .unwrap_or(0);
+    let align_col = (max_left_col + 2).min(max_align_col);
+
+    // Header line: `~ Charms (23 slots | keep 4, +6, -11):`
+    let unchanged = add.is_empty() && remove.is_empty();
+    let header_sigil = if unchanged {
+        palette.paint(palette.muted, "=")
+    } else {
+        palette.paint(palette.warn, "~")
+    };
+    let mut summary_parts: Vec<String> = vec![format!("keep {}", keep.len())];
+    if !add.is_empty() {
+        let tag = format!("+{}", add.len());
+        summary_parts.push(format!("{}", palette.paint(palette.good, &tag)));
+    }
+    if !remove.is_empty() {
+        let tag = format!("-{}", remove.len());
+        summary_parts.push(format!("{}", palette.paint(palette.bad, &tag)));
+    }
+    let slot_word = if used_slots == 1 { "slot" } else { "slots" };
+    let _ = writeln!(
+        out,
+        "    {header_sigil} Charms ({used_slots} {slot_word} | {}):",
+        summary_parts.join(", ")
+    );
+
+    // 1. Keep
+    if keep_rows.is_empty() {
+        let _ = writeln!(
+            out,
+            "      {} {}",
+            palette.paint(palette.muted, "= keep  :"),
+            palette.paint(palette.muted, "none")
+        );
+    } else {
+        let label = format!("= keep ({}):", keep.len());
+        let _ = writeln!(out, "      {}", palette.paint(palette.muted, &label));
+        write_charm_rows(out, &keep_rows, FLAT_INDENT, align_col, palette, show_id);
+    }
+
+    // 2. Add (grouped by stash/source location)
+    if add_groups.is_empty() {
+        let _ = writeln!(
+            out,
+            "      {} {}",
+            palette.paint(palette.good, "+ add   :"),
+            palette.paint(palette.muted, "none")
+        );
+    } else {
+        let label = format!("+ add ({}):", add.len());
+        let _ = writeln!(out, "      {}", palette.paint(palette.good, &label));
+        for (loc, rows) in &add_groups {
             if loc.is_empty() {
-                write_wrapped_charm_names(out, &list, "        ", palette, show_id);
+                write_charm_rows(out, rows, FLAT_INDENT, align_col, palette, show_id);
             } else {
                 let _ = writeln!(out, "        {}", palette.loc_brackets(loc));
-                write_wrapped_charm_names(out, &list, "          ", palette, show_id);
+                write_charm_rows(out, rows, LOC_INDENT, align_col, palette, show_id);
             }
         }
+    }
+
+    // 3. Remove (compact when dumping more charms than kept, full list otherwise)
+    if remove.is_empty() {
+        let _ = writeln!(
+            out,
+            "      {} {}",
+            palette.paint(palette.bad, "- remove:"),
+            palette.paint(palette.muted, "none")
+        );
+    } else if compact_remove {
+        let label = format!("- remove ({}):", remove.len());
+        let breakdown = format_size_breakdown(remove);
+        let msg = if keep.is_empty() {
+            format!("stash all inv charms ({breakdown})")
+        } else {
+            format!("stash all other inv charms ({breakdown})")
+        };
+        let _ = writeln!(
+            out,
+            "      {} {}",
+            palette.paint(palette.bad, &label),
+            palette.paint(palette.muted, &msg)
+        );
+    } else {
+        let label = format!("- remove ({}):", remove.len());
+        let _ = writeln!(out, "      {}", palette.paint(palette.bad, &label));
+        write_charm_rows(out, &remove_rows, FLAT_INDENT, align_col, palette, show_id);
     }
 }
 
@@ -1284,13 +1594,150 @@ mod tests {
             &pal,
             false,
         );
-        assert!(styled.contains("- remove:"));
-        assert!(styled.contains("= keep  :"));
-        assert!(styled.contains("+ add   :"));
+        assert!(styled.contains("= keep (1):"));
+        assert!(styled.contains("+ add (3):"));
+        assert!(styled.contains("- remove (1):"));
         assert!(styled.contains("2x "));
         assert!(styled.contains(&pal.loc_brackets("Stash Tab 5")));
         assert!(styled.contains(&pal.loc_brackets("smite Inv")));
         assert!(styled.contains(&format!("{}Gheed's Fortune{:#}", pal.unique, pal.unique)));
+        // Action-first order: keep before add before remove.
+        let keep_pos = styled.find("= keep (1):").unwrap();
+        let add_pos = styled.find("+ add (3):").unwrap();
+        let rem_pos = styled.find("- remove (1):").unwrap();
+        assert!(keep_pos < add_pos && add_pos < rem_pos);
+    }
+
+    #[test]
+    fn charm_name_shortening_and_stat_formatting() {
+        assert_eq!(
+            shorten_charm_name("Shimmering Grand Charm of Sustenance"),
+            "Shimmering of Sustenance"
+        );
+        assert_eq!(shorten_charm_name("Shimmering Grand Charm"), "Shimmering");
+        assert_eq!(shorten_charm_name("Grand Charm of Vita"), "of Vita");
+        assert_eq!(shorten_charm_name("Small Charm"), "Small Charm");
+        assert_eq!(
+            shorten_charm_name("Hellfire Torch (Large Charm)"),
+            "Hellfire Torch"
+        );
+        assert_eq!(
+            shorten_charm_name("Hellfire Torch (Druid) (Large Charm)"),
+            "Hellfire Torch (Druid)"
+        );
+
+        let torch = CharmSpec {
+            name: "Hellfire Torch (Large Charm)".to_owned(),
+            size: 2,
+            skills: 3,
+            fr: 17,
+            lr: 17,
+            cr: 17,
+            pr: 17,
+            str_bonus: 18,
+            dex_bonus: 18,
+            vit: 18,
+            ene: 18,
+            rarity: ItemRarity::Unique,
+            ..CharmSpec::default()
+        };
+        assert_eq!(
+            format_charm_stats(&torch),
+            "+3 Skills, +17 AllRes, +18 Attr"
+        );
+
+        let sc = CharmSpec {
+            name: "Sapphire Small Charm of Sustenance".to_owned(),
+            size: 1,
+            cr: 11,
+            life: 15,
+            flat_phys_2x: engine::Half::from_raw(-3),
+            rarity: ItemRarity::Magic,
+            ..CharmSpec::default()
+        };
+        assert_eq!(format_charm_stats(&sc), "+11% CR, +15 Life, -1.5 Phys");
+
+        let unknown = mk_charm("Weird Charm", "smite Inv", ItemRarity::Magic);
+        let mut unknown_sz = unknown;
+        unknown_sz.size = 0;
+        assert_eq!(format_size_breakdown(&[&unknown_sz]), "1 other");
+    }
+
+    #[test]
+    fn styled_charm_diff_collapses_large_remove_and_disambiguates_same_name_stats() {
+        let mut keep_sc = mk_charm(
+            "Sapphire Small Charm of Sustenance",
+            "smite Inv",
+            ItemRarity::Magic,
+        );
+        keep_sc.cr = 11;
+        keep_sc.life = 15;
+
+        let mut keep_gc = mk_charm("Shimmering Grand Charm", "smite Inv", ItemRarity::Magic);
+        keep_gc.size = 3;
+        keep_gc.fr = 15;
+        keep_gc.lr = 15;
+        keep_gc.cr = 15;
+        keep_gc.pr = 15;
+
+        // 5 removed charms (> keep.len() == 2 and > 3) triggers compact remove.
+        let mut rem_gc = mk_charm("Grand Charm of Vita", "smite Inv", ItemRarity::Magic);
+        rem_gc.size = 3;
+        rem_gc.life = 38;
+        let mut rem_sc1 = mk_charm(
+            "Sapphire Small Charm of Sustenance",
+            "smite Inv",
+            ItemRarity::Magic,
+        );
+        rem_sc1.cr = 10;
+        rem_sc1.life = 13;
+        let rem_sc2 = mk_charm("Small Charm of Vita", "smite Inv", ItemRarity::Magic);
+        let rem_sc3 = mk_charm("Coral Small Charm", "smite Inv", ItemRarity::Magic);
+        let rem_sc4 = mk_charm("Garnet Small Charm", "smite Inv", ItemRarity::Magic);
+
+        // Two same-named charms with different stats in the same stash tab must NOT collapse to 2x.
+        let mut add1 = mk_charm("Ruby Small Charm", "Stash Tab 5", ItemRarity::Magic);
+        add1.fr = 11;
+        let mut add2 = mk_charm("Ruby Small Charm", "Stash Tab 5", ItemRarity::Magic);
+        add2.fr = 9;
+
+        let pool = vec![
+            keep_sc.clone(),
+            keep_gc.clone(),
+            rem_gc,
+            rem_sc1,
+            rem_sc2,
+            rem_sc3,
+            rem_sc4,
+            add1.clone(),
+            add2.clone(),
+        ];
+        let res_charms = vec![keep_sc, keep_gc, add1, add2];
+
+        let mut styled = String::new();
+        write_charm_diff_lines(
+            &mut styled,
+            &res_charms,
+            &pool,
+            Some("smite Inv"),
+            &Palette::d2(),
+            false,
+        );
+
+        assert!(styled.contains("Charms (6 slots |"));
+        assert!(styled.contains("= keep (2):"));
+        assert!(styled.contains("+15 AllRes"));
+        assert!(styled.contains("+11% CR, +15 Life"));
+        // GC sorted before SC within keep.
+        assert!(styled.find("GC").unwrap() < styled.find("SC").unwrap());
+        // Different rolls with same name stay separate (no 2x).
+        assert!(!styled.contains("2x "));
+        assert!(styled.contains("+11% FR"));
+        assert!(styled.contains("+9% FR"));
+        // Compact remove triggered.
+        assert!(styled.contains("- remove (5):"));
+        assert!(styled.contains("stash all other inv charms (1 GC, 4 SC)"));
+        assert!(!styled.contains("Coral"));
     }
 
     #[test]
