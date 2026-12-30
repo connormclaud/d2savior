@@ -24,8 +24,8 @@ use crate::common::{
 };
 use crate::cube::plan_runeword_cube_up;
 use crate::extract::{
-    ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_act2_merc_slot,
-    classify_act2_merc_slot_by_code, classify_slot, classify_slot_by_code, has_eth_safe_prop,
+    ExtractEnv, ExtractedSpec, GlobalSetCache, ItemToSpecOptions, classify_merc_slot,
+    classify_merc_slot_by_code, classify_slot, classify_slot_by_code, has_eth_safe_prop,
     item_to_spec, map_item_rarity,
 };
 use crate::extract_props::ExtractionContext;
@@ -696,8 +696,8 @@ pub fn collect_eligible_items<'a>(
             (range, 0, 0)
         };
 
-        let Some((slot, _, _)) = (if opts.ctx.is_merc() {
-            classify_act2_merc_slot(entry.item, &entry.resolver)
+        let Some((slot, _, _)) = (if let Some(mk) = opts.ctx.merc_kind {
+            classify_merc_slot(entry.item, &entry.resolver, mk)
         } else {
             classify_slot(entry.item, &entry.resolver, opts.ctx.char_class)
         }) else {
@@ -959,11 +959,10 @@ pub fn synthesize_theoretical_bases(
         if raw_type.is_empty() {
             continue;
         }
-        let Some((slot, _, _)) = (if ctx.is_merc() {
-            classify_act2_merc_slot_by_code(&info.code, &resolver)
-        } else {
-            classify_slot_by_code(&info.code, &resolver, ctx.char_class)
-        }) else {
+        let Some((slot, _, _)) = ctx.merc_kind.map_or_else(
+            || classify_slot_by_code(&info.code, &resolver, ctx.char_class),
+            |mk| classify_merc_slot_by_code(&info.code, &resolver, mk),
+        ) else {
             continue;
         };
         if !SOCKETABLE_SLOTS.contains(&slot) || kept_slots.contains(slot) {
@@ -1023,9 +1022,7 @@ pub fn synthesize_theoretical_bases(
             continue;
         }
 
-        let eth_modes: &[bool] = if ctx.is_merc() {
-            &[true]
-        } else if rw_is_eth_safe(rw, &resolver) {
+        let eth_modes: &[bool] = if ctx.is_merc() || rw_is_eth_safe(rw, &resolver) {
             &[false, true]
         } else {
             &[false]
@@ -1038,6 +1035,7 @@ pub fn synthesize_theoretical_bases(
             for base in &all_bases {
                 if base.max_sock < n_sock
                     || (want_eth && base.info.nodurability)
+                    || (ctx.is_merc() && !want_eth && !base.info.nodurability)
                     || !rw_matches_base_type(rw, &base.item_type, &resolver)
                 {
                     continue;
@@ -1370,11 +1368,10 @@ pub fn synthesize_theoretical_uniques(
         if info.quest != 0 {
             continue;
         }
-        let Some((slot, _, _)) = (if ctx.is_merc() {
-            classify_act2_merc_slot_by_code(&info.code, &resolver)
-        } else {
-            classify_slot_by_code(&info.code, &resolver, ctx.char_class)
-        }) else {
+        let Some((slot, _, _)) = ctx.merc_kind.map_or_else(
+            || classify_slot_by_code(&info.code, &resolver, ctx.char_class),
+            |mk| classify_merc_slot_by_code(&info.code, &resolver, mk),
+        ) else {
             continue;
         };
         if kept_slots.contains(slot) {

@@ -8932,3 +8932,210 @@ fn test_max_life_with_min_dps_sunder_and_dps_tiebreak() {
     );
     assert!(imm_res[0].dps > 0.0);
 }
+
+#[test]
+fn test_act5_frenzy_dual_wield_stat_isolation_and_dup_guard() {
+    use crate::types::{MeleeSkillModel, SkillModel, TargetProfile, TargetType, merc_aura};
+
+    let c = BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Frenzy,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: -100,
+        min_lr: -100,
+        min_cr: -100,
+        min_pr: -100,
+        limit: 3,
+        max_charm_slots: 0,
+        character: CharacterStats {
+            char_class: CharClass::Act5FrenzyMerc,
+            char_level: 90,
+            base_life: 2130,
+            base_str: 218,
+            base_dex: 141,
+            base_ar: 1970,
+            base_defense: 1682,
+            base_hell_res: 60,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            targets: 5,
+            target_type: TargetType::Champion,
+            target_def: 2200,
+            target_lvl: 92,
+            leech_eff_pct: 17,
+            ..TargetProfile::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: vec![250, 255, 260, 265, 270],
+            action_hits: vec![2, 2, 2, 2, 2],
+            action_ar_pct: vec![200, 207, 214, 221, 228],
+            action_ias: vec![39, 40, 40, 41, 41],
+            iron_skin_base_lvl: 14,
+            taunt_base_lvl: 19,
+            aura_ed: vec![420; 5], // Owner Concentration Lv25
+            ..MeleeSkillModel::default()
+        }),
+        ..BuildConstraints::default()
+    };
+
+    let mut grief = ItemSpec {
+        slot: Slot::Weapon,
+        name: "Grief PB".to_string(),
+        loc: "Theoretical".to_string(),
+        is_empty: false,
+        guid: 0,
+        wsm: -30,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wep_phys_2x: Half::from_whole(866), // ~433 avg dmg
+        wep_str_pct: 100,
+        stats: Stats {
+            ias: 35,
+            ds: 20,
+            itd: 1,
+            target_def_pct: 25,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    let mut lawbringer = ItemSpec {
+        slot: Slot::Weapon,
+        name: "Lawbringer PB".to_string(),
+        loc: "Theoretical".to_string(),
+        is_empty: false,
+        guid: 0,
+        wsm: -30,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wep_phys_2x: Half::from_whole(66), // ~33 avg dmg
+        wep_str_pct: 100,
+        stats: Stats {
+            life_leech: 7,
+            ctc_decrep_pct: 20,
+            aura_mask: merc_aura::SANCTUARY,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    let plague = ItemSpec {
+        slot: Slot::Weapon,
+        name: "Plague Eth Mythical".to_string(),
+        loc: "Theoretical".to_string(),
+        is_empty: false,
+        guid: 0,
+        wsm: 0,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wep_phys_2x: Half::from_whole(560),
+        wep_str_pct: 100,
+        stats: Stats {
+            all_skills: 2,
+            ias: 20,
+            ds: 20,
+            ow: 25,
+            cleansing_lvl: 15,
+            aura_mask: merc_aura::CLEANSING,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    let arreats = ItemSpec {
+        slot: Slot::Helm,
+        name: "Arreat's Face".to_string(),
+        loc: "Stash".to_string(),
+        is_empty: false,
+        stats: Stats {
+            class_skills: 2,
+            action_skill_bonus: 2,
+            life_leech: 6,
+            fhr: 30,
+            fr: 30,
+            lr: 30,
+            cr: 30,
+            pr: 30,
+            str_bonus: 20,
+            dex_bonus: 20,
+            defense: 360,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Helm)
+    };
+    let treachery = ItemSpec {
+        slot: Slot::Armor,
+        name: "Treachery".to_string(),
+        loc: "Stash".to_string(),
+        is_empty: false,
+        stats: Stats {
+            ias: 45,
+            fhr: 20,
+            pdr_pct: 15,
+            clr_pct: 79,
+            fr: 60,
+            lr: 60,
+            cr: 90,
+            pr: 60,
+            defense: 400,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Armor)
+    };
+
+    // 1. Verify weapon-local stat isolation on Grief + Lawbringer:
+    // Lawbringer's 7% LL must NOT bleed onto Grief's 433 dmg, and Decrepify averages to 10%.
+    let dw_stats = crate::stats::combine_dual_wield_raw(
+        grief.stats(),
+        lawbringer.stats(),
+        grief.wep_phys_2x,
+        lawbringer.wep_phys_2x,
+    );
+    assert_eq!(dw_stats.life_leech, 0); // (0*866 + 7*66)/932 = 0 (truncated)
+    assert_eq!(dw_stats.ctc_decrep_pct, 10);
+    assert_eq!(dw_stats.aura_mask, merc_aura::SANCTUARY);
+
+    // 2. Survival mode with Lawbringer + Plague + Grief + Arreat's + Treachery picks Lawbringer + Plague or Grief + Lawbringer!
+    let items = vec![
+        grief.clone(),
+        lawbringer.clone(),
+        plague.clone(),
+        arreats.clone(),
+        treachery.clone(),
+    ];
+    let res = optimize_builds_core(&items, &[], &c).expect("Act5 Frenzy survival ok");
+    assert!(!res.is_empty());
+    let top_names: Vec<&str> = res[0].items.iter().map(|i| i.name.as_str()).collect();
+    assert!(
+        top_names.contains(&"Lawbringer PB"),
+        "expected Lawbringer PB in top survival Act 5 build, got: {top_names:?}"
+    );
+    assert!(
+        top_names.contains(&"Plague Eth Mythical") || top_names.contains(&"Grief PB"),
+        "expected Plague or Grief paired with Lawbringer, got: {top_names:?}"
+    );
+
+    // 3. Owned items (guid != 0) must never be duplicated into both hands.
+    grief.guid = 101;
+    lawbringer.guid = 102;
+    let owned_only = vec![grief.clone(), arreats.clone(), treachery.clone()];
+    let owned_res = optimize_builds_core(&owned_only, &[], &c).expect("single owned sword ok");
+    assert!(!owned_res.is_empty());
+    let wep_count = owned_res[0]
+        .items
+        .iter()
+        .filter(|i| i.slot == Slot::Weapon && !i.is_empty())
+        .count();
+    assert_eq!(wep_count, 1, "single owned sword must not be duplicated");
+
+    // 4. DPS mode (Leveling) with theoretical Grief (guid == 0) allows dual Grief PB!
+    let mut c_dps = c.clone();
+    c_dps.mode = SearchMode::Leveling;
+    let mut grief_theo = grief;
+    grief_theo.guid = 0;
+    let dps_res = optimize_builds_core(&[grief_theo, lawbringer, arreats, treachery], &[], &c_dps)
+        .expect("Act5 Frenzy DPS ok");
+    let dps_weps: Vec<&str> = dps_res[0]
+        .items
+        .iter()
+        .filter(|i| i.slot == Slot::Weapon)
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(dps_weps, vec!["Grief PB", "Grief PB"]);
+}

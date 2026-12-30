@@ -639,11 +639,15 @@ pub(crate) fn merc_survival_score(
     let m_pdr = (1.0 - pdr) + AVG_CURSE_PDR_PENALTY * CURSE_UPTIME * (1.0 - clr);
     let m_dr = (1.0 - f64::from(inp.dr_flat.max(0)) / 160.0).max(0.2);
 
-    // Decrepify defensive uptime: -50% enemy physical damage AND -50% enemy attack speed.
+    // Renewal-process steady-state Decrepify uptime: T_dur / (T_dur + 1 / (rate * p))
+    // = (p * K) / (1 + p * K), with K = 45 (4.5 hits/s * ~10s duration; Lv15 Lawbringer is 12.4s).
+    // Gives ~82% uptime for a single Lawbringer on Frenzy (p=10%), ~90% for dual Lawbringer (p=20%),
+    // and ~94% for Reaper's Toll (p=33%), matching real gameplay diminishing returns.
     let is_boss = c.target.target_type == crate::types::TargetType::Boss;
     let p_dec = f64::from(inp.ctc_decrep_pct.clamp(0, 100)) / 100.0;
     let u_dec = if p_dec > 0.0 {
-        1.0 - (1.0 - p_dec).powf(if is_boss { 8.0 } else { 5.0 })
+        let pk = p_dec * 45.0;
+        pk / (1.0 + pk)
     } else {
         0.0
     };

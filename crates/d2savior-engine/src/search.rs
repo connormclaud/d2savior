@@ -44,7 +44,8 @@ use crate::objective::{
     BuildScore, ScoreTuple, score_eval_summary, uber_ele_res_ub, uses_uber_death_cost,
 };
 use crate::stats::{
-    SetBonusSig, Stats, compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
+    SetBonusSig, Stats, combine_dual_wield_hand, combine_dual_wield_raw,
+    compute_effective_gear_stats_and_reqs, eff_req, equipped_hand_weapon,
 };
 use crate::types::{
     BuildConstraints, BuildResult, CharClass, CharmSpec, EngineError, HARD_MAX_FIRE_ABS_PCT,
@@ -342,6 +343,61 @@ impl ItemPair {
             reqs,
             max_reqs,
             max_stats: first.max_total_stats().add(second.max_total_stats()),
+            set_sig: pair_set_sig(first, second),
+            locality,
+        }
+    }
+
+    fn from_dual_wield(first: &ItemSpec, second: &ItemSpec) -> Self {
+        if second.is_empty() {
+            return Self::from_pair(first, second);
+        }
+        let reqs = merge_reqs(item_eff_reqs(first), item_eff_reqs(second));
+        let max_reqs = merge_reqs(item_max_eff_reqs(first), item_max_eff_reqs(second));
+        let comb_stats = combine_dual_wield_raw(
+            first.stats(),
+            second.stats(),
+            first.wep_phys_2x,
+            second.wep_phys_2x,
+        );
+        let max_stats = combine_dual_wield_raw(
+            first.max_total_stats(),
+            second.max_total_stats(),
+            first.wep_phys_2x,
+            second.wep_phys_2x,
+        );
+        let hw = combine_dual_wield_hand(first, second);
+        let locality = item_locality_score(&first.loc) + item_locality_score(&second.loc);
+        let loc = match (first.loc.is_empty(), second.loc.is_empty()) {
+            (true, true) => String::new(),
+            (false, true) => first.loc.clone(),
+            (true, false) => second.loc.clone(),
+            (false, false) => format!("{} / {}", first.loc, second.loc),
+        };
+        let mut combined = ItemSpec::from_stats(
+            format!("{} + {}", first.name, second.name),
+            first.slot,
+            loc,
+            comb_stats,
+            reqs.0,
+            reqs.1,
+        );
+        combined.canonical_name = format!("{} + {}", first.canonical_key(), second.canonical_key());
+        combined.wsm = hw.wsm;
+        combined.wclass = Some(hw.wclass);
+        combined.wep_phys_2x = hw.phys_2x;
+        combined.wep_str_pct = hw.str_pct;
+        combined.wep_dex_pct = hw.dex_pct;
+        combined.can_zeal = hw.can_zeal;
+        combined.splash_fire = hw.splash_fire;
+        combined.splash_fire_2x = hw.splash_fire_2x;
+        Self {
+            combined,
+            first: first.clone(),
+            second: second.clone(),
+            reqs,
+            max_reqs,
+            max_stats,
             set_sig: pair_set_sig(first, second),
             locality,
         }
@@ -730,7 +786,11 @@ fn build_hands(
     let empty_anim = offense.weapon_anim_key(mode, c.min_dps, empty_hand);
     let fold_wep_phys = matches!(
         offense,
-        OffenseProfile::Melee | OffenseProfile::Zeal | OffenseProfile::Jab
+        OffenseProfile::Melee
+            | OffenseProfile::Zeal
+            | OffenseProfile::Jab
+            | OffenseProfile::Frenzy
+            | OffenseProfile::Bash
     ) && (matches!(
         mode,
         SearchMode::Leveling | SearchMode::LevelingRes | SearchMode::Survival | SearchMode::MfSpeed
@@ -783,15 +843,43 @@ fn build_hands(
         },
     );
 
-    let mut hands = Vec::with_capacity(weapons_1h.len() * shields.len() + weapons_2h.len() + 1);
-    for w in &weapons_1h {
-        for s in &shields {
-            hands.push(ItemPair::from_pair(w, s));
+    let mut hands = if c.character.char_class.is_dual_wield() {
+        let mut dw_hands = Vec::with_capacity((weapons_1h.len() * (weapons_1h.len() + 1)) / 2 + 1);
+        for i in 0..weapons_1h.len() {
+            if weapons_1h[i].is_empty() {
+                continue;
+            }
+            // Allow equipping two copies of the same synthetic/theoretical weapon (guid == 0),
+            // while preventing duplicating a single owned saved item (guid != 0).
+            let start_j = if weapons_1h[i].guid == 0 { i } else { i + 1 };
+            for j in start_j..weapons_1h.len() {
+                if weapons_1h[j].is_empty() {
+                    continue;
+                }
+                dw_hands.push(ItemPair::from_dual_wield(&weapons_1h[i], &weapons_1h[j]));
+            }
         }
-    }
-    for w2h in weapons_2h {
-        hands.push(ItemPair::single_2h(w2h));
-    }
+        if dw_hands.is_empty() {
+            for w in &weapons_1h {
+                if !w.is_empty() {
+                    dw_hands.push(ItemPair::from_dual_wield(w, &ItemSpec::empty(Slot::Weapon)));
+                }
+            }
+        }
+        dw_hands
+    } else {
+        let mut single_hands =
+            Vec::with_capacity(weapons_1h.len() * shields.len() + weapons_2h.len() + 1);
+        for w in &weapons_1h {
+            for s in &shields {
+                single_hands.push(ItemPair::from_pair(w, s));
+            }
+        }
+        for w2h in weapons_2h {
+            single_hands.push(ItemPair::single_2h(w2h));
+        }
+        single_hands
+    };
 
     let has_kept_hand_item =
         must_keep_shield || must_keep_2h || (weapon_fixed && !weapons_1h.is_empty());
@@ -806,7 +894,8 @@ fn build_hands(
         } else {
             let has_empty_dom = hands.iter().any(|h| {
                 h.set_sig.is_none()
-                    && offense.weapon_anim_key(mode, c.min_dps, h.first.hand_weapon()) == empty_anim
+                    && offense.weapon_anim_key(mode, c.min_dps, h.combined.hand_weapon())
+                        == empty_anim
                     && dominates_empty(
                         wep_prune_stats(&h.combined),
                         normalize_reqs(
@@ -847,7 +936,7 @@ fn build_hands(
                 wep_prune_stats(&h.combined),
                 h.reqs,
                 (
-                    offense.weapon_anim_key(mode, c.min_dps, h.first.hand_weapon()),
+                    offense.weapon_anim_key(mode, c.min_dps, h.combined.hand_weapon()),
                     h.set_sig.clone(),
                 ),
             )
@@ -1925,7 +2014,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let offense = self.c.offense;
         let mode = self.c.mode;
         let hand = &self.hands[self.chosen_hand];
-        let hw = hand.first.hand_weapon();
+        let hw = hand.combined.hand_weapon();
         let has_shield = hand.second.slot == Slot::Shield && !hand.second.is_empty();
         let hand_ctx = Some((hw, hand.second.stats.block_pct, has_shield));
         for rp_idx in 0..self.ring_pairs.len() {
@@ -2482,7 +2571,11 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
         let hand_opt = (idx > 0).then(|| {
             let h = &self.hands[self.chosen_hand];
             let has_shield = h.second.slot == Slot::Shield && !h.second.is_empty();
-            (h.first.hand_weapon(), h.second.stats.block_pct, has_shield)
+            (
+                h.combined.hand_weapon(),
+                h.second.stats.block_pct,
+                has_shield,
+            )
         });
         let ub_max_reqs = merge_reqs(cur.max_reqs, self.suf_max_reqs[idx]);
         if self.can_prune_ub(&ub, cur.reqs, ub_max_reqs, hand_opt) {
@@ -2724,7 +2817,7 @@ fn run_search_pass<'a, 'b, 's>(
                 }
                 let det = c
                     .offense
-                    .compute_dps_detailed(h.first.hand_weapon(), ub_h, c);
+                    .compute_dps_detailed(h.combined.hand_weapon(), ub_h, c);
                 (OffenseProfile::dps_score(det.eff_dps), det.phys_dps)
             })
             .collect();

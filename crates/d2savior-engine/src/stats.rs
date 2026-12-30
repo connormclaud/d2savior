@@ -458,13 +458,77 @@ impl Stats {
 
 pub(crate) type SetBonusSig = Vec<(i32, Stats)>;
 
+/// Combine two dual-wielded one-handed weapon stat blocks into an effective Frenzy cycle stat block.
+///
+/// Weapon-local combat stats (`life_leech`, `ds`, `ed_demon`, `ed_undead`) are damage-weighted
+/// across the two hands so a low-damage utility off-hand (e.g. Lawbringer) cannot bleed its
+/// weapon LL onto a high-damage main-hand (e.g. Grief) and Headstriker's 100% DS only doubles
+/// Headstriker's own swings. Proc rates (`ctc_decrep_pct`, `cb`, `ow`, `ias`, etc.) are
+/// swing-averaged (50/50). Global stats (auras, skills, resists, attributes) combine normally.
+///
+/// Strictly monotone non-decreasing in both `s1` and `s2` for B&B upper-bound soundness.
+pub(crate) fn combine_dual_wield_raw(
+    s1: Stats,
+    s2: Stats,
+    phys1_2x: Half,
+    phys2_2x: Half,
+) -> Stats {
+    let mut comb = s1.add(s2);
+    let w1 = i64::from(phys1_2x.raw().max(1));
+    let w2 = i64::from(phys2_2x.raw().max(1));
+    let w_sum = w1 + w2;
+    let wavg = |a: i32, b: i32| ((i64::from(a) * w1 + i64::from(b) * w2) / w_sum) as i32;
+
+    comb.life_leech = wavg(s1.life_leech, s2.life_leech);
+    comb.ds = wavg(s1.ds, s2.ds);
+    comb.ed_demon = wavg(s1.ed_demon, s2.ed_demon);
+    comb.ed_undead = wavg(s1.ed_undead, s2.ed_undead);
+
+    comb.ias = (s1.ias + s2.ias) / 2;
+    comb.cb = (s1.cb + s2.cb) / 2;
+    comb.ow = (s1.ow + s2.ow) / 2;
+    comb.ctc_decrep_pct = (s1.ctc_decrep_pct + s2.ctc_decrep_pct) / 2;
+    comb.ctc_lifetap_pct = (s1.ctc_lifetap_pct + s2.ctc_lifetap_pct) / 2;
+    comb.ctc_static_pct = (s1.ctc_static_pct + s2.ctc_static_pct) / 2;
+    comb.itd = i32::from(s1.itd > 0 && s2.itd > 0);
+    comb.target_def_pct = (s1.target_def_pct + s2.target_def_pct) / 2;
+    comb.flat_phys_2x = Half::from_raw((s1.flat_phys_2x.raw() + s2.flat_phys_2x.raw()) / 2);
+    comb.flat_fire_2x = Half::from_raw((s1.flat_fire_2x.raw() + s2.flat_fire_2x.raw()) / 2);
+    comb.flat_elem_2x = Half::from_raw((s1.flat_elem_2x.raw() + s2.flat_elem_2x.raw()) / 2);
+    comb.psn_dps_2x = Half::from_raw((s1.psn_dps_2x.raw() + s2.psn_dps_2x.raw()) / 2);
+    comb
+}
+
+/// Combine two dual-wielded one-handed weapons into an effective [`HandWeapon`] (averaged WSM & base damage).
+pub(crate) fn combine_dual_wield_hand(first: &ItemSpec, second: &ItemSpec) -> HandWeapon {
+    if second.is_empty() {
+        return first.hand_weapon();
+    }
+    let h1 = first.hand_weapon();
+    let h2 = second.hand_weapon();
+    HandWeapon {
+        wclass: h1.wclass,
+        wsm: (h1.wsm + h2.wsm) / 2,
+        phys_2x: Half::from_raw((h1.phys_2x.raw() + h2.phys_2x.raw()) / 2),
+        str_pct: (h1.str_pct + h2.str_pct) / 2,
+        dex_pct: (h1.dex_pct + h2.dex_pct) / 2,
+        can_zeal: h1.can_zeal && h2.can_zeal,
+        splash_fire: h1.splash_fire || h2.splash_fire,
+        splash_fire_2x: Half::from_raw((h1.splash_fire_2x.raw() + h2.splash_fire_2x.raw()) / 2),
+    }
+}
+
 pub(crate) fn equipped_hand_weapon(items: &[&ItemSpec]) -> HandWeapon {
+    let mut first: Option<&ItemSpec> = None;
     for &it in items {
         if it.slot.is_weapon() && !it.is_empty() {
-            return it.hand_weapon();
+            if let Some(f) = first {
+                return combine_dual_wield_hand(f, it);
+            }
+            first = Some(it);
         }
     }
-    HandWeapon::empty()
+    first.map_or_else(HandWeapon::empty, ItemSpec::hand_weapon)
 }
 
 pub(crate) fn eff_req(req: i32, self_bonus: i32) -> i32 {
@@ -479,6 +543,44 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
         let mut all_sk_non_wep = 0;
         let mut req_str = 0;
         let mut req_dex = 0;
+        let mut dw_first: Option<&ItemSpec> = None;
+        let mut dw_second: Option<&ItemSpec> = None;
+        for &it in items {
+            if it.slot == crate::types::Slot::Weapon && !it.is_empty() {
+                if dw_first.is_none() {
+                    dw_first = Some(it);
+                } else if dw_second.is_none() {
+                    dw_second = Some(it);
+                }
+            }
+        }
+        if let (Some(w1), Some(w2)) = (dw_first, dw_second) {
+            let mut used_w1 = false;
+            let mut used_w2 = false;
+            gear = gear.add(combine_dual_wield_raw(
+                w1.stats(),
+                w2.stats(),
+                w1.wep_phys_2x,
+                w2.wep_phys_2x,
+            ));
+            for &it in items {
+                req_str = req_str.max(eff_req(it.req_str, it.stats.str_bonus));
+                req_dex = req_dex.max(eff_req(it.req_dex, it.stats.dex_bonus));
+                if !used_w1 && std::ptr::eq(it, w1) {
+                    used_w1 = true;
+                    continue;
+                }
+                if !used_w2 && std::ptr::eq(it, w2) {
+                    used_w2 = true;
+                    continue;
+                }
+                gear = gear.add(it.stats());
+                if !it.is_weapon_or_shield() {
+                    all_sk_non_wep += it.stats.all_skills;
+                }
+            }
+            return (gear, all_sk_non_wep, (req_str, req_dex));
+        }
         for &it in items {
             gear = gear.add(it.stats());
             if !it.is_weapon_or_shield() {
@@ -525,6 +627,7 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
     let mut all_sk_non_wep = 0;
     let mut req_str = 0;
     let mut req_dex = 0;
+    let mut dw_eff: Vec<(Stats, Half)> = Vec::new();
     for &it in items {
         let bonus = if let Some(group) = it.set_group
             && !it.set_bonuses.is_empty()
@@ -538,12 +641,28 @@ pub(crate) fn compute_effective_gear_stats_and_reqs(
             Stats::default()
         };
         let eff = it.stats().add(bonus);
-        gear = gear.add(eff);
+        if it.slot == crate::types::Slot::Weapon && !it.is_empty() {
+            dw_eff.push((eff, it.wep_phys_2x));
+        } else {
+            gear = gear.add(eff);
+        }
         if !it.is_weapon_or_shield() {
             all_sk_non_wep += eff.all_skills;
         }
         req_str = req_str.max(eff_req(it.req_str, it.stats.str_bonus + bonus.str_bonus));
         req_dex = req_dex.max(eff_req(it.req_dex, it.stats.dex_bonus + bonus.dex_bonus));
+    }
+    if dw_eff.len() == 2 {
+        gear = gear.add(combine_dual_wield_raw(
+            dw_eff[0].0,
+            dw_eff[1].0,
+            dw_eff[0].1,
+            dw_eff[1].1,
+        ));
+    } else {
+        for (eff, _) in dw_eff {
+            gear = gear.add(eff);
+        }
     }
     for (group, cnt) in &counts {
         if *cnt < 2 {

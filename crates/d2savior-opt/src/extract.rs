@@ -220,6 +220,78 @@ pub fn classify_slot_by_code(
     Some((slot, info.reqstr, info.reqdex))
 }
 
+/// Classify an item into `(slot, reqstr, reqdex)` for a mercenary archetype, or `None`.
+#[must_use]
+pub fn classify_merc_slot(
+    item: &D2Item,
+    resolver: &GameDataResolver<'_>,
+    merc_kind: crate::extract_props::MercKind,
+) -> Option<(&'static str, i32, i32)> {
+    classify_merc_slot_by_code(item.code_str().trim(), resolver, merc_kind)
+}
+
+/// Classify a base item code into `(slot, reqstr, reqdex)` for a mercenary archetype, or `None`.
+#[must_use]
+pub fn classify_merc_slot_by_code(
+    code: &str,
+    resolver: &GameDataResolver<'_>,
+    merc_kind: crate::extract_props::MercKind,
+) -> Option<(&'static str, i32, i32)> {
+    use crate::extract_props::MercKind;
+
+    let info = resolver.data().get_item(code)?;
+    let raw_type = info.item_class.trim();
+    if raw_type.is_empty() {
+        return None;
+    }
+    let t = raw_type.to_ascii_lowercase();
+    let is_barb_helm = merc_kind.is_act5() && resolver.is_descendant(&t, "phlm");
+    if !is_barb_helm
+        && CLASS_EXCLUSIVE_TYPES
+            .iter()
+            .any(|&(cls_t, _)| resolver.is_descendant(&t, cls_t))
+    {
+        return None;
+    }
+
+    let slot =
+        if is_barb_helm || resolver.is_descendant(&t, "helm") || resolver.is_descendant(&t, "circ")
+        {
+            Some("helm")
+        } else if resolver.is_descendant(&t, "tors") {
+            Some("armor")
+        } else {
+            match merc_kind {
+                MercKind::Act2 => {
+                    if resolver.is_descendant(&t, "pole")
+                        || resolver.is_descendant(&t, "spea")
+                        || resolver.is_descendant(&t, "jave")
+                    {
+                        Some("weapon2h")
+                    } else {
+                        None
+                    }
+                }
+                MercKind::Act5Frenzy => {
+                    if resolver.is_descendant(&t, "swor") && !info.two_handed {
+                        Some("weapon")
+                    } else {
+                        None
+                    }
+                }
+                MercKind::Act5TwoHand => {
+                    if resolver.is_descendant(&t, "swor") {
+                        Some("weapon2h")
+                    } else {
+                        None
+                    }
+                }
+            }
+        }?;
+
+    Some((slot, info.reqstr, info.reqdex))
+}
+
 /// Classify an item into `(slot, reqstr, reqdex)` for an Act 2 Desert Mercenary, or `None`.
 ///
 /// Act 2 mercenaries can equip non-class-exclusive helms/circlets, body armors, and
@@ -229,7 +301,7 @@ pub fn classify_act2_merc_slot(
     item: &D2Item,
     resolver: &GameDataResolver<'_>,
 ) -> Option<(&'static str, i32, i32)> {
-    classify_act2_merc_slot_by_code(item.code_str().trim(), resolver)
+    classify_merc_slot(item, resolver, crate::extract_props::MercKind::Act2)
 }
 
 /// Classify a base item code into `(slot, reqstr, reqdex)` for an Act 2 Mercenary, or `None`.
@@ -238,33 +310,7 @@ pub fn classify_act2_merc_slot_by_code(
     code: &str,
     resolver: &GameDataResolver<'_>,
 ) -> Option<(&'static str, i32, i32)> {
-    let info = resolver.data().get_item(code)?;
-    let raw_type = info.item_class.trim();
-    if raw_type.is_empty() {
-        return None;
-    }
-    let t = raw_type.to_ascii_lowercase();
-    if CLASS_EXCLUSIVE_TYPES
-        .iter()
-        .any(|&(cls_t, _)| resolver.is_descendant(&t, cls_t))
-    {
-        return None;
-    }
-
-    let slot = if resolver.is_descendant(&t, "helm") || resolver.is_descendant(&t, "circ") {
-        Some("helm")
-    } else if resolver.is_descendant(&t, "tors") {
-        Some("armor")
-    } else if resolver.is_descendant(&t, "pole")
-        || resolver.is_descendant(&t, "spea")
-        || resolver.is_descendant(&t, "jave")
-    {
-        Some("weapon2h")
-    } else {
-        None
-    }?;
-
-    Some((slot, info.reqstr, info.reqdex))
+    classify_merc_slot_by_code(code, resolver, crate::extract_props::MercKind::Act2)
 }
 
 fn sum_weapon_prop_sources(
@@ -715,8 +761,8 @@ pub fn item_to_spec(
         )));
     }
 
-    let (slot, base_req_str, base_req_dex) = if ctx.is_merc() {
-        classify_act2_merc_slot(item, resolver)?
+    let (slot, base_req_str, base_req_dex) = if let Some(mk) = ctx.merc_kind {
+        classify_merc_slot(item, resolver, mk)?
     } else {
         classify_slot(item, resolver, ctx.char_class)?
     };
