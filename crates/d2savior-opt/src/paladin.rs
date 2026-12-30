@@ -406,7 +406,7 @@ pub fn paladin_primary_skill_info(
 #[derive(Debug, Clone)]
 pub struct PaladinOptions<'a> {
     pub spec: Option<&'a str>,
-    pub max_charm_slots: i32,
+    pub max_charm_slots: Option<i32>,
     pub limit: usize,
     pub bo_base_bonus: Option<i32>,
     pub keep_equipped: KeepGearSpec,
@@ -428,7 +428,7 @@ impl Default for PaladinOptions<'_> {
     fn default() -> Self {
         Self {
             spec: None,
-            max_charm_slots: 23,
+            max_charm_slots: None,
             limit: 3,
             bo_base_bonus: None,
             keep_equipped: KeepGearSpec::None,
@@ -702,7 +702,9 @@ pub fn build_paladin_baseline(
             ..TargetProfile::default()
         },
         skills: skill_model,
-        max_charm_slots: opts.max_charm_slots,
+        max_charm_slots: opts
+            .max_charm_slots
+            .unwrap_or(crate::common::DEFAULT_CHARM_SLOTS),
         gear_policy,
     };
 
@@ -746,6 +748,7 @@ pub fn build_paladin_preset_constraints(
     base_opts.monster_id = preset.monster_id.as_deref().or(opts.monster_id);
     base_opts.enemy_conviction = preset.enemy_conviction;
     base_opts.fade_proc = preset.fade_proc;
+    base_opts.max_charm_slots = opts.max_charm_slots.or(preset.charm_slots);
 
     let pb = build_paladin_baseline(
         char_data,

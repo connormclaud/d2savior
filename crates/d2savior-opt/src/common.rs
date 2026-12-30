@@ -622,6 +622,8 @@ pub fn synthesize_monster_stats(
     }
 }
 
+pub use engine::DEFAULT_CHARM_SLOTS;
+
 /// Baseline character stats and limits shared across constraint builders.
 #[derive(Debug, Clone)]
 pub struct CharacterBaseline {

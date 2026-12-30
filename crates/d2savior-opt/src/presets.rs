@@ -273,6 +273,7 @@ pub struct ResolvedPreset {
     pub target_type: Option<TargetType>,
     pub monster_id: Option<String>,
     pub enemy_conviction: i32,
+    pub charm_slots: Option<i32>,
 }
 
 macro_rules! impl_resolved_preset_overrides {
@@ -400,6 +401,7 @@ struct RawPreset {
     target_type: Option<TargetType>,
     monster_id: Option<String>,
     enemy_conviction: Option<i32>,
+    charm_slots: Option<i32>,
     allow_mf: Option<bool>,
     require_cbf: Option<bool>,
     ignore_pr: Option<bool>,
@@ -441,6 +443,7 @@ struct PartialPreset {
     target_type: Option<TargetType>,
     monster_id: Option<String>,
     enemy_conviction: Option<i32>,
+    charm_slots: Option<i32>,
     constraints: ConstraintOverrides,
 }
 
@@ -510,6 +513,13 @@ impl RawPreset {
                 "Invalid 'enemy_conviction' in preset '{source_label}': must be non-negative"
             )));
         }
+        if let Some(v) = self.charm_slots
+            && !(0..=40).contains(&v)
+        {
+            return Err(PresetError::Invalid(format!(
+                "Invalid 'charm_slots' in preset '{source_label}': must be between 0 and 40"
+            )));
+        }
         if let Some(v) = self.min_lifetap_ctc
             && !(0..=100).contains(&v)
         {
@@ -527,6 +537,7 @@ impl RawPreset {
             target_type: self.target_type,
             monster_id: self.monster_id,
             enemy_conviction: self.enemy_conviction,
+            charm_slots: self.charm_slots,
             constraints,
         })
     }
@@ -560,6 +571,9 @@ impl PartialPreset {
         }
         if other.enemy_conviction.is_some() {
             self.enemy_conviction = other.enemy_conviction;
+        }
+        if other.charm_slots.is_some() {
+            self.charm_slots = other.charm_slots;
         }
         self.constraints.merge_from(&other.constraints);
     }
@@ -768,6 +782,7 @@ fn partial_to_resolved(
         target_type: doc.target_type,
         monster_id: doc.monster_id,
         enemy_conviction: doc.enemy_conviction.unwrap_or(0),
+        charm_slots: doc.charm_slots,
     }
     .apply_overrides(Some(&doc.constraints))
 }
@@ -917,6 +932,7 @@ mod tests {
         let lk = resolve_build_expr("lk", CharClass::Sorceress, None, None, None).unwrap();
         assert_eq!(lk.len(), 1);
         assert_eq!(lk[0].mode, SearchMode::Lk);
+        assert_eq!(lk[0].charm_slots, Some(12));
         assert_eq!(lk[0].min_fcr, 200);
         assert!(lk[0].no_ctc_teleport);
         assert_eq!(lk[0].min_fhr, 86);
@@ -1179,6 +1195,53 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("Invalid 'require_flags'"), "got: {err}");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preset_charm_slots_inherit_merge_and_validate() {
+        let dir = std::env::temp_dir().join(format!(
+            "d2savior_preset_charm_slots_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        std::fs::write(
+            dir.join("lk-child.toml"),
+            "extends = [\"lk\"]\nmin_frw = 50\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("lk-wide.toml"),
+            "extends = [\"lk\"]\ncharm_slots = 16\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("bad-neg.toml"), "charm_slots = -1\n").unwrap();
+        std::fs::write(dir.join("bad-big.toml"), "charm_slots = 41\n").unwrap();
+
+        let child =
+            resolve_build_expr("lk-child", CharClass::Sorceress, None, Some(&dir), None).unwrap();
+        assert_eq!(child[0].charm_slots, Some(12));
+
+        let wide =
+            resolve_build_expr("lk-wide", CharClass::Sorceress, None, Some(&dir), None).unwrap();
+        assert_eq!(wide[0].charm_slots, Some(16));
+
+        let merged =
+            resolve_build_expr("lk+power", CharClass::Sorceress, None, Some(&dir), None).unwrap();
+        assert_eq!(merged[0].charm_slots, Some(12));
+
+        let neg_err = resolve_build_expr("bad-neg", CharClass::Sorceress, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(neg_err.contains("Invalid 'charm_slots'"), "got: {neg_err}");
+
+        let big_err = resolve_build_expr("bad-big", CharClass::Sorceress, None, Some(&dir), None)
+            .unwrap_err()
+            .to_string();
+        assert!(big_err.contains("Invalid 'charm_slots'"), "got: {big_err}");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

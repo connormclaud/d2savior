@@ -83,7 +83,7 @@ pub struct SocketPreset {
 #[derive(Debug, Clone)]
 pub struct OptimizeRunOptions<'a> {
     pub build: &'a str,
-    pub charm_slots: i32,
+    pub charm_slots: Option<i32>,
     pub limit: usize,
     pub keep_gear: KeepGearSpec,
     pub targets: i32,
@@ -105,7 +105,7 @@ impl Default for OptimizeRunOptions<'_> {
     fn default() -> Self {
         Self {
             build: "all",
-            charm_slots: 28,
+            charm_slots: None,
             limit: 3,
             keep_gear: KeepGearSpec::None,
             targets: 1,
@@ -129,7 +129,7 @@ impl Default for OptimizeRunOptions<'_> {
 #[derive(Debug, Clone)]
 pub struct SocketPresetOptions<'a> {
     pub build: Option<&'a str>,
-    pub max_charm_slots: i32,
+    pub max_charm_slots: Option<i32>,
     pub keep_equipped: KeepGearSpec,
     pub targets: i32,
     pub target_type: Option<TargetType>,
@@ -147,7 +147,7 @@ impl Default for SocketPresetOptions<'_> {
     fn default() -> Self {
         Self {
             build: None,
-            max_charm_slots: 28,
+            max_charm_slots: None,
             keep_equipped: KeepGearSpec::None,
             targets: 1,
             target_type: None,
@@ -358,7 +358,7 @@ fn run_paladin_optimize(
 
         let pal_opts = PaladinOptions {
             spec: None,
-            max_charm_slots: opts.charm_slots,
+            max_charm_slots: opts.charm_slots.or(preset.charm_slots),
             limit: opts.limit,
             bo_base_bonus: None,
             keep_equipped: opts.keep_gear.clone(),
@@ -550,7 +550,7 @@ fn resolve_paladin_socket_presets(
             .unwrap_or(TargetType::Champion);
         let pal_opts = PaladinOptions {
             spec: None,
-            max_charm_slots: opts.max_charm_slots,
+            max_charm_slots: opts.max_charm_slots.or(preset.charm_slots),
             limit: 1,
             bo_base_bonus: None,
             keep_equipped: opts.keep_equipped.clone(),
@@ -710,7 +710,7 @@ mod tests {
             &sorc_charms,
             &OptimizeRunOptions {
                 build: "glass",
-                charm_slots: 28,
+                charm_slots: Some(28),
                 limit: 1,
                 ..OptimizeRunOptions::default()
             },
@@ -743,7 +743,7 @@ mod tests {
             &sork_charms,
             &OptimizeRunOptions {
                 build: "lk",
-                charm_slots: 28,
+                charm_slots: Some(28),
                 limit: 1,
                 overrides: Some(&crate::presets::ConstraintOverrides {
                     min_fcr: Some(105),
@@ -792,7 +792,7 @@ mod tests {
             &pal_charms,
             &OptimizeRunOptions {
                 build: "leveling",
-                charm_slots: 28,
+                charm_slots: Some(28),
                 limit: 1,
                 ..OptimizeRunOptions::default()
             },

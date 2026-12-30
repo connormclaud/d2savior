@@ -137,9 +137,9 @@ struct SharedOptimizeArgs {
     #[arg(long)]
     list_builds: bool,
 
-    /// Maximum inventory charm slots to allocate
-    #[arg(long, default_value_t = 23)]
-    charm_slots: i32,
+    /// Maximum inventory charm slots to allocate (default: 23, or preset default e.g. 12 for lk)
+    #[arg(long)]
+    charm_slots: Option<i32>,
 
     /// Keep currently equipped active gear slots (bare for all, or --keep-gear=weapon+helm)
     #[arg(
@@ -913,6 +913,12 @@ fn prepare_optimize(
     }
     if shared.targets.is_some_and(|t| t < 1) {
         eprintln!("Error: --targets must be >= 1");
+        return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
+    }
+    if let Some(cs) = shared.charm_slots
+        && !(0..=40).contains(&cs)
+    {
+        eprintln!("Error: --charm-slots must be between 0 and 40");
         return Ok(PrepareOutcome::Exit(ExitCode::from(2)));
     }
     if let Some(mb) = shared.min_block

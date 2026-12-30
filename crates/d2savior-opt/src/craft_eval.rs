@@ -49,7 +49,7 @@ pub const DEFAULT_CRAFT_CONFIDENCE: f64 = 0.65;
 #[derive(Debug, Clone)]
 pub struct CraftOptimizeOptions<'a> {
     pub build: &'a str,
-    pub max_charm_slots: i32,
+    pub max_charm_slots: Option<i32>,
     pub limit: usize,
     pub keep_equipped: KeepGearSpec,
     pub targets: Option<i32>,
@@ -83,7 +83,7 @@ impl Default for CraftOptimizeOptions<'_> {
     fn default() -> Self {
         Self {
             build: "all",
-            max_charm_slots: 23,
+            max_charm_slots: None,
             limit: 5,
             keep_equipped: KeepGearSpec::None,
             targets: None,

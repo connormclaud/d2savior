@@ -1917,6 +1917,9 @@ impl BuildConstraints {
     }
 }
 
+/// Default maximum inventory charm slots when neither CLI nor preset specifies one.
+pub const DEFAULT_CHARM_SLOTS: i32 = 23;
+
 impl Default for BuildConstraints {
     fn default() -> Self {
         Self {
@@ -1930,7 +1933,7 @@ impl Default for BuildConstraints {
             ignore_pr: false,
             no_ctc_teleport: false,
             no_life_tap_override: false,
-            max_charm_slots: 23,
+            max_charm_slots: DEFAULT_CHARM_SLOTS,
             mode: SearchMode::Power,
             limit: 5,
             gear_policy: GearPolicy::Free,

@@ -18,7 +18,7 @@ pub use search::{
 pub use stats::Stats;
 pub use types::{
     BuildConstraints, BuildResult, CasterSkillModel, CharClass, CharacterStats, CharmSpec,
-    EngineError, GearPolicy, Half, ItemRarity, ItemSpec, LkMonsterStats, LkSurvivalProfile,
-    MeleeSkillModel, MfSpeedRoute, ParseEnumError, SearchMode, SetId, SkillModel, Slot,
-    TargetProfile, TargetType, UberBossProfile, gear_flag, merc_aura,
+    DEFAULT_CHARM_SLOTS, EngineError, GearPolicy, Half, ItemRarity, ItemSpec, LkMonsterStats,
+    LkSurvivalProfile, MeleeSkillModel, MfSpeedRoute, ParseEnumError, SearchMode, SetId,
+    SkillModel, Slot, TargetProfile, TargetType, UberBossProfile, gear_flag, merc_aura,
 };

@@ -1,11 +1,11 @@
 === Lower Kurast Runner (200% FCR, 86% FHR, 40% FRW, 75% F/L/C) ===
-Option #1 (evaluated 1432 pruned sets):
+Option #1 (evaluated 4355 pruned sets):
   DPS: 7950 (Blizz + Glacial Spike) | Skills: +2 | Blizz Avg: 1885 | CM: -125%
   FCR: 110% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 30% | MF: 7%
-  LK Est: ~176 runs/hr (~1056 chests/hr, 20.5s/run) | Stun (1/12 thr 97): DoomApe 0% | Hulk 0% | HTD: Fanat+ES 8.4 | Might+Amp 6.9
-  Nightmare Res: F:75%(175) L:75%(156) C:75%(187) P:68%(108)
-  Def: 2048 (63% hit) | Block: 8% (FBR 0%, 9f) | DR: 20% (Phys EHP: 1458)
-  Life: 1166 | Mana: 263 | Charm slots: 23
+  LK Est: ~176 runs/hr (~1056 chests/hr, 20.5s/run) | Stun (1/12 thr 90): DoomApe 0% | Hulk 0% | HTD: Fanat+ES 7.7 | Might+Amp 6.4
+  Nightmare Res: F:75%(161) L:75%(142) C:75%(164) P:37%(77)
+  Def: 2046 (63% hit) | Block: 7% (FBR 0%, 9f) | DR: 20% (Phys EHP: 1345)
+  Life: 1076 | Mana: 263 | Charm slots: 12
     - weapon  : Suicide Branch (Burnt Wand) (mule_unique Stash)
     - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
     - helm    : Rockstopper (Sallet) (Stash Tab 4)
@@ -19,14 +19,14 @@ Option #1 (evaluated 1432 pruned sets):
     - Charms  :
       - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
       - keep  : Ocher Small Charm of Sustenance
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash], Steel Large Charm of Dexterity [mule_charms Stash]
-Option #2 (evaluated 1432 pruned sets):
+      - add   : Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
+Option #2 (evaluated 4355 pruned sets):
   DPS: 7950 (Blizz + Glacial Spike) | Skills: +2 | Blizz Avg: 1885 | CM: -125%
   FCR: 110% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 30% | MF: 7%
-  LK Est: ~176 runs/hr (~1056 chests/hr, 20.5s/run) | Stun (1/12 thr 97): DoomApe 0% | Hulk 0% | HTD: Fanat+ES 8.4 | Might+Amp 6.9
-  Nightmare Res: F:75%(175) L:75%(156) C:75%(187) P:68%(108)
-  Def: 2048 (63% hit) | Block: 8% (FBR 0%, 9f) | DR: 20% (Phys EHP: 1458)
-  Life: 1166 | Mana: 263 | Charm slots: 23
+  LK Est: ~176 runs/hr (~1056 chests/hr, 20.5s/run) | Stun (1/12 thr 90): DoomApe 0% | Hulk 0% | HTD: Fanat+ES 7.7 | Might+Amp 6.4
+  Nightmare Res: F:75%(161) L:75%(142) C:75%(164) P:37%(77)
+  Def: 2046 (63% hit) | Block: 7% (FBR 0%, 9f) | DR: 20% (Phys EHP: 1345)
+  Life: 1076 | Mana: 263 | Charm slots: 12
     - weapon  : Suicide Branch (Burnt Wand) (mule_unique Stash)
     - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
     - helm    : Rockstopper (Sallet) (Stash Tab 4)
@@ -40,14 +40,14 @@ Option #2 (evaluated 1432 pruned sets):
     - Charms  :
       - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
       - keep  : Ocher Small Charm of Sustenance
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash], Steel Large Charm of Dexterity [mule_charms Stash]
-Option #3 (evaluated 1432 pruned sets):
+      - add   : Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
+Option #3 (evaluated 4355 pruned sets):
   DPS: 7950 (Blizz + Glacial Spike) | Skills: +2 | Blizz Avg: 1885 | CM: -125%
   FCR: 110% (BP 105%, 8f) | FHR: 60% (BP 60%, 8f) | FRW: 30% | MF: 7%
-  LK Est: ~176 runs/hr (~1056 chests/hr, 20.5s/run) | Stun (1/12 thr 97): DoomApe 0% | Hulk 0% | HTD: Fanat+ES 8.4 | Might+Amp 6.9
-  Nightmare Res: F:75%(200) L:75%(156) C:75%(187) P:68%(108)
-  Def: 2048 (63% hit) | Block: 8% (FBR 0%, 9f) | DR: 20% (Phys EHP: 1458)
-  Life: 1166 | Mana: 263 | Charm slots: 23
+  LK Est: ~176 runs/hr (~1056 chests/hr, 20.5s/run) | Stun (1/12 thr 90): DoomApe 0% | Hulk 0% | HTD: Fanat+ES 7.7 | Might+Amp 6.4
+  Nightmare Res: F:75%(186) L:75%(142) C:75%(164) P:37%(77)
+  Def: 2046 (63% hit) | Block: 7% (FBR 0%, 9f) | DR: 20% (Phys EHP: 1345)
+  Life: 1076 | Mana: 263 | Charm slots: 12
     - weapon  : Suicide Branch (Burnt Wand) (mule_unique Stash)
     - shield  : Lidless Wall (Grim Shield) (Stash Tab 2)
     - helm    : Rockstopper (Sallet) (Stash Tab 4)
@@ -61,5 +61,5 @@ Option #3 (evaluated 1432 pruned sets):
     - Charms  :
       - remove: Russet Grand Charm, Jade Small Charm, Tangerine Grand Charm, Azure Grand Charm, Ocher Small Charm, Serpent's Large Charm of Inertia, Ocher Large Charm of Life, Crimson Grand Charm
       - keep  : Ocher Small Charm of Sustenance
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Viridian Grand Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Iron Large Charm of Sustenance [mule_charms Stash], Steel Large Charm of Dexterity [mule_charms Stash]
+      - add   : Small Charm of Vita [Stash Tab 5], Preserver's Grand Charm of Balance [Stash Tab 5], Grand Charm of Vita [Stash Tab 5], Small Charm of Vita [Stash Tab 5], Jade Large Charm of Balance [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5]
 

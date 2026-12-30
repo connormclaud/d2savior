@@ -363,7 +363,7 @@ pub enum SorcPresetError {
 #[derive(Debug, Clone)]
 pub struct SorcPresetOptions<'a> {
     pub build: &'a str,
-    pub max_charm_slots: i32,
+    pub max_charm_slots: Option<i32>,
     pub limit: usize,
     pub bo_base_bonus: Option<i32>,
     pub keep_equipped: KeepGearSpec,
@@ -383,7 +383,7 @@ impl Default for SorcPresetOptions<'_> {
     fn default() -> Self {
         Self {
             build: "all",
-            max_charm_slots: 23,
+            max_charm_slots: None,
             limit: 3,
             bo_base_bonus: None,
             keep_equipped: KeepGearSpec::None,
@@ -576,7 +576,9 @@ pub fn select_sorc_presets(
                 ..CasterSkillModel::default()
             }
         }),
-        max_charm_slots: opts.max_charm_slots,
+        max_charm_slots: opts
+            .max_charm_slots
+            .unwrap_or(crate::common::DEFAULT_CHARM_SLOTS),
         gear_policy,
     };
 
@@ -584,6 +586,10 @@ pub fn select_sorc_presets(
     for preset in resolved_presets {
         let mode = preset.mode;
         let mut c = baseline.build_constraints(mode, opts.limit);
+        c.max_charm_slots = opts
+            .max_charm_slots
+            .or(preset.charm_slots)
+            .unwrap_or(crate::common::DEFAULT_CHARM_SLOTS);
         if preset.fade_proc {
             c.character.base_hell_res += FADE_PROC_ALL_RES;
             c.character.base_pdr_pct += FADE_PROC_PDR_PCT;
@@ -857,5 +863,51 @@ mod tests {
         assert!(!blizz_caster.blizz_dmg.is_empty());
         assert_eq!(blizz_caster.blizz_base_lvl, 20);
         assert_eq!(blizz_caster.cm_base_lvl, 20);
+    }
+
+    #[test]
+    fn select_sorc_presets_applies_preset_charm_slots_and_cli_override() {
+        let root = repo_root();
+        let data_dir = root.join("data");
+        let source = FsDataSource::new(&data_dir);
+        let ctx = GameDataContext::load(&source, "enUS").unwrap();
+        let formulas = SkillFormulas::load(&source).unwrap();
+        let (sorc, _) = load_d2s(root.join("tests/fixtures/Sorc.d2s"), &ctx.game_data).unwrap();
+        let resolver = ctx.resolver(sorc.version);
+
+        let multi = select_sorc_presets(
+            &sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                build: "power,lk",
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(multi.len(), 2);
+        assert_eq!(
+            multi[0].1.max_charm_slots,
+            crate::common::DEFAULT_CHARM_SLOTS
+        );
+        assert_eq!(multi[1].1.max_charm_slots, 12);
+
+        let overridden = select_sorc_presets(
+            &sorc,
+            &[],
+            &[],
+            resolver,
+            &formulas,
+            &SorcPresetOptions {
+                build: "power,lk",
+                max_charm_slots: Some(20),
+                ..SorcPresetOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(overridden[0].1.max_charm_slots, 20);
+        assert_eq!(overridden[1].1.max_charm_slots, 20);
     }
 }

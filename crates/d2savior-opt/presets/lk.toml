@@ -1,6 +1,7 @@
 title = "Lower Kurast Runner (200% FCR, 86% FHR, 40% FRW, 75% F/L/C)"
 class = "sorceress"
 mode = "lk"
+charm_slots = 12
 allow_mf = true
 min_fcr = 200
 min_fhr = 86
