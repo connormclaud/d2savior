@@ -28,7 +28,7 @@ use d2savior_opt::extract::{ExtractPoolOptions, extract_pool, extract_pool_with_
 use d2savior_opt::merc::{
     MERC_PRESET_DESCRIPTIONS, MercOptimizeOptions, MercTarget, MercTheoreticalOptions, MercType,
     merc_extraction_context_for, parse_required_auras, resolve_merc_base_stats, run_merc_optimize,
-    synthesize_merc_theoretical_items, validate_act2_merc,
+    synthesize_merc_theoretical_items,
 };
 use d2savior_opt::monsters::{MfRoutePreset, MonsterTable};
 use d2savior_opt::palette::Palette;
@@ -821,6 +821,7 @@ fn load_merc_optimize_pool(
     files: &[PathBuf],
     target_name: Option<&str>,
     ctx: &GameDataContext,
+    allow_any_char: bool,
 ) -> Result<(D2SStruct, Vec<D2SStruct>, Vec<SharedStash>)> {
     let mut chars = Vec::new();
     let mut stashes = Vec::new();
@@ -854,12 +855,17 @@ fn load_merc_optimize_pool(
         .iter()
         .enumerate()
         .filter_map(|(i, ch)| {
+            if allow_any_char {
+                return Some(i);
+            }
             let res = ctx.resolver(ch.version.or_default_d2r());
-            validate_act2_merc(ch, &res, None).is_ok().then_some(i)
+            resolve_merc_base_stats(ch, &res, None, None)
+                .is_ok()
+                .then_some(i)
         })
         .collect();
     if matching_indices.is_empty() {
-        bail!("No character with an Act 2 Desert Mercenary found in target saves");
+        bail!("No character with a supported Act 2 or Act 5 mercenary found in target saves");
     }
     if matching_indices.len() > 1 {
         let names: Vec<String> = matching_indices
@@ -867,7 +873,7 @@ fn load_merc_optimize_pool(
             .map(|&i| chars[i].char_name().into_owned())
             .collect();
         bail!(
-            "Multiple characters with an Act 2 mercenary found ({}); specify a character name",
+            "Multiple matching characters found ({}); specify a character name",
             names.join(", ")
         );
     }
@@ -880,6 +886,15 @@ fn prepare_optimize(
     shared: &SharedOptimizeArgs,
     level_opt: Option<i32>,
     merc_mode: bool,
+) -> Result<PrepareOutcome> {
+    prepare_optimize_inner(shared, level_opt, merc_mode, false)
+}
+
+fn prepare_optimize_inner(
+    shared: &SharedOptimizeArgs,
+    level_opt: Option<i32>,
+    merc_mode: bool,
+    allow_any_merc_char: bool,
 ) -> Result<PrepareOutcome> {
     let user_presets_dir = if shared.common.no_config {
         None
@@ -1015,7 +1030,12 @@ fn prepare_optimize(
         .with_context(|| format!("failed to load game data from {}", data_source.describe()))?;
 
     let pool_res = if merc_mode {
-        load_merc_optimize_pool(&files_to_process, target_char.as_deref(), &ctx)
+        load_merc_optimize_pool(
+            &files_to_process,
+            target_char.as_deref(),
+            &ctx,
+            allow_any_merc_char,
+        )
     } else {
         load_optimize_pool(
             &files_to_process,
@@ -1227,10 +1247,11 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
         }
     };
     let eff_level = args.level.or_else(|| args.theoretical.then_some(98));
-    let prep = match prepare_optimize(&args.shared, eff_level, true)? {
-        PrepareOutcome::Ready(p) => *p,
-        PrepareOutcome::Exit(code) => return Ok(code),
-    };
+    let prep =
+        match prepare_optimize_inner(&args.shared, eff_level, true, args.merc_type.is_some())? {
+            PrepareOutcome::Ready(p) => *p,
+            PrepareOutcome::Exit(code) => return Ok(code),
+        };
     let ver = prep.primary.version.or_default_d2r();
     let resolver = prep.ctx.resolver(ver);
     let (merc_base, merc_kind) =
@@ -1260,6 +1281,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             ctx: Some(&mctx),
             keep_equipped: prep.keep_gear.clone(),
             targets: args.shared.targets.unwrap_or(1),
+            ignore_reqs: args.theoretical,
             exclude_equipped: &args.shared.exclude_equipped,
             ignore_ids: &args.shared.ignore_ids,
             ..ExtractPoolOptions::default()
@@ -1273,11 +1295,13 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
     };
 
     if args.theoretical || args.theoretical_bases || args.theoretical_unique {
+        let kept_slots = parse_keep_gear(&prep.keep_gear)?;
         let synth = synthesize_merc_theoretical_items(
             resolver,
             ver,
             &prep.formulas,
             &mctx,
+            &kept_slots,
             MercTheoreticalOptions {
                 theoretical_runes: args.theoretical,
                 theoretical_bases: args.theoretical_bases,

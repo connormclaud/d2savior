@@ -803,10 +803,11 @@ fn build_hands(
         s
     };
     let req_eq_only = respec_req_eq_flags(c);
+    let is_dual_wield = c.character.char_class.is_dual_wield();
     let weapons_1h = prune_candidates(
         weapons_1h,
         c.limit,
-        false,
+        is_dual_wield,
         c.character.eff_init_str(),
         c.character.eff_init_dex(),
         req_eq_only,
@@ -859,7 +860,12 @@ fn build_hands(
                 dw_hands.push(ItemPair::from_dual_wield(&weapons_1h[i], &weapons_1h[j]));
             }
         }
-        if dw_hands.is_empty() {
+        let init_str = c.character.eff_init_str();
+        let init_dex = c.character.eff_init_dex();
+        let has_feasible_pair = dw_hands
+            .iter()
+            .any(|h| h.reqs.0 <= init_str && h.reqs.1 <= init_dex);
+        if dw_hands.is_empty() || !has_feasible_pair {
             for w in &weapons_1h {
                 if !w.is_empty() {
                     dw_hands.push(ItemPair::from_dual_wield(w, &ItemSpec::empty(Slot::Weapon)));

@@ -261,10 +261,37 @@ fn optimize_merc_and_socket_merc_cli_workflows_and_validation() {
     assert_eq!(bad_aura.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&bad_aura.stderr).contains("Unknown mercenary aura"));
 
-    // Act 1 merc returns a clear unsupported-act error.
+    // Act 1 merc returns a clear unsupported-act error without --merc-type.
     let act1 = run_raw(&["optimize", "merc", "--no-config", "tests/fixtures/Sorc.d2s"]);
     assert!(!act1.status.success());
-    assert!(String::from_utf8_lossy(&act1.stderr).contains("only Act 2 Desert Mercenaries"));
+    assert!(
+        String::from_utf8_lossy(&act1.stderr).contains("only Act 2 and Act 5 mercenaries")
+            || String::from_utf8_lossy(&act1.stderr)
+                .contains("No character with a supported Act 2 or Act 5 mercenary")
+    );
+
+    // Passing --merc-type act5-frenzy synthesizes an Act 5 Frenzy merc even on an Act 1 merc save.
+    let act5_override = run_raw(&[
+        "optimize",
+        "merc",
+        "--no-config",
+        "--merc-type",
+        "act5-frenzy",
+        "--theoretical",
+        "-b",
+        "survival",
+        "--limit",
+        "1",
+        "tests/fixtures/Sorc.d2s",
+    ]);
+    assert!(
+        act5_override.status.success(),
+        "act5-frenzy override failed: {}",
+        String::from_utf8_lossy(&act5_override.stderr)
+    );
+    let act5_out = String::from_utf8_lossy(&act5_override.stdout);
+    assert!(act5_out.contains("Act 5 Barbarian Mercenary (Hell, Frenzy / Dual 1H)"));
+    assert!(act5_out.contains("Frenzy DPS"));
 
     // Act 2 merc optimization with --require-aura insight succeeds and keeps Insight.
     let merc_ok = run_raw(&[

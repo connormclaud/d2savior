@@ -482,7 +482,12 @@ pub(crate) fn combine_dual_wield_raw(
     comb.life_leech = wavg(s1.life_leech, s2.life_leech);
     comb.ds = wavg(s1.ds, s2.ds);
     comb.ed_demon = wavg(s1.ed_demon, s2.ed_demon);
-    comb.ed_undead = wavg(s1.ed_undead, s2.ed_undead);
+    // Sanctuary's aura ED vs Undead is global on both hands, so use max when Sanctuary is active.
+    comb.ed_undead = if (comb.aura_mask & merc_aura::SANCTUARY) != 0 {
+        s1.ed_undead.max(s2.ed_undead)
+    } else {
+        wavg(s1.ed_undead, s2.ed_undead)
+    };
 
     comb.ias = (s1.ias + s2.ias) / 2;
     comb.cb = (s1.cb + s2.cb) / 2;

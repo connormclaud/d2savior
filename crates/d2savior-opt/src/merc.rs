@@ -73,7 +73,7 @@ pub enum MercError {
     #[error("Character '{name}' does not have a mercenary hired")]
     NoMercenary { name: String },
     #[error(
-        "Character '{name}' has an Act {act} mercenary ({details}); only Act 2 Desert Mercenaries are supported yet"
+        "Character '{name}' has an Act {act} mercenary ({details}); only Act 2 and Act 5 mercenaries are supported yet"
     )]
     UnsupportedMercAct {
         name: String,
@@ -780,11 +780,15 @@ pub fn detect_owner_merc_context(
         let adv = calculate_advanced_stats(char_data, &ver_res);
         let hard = paladin_skill_hard_pts(char_data, sid);
         let tab_idx = if sid == SkillId::SALVATION { 2u8 } else { 1u8 };
-        let tab_bonus = adv.skill_tab_bonuses.get(&tab_idx).copied().unwrap_or(0);
+        let pal_bonus = if is_paladin {
+            adv.class_skills + adv.skill_tab_bonuses.get(&tab_idx).copied().unwrap_or(0)
+        } else {
+            0
+        };
         let slvl = if hard > 0 {
-            hard + adv.all_skills + adv.class_skills + tab_bonus
+            hard + adv.all_skills + pal_bonus
         } else if forced {
-            (1 + adv.all_skills + adv.class_skills + tab_bonus).max(1)
+            (1 + adv.all_skills + pal_bonus).max(1)
         } else {
             0
         };
@@ -1099,6 +1103,7 @@ pub fn resolve_merc_presets(
         crate::extract_props::MercKind::Act5TwoHand => "Bash",
         crate::extract_props::MercKind::Act2 => "Jab",
     };
+    let owner_ctx = detect_owner_merc_context(char_data, resolver, opts.right_skill);
 
     let mut presets = Vec::with_capacity(names.len());
     for name in names {
@@ -1211,7 +1216,6 @@ pub fn resolve_merc_presets(
             target_type,
             mode,
         )?;
-        let owner_ctx = detect_owner_merc_context(char_data, resolver, opts.right_skill);
         apply_owner_aura_to_skill_model(&mut bc.skills, &owner_ctx);
         if owner_ctx.forbids_life_tap_override {
             bc.no_life_tap_override = true;
@@ -1234,7 +1238,12 @@ pub fn resolve_merc_presets(
         };
         bc.required_auras = preset_auras;
         if force_keep_weapon && bc.gear_policy == GearPolicy::Free {
-            bc.gear_policy = GearPolicy::Fixed(vec![Slot::Weapon2h]);
+            let wep_slot = if merc_kind.is_dual_wield() {
+                Slot::Weapon
+            } else {
+                Slot::Weapon2h
+            };
+            bc.gear_policy = GearPolicy::Fixed(vec![wep_slot]);
         }
 
         let mut title = title_base;
@@ -1648,13 +1657,16 @@ pub fn filter_items_for_merc_preset(
     keep_gear: &KeepGearSpec,
 ) -> Option<Vec<ItemSpec>> {
     if matches!(keep_gear, KeepGearSpec::None)
-        && preset.constraints.gear_policy == GearPolicy::Fixed(vec![Slot::Weapon2h])
+        && let GearPolicy::Fixed(ref slots) = preset.constraints.gear_policy
+        && slots.len() == 1
+        && slots[0].is_weapon()
     {
+        let locked_slot = slots[0];
         let merc_loc = format!("{} Merc Equipped", primary_char.char_name());
         return Some(
             items
                 .iter()
-                .filter(|it| it.slot != Slot::Weapon2h || it.loc == merc_loc)
+                .filter(|it| it.slot != locked_slot || it.loc == merc_loc)
                 .cloned()
                 .collect(),
         );
@@ -1759,15 +1771,15 @@ pub fn synthesize_merc_theoretical_items(
     version: d2savior_core::versions::SaveVersion,
     formulas: &crate::skill_tables::SkillFormulas,
     ctx: &ExtractionContext,
+    kept_slots: &std::collections::BTreeSet<&'static str>,
     opts: MercTheoreticalOptions,
 ) -> Vec<ItemSpec> {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::HashMap;
 
     use crate::extract::{ExtractEnv, ExtractedSpec, ItemToSpecOptions, item_to_spec};
     use crate::socket_candidates::{synthesize_theoretical_bases, synthesize_theoretical_uniques};
 
     let mut out = Vec::new();
-    let kept_slots: BTreeSet<&'static str> = BTreeSet::new();
     let mut set_group_ids = HashMap::new();
     let mut global_set_cache = HashMap::new();
     let ver_res = resolver.for_version(version);
@@ -1778,13 +1790,13 @@ pub fn synthesize_merc_theoretical_items(
         ctx,
     };
 
-    if opts.theoretical_runes && opts.theoretical_bases {
+    if opts.theoretical_runes || opts.theoretical_bases {
         let empty_counts = HashMap::new();
         let bases = synthesize_theoretical_bases(
             ver_res,
             version,
             ctx,
-            &kept_slots,
+            kept_slots,
             &empty_counts,
             &empty_counts,
             true,
@@ -1865,7 +1877,11 @@ pub fn synthesize_merc_theoretical_items(
 
     if opts.theoretical_unique {
         let uniques =
-            synthesize_theoretical_uniques(ver_res, version, ctx, &kept_slots, opts.max_rolls);
+            synthesize_theoretical_uniques(ver_res, version, ctx, kept_slots, opts.max_rolls);
+        let ac_save_add = ver_res
+            .data()
+            .get_stat(StatId::ARMOR_CLASS)
+            .map_or(10, |s| s.save_add);
         for su in uniques {
             let mut item = su.item;
             let code = item.code_str().trim().to_ascii_lowercase();
@@ -1881,6 +1897,14 @@ pub fn synthesize_merc_theoretical_items(
                 && !item.is_ethereal()
             {
                 item.flags |= d2savior_core::item::ItemFlags::ETHEREAL;
+                if let d2savior_core::item::ItemPayload::Item(ref mut ext) = item.payload
+                    && let Some(ref mut tsi) = ext.type_specific_info
+                    && let Some(ref mut def) = tsi.defence
+                {
+                    let base_ac = (*def as i32 - ac_save_add).max(0);
+                    let eth_ac = (base_ac * 3) / 2;
+                    *def = (eth_ac + ac_save_add).max(0) as u32;
+                }
                 display_name.push_str(" (eth)");
             }
             let item_opts = ItemToSpecOptions {
