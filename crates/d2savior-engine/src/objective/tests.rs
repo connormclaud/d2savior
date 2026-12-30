@@ -318,6 +318,7 @@ fn merc_survival_score_models_slow_caps_regen_clr_and_realistic_rankings() {
         fhr_frames: 15,
         slow_target_pct: 0,
         aura_slow_pct: 0,
+        ..MercSurvivalInputs::default()
     };
 
     // Boss & Champion cap Slows Target at 50%.
@@ -619,6 +620,163 @@ fn score_upper_bound_dominates_score_for_act2_merc_jab_all_modes() {
             assert!(
                 score <= ub,
                 "unsound Act2Merc UB for mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn act5_merc_survival_models_decrep_sanctuary_cleansing_fade_and_sound_ub() {
+    use crate::types::{Half, MeleeSkillModel, SkillModel, merc_aura};
+
+    let c_champ = BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Frenzy,
+        character: CharacterStats {
+            char_class: CharClass::Act5FrenzyMerc,
+            char_level: 90,
+            base_life: 2130,
+            base_str: 218,
+            base_dex: 141,
+            base_ar: 1970,
+            base_defense: 1682,
+            base_hell_res: 60,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            targets: 5,
+            target_type: TargetType::Champion,
+            target_def: 2200,
+            target_lvl: 92,
+            leech_eff_pct: 17,
+            ..TargetProfile::default()
+        },
+        skills: SkillModel::Melee(MeleeSkillModel {
+            action_ed: vec![250, 255, 260],
+            action_hits: vec![2, 2, 2],
+            action_ar_pct: vec![200, 207, 214],
+            action_ias: vec![39, 40, 40],
+            iron_skin_base_lvl: 14,
+            taunt_base_lvl: 19,
+            ..MeleeSkillModel::default()
+        }),
+        ..BuildConstraints::default()
+    };
+
+    let base = MercSurvivalInputs {
+        life_bo: 2130,
+        defense: 3000,
+        pdr_pct: 15,
+        clr_pct: 79,
+        res: [75, 75, 75, 75],
+        leech_hps: 120.0,
+        fhr_frames: 7,
+        ..MercSurvivalInputs::default()
+    };
+
+    let fade_only = merc_survival_score(base, &c_champ, false);
+    let cure_fade = merc_survival_score(
+        MercSurvivalInputs {
+            cleansing_lvl: 1,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    let plague_fade = merc_survival_score(
+        MercSurvivalInputs {
+            cleansing_lvl: 15,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    assert!(
+        plague_fade > cure_fade && cure_fade > fade_only,
+        "expected Plague+Fade ({plague_fade}) > Cure+Fade ({cure_fade}) > Fade ({fade_only})"
+    );
+
+    let with_decrep = merc_survival_score(
+        MercSurvivalInputs {
+            ctc_decrep_pct: 20,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    assert!(with_decrep > fade_only, "Decrepify must boost survival");
+
+    let with_sanc = merc_survival_score(
+        MercSurvivalInputs {
+            has_sanctuary: true,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    assert!(with_sanc > fade_only, "Sanctuary must boost pack survival");
+
+    // Verify sound UB for Act5FrenzyMerc across all search modes.
+    let weapon = ItemSpec {
+        slot: Slot::Weapon,
+        name: "Lawbringer PB".to_string(),
+        is_empty: false,
+        wsm: -30,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wep_phys_2x: Half::from_whole(70),
+        wep_str_pct: 100,
+        stats: Stats {
+            all_skills: 2,
+            class_skills: 2,
+            ias: 45,
+            fhr: 30,
+            life_leech: 11,
+            pdr_pct: 15,
+            clr_pct: 79,
+            cleansing_lvl: 15,
+            item_fanat_lvl: 1,
+            ctc_decrep_pct: 20,
+            aura_mask: merc_aura::SANCTUARY | merc_aura::CLEANSING | merc_aura::FANATICISM,
+            fr: 60,
+            lr: 60,
+            cr: 90,
+            pr: 60,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    let items = [weapon];
+    let gear: Vec<&ItemSpec> = items.iter().collect();
+    let hw = equipped_hand_weapon(&gear);
+    let (gear_stats, all_sk_non_wep) = compute_effective_gear_stats(&gear);
+    let base_res = c_champ.character.base_hell_res;
+    let ub_ch = Stats {
+        str_bonus: gear_stats.str_bonus + c_champ.character.base_str,
+        dex_bonus: gear_stats.dex_bonus + c_champ.character.base_dex,
+        fr: gear_stats.fr + base_res,
+        lr: gear_stats.lr + base_res,
+        cr: gear_stats.cr + base_res,
+        pr: gear_stats.pr + base_res,
+        ..gear_stats
+    };
+    let caps = res_caps(ub_ch, &c_champ);
+    for mode in [
+        SearchMode::Power,
+        SearchMode::Survival,
+        SearchMode::Leveling,
+        SearchMode::LevelingRes,
+    ] {
+        let mut cm = c_champ.clone();
+        cm.mode = mode;
+        let sum = eval_build_summary(gear_stats, all_sk_non_wep, hw, false, &[], &cm);
+        let score = mode.score(&sum, &cm);
+        let det = cm.offense.compute_dps_detailed(hw, ub_ch, &cm);
+        let max_hand = (OffenseProfile::dps_score(det.eff_dps), det.phys_dps);
+        for hand_opt in [Some(hw), None] {
+            let ub = mode.score_upper_bound(ub_ch, hand_opt, max_hand, caps, 0, None, &cm);
+            assert!(
+                score <= ub,
+                "unsound Act5FrenzyMerc UB for mode={mode:?} hand={hand_opt:?}: score={score:?} > ub={ub:?}"
             );
         }
     }

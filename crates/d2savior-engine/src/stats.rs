@@ -46,7 +46,9 @@ macro_rules! with_stat_fields {
             cbf: i32 => add,
             slow_target_pct: i32 => add,
             pdr_pct: i32 => add,
-            clr_pct: i32 => add,
+            clr_pct: i32 => max,
+            cleansing_lvl: i32 => add,
+            item_fanat_lvl: i32 => add,
             life_leech: i32 => add,
             fr: i32 => add,
             lr: i32 => add,
@@ -395,6 +397,10 @@ impl Stats {
         if !is_survival {
             self.mdr = 0;
             self.clr_pct = 0;
+            self.cleansing_lvl = 0;
+        }
+        if !(need_melee_dps || is_survival) {
+            self.item_fanat_lvl = 0;
         }
         if !(is_survival || is_lk) {
             self.dr_flat = 0;
@@ -416,13 +422,14 @@ impl Stats {
         if is_survival && c.skills.has_prayer_heal() {
             keep_auras |= merc_aura::CLEANSING | merc_aura::MEDITATION;
         }
+        if is_survival || need_melee_dps {
+            keep_auras |= merc_aura::SANCTUARY;
+        }
         self.aura_mask &= keep_auras;
         let mut keep_flags = c.required_flags;
         if is_mf_speed
-            && !matches!(
-                c.character.char_class,
-                CharClass::Sorceress | CharClass::Act2Merc
-            )
+            && c.character.char_class != CharClass::Sorceress
+            && !c.character.char_class.is_merc()
         {
             keep_flags |= crate::types::gear_flag::TELEPORT;
         }

@@ -577,13 +577,31 @@ fn res_base_ub(s: Stats, caps: (i32, i32, i32, i32), c: &BuildConstraints) -> i3
 /// `regen_hps`), and FHR recovery frames. CBF is already factored into `leech_hps` via the chill
 /// attack-rate multiplier in `dps.rs` and is not double-counted here.
 ///
+/// Effective combined curse length reduction fraction in `[0.0, 0.98]`.
+///
+/// D2R Fade reduces initial curse duration at application (`fade_clr_pct`), while Cleansing
+/// pulses every 2s reducing remaining duration (`dm34(30, 90)%`). Combining sequentially keeps
+/// Cure (Lv1, 39%) + Fade (79%) = 87.2% distinct from Plague (Lv15, 77%) + Fade (79%) = 95.2%.
+#[inline]
+pub(crate) fn effective_clr_fraction(fade_clr_pct: i32, cleansing_lvl: i32) -> f64 {
+    let fade = f64::from(fade_clr_pct.clamp(0, 90)) / 100.0;
+    let cleanse = if cleansing_lvl > 0 {
+        let pct = 30 + (60 * ((110 * cleansing_lvl) / (cleansing_lvl + 6))) / 100;
+        f64::from(pct.clamp(0, 90)) / 100.0
+    } else {
+        0.0
+    };
+    (1.0 - (1.0 - fade) * (1.0 - cleanse)).clamp(0.0, 0.98)
+}
+
 /// Strictly monotone non-decreasing in all defensive/sustain inputs so B&B upper bounds are sound.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MercSurvivalInputs {
     pub life_bo: i32,
     pub defense: i32,
     pub pdr_pct: i32,
     pub clr_pct: i32,
+    pub cleansing_lvl: i32,
     pub dr_flat: i32,
     pub mdr: i32,
     pub res: [i32; 4],
@@ -592,6 +610,10 @@ pub(crate) struct MercSurvivalInputs {
     pub fhr_frames: i32,
     pub slow_target_pct: i32,
     pub aura_slow_pct: i32,
+    pub ctc_decrep_pct: i32,
+    pub has_sanctuary: bool,
+    pub taunt_slvl: i32,
+    pub battle_cry_slvl: i32,
 }
 
 #[inline]
@@ -613,16 +635,53 @@ pub(crate) fn merc_survival_score(
     let eff_mlvl = c.target.target_lvl.max(1);
     let p_hit = enemy_hit_prob(inp.defense, eff_ar, eff_mlvl, c.character.char_level);
     let pdr = f64::from(inp.pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
-    let clr = f64::from(inp.clr_pct.clamp(0, 90)) / 100.0;
+    let clr = effective_clr_fraction(inp.clr_pct, inp.cleansing_lvl);
     let m_pdr = (1.0 - pdr) + AVG_CURSE_PDR_PENALTY * CURSE_UPTIME * (1.0 - clr);
     let m_dr = (1.0 - f64::from(inp.dr_flat.max(0)) / 160.0).max(0.2);
-    let eff_slow = c.target.target_type.effective_attack_slow_pct(
+
+    // Decrepify defensive uptime: -50% enemy physical damage AND -50% enemy attack speed.
+    let is_boss = c.target.target_type == crate::types::TargetType::Boss;
+    let p_dec = f64::from(inp.ctc_decrep_pct.clamp(0, 100)) / 100.0;
+    let u_dec = if p_dec > 0.0 {
+        1.0 - (1.0 - p_dec).powf(if is_boss { 8.0 } else { 5.0 })
+    } else {
+        0.0
+    };
+
+    // Curse-slot enemy damage reduction: Decrepify (-50%) vs Taunt (Trash only) vs Battle Cry.
+    // Taking max avoids double-counting the shared curse slot and stays strictly monotone.
+    let dec_dmg_red = 0.50 * u_dec;
+    let taunt_dmg_red =
+        if c.target.target_type == crate::types::TargetType::Trash && inp.taunt_slvl > 0 {
+            let raw_pct = (5 + 2 * (inp.taunt_slvl - 1)).clamp(0, 65);
+            0.40 * f64::from(raw_pct) / 100.0
+        } else {
+            0.0
+        };
+    let bc_dmg_red = if inp.battle_cry_slvl > 0 {
+        let raw_pct = (25 + (inp.battle_cry_slvl - 1)).clamp(0, 50);
+        0.50 * f64::from(raw_pct) / 100.0
+    } else {
+        0.0
+    };
+    let m_curse_dmg = (1.0 - dec_dmg_red.max(taunt_dmg_red).max(bc_dmg_red)).max(0.45);
+
+    // Sanctuary periodic Undead knockback (every 2s) interrupts Undead attacks on the ~1/3
+    // Undead share of non-boss Hell packs.
+    let m_sanctuary = if inp.has_sanctuary && !is_boss {
+        1.0 - 0.65 * (1.0 / 3.0)
+    } else {
+        1.0
+    };
+
+    let base_slow = c.target.target_type.effective_attack_slow_pct(
         inp.slow_target_pct,
         inp.aura_slow_pct,
         c.target.targets,
     );
-    let m_slow = (1.0 - eff_slow.clamp(0.0, 85.0) / 100.0).max(0.15);
-    let d_phys = BASE_PHYS_DPS * p_hit * m_dr * m_pdr * m_slow;
+    let eff_slow = (base_slow + 50.0 * u_dec).clamp(0.0, 85.0);
+    let m_slow = (1.0 - eff_slow / 100.0).max(0.15);
+    let d_phys = BASE_PHYS_DPS * p_hit * m_dr * m_pdr * m_curse_dmg * m_sanctuary * m_slow;
 
     let weights = if c.ignore_pr {
         [0.40, 0.40, 0.20, 0.0]
@@ -639,9 +698,12 @@ pub(crate) fn merc_survival_score(
     let d_ele = BASE_ELE_DPS * m_ele * m_mdr;
 
     let d_in = (d_phys + d_ele).max(1.0);
+    // Decrepify on the merc (~half of curse uptime) halves attack speed & leech while active.
+    let curse_leech_mult = 1.0 - 0.25 * CURSE_UPTIME * (1.0 - clr);
     let native_regen =
         c.character.char_class.extra_native_regen_per_sec() * f64::from(inp.life_bo.max(0));
-    let s_eff = inp.leech_hps.max(0.0) + 1.5 * (inp.regen_hps.max(0.0) + native_regen);
+    let s_eff =
+        inp.leech_hps.max(0.0) * curse_leech_mult + 1.5 * (inp.regen_hps.max(0.0) + native_regen);
     let m_sus = 1.0 + 2.0 * (s_eff / (s_eff + d_in));
     let fhr_f = f64::from(inp.fhr_frames.clamp(1, 20));
     let m_fhr = 1.0 / (1.0 + 0.015 * (fhr_f - 5.0));
@@ -1253,12 +1315,23 @@ impl SearchMode {
             Self::Survival => {
                 let aura_slow = c.skills.aura_slow_pct(sum.skills + sum.aura_skill_bonus);
                 let fhr_frames = c.character.char_class.fhr_bp_and_frames(sum.fhr).1;
+                let taunt_slvl = if c.skills.taunt_base_lvl() > 0 {
+                    c.skills.taunt_base_lvl() + sum.skills
+                } else {
+                    0
+                };
+                let battle_cry_slvl = if c.skills.battle_cry_base_lvl() > 0 {
+                    c.skills.battle_cry_base_lvl() + sum.skills
+                } else {
+                    0
+                };
                 let surv = merc_survival_score(
                     MercSurvivalInputs {
                         life_bo: sum.life_bo,
                         defense: sum.defense,
                         pdr_pct: sum.pdr_pct,
                         clr_pct: sum.clr_pct,
+                        cleansing_lvl: sum.cleansing_lvl,
                         dr_flat: sum.dr_flat,
                         mdr: sum.mdr,
                         res: [sum.fr, sum.lr, sum.cr, sum.pr],
@@ -1267,6 +1340,10 @@ impl SearchMode {
                         fhr_frames,
                         slow_target_pct: sum.slow_target_pct,
                         aura_slow_pct: aura_slow,
+                        ctc_decrep_pct: sum.ctc_decrep_pct,
+                        has_sanctuary: sum.has_sanctuary,
+                        taunt_slvl,
+                        battle_cry_slvl,
                     },
                     c,
                     false,
@@ -1459,16 +1536,28 @@ impl SearchMode {
                         * (f64::from(ub_ch.life_leech.max(0)) / 100.0)
                         * (f64::from(c.target.leech_eff_pct.max(0)) / 100.0)
                 };
-                let eff_aura_ub = ub_ch.all_skills + ub_ch.class_skills + ub_ch.aura_skill_bonus;
+                let eff_skills_ub = ub_ch.all_skills + ub_ch.class_skills;
+                let eff_aura_ub = eff_skills_ub + ub_ch.aura_skill_bonus;
                 let aura_slow_ub = c.skills.aura_slow_pct(eff_aura_ub);
                 let regen_hps_ub = c.skills.prayer_heal_hps(eff_aura_ub, ub_ch.aura_mask);
                 let fhr_frames_ub = c.character.char_class.fhr_bp_and_frames(ub_ch.fhr).1;
+                let taunt_ub = if c.skills.taunt_base_lvl() > 0 {
+                    c.skills.taunt_base_lvl() + eff_skills_ub
+                } else {
+                    0
+                };
+                let bc_ub = if c.skills.battle_cry_base_lvl() > 0 {
+                    c.skills.battle_cry_base_lvl() + eff_skills_ub
+                } else {
+                    0
+                };
                 let surv_ub = merc_survival_score(
                     MercSurvivalInputs {
                         life_bo: life_ub,
                         defense: def_ub,
                         pdr_pct: ub_pdr,
                         clr_pct: ub_clr,
+                        cleansing_lvl: ub_ch.cleansing_lvl.max(0),
                         dr_flat: ub_ch.dr_flat.max(0),
                         mdr: ub_ch.mdr.max(0),
                         res: [
@@ -1482,6 +1571,10 @@ impl SearchMode {
                         fhr_frames: fhr_frames_ub,
                         slow_target_pct: ub_ch.slow_target_pct,
                         aura_slow_pct: aura_slow_ub,
+                        ctc_decrep_pct: ub_ch.ctc_decrep_pct.max(0),
+                        has_sanctuary: (ub_ch.aura_mask & crate::types::merc_aura::SANCTUARY) != 0,
+                        taunt_slvl: taunt_ub,
+                        battle_cry_slvl: bc_ub,
                     },
                     c,
                     true,

@@ -1260,6 +1260,7 @@ fn run_optimize_merc(args: &OptimizeMercArgs) -> Result<ExitCode> {
             build: &args.shared.build,
             limit: args.limit,
             keep_gear: prep.keep_gear,
+            right_skill: prep.right_skill,
             targets: args.shared.targets,
             target_type: prep.target_type,
             target: args.target,

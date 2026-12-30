@@ -620,6 +620,7 @@ pub fn optimize_socket_quests(
                 build: opts.build,
                 limit: opts.limit,
                 keep_gear: opts.keep_equipped.clone(),
+                right_skill: opts.right_skill,
                 targets: opts.targets,
                 target_type: opts.target_type,
                 target: opts.merc_target,

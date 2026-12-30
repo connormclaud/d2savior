@@ -5,12 +5,12 @@ use std::str::FromStr;
 
 use d2savior_core::constants::Difficulty;
 use d2savior_core::d2s_struct::D2SStruct;
-use d2savior_core::enums::StatId;
+use d2savior_core::enums::{CharClass as CoreCharClass, ItemLocation, SkillId, StatId};
 use d2savior_core::item_formatter::get_item_display_name;
 use d2savior_core::resolver::GameDataResolver;
 use d2savior_core::stats::{
-    MercenaryBaseStats, calculate_mercenary_base_stats, collect_item_properties,
-    current_difficulty, difficulty_resist_penalty,
+    MercenaryBaseStats, calculate_advanced_stats, calculate_mercenary_base_stats,
+    collect_item_properties, current_difficulty, difficulty_resist_penalty,
 };
 use engine::{
     BuildConstraints, BuildResult, CharClass, CharacterStats, GearPolicy, Half, ItemSpec,
@@ -19,12 +19,15 @@ use engine::{
 };
 use thiserror::Error;
 
-use crate::common::{KeepGearSpec, resolve_fixed_gear, synthesize_monster_stats};
+use crate::common::{
+    KeepGearSpec, active_skill_bindings, resolve_fixed_gear, synthesize_monster_stats,
+};
 use crate::extract::map_item_rarity;
 use crate::extract_props::ExtractionContext;
 use crate::palette::Palette;
 use crate::presets::ConstraintOverrides;
 use crate::profiles::{OptimizeInputs, ProfileError, SocketPreset};
+use crate::skill_tables::SkillOverride;
 
 /// Act 2 Mercenary FHR breakpoints and frame counts (identical to Sorceress 15f base).
 pub use engine::ACT2_MERC_FHR_FRAMES;
@@ -507,12 +510,228 @@ impl fmt::Display for MercTarget {
     }
 }
 
-/// Request parameters for Act 2 mercenary optimization.
+/// Owner-provided party aura and curse-conflict context applied during mercenary evaluation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnerMercContext {
+    pub aura_skill: Option<SkillId>,
+    pub aura_lvl: i32,
+    pub aura_ed: i32,
+    pub aura_ias: i32,
+    pub aura_ar_pct: i32,
+    pub aura_ele_res: i32,
+    pub aura_label: Option<String>,
+    /// True when the owner actively relies on Life Tap (Smiter/Zealot w/ Exile/Drac's/LT wand)
+    /// so merc curse procs (Decrepify, Battle Cry) would overwrite Life Tap.
+    pub forbids_life_tap_override: bool,
+}
+
+fn paladin_skill_hard_pts(char_data: &D2SStruct, sid: SkillId) -> i32 {
+    if !char_data.skills.is_valid() || char_data.char_class() != CoreCharClass::Paladin {
+        return 0;
+    }
+    let idx = sid.raw().checked_sub(96).map(usize::from);
+    idx.and_then(|i| char_data.skills.skill_levels.get(i))
+        .map_or(0, |&v| i32::from(v))
+}
+
+fn is_party_buff_aura(sid: SkillId) -> bool {
+    matches!(
+        sid,
+        SkillId::CONCENTRATION
+            | SkillId::FANATICISM
+            | SkillId::MIGHT
+            | SkillId::BLESSED_AIM
+            | SkillId::SALVATION
+    )
+}
+
+fn owner_has_life_tap_source(char_data: &D2SStruct, resolver: &GameDataResolver<'_>) -> bool {
+    let ver = char_data.version.or_default_d2r();
+    let ver_res = resolver.for_version(ver);
+    for item in &char_data.item_list.items {
+        if item.location != ItemLocation::Equipped {
+            continue;
+        }
+        for prop in collect_item_properties(item, &ver_res, ver, None, false) {
+            let sid = match prop.stat_id.raw() {
+                // SKILL_ON_HIT (198), SKILL_ON_ATTACK (195), SKILL_CHARGED (204)
+                195 | 198 | 204 => prop
+                    .params
+                    .get(1)
+                    .copied()
+                    .and_then(|v| u16::try_from(v).ok()),
+                _ => None,
+            };
+            if sid == Some(SkillId::LIFE_TAP.raw()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Auto-detect the owner's active party aura (respecting explicit `--right-skill`) and Life Tap usage.
+#[must_use]
+pub fn detect_owner_merc_context(
+    char_data: &D2SStruct,
+    resolver: &GameDataResolver<'_>,
+    right_skill: Option<SkillOverride>,
+) -> OwnerMercContext {
+    let mut out = OwnerMercContext::default();
+    if right_skill == Some(SkillOverride::Disabled) {
+        return out;
+    }
+
+    let is_paladin = char_data.char_class() == CoreCharClass::Paladin;
+    let (_, active_right) = active_skill_bindings(char_data);
+
+    let chosen: Option<(SkillId, bool)> = match right_skill {
+        Some(SkillOverride::Skill(sid)) if is_party_buff_aura(sid) => Some((sid, true)),
+        Some(SkillOverride::Skill(_)) => None,
+        _ if is_paladin => {
+            if is_party_buff_aura(active_right)
+                && paladin_skill_hard_pts(char_data, active_right) > 0
+            {
+                Some((active_right, false))
+            } else {
+                [
+                    SkillId::CONCENTRATION,
+                    SkillId::FANATICISM,
+                    SkillId::MIGHT,
+                    SkillId::BLESSED_AIM,
+                ]
+                .into_iter()
+                .filter_map(|sid| {
+                    let pts = paladin_skill_hard_pts(char_data, sid);
+                    (pts > 0).then_some((pts, sid))
+                })
+                .max_by_key(|&(pts, _)| pts)
+                .map(|(_, sid)| (sid, false))
+            }
+        }
+        _ => None,
+    };
+
+    if let Some((sid, forced)) = chosen {
+        let ver = char_data.version.or_default_d2r();
+        let ver_res = resolver.for_version(ver);
+        let adv = calculate_advanced_stats(char_data, &ver_res);
+        let hard = paladin_skill_hard_pts(char_data, sid);
+        let tab_idx = if sid == SkillId::SALVATION { 2u8 } else { 1u8 };
+        let tab_bonus = adv.skill_tab_bonuses.get(&tab_idx).copied().unwrap_or(0);
+        let slvl = if hard > 0 {
+            hard + adv.all_skills + adv.class_skills + tab_bonus
+        } else if forced {
+            (1 + adv.all_skills + adv.class_skills + tab_bonus).max(1)
+        } else {
+            0
+        };
+        if slvl > 0 {
+            out.aura_skill = Some(sid);
+            out.aura_lvl = slvl;
+            match sid {
+                SkillId::CONCENTRATION => {
+                    out.aura_ed = 60 + 15 * (slvl - 1);
+                    out.aura_label = Some(format!("Concentration Lv{slvl} (+{}% ED)", out.aura_ed));
+                }
+                SkillId::FANATICISM => {
+                    // Party bonus is half of Fanaticism's self ED%, full IAS and AR%.
+                    out.aura_ed = (50 + 17 * (slvl - 1)) / 2;
+                    out.aura_ias = 10 + (30 * ((110 * slvl) / (slvl + 6))) / 100;
+                    out.aura_ar_pct = 40 + 5 * (slvl - 1);
+                    out.aura_label = Some(format!(
+                        "Fanaticism Lv{slvl} (+{}% ED, +{}% EIAS, +{}% AR)",
+                        out.aura_ed, out.aura_ias, out.aura_ar_pct
+                    ));
+                }
+                SkillId::MIGHT => {
+                    out.aura_ed = 40 + 10 * (slvl - 1);
+                    out.aura_label = Some(format!("Might Lv{slvl} (+{}% ED)", out.aura_ed));
+                }
+                SkillId::BLESSED_AIM => {
+                    out.aura_ar_pct = 75 + 15 * (slvl - 1);
+                    out.aura_label =
+                        Some(format!("Blessed Aim Lv{slvl} (+{}% AR)", out.aura_ar_pct));
+                }
+                SkillId::SALVATION => {
+                    out.aura_ele_res = 60 + (60 * ((110 * slvl) / (slvl + 6))) / 100;
+                    out.aura_label = Some(format!(
+                        "Salvation Lv{slvl} (+{}% F/L/C Res)",
+                        out.aura_ele_res
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Only enforce the Life Tap override guard when the owner actually has Life Tap AND is in a
+    // melee/Smiter aura posture (Fanaticism/Salvation), so a Hammerdin (Concentration) who happens
+    // to have Exile equipped doesn't get Lawbringer silently banned.
+    if owner_has_life_tap_source(char_data, resolver)
+        && matches!(
+            out.aura_skill,
+            Some(SkillId::FANATICISM | SkillId::SALVATION)
+        )
+    {
+        out.forbids_life_tap_override = true;
+    }
+
+    out
+}
+
+/// Apply owner-provided party aura bonuses onto a mercenary's [`SkillModel`].
+pub fn apply_owner_aura_to_skill_model(skills: &mut SkillModel, owner: &OwnerMercContext) {
+    let SkillModel::Melee(m) = skills else {
+        return;
+    };
+    let len = MAX_SKILL_TABLE_BONUS + 1;
+    if owner.aura_ed > 0 {
+        if m.aura_ed.is_empty() {
+            m.aura_ed = vec![owner.aura_ed; len];
+        } else {
+            for v in &mut m.aura_ed {
+                *v += owner.aura_ed;
+            }
+        }
+    }
+    if owner.aura_ias > 0 {
+        if m.aura_ias.is_empty() {
+            m.aura_ias = vec![owner.aura_ias; len];
+        } else {
+            for v in &mut m.aura_ias {
+                *v = (*v).max(owner.aura_ias);
+            }
+        }
+    }
+    if owner.aura_ar_pct > 0 {
+        if m.aura_ar_pct.is_empty() {
+            m.aura_ar_pct = vec![owner.aura_ar_pct; len];
+        } else {
+            for v in &mut m.aura_ar_pct {
+                *v += owner.aura_ar_pct;
+            }
+        }
+    }
+    if owner.aura_ele_res > 0 {
+        if m.aura_ele_res.is_empty() {
+            m.aura_ele_res = vec![owner.aura_ele_res; len];
+        } else {
+            for v in &mut m.aura_ele_res {
+                *v += owner.aura_ele_res;
+            }
+        }
+    }
+}
+
+/// Request parameters for mercenary optimization.
 #[derive(Debug, Clone)]
 pub struct MercOptimizeOptions<'a> {
     pub build: &'a str,
     pub limit: usize,
     pub keep_gear: KeepGearSpec,
+    /// Optional owner `--right-skill` override for party aura detection (e.g. `concentration`, `fanaticism`).
+    pub right_skill: Option<SkillOverride>,
     /// Optional explicit target count override (`None` uses 5 for pack Survival/Aura, 1 for Boss/DPS).
     pub targets: Option<i32>,
     pub target_type: Option<TargetType>,
@@ -532,6 +751,7 @@ impl Default for MercOptimizeOptions<'_> {
             build: "all",
             limit: 3,
             keep_gear: KeepGearSpec::None,
+            right_skill: None,
             targets: None,
             target_type: None,
             target: None,
@@ -769,6 +989,11 @@ pub fn resolve_merc_presets(
             target_type,
             mode,
         )?;
+        let owner_ctx = detect_owner_merc_context(char_data, resolver, opts.right_skill);
+        apply_owner_aura_to_skill_model(&mut bc.skills, &owner_ctx);
+        if owner_ctx.forbids_life_tap_override {
+            bc.no_life_tap_override = true;
+        }
         if let Some(mt) = opts.target {
             bc.target.leech_eff_pct = mt.leech_eff_pct(diff);
             bc.target.target_phys_res = mt.phys_res_pct(diff);

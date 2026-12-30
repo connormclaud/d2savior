@@ -867,12 +867,18 @@ impl OffenseProfile {
         } else {
             0
         };
+        let item_fanat_eias = if leaf.item_fanat_lvl > 0 {
+            let slvl = leaf.item_fanat_lvl;
+            10 + (30 * ((110 * slvl) / (slvl + 6))) / 100
+        } else {
+            0
+        };
         let action_eias = if !action_ias_tbl.is_empty() {
             action_ias_tbl[eff_action.min(action_ias_tbl.len() - 1)]
         } else {
             0
         };
-        let skill_eias = aura_eias + action_eias;
+        let skill_eias = aura_eias.max(item_fanat_eias) + action_eias;
         let (rate, ias_bp, display_frames, last_frames, used_zeal) =
             self.attack_rate_and_frames(hand, leaf.ias, hits, skill_eias);
         let action_ed =

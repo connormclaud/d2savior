@@ -155,6 +155,8 @@ pub struct PropAcc {
     pub slow_target_pct: i32,
     pub pdr_pct: i32,
     pub clr_pct: i32,
+    pub cleansing_lvl: i32,
+    pub item_fanat_lvl: i32,
     pub life_leech: i32,
     pub fr: i32,
     pub lr: i32,
@@ -261,6 +263,8 @@ impl PropAcc {
             || self.str_bonus != 0
             || self.dex_bonus != 0
             || self.item_defiance_lvl != 0
+            || self.cleansing_lvl != 0
+            || self.item_fanat_lvl != 0
             || self.aura_mask != 0
             || self.gear_flags != 0
     }
@@ -310,6 +314,8 @@ impl PropAcc {
             slow_target_pct: self.slow_target_pct,
             pdr_pct: self.pdr_pct,
             clr_pct: self.clr_pct,
+            cleansing_lvl: self.cleansing_lvl,
+            item_fanat_lvl: self.item_fanat_lvl,
             life_leech: self.life_leech,
             fr: self.fr,
             lr: self.lr,
@@ -917,10 +923,16 @@ fn apply_act2_merc_prop(
                     SkillId::FANATICISM => {
                         acc.off_ed += 50 + 17 * (slvl - 1);
                         acc.ar_pct += 40 + 5 * (slvl - 1);
+                        acc.item_fanat_lvl += slvl;
                     }
                     SkillId::CLEANSING => {
                         // Cleansing (skills.txt): dm34(30, 90) curse/poison length reduction.
-                        acc.clr_pct += 30 + (60 * ((110 * slvl) / (slvl + 6))) / 100;
+                        // Tracked separately from Fade's clr_pct so Cure + Fade and Plague + Fade combine sequentially.
+                        acc.cleansing_lvl += slvl;
+                    }
+                    SkillId::SANCTUARY => {
+                        // D2R Sanctuary (skills.txt): +150 + 30*(slvl-1)% ED vs Undead + Undead PR=0% + KB.
+                        acc.ed_undead += 150 + 30 * (slvl - 1);
                     }
                     SkillId::CONVICTION => {
                         let def_red = formulas.compute_conviction_effect(slvl).def_reduction_pct;
@@ -1360,8 +1372,8 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(acc_cure.clr_pct, 39);
-        assert_eq!(acc_cure.to_stats(0).clr_pct, 39);
+        assert_eq!(acc_cure.cleansing_lvl, 1);
+        assert_eq!(acc_cure.to_stats(0).cleansing_lvl, 1);
 
         let ctx_off = ExtractionContext {
             include_merc_procs: false,
