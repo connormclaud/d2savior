@@ -584,6 +584,18 @@ mod tests {
         let diablo = monsters.get("diablo").expect("diablo row");
         assert_eq!(monsters.avg_hp(diablo, Difficulty::Hell, 0), 113_812);
 
+        let dclone = monsters.get("diabloclone").expect("diabloclone row");
+        assert_eq!(dclone.level_for(Difficulty::Hell), 110);
+        assert_eq!(dclone.phys_res(Difficulty::Hell), 50);
+        assert_eq!(dclone.fire_res(Difficulty::Hell), 95);
+        assert_eq!(dclone.light_res(Difficulty::Hell), 95);
+        assert_eq!(dclone.cold_res(Difficulty::Hell), 95);
+        assert_eq!(monsters.avg_hp(dclone, Difficulty::Hell, 0), 642_700);
+        assert_eq!(
+            monsters.ar_at_level(dclone, Difficulty::Hell, None),
+            Some(14_043)
+        );
+
         let baal = monsters.get("baalcrab").expect("baalcrab row");
         assert_eq!(baal.cold_res(Difficulty::Hell), 50);
         assert_eq!(monsters.avg_hp(baal, Difficulty::Hell, 0), 493_701);

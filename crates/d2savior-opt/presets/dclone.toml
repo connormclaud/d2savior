@@ -1,0 +1,3 @@
+title = "Diablo Clone (Hell Boss, 50% Phys Res, Max Block, CBF, CB>=50%, OW>=10%, 75% Res)"
+extends = ["uber"]
+monster_id = "diabloclone"

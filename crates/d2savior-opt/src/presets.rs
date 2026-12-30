@@ -13,9 +13,10 @@ use thiserror::Error;
 
 use crate::common::{OptClass, SUPPORTED_OPTIMIZER_CLASSES};
 
-const BUILTIN_PRESETS: [(&str, &str); 15] = [
+const BUILTIN_PRESETS: [(&str, &str); 16] = [
     ("all", include_str!("../presets/all.toml")),
     ("base", include_str!("../presets/base.toml")),
+    ("dclone", include_str!("../presets/dclone.toml")),
     ("glass", include_str!("../presets/glass.toml")),
     ("leveling", include_str!("../presets/leveling.toml")),
     ("lk", include_str!("../presets/lk.toml")),
@@ -942,6 +943,20 @@ mod tests {
         assert!(!uber_lilith[0].ignore_pr);
         assert_eq!(uber_lilith[0].enemy_conviction, 0);
         assert!(uber_lilith[0].no_life_tap_override);
+
+        let dclone = resolve_build_expr("dclone", CharClass::Paladin, None, None, None).unwrap();
+        assert_eq!(dclone.len(), 1);
+        assert_eq!(dclone[0].monster_id.as_deref(), Some("diabloclone"));
+        assert_eq!(dclone[0].min_fr, 75);
+        assert_eq!(dclone[0].min_lr, 75);
+        assert_eq!(dclone[0].min_cr, 75);
+        assert!(dclone[0].ignore_pr);
+        assert_eq!(dclone[0].min_cb, 50);
+        assert_eq!(dclone[0].min_ow, 10);
+        assert_eq!(dclone[0].min_block, 75);
+        assert_eq!(dclone[0].enemy_conviction, 0);
+        assert!(dclone[0].no_life_tap_override);
+        assert!(resolve_build_expr("dclone", CharClass::Sorceress, None, None, None).is_err());
 
         let pal_tz = resolve_build_expr("tz", CharClass::Paladin, None, None, None).unwrap();
         assert_eq!(pal_tz.len(), 1);

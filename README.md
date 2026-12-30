@@ -98,7 +98,7 @@ d2savior optimize respec smite -b uber --left-skill smite --right-skill Fanatici
 <summary>Built-in presets &amp; advanced flags</summary>
 
 - **Sorceress presets**: `base`, `mf`, `mf-speed`, `mf-pure`, `tz`, `power`, `lk`, `trav`, `max-res`, `glass`, `all` (default)
-- **Paladin presets**: `leveling`, `mf-speed`, `tz`, `power`, `max-res`, `glass`, `uber`, `uber-lilith`, `uber-mephisto`, `all` (default)
+- **Paladin presets**: `leveling`, `mf-speed`, `tz`, `power`, `max-res`, `glass`, `uber`, `uber-lilith`, `uber-mephisto`, `dclone`, `all` (default)
 - **Mercenary presets**: `survival`, `boss`, `dps`, `aura`, `infinity`, `leveling`, `all` (default)
 - `--keep-gear[=SLOTS]`: lock all currently equipped gear, or specific slots/groups (`weapon`, `jewelry`, `armor`, `helm`, `chest`, `belt`, `gloves`, `boots`, `amulet`, `ring`, `shield`, combined with `+`)
 - `--no-config <FILES...>`: evaluate explicit `.d2s` / `.d2i` files without reading or writing config

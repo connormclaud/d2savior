@@ -1361,7 +1361,7 @@ pub enum UberBossProfile {
     Mephisto,
     /// Uber Lilith (`uberandariel`): physical + poison, no Fire/Light/Cold spell burst.
     Lilith,
-    /// Uber Diablo (`uberdiablo`): Fire + Lightning (F 55%, L 45%, C 0%).
+    /// Uber Diablo (`uberdiablo`) and Diablo Clone (`diabloclone`): Fire + Lightning (F 55%, L 45%, C 0%).
     Diablo,
     /// Uber Baal (`uberbaal`): Lightning + Cold + Fire (L 40%, C 35%, F 25%).
     Baal,
@@ -1374,7 +1374,7 @@ impl UberBossProfile {
         match monster_id {
             Some("ubermephisto") => Self::Mephisto,
             Some("uberandariel") => Self::Lilith,
-            Some("uberdiablo") => Self::Diablo,
+            Some("uberdiablo" | "diabloclone") => Self::Diablo,
             Some("uberbaal") => Self::Baal,
             _ => Self::Auto,
         }
