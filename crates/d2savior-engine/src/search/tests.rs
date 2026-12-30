@@ -8698,6 +8698,99 @@ fn test_power_mode_life_swap_refinement_replaces_suboptimal_greedy_res_charm() {
 }
 
 #[test]
+fn test_life_refinement_evicts_lower_locality_duplicate_charm_on_tie() {
+    // Gear leaves deficits [FR:24, LR:3, CR:0, PR:3] with 3 charm slots.
+    // greedy_res_loop picks both identical Ruby SCs (16.5 > Shimmering 15.0 > Garnet 12.4)
+    // and then Shimmering SC (10.5 > Garnet 3.4), leaving [Ruby(Inv), Ruby(Stash), Shimmering]
+    // with 3 FR surplus (27 vs 24).
+    // refine_charms_for_life then swaps one Ruby SC for Garnet SC of Vita (+8 FR, +20 Life);
+    // on the equal-score tie it must evict the lower-locality Stash copy and keep the Inv copy.
+    let armor = ItemSpec {
+        name: "Test Armor".into(),
+        slot: Slot::Armor,
+        stats: Stats {
+            fr: 151, // 151 - 100 (Hell) = 51 -> FR deficit 24
+            lr: 172, // 172 - 100 = 72 -> LR deficit 3
+            cr: 200,
+            pr: 172, // 172 - 100 = 72 -> PR deficit 3
+            ..Stats::default()
+        },
+        ..ItemSpec::default()
+    };
+    let charms = vec![
+        CharmSpec {
+            name: "Ruby SC".into(),
+            loc: "smite Inv".into(),
+            size: 1,
+            fr: 11,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Ruby SC".into(),
+            loc: "Stash Tab 5".into(),
+            size: 1,
+            fr: 11,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Shimmering SC".into(),
+            loc: "Stash Tab 5".into(),
+            size: 1,
+            fr: 5,
+            lr: 5,
+            cr: 5,
+            pr: 5,
+            ..CharmSpec::default()
+        },
+        CharmSpec {
+            name: "Garnet SC of Vita".into(),
+            loc: "Stash Tab 5".into(),
+            size: 1,
+            fr: 8,
+            life: 20,
+            ..CharmSpec::default()
+        },
+    ];
+    let c = BuildConstraints {
+        mode: SearchMode::Power,
+        max_charm_slots: 3,
+        min_fcr: 0,
+        min_fhr: 0,
+        min_fr: 75,
+        min_lr: 75,
+        min_cr: 75,
+        min_pr: 75,
+        limit: 1,
+        character: CharacterStats {
+            base_hell_res: -100,
+            ..CharacterStats::default()
+        },
+        ..BuildConstraints::default()
+    };
+
+    let items = vec![armor];
+    let opt = optimize_builds_core(&items, &charms, &c).expect("opt ok");
+    assert_eq!(opt.len(), 1);
+    let locs: Vec<(&str, &str)> = opt[0]
+        .charms
+        .iter()
+        .map(|ch| (ch.name.as_str(), ch.loc.as_str()))
+        .collect();
+    assert!(
+        locs.contains(&("Ruby SC", "smite Inv")),
+        "expected life refinement to keep higher-locality Inv copy, got {locs:?}"
+    );
+    assert!(
+        !locs.contains(&("Ruby SC", "Stash Tab 5")),
+        "expected life refinement to evict lower-locality Stash copy, got {locs:?}"
+    );
+    assert!(
+        locs.contains(&("Garnet SC of Vita", "Stash Tab 5")),
+        "expected Garnet SC of Vita to be swapped in, got {locs:?}"
+    );
+}
+
+#[test]
 fn test_max_life_with_min_dps_sunder_and_dps_tiebreak() {
     let mut c = BuildConstraints {
         mode: SearchMode::MaxLife,

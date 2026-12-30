@@ -2,7 +2,7 @@
 Option #1 (evaluated 2584 pruned sets):
   DPS: 38309 (Smite) | Skills: +3 (Smite lvl 4) | CBF: Yes | IAS: 30% (BP 24%, 7f) | CB: 78% | OW: 50% | DR: 15% | LL: 0%
   FHR: 85% (BP 48%, 5f) | FCR: 35% (BP 30%, 12f) | FRW: 0% | MF: 30%
-  Hell (Conviction Lv20, Fade Lv15) Res: F:81%(306) L:90%(315) C:84%(309) P:90%(218)
+  Hell (Conviction Lv20, Fade Lv15) Res: F:81%(306) L:90%(316) C:84%(309) P:90%(218)
   Def: 1269 (95% hit) | Block: 75% (FBR 30%, 2f w/ HS) | DR: 15% (Phys EHP: 1775)
   Life: 1048 (BO lvl 5: 1509) | Mana (BO): 342 | Charm slots: 23
     - weapon  : Kingslayer (Phase Blade) (Stash Tab 3)
@@ -18,7 +18,7 @@ Option #1 (evaluated 2584 pruned sets):
     - Charms  :
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance, Lion Branded Grand Charm of Life
       - keep  : none
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Ruby Grand Charm of Storms [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Amber Small Charm of Blight [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash]
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Ruby Grand Charm of Storms [Stash Tab 5], Ruby Small Charm [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Ruby Small Charm of Life [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash]
   Uber MC (2000x): Deaths: 15.6% (no rejuv) / 1.30% (w/ rejuv, 1-frame: 0.00%) | TTK: 26.4s | p99 1f burst: 968 | p05 min HP: 210 | Avg rejuvs: 0.7
     Kill causes (no rejuv): PrimeBolt 54%, Melee 40%, Mages 6%
     Insight: Primary killer: point-blank PrimeBolt (54% of deaths). Add +Max LR (85-95%, e.g. Guardian Angel / Lo) or Thundergod's Vigor (+10% Max LR + 20 Light Abs).

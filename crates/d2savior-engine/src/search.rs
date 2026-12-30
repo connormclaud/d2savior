@@ -1440,15 +1440,23 @@ fn refine_charms_for_life<'a>(
                 }
                 let beats_best = match &best_swap {
                     None => true,
-                    Some((_, _, b_sum, b_score)) => {
+                    Some((b_pos, b_in_idx, b_sum, b_score)) => {
+                        // Pool is ordered by locality (primary inventory first, then stash/mules):
+                        // on equal-score swaps, prefer evicting the lower-locality (higher pool
+                        // index) charm and bringing in the higher-locality (lower pool index) one.
+                        let locality_tie = (chosen_pool_idx[pos], std::cmp::Reverse(in_idx))
+                            .cmp(&(chosen_pool_idx[*b_pos], std::cmp::Reverse(*b_in_idx)));
                         if !life_ok && cand_sum.life_bo < c.min_life && b_sum.life_bo < c.min_life {
-                            (cand_sum.life_bo, cand_score) > (b_sum.life_bo, *b_score)
+                            (cand_sum.life_bo, cand_score)
+                                .cmp(&(b_sum.life_bo, *b_score))
+                                .then(locality_tie)
+                                .is_gt()
                         } else if b_sum.life_bo < c.min_life && cand_sum.life_bo >= c.min_life {
                             true
                         } else if b_sum.life_bo >= c.min_life && cand_sum.life_bo < c.min_life {
                             false
                         } else {
-                            cand_score > *b_score
+                            cand_score.cmp(b_score).then(locality_tie).is_gt()
                         }
                     }
                 };

@@ -42,7 +42,7 @@ Option #2 (evaluated 334 pruned sets):
 Option #3 (evaluated 334 pruned sets):
   DPS: 17230 (Blessed Hammer) | Skills: +9 (Blessed Hammer lvl 30) | CBF: Yes | IAS: 20% (BP 18%, 11f) | CB: 50% | OW: 10% | DR: 23% | LL: 5%
   FHR: 85% (BP 48%, 5f) | FCR: 80% (BP 75%, 10f) | FRW: 75% | MF: 82%
-  Hell (Conviction Lv20, Fade Lv15) Res: F:75%(304) L:75%(303) C:75%(300) P:75%(230)
+  Hell (Conviction Lv20, Fade Lv15) Res: F:75%(304) L:75%(304) C:75%(300) P:75%(230)
   Def: 3418 (94% hit) | Block: 75% (FBR 0%, 2f w/ HS) | DR: 23% (Phys EHP: 2106)
   Life: 1094 (BO lvl 8: 1622) | Mana (BO): 416 | Charm slots: 23
     - weapon  : Heart of the Oak (Flail) (smite Equipped)
@@ -58,5 +58,5 @@ Option #3 (evaluated 334 pruned sets):
     - Charms  :
       - remove: Bronze Small Charm of Balance, Ocher Small Charm of Balance, Snake's Small Charm of Vita, Static Small Charm of Vita, Septic Small Charm of Balance, Small Charm of Vita, Fine Small Charm of Vita, Steel Small Charm of Balance, Serpent's Grand Charm of Vita, Small Charm of Balance, Lion Branded Grand Charm, Fine Small Charm of Balance
       - keep  : Lion Branded Grand Charm of Life
-      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Amber Small Charm of Blight [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash], Amber Small Charm of Flame [mule_charms Stash]
+      - add   : Cobalt Small Charm of Life [Stash Tab 5], Ocher Small Charm of Sustenance [Stash Tab 5], Shimmering Grand Charm of Sustenance [Stash Tab 5], Ruby Small Charm of Sustenance [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Thunder [Stash Tab 5], Shimmering Small Charm [Stash Tab 5], Sapphire Small Charm of Sustenance [Stash Tab 5], Sapphire Small Charm of Dexterity [Stash Tab 5], Sapphire Small Charm [Stash Tab 5], Amber Small Charm [Stash Tab 5], Amber Small Charm of Good Luck [Stash Tab 5], Amber Small Charm of Blight [Stash Tab 5], Coral Small Charm of Life [mule_charms Inv], Sapphire Grand Charm [mule_charms Stash], Cobalt Small Charm [mule_charms Stash]
 
