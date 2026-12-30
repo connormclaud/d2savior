@@ -34,8 +34,8 @@ use crate::dps::{HandWeapon, OffenseProfile, WeaponClass};
 #[cfg(test)]
 use crate::eval::eval_build_summary;
 use crate::eval::{
-    EvalSummary, compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs,
-    min_dex_for_block, res_caps,
+    CharmTotals, EvalSummary, compute_block_pct, compute_holy_shield, eval_build_summary_with_reqs,
+    eval_build_summary_with_totals, min_dex_for_block, res_caps,
 };
 use crate::objective::{
     BuildScore, ScoreTuple, score_eval_summary, uber_ele_res_ub, uses_uber_death_cost,
@@ -1089,6 +1089,12 @@ struct DfsNode {
     has_set: bool,
 }
 
+#[derive(Default)]
+struct LifeRefineScratch {
+    chosen_pool_idx: Vec<Option<usize>>,
+    in_chosen: Vec<bool>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn refine_charms_for_life<'a>(
     pool: &[&'a CharmSpec],
@@ -1099,6 +1105,7 @@ fn refine_charms_for_life<'a>(
     leaf: Stats,
     reqs: (i32, i32),
     c: &BuildConstraints,
+    scratch: &mut LifeRefineScratch,
     charms_sel: &mut [&'a CharmSpec],
     sum: &mut EvalSummary,
     score: &mut BuildScore,
@@ -1106,18 +1113,13 @@ fn refine_charms_for_life<'a>(
     if charms_sel.is_empty() || pool.is_empty() {
         return;
     }
-    let mut chosen_pool_idx: Vec<Option<usize>> = Vec::with_capacity(charms_sel.len());
-    let mut in_chosen = vec![false; pool.len()];
-    let mut used_slots = 0_i32;
-    let mut cur_str = leaf.str_bonus;
-    let mut cur_dex = leaf.dex_bonus;
-    let mut cur_fhr = leaf.fhr;
-    let mut cur_frw = leaf.frw;
-    let mut cur_mf = leaf.mf;
-    let mut cur_fr = leaf.fr;
-    let mut cur_lr = leaf.lr;
-    let mut cur_cr = leaf.cr;
-    let mut cur_pr = leaf.pr;
+    scratch.chosen_pool_idx.clear();
+    scratch.chosen_pool_idx.reserve(charms_sel.len());
+    scratch.in_chosen.clear();
+    scratch.in_chosen.resize(pool.len(), false);
+    let chosen_pool_idx = &mut scratch.chosen_pool_idx;
+    let in_chosen = &mut scratch.in_chosen;
+    let mut cur_totals = CharmTotals::from_charms(charms_sel);
     for &ch in charms_sel.iter() {
         let p_idx = pool
             .iter()
@@ -1128,16 +1130,6 @@ fn refine_charms_for_life<'a>(
             in_chosen[i] = true;
         }
         chosen_pool_idx.push(p_idx);
-        used_slots += ch.size;
-        cur_str += ch.str_bonus;
-        cur_dex += ch.dex_bonus;
-        cur_fhr += ch.fhr;
-        cur_frw += ch.frw;
-        cur_mf += ch.mf;
-        cur_fr += ch.fr;
-        cur_lr += ch.lr;
-        cur_cr += ch.cr;
-        cur_pr += ch.pr;
     }
 
     let min_pr = c.effective_min_pr();
@@ -1153,16 +1145,16 @@ fn refine_charms_for_life<'a>(
                 continue;
             }
             let out = charms_sel[pos];
-            let base_slots = used_slots - out.size;
-            let base_str = cur_str - out.str_bonus;
-            let base_dex = cur_dex - out.dex_bonus;
-            let base_fhr = cur_fhr - out.fhr;
-            let base_frw = cur_frw - out.frw;
-            let base_mf = cur_mf - out.mf;
-            let base_fr = cur_fr - out.fr;
-            let base_lr = cur_lr - out.lr;
-            let base_cr = cur_cr - out.cr;
-            let base_pr = cur_pr - out.pr;
+            let base_slots = cur_totals.charm_slots - out.size;
+            let base_str = leaf.str_bonus + cur_totals.str_bonus - out.str_bonus;
+            let base_dex = leaf.dex_bonus + cur_totals.dex_bonus - out.dex_bonus;
+            let base_fhr = leaf.fhr + cur_totals.fhr - out.fhr;
+            let base_frw = leaf.frw + cur_totals.frw - out.frw;
+            let base_mf = leaf.mf + cur_totals.mf - out.mf;
+            let base_fr = leaf.fr + cur_totals.fr - out.fr;
+            let base_lr = leaf.lr + cur_totals.lr - out.lr;
+            let base_cr = leaf.cr + cur_totals.cr - out.cr;
+            let base_pr = leaf.pr + cur_totals.pr - out.pr;
 
             for (in_idx, &cand) in pool.iter().enumerate() {
                 if in_chosen[in_idx] {
@@ -1212,17 +1204,16 @@ fn refine_charms_for_life<'a>(
                     continue;
                 }
 
-                charms_sel[pos] = cand;
-                let cand_sum = eval_build_summary_with_reqs(
+                let cand_totals = cur_totals.replaced(out, cand);
+                let cand_sum = eval_build_summary_with_totals(
                     gear,
                     all_sk_non_wep,
                     hw,
                     has_shield,
-                    charms_sel,
+                    cand_totals,
                     reqs,
                     c,
                 );
-                charms_sel[pos] = out;
 
                 if !cand_sum.respec_feasible
                     || (!c.allow_mf && cand_sum.mf > 0)
@@ -1298,16 +1289,7 @@ fn refine_charms_for_life<'a>(
         in_chosen[in_idx] = true;
         chosen_pool_idx[pos] = Some(in_idx);
         charms_sel[pos] = cand;
-        used_slots += cand.size - out.size;
-        cur_str += cand.str_bonus - out.str_bonus;
-        cur_dex += cand.dex_bonus - out.dex_bonus;
-        cur_fhr += cand.fhr - out.fhr;
-        cur_frw += cand.frw - out.frw;
-        cur_mf += cand.mf - out.mf;
-        cur_fr += cand.fr - out.fr;
-        cur_lr += cand.lr - out.lr;
-        cur_cr += cand.cr - out.cr;
-        cur_pr += cand.pr - out.pr;
+        cur_totals = cur_totals.replaced(out, cand);
         *sum = next_sum;
         *score = next_score;
     }
@@ -1365,6 +1347,7 @@ struct SearchState<'a, 'b, 's> {
     local_cut_ver: u64,
     work_queue: Option<&'b WorkQueue>,
     top_results: TopResults,
+    life_refine_scratch: LifeRefineScratch,
 }
 
 impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
@@ -2096,6 +2079,7 @@ impl<'a, 'b, 's> SearchState<'a, 'b, 's> {
                     leaf,
                     (final_req_str, final_req_dex),
                     self.c,
+                    &mut self.life_refine_scratch,
                     &mut charms_sel,
                     &mut sum,
                     &mut score,
@@ -2617,6 +2601,7 @@ fn run_search_pass<'a, 'b, 's>(
         local_cut_ver: 0,
         work_queue: None,
         top_results: TopResults::with_floor(c.limit, score_floor),
+        life_refine_scratch: LifeRefineScratch::default(),
     };
 
     state.dfs(
@@ -2911,6 +2896,7 @@ fn run_parallel_search_pass(
                     local_cut_ver: 0,
                     work_queue: Some(wq_ref),
                     top_results: TopResults::with_floor(c.limit, score_floor),
+                    life_refine_scratch: LifeRefineScratch::default(),
                 };
                 let mut worker_evals = 0usize;
                 let mut worker_top = TopResults::with_floor(c.limit, score_floor);

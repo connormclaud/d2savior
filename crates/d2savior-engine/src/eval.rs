@@ -428,6 +428,98 @@ pub(crate) fn eval_build_summary(
     eval_build_summary_with_reqs(gear, all_sk_non_wep, hand, has_shield, charms, (0, 0), c)
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CharmTotals {
+    pub(crate) all_skills: i32,
+    pub(crate) skills: i32,
+    pub(crate) action_skills: i32,
+    pub(crate) aura_skills: i32,
+    pub(crate) str_bonus: i32,
+    pub(crate) dex_bonus: i32,
+    pub(crate) fhr: i32,
+    pub(crate) frw: i32,
+    pub(crate) mf: i32,
+    pub(crate) fr: i32,
+    pub(crate) lr: i32,
+    pub(crate) cr: i32,
+    pub(crate) pr: i32,
+    pub(crate) life: i32,
+    pub(crate) mana: i32,
+    pub(crate) vit: i32,
+    pub(crate) ene: i32,
+    pub(crate) ar: i32,
+    pub(crate) flat_phys_2x: Half,
+    pub(crate) flat_fire_2x: Half,
+    pub(crate) flat_elem_2x: Half,
+    pub(crate) psn_dps_2x: Half,
+    pub(crate) cold_sunder_count: u32,
+    pub(crate) charm_slots: i32,
+}
+
+impl CharmTotals {
+    #[inline]
+    pub(crate) fn from_charms(charms: &[&CharmSpec]) -> Self {
+        let mut t = Self::default();
+        for ch in charms {
+            t.all_skills += ch.all_skills;
+            t.skills += ch.general_skills();
+            t.action_skills += ch.action_skills;
+            t.aura_skills += ch.aura_skills;
+            t.str_bonus += ch.str_bonus;
+            t.dex_bonus += ch.dex_bonus;
+            t.fhr += ch.fhr;
+            t.frw += ch.frw;
+            t.mf += ch.mf;
+            t.fr += ch.fr;
+            t.lr += ch.lr;
+            t.cr += ch.cr;
+            t.pr += ch.pr;
+            t.life += ch.life;
+            t.mana += ch.mana;
+            t.vit += ch.vit;
+            t.ene += ch.ene;
+            t.ar += ch.ar;
+            t.flat_phys_2x += ch.flat_phys_2x;
+            t.flat_fire_2x += ch.flat_fire_2x;
+            t.flat_elem_2x += ch.flat_elem_2x;
+            t.psn_dps_2x += ch.psn_dps_2x;
+            t.cold_sunder_count += u32::from(ch.cold_sunder);
+            t.charm_slots += ch.size;
+        }
+        t
+    }
+
+    #[inline]
+    pub(crate) fn replaced(mut self, out: &CharmSpec, cand: &CharmSpec) -> Self {
+        self.all_skills += cand.all_skills - out.all_skills;
+        self.skills += cand.general_skills() - out.general_skills();
+        self.action_skills += cand.action_skills - out.action_skills;
+        self.aura_skills += cand.aura_skills - out.aura_skills;
+        self.str_bonus += cand.str_bonus - out.str_bonus;
+        self.dex_bonus += cand.dex_bonus - out.dex_bonus;
+        self.fhr += cand.fhr - out.fhr;
+        self.frw += cand.frw - out.frw;
+        self.mf += cand.mf - out.mf;
+        self.fr += cand.fr - out.fr;
+        self.lr += cand.lr - out.lr;
+        self.cr += cand.cr - out.cr;
+        self.pr += cand.pr - out.pr;
+        self.life += cand.life - out.life;
+        self.mana += cand.mana - out.mana;
+        self.vit += cand.vit - out.vit;
+        self.ene += cand.ene - out.ene;
+        self.ar += cand.ar - out.ar;
+        self.flat_phys_2x = self.flat_phys_2x + cand.flat_phys_2x - out.flat_phys_2x;
+        self.flat_fire_2x = self.flat_fire_2x + cand.flat_fire_2x - out.flat_fire_2x;
+        self.flat_elem_2x = self.flat_elem_2x + cand.flat_elem_2x - out.flat_elem_2x;
+        self.psn_dps_2x = self.psn_dps_2x + cand.psn_dps_2x - out.psn_dps_2x;
+        self.cold_sunder_count =
+            self.cold_sunder_count + u32::from(cand.cold_sunder) - u32::from(out.cold_sunder);
+        self.charm_slots += cand.size - out.size;
+        self
+    }
+}
+
 pub(crate) fn eval_build_summary_with_reqs(
     gear: Stats,
     all_sk_non_wep: i32,
@@ -437,54 +529,49 @@ pub(crate) fn eval_build_summary_with_reqs(
     reqs: (i32, i32),
     c: &BuildConstraints,
 ) -> EvalSummary {
-    let mut charm_all_skills = 0i32;
-    let mut charm_skills = 0i32;
-    let mut charm_action_skills = 0i32;
-    let mut charm_aura_skills = 0i32;
-    let mut charm_str = 0i32;
-    let mut charm_dex = 0i32;
-    let mut charm_fhr = 0i32;
-    let mut charm_frw = 0i32;
-    let mut charm_mf = 0i32;
-    let mut charm_fr = 0i32;
-    let mut charm_lr = 0i32;
-    let mut charm_cr = 0i32;
-    let mut charm_pr = 0i32;
-    let mut charm_life = 0i32;
-    let mut charm_mana = 0i32;
-    let mut charm_vit = 0i32;
-    let mut charm_ene = 0i32;
-    let mut charm_ar = 0i32;
-    let mut charm_flat_phys_2x = Half::ZERO;
-    let mut charm_flat_fire_2x = Half::ZERO;
-    let mut charm_flat_elem_2x = Half::ZERO;
-    let mut charm_psn_dps_2x = Half::ZERO;
-    let mut charm_cold_sunder = false;
-    for ch in charms {
-        charm_all_skills += ch.all_skills;
-        charm_skills += ch.general_skills();
-        charm_action_skills += ch.action_skills;
-        charm_aura_skills += ch.aura_skills;
-        charm_str += ch.str_bonus;
-        charm_dex += ch.dex_bonus;
-        charm_fhr += ch.fhr;
-        charm_frw += ch.frw;
-        charm_mf += ch.mf;
-        charm_fr += ch.fr;
-        charm_lr += ch.lr;
-        charm_cr += ch.cr;
-        charm_pr += ch.pr;
-        charm_life += ch.life;
-        charm_mana += ch.mana;
-        charm_vit += ch.vit;
-        charm_ene += ch.ene;
-        charm_ar += ch.ar;
-        charm_flat_phys_2x += ch.flat_phys_2x;
-        charm_flat_fire_2x += ch.flat_fire_2x;
-        charm_flat_elem_2x += ch.flat_elem_2x;
-        charm_psn_dps_2x += ch.psn_dps_2x;
-        charm_cold_sunder |= ch.cold_sunder;
-    }
+    eval_build_summary_with_totals(
+        gear,
+        all_sk_non_wep,
+        hand,
+        has_shield,
+        CharmTotals::from_charms(charms),
+        reqs,
+        c,
+    )
+}
+
+pub(crate) fn eval_build_summary_with_totals(
+    gear: Stats,
+    all_sk_non_wep: i32,
+    hand: HandWeapon,
+    has_shield: bool,
+    ct: CharmTotals,
+    reqs: (i32, i32),
+    c: &BuildConstraints,
+) -> EvalSummary {
+    let charm_all_skills = ct.all_skills;
+    let charm_skills = ct.skills;
+    let charm_action_skills = ct.action_skills;
+    let charm_aura_skills = ct.aura_skills;
+    let charm_str = ct.str_bonus;
+    let charm_dex = ct.dex_bonus;
+    let charm_fhr = ct.fhr;
+    let charm_frw = ct.frw;
+    let charm_mf = ct.mf;
+    let charm_fr = ct.fr;
+    let charm_lr = ct.lr;
+    let charm_cr = ct.cr;
+    let charm_pr = ct.pr;
+    let charm_life = ct.life;
+    let charm_mana = ct.mana;
+    let charm_vit = ct.vit;
+    let charm_ene = ct.ene;
+    let charm_ar = ct.ar;
+    let charm_flat_phys_2x = ct.flat_phys_2x;
+    let charm_flat_fire_2x = ct.flat_fire_2x;
+    let charm_flat_elem_2x = ct.flat_elem_2x;
+    let charm_psn_dps_2x = ct.psn_dps_2x;
+    let charm_cold_sunder = ct.cold_sunder_count > 0;
     let charm_class_skills = charm_skills - charm_all_skills;
 
     let skills = gear.total_skills() + charm_skills;
@@ -775,7 +862,7 @@ pub(crate) fn eval_build_summary_with_reqs(
         life_bo,
         mana_bo,
         bo_lvl,
-        charm_slots: charms.iter().map(|ch| ch.size).sum(),
+        charm_slots: ct.charm_slots,
         gear_defense: gear.defense,
         defense,
         skill_def_pct,
