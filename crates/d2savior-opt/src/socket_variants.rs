@@ -19,7 +19,7 @@ use crate::socket_candidates::{CandidateItem, SocketableKind, SocketableOption};
 const MAX_MIXED_SOCKETS: usize = 3;
 const MAX_MIXED_BASIS: usize = 24;
 const MAX_COMBO_FRONTIER: usize = 32;
-const NUM_COMPARE_STATS: usize = 75;
+const NUM_COMPARE_STATS: usize = 76;
 
 /// Kind of synthesized socket variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +118,7 @@ const fn spec_stat_vec(spec: &ItemSpec) -> [i32; NUM_COMPARE_STATS] {
         s.ctc_static_pct,
         s.ctc_venom_dps_2x.raw(),
         s.ctc_decrep_pct,
+        s.ctc_curse_overwrite_penalty,
         s.ctc_lifetap_pct,
         s.ctc_orb_dmg_2x.raw(),
         s.ar,

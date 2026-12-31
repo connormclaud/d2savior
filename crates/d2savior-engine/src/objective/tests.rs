@@ -706,6 +706,46 @@ fn act5_merc_survival_models_decrep_sanctuary_cleansing_fade_and_sound_ub() {
     );
     assert!(with_decrep > fade_only, "Decrepify must boost survival");
 
+    // Competing CtC curses (e.g. Amp Damage overwriting Decrepify) must discount Decrepify uptime,
+    // strictly ordered by overwrite rate, and have no effect when Decrepify is absent.
+    let with_decrep_amp2 = merc_survival_score(
+        MercSurvivalInputs {
+            ctc_decrep_pct: 20,
+            ctc_curse_overwrite_penalty: -2,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    let with_decrep_amp16 = merc_survival_score(
+        MercSurvivalInputs {
+            ctc_decrep_pct: 20,
+            ctc_curse_overwrite_penalty: -16,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    let no_decrep_amp16 = merc_survival_score(
+        MercSurvivalInputs {
+            ctc_decrep_pct: 0,
+            ctc_curse_overwrite_penalty: -16,
+            ..base
+        },
+        &c_champ,
+        false,
+    );
+    assert!(
+        with_decrep > with_decrep_amp2
+            && with_decrep_amp2 > with_decrep_amp16
+            && with_decrep_amp16 > fade_only,
+        "expected clean Decrep ({with_decrep}) > 2% overwrite ({with_decrep_amp2}) > 16% overwrite ({with_decrep_amp16}) > no Decrep ({fade_only})"
+    );
+    assert_eq!(
+        no_decrep_amp16, fade_only,
+        "curse overwrite penalty must be a no-op when ctc_decrep_pct == 0"
+    );
+
     let with_sanc = merc_survival_score(
         MercSurvivalInputs {
             has_sanctuary: true,
@@ -736,6 +776,7 @@ fn act5_merc_survival_models_decrep_sanctuary_cleansing_fade_and_sound_ub() {
             cleansing_lvl: 15,
             item_fanat_lvl: 1,
             ctc_decrep_pct: 20,
+            ctc_curse_overwrite_penalty: -4,
             aura_mask: merc_aura::SANCTUARY | merc_aura::CLEANSING | merc_aura::FANATICISM,
             fr: 60,
             lr: 60,

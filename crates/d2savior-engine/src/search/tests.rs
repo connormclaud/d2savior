@@ -9091,6 +9091,82 @@ fn test_act5_frenzy_dual_wield_stat_isolation_and_dup_guard() {
     assert_eq!(dw_stats.ctc_decrep_pct, 10);
     assert_eq!(dw_stats.aura_mask, merc_aura::SANCTUARY);
 
+    // 1b. Verify negative-encoded curse overwrite penalty averaging (even + odd) and B&B soundness.
+    let amp_wep = Stats {
+        ctc_curse_overwrite_penalty: -4,
+        ..Default::default()
+    };
+    let dw_amp = crate::stats::combine_dual_wield_raw(
+        lawbringer.stats(),
+        amp_wep,
+        lawbringer.wep_phys_2x,
+        Half::from_whole(30),
+    );
+    assert_eq!(dw_amp.ctc_decrep_pct, 10);
+    assert_eq!(dw_amp.ctc_curse_overwrite_penalty, -2);
+    let odd_amp = Stats {
+        ctc_curse_overwrite_penalty: -5,
+        ..Default::default()
+    };
+    let dw_odd = crate::stats::combine_dual_wield_raw(
+        lawbringer.stats(),
+        odd_amp,
+        lawbringer.wep_phys_2x,
+        Half::from_whole(30),
+    );
+    assert_eq!(dw_odd.ctc_curse_overwrite_penalty, -3);
+    assert!(Stats::default().dominates(amp_wep));
+    assert!(!amp_wep.dominates(Stats::default()));
+    assert_eq!(
+        Stats::default()
+            .max_each(amp_wep)
+            .ctc_curse_overwrite_penalty,
+        0
+    );
+
+    // 1c. End-to-end Survival B&B: clean off-hand beats an otherwise identical CtC-Amp off-hand
+    // when paired with a single owned Lawbringer.
+    let mut owned_lawbringer = lawbringer.clone();
+    owned_lawbringer.guid = 0x1111_2222;
+    owned_lawbringer.loc = "Stash".to_string();
+    let clean_off = ItemSpec {
+        slot: Slot::Weapon,
+        name: "Clean Sword".to_string(),
+        loc: "Stash".to_string(),
+        is_empty: false,
+        guid: 0x1111_2223,
+        wsm: -30,
+        wclass: Some(WeaponClass::OneHandSwing),
+        wep_phys_2x: Half::from_whole(66),
+        wep_str_pct: 100,
+        stats: Stats {
+            ias: 20,
+            ..Default::default()
+        },
+        ..ItemSpec::empty(Slot::Weapon)
+    };
+    let mut amp_off = clean_off.clone();
+    amp_off.name = "Amp Sword".to_string();
+    amp_off.guid = 0x1111_2224;
+    amp_off.stats.ctc_curse_overwrite_penalty = -10;
+    let curse_res = optimize_builds_core(
+        &[
+            owned_lawbringer,
+            clean_off,
+            amp_off,
+            arreats.clone(),
+            treachery.clone(),
+        ],
+        &[],
+        &c,
+    )
+    .expect("Act5 Frenzy curse-overwrite survival ok");
+    let top_curse_names: Vec<&str> = curse_res[0].items.iter().map(|i| i.name.as_str()).collect();
+    assert!(
+        top_curse_names.contains(&"Lawbringer PB") && top_curse_names.contains(&"Clean Sword"),
+        "expected Lawbringer PB + Clean Sword over Amp Sword, got {top_curse_names:?}"
+    );
+
     // 2. Survival mode with Lawbringer + Plague + Grief + Arreat's + Treachery picks Lawbringer + Plague or Grief + Lawbringer!
     let items = vec![
         grief.clone(),

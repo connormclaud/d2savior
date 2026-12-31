@@ -31,6 +31,7 @@ macro_rules! with_stat_fields {
             ctc_static_pct: i32 => add,
             ctc_venom_dps_2x: Half => max,
             ctc_decrep_pct: i32 => add,
+            ctc_curse_overwrite_penalty: i32 => add,
             ctc_lifetap_pct: i32 => add,
             ctc_orb_dmg_2x: Half => add,
             ar: i32 => add,
@@ -394,6 +395,9 @@ impl Stats {
         if !(is_survival || (need_melee_dps && offense == OffenseProfile::Jab)) {
             self.slow_target_pct = 0;
         }
+        if !(is_survival && need_melee_dps) {
+            self.ctc_curse_overwrite_penalty = 0;
+        }
         if !is_survival {
             self.mdr = 0;
             self.clr_pct = 0;
@@ -493,6 +497,8 @@ pub(crate) fn combine_dual_wield_raw(
     comb.cb = (s1.cb + s2.cb) / 2;
     comb.ow = (s1.ow + s2.ow) / 2;
     comb.ctc_decrep_pct = (s1.ctc_decrep_pct + s2.ctc_decrep_pct) / 2;
+    comb.ctc_curse_overwrite_penalty =
+        (s1.ctc_curse_overwrite_penalty + s2.ctc_curse_overwrite_penalty).div_euclid(2);
     comb.ctc_lifetap_pct = (s1.ctc_lifetap_pct + s2.ctc_lifetap_pct) / 2;
     comb.ctc_static_pct = (s1.ctc_static_pct + s2.ctc_static_pct) / 2;
     comb.itd = i32::from(s1.itd > 0 && s2.itd > 0);

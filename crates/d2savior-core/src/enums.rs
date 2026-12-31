@@ -507,6 +507,21 @@ impl SkillId {
                 | Self::CLOAK_OF_SHADOWS
         )
     }
+
+    /// Return true if this skill is a non-Decrepify boss-applicable curse that overwrites
+    /// Decrepify in the shared D2R curse slot (excludes AI curses that bosses/champions ignore).
+    #[must_use]
+    pub const fn overwrites_decrepify(self) -> bool {
+        matches!(
+            self,
+            Self::AMPLIFY_DAMAGE
+                | Self::WEAKEN
+                | Self::IRON_MAIDEN
+                | Self::LIFE_TAP
+                | Self::LOWER_RESIST
+                | Self::BATTLE_CRY
+        )
+    }
 }
 
 impl From<u16> for SkillId {

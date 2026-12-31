@@ -137,6 +137,7 @@ pub struct PropAcc {
     pub ctc_static_pct: i32,
     pub ctc_venom_dps_2x: i32,
     pub ctc_decrep_pct: i32,
+    pub ctc_curse_overwrite_penalty: i32,
     pub ctc_lifetap_pct: i32,
     pub ctc_orb_dmg_2x: i32,
     pub ctc_teleport: bool,
@@ -223,6 +224,7 @@ impl PropAcc {
             || self.ctc_static_pct != 0
             || self.ctc_venom_dps_2x != 0
             || self.ctc_decrep_pct != 0
+            || self.ctc_curse_overwrite_penalty != 0
             || self.ctc_lifetap_pct != 0
             || self.ctc_orb_dmg_2x != 0
             || self.ar != 0
@@ -298,6 +300,7 @@ impl PropAcc {
             ctc_static_pct: self.ctc_static_pct,
             ctc_venom_dps_2x: engine::Half::from_raw(self.ctc_venom_dps_2x),
             ctc_decrep_pct: self.ctc_decrep_pct,
+            ctc_curse_overwrite_penalty: self.ctc_curse_overwrite_penalty,
             ctc_lifetap_pct: self.ctc_lifetap_pct,
             ctc_orb_dmg_2x: engine::Half::from_raw(self.ctc_orb_dmg_2x),
             ar: self.ar,
@@ -669,14 +672,18 @@ fn apply_paladin_ctc_prop(
     let slvl = params[0] as i32;
     let sid = u16::try_from(params[1]).ok().map(SkillId);
     let chance = params[2] as i32;
+    let is_melee_or_smite = matches!(
+        pal_offense,
+        OffenseProfile::Zeal | OffenseProfile::Melee | OffenseProfile::Smite
+    );
+    if is_melee_or_smite && chance > 0 && sid.is_some_and(SkillId::overwrites_decrepify) {
+        acc.ctc_curse_overwrite_penalty -= chance;
+    }
     if sid == Some(SkillId::LIFE_TAP) {
         acc.ctc_lifetap_pct += chance;
         return;
     }
-    if !matches!(
-        pal_offense,
-        OffenseProfile::Zeal | OffenseProfile::Melee | OffenseProfile::Smite
-    ) {
+    if !is_melee_or_smite {
         return;
     }
     match sid {
@@ -1292,6 +1299,19 @@ mod tests {
             );
             if skill_id == SkillId::DECREPIFY {
                 assert_eq!(acc.ctc_decrep_pct, 10);
+                assert_eq!(acc.ctc_curse_overwrite_penalty, 0);
+            } else if matches!(stat_id, StatId::SKILL_ON_HIT | StatId::SKILL_ON_ATTACK)
+                && skill_id.overwrites_decrepify()
+            {
+                assert_eq!(
+                    acc.ctc_curse_overwrite_penalty, -10,
+                    "expected Decrepify overwrite penalty for {skill_id:?}"
+                );
+            } else {
+                assert_eq!(
+                    acc.ctc_curse_overwrite_penalty, 0,
+                    "unexpected Decrepify overwrite penalty for {stat_id:?} {skill_id:?}"
+                );
             }
         }
 
@@ -1318,6 +1338,9 @@ mod tests {
             );
             if skill_id == SkillId::LIFE_TAP {
                 assert_eq!(acc.ctc_lifetap_pct, 10);
+                assert_eq!(acc.ctc_curse_overwrite_penalty, -10);
+            } else {
+                assert_eq!(acc.ctc_curse_overwrite_penalty, 0);
             }
         }
     }

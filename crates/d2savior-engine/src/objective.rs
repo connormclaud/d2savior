@@ -614,6 +614,10 @@ pub(crate) struct MercSurvivalInputs {
     pub slow_target_pct: i32,
     pub aura_slow_pct: i32,
     pub ctc_decrep_pct: i32,
+    /// Negative-encoded (`<= 0`) sum of competing on-hit/attack CtC curse percentages that
+    /// overwrite Decrepify (e.g. `-4` for 4% CtC Amplify Damage). Stored `<= 0` so `Stats`
+    /// dominance (`>=`) and B&B `max_each` upper bounds stay sound.
+    pub ctc_curse_overwrite_penalty: i32,
     pub has_sanctuary: bool,
     pub taunt_slvl: i32,
     pub battle_cry_slvl: i32,
@@ -647,13 +651,20 @@ pub(crate) fn merc_survival_score(
 
     // Renewal-process steady-state Decrepify uptime: T_dur / (T_dur + 1 / (rate * p))
     // = (p * K) / (1 + p * K), with K = 45 (4.5 hits/s * ~10s duration; Lv15 Lawbringer is 12.4s).
-    // Gives ~82% uptime for a single Lawbringer on Frenzy (p=10%), ~90% for dual Lawbringer (p=20%),
-    // and ~94% for Reaper's Toll (p=33%), matching real gameplay diminishing returns.
+    // When competing non-Decrepify curses proc at rate `p_other`, total curse uptime is
+    // `((p_dec + p_other) * K) / (1 + (p_dec + p_other) * K)` and Decrepify holds share
+    // `p_dec / (p_dec + p_other)`, simplifying to `(p_dec * K) / (1 + (p_dec + p_other) * K)`.
+    // Monotone non-decreasing in `ctc_decrep_pct` and `ctc_curse_overwrite_penalty` (<= 0).
     let is_boss = c.target.target_type == crate::types::TargetType::Boss;
     let p_dec = f64::from(inp.ctc_decrep_pct.clamp(0, 100)) / 100.0;
+    let p_other = f64::from(
+        inp.ctc_curse_overwrite_penalty
+            .saturating_neg()
+            .clamp(0, 100),
+    ) / 100.0;
     let u_dec = if p_dec > 0.0 {
         let pk = p_dec * 45.0;
-        pk / (1.0 + pk)
+        pk / (1.0 + (p_dec + p_other) * 45.0)
     } else {
         0.0
     };
@@ -1379,6 +1390,7 @@ impl SearchMode {
                         slow_target_pct: sum.slow_target_pct,
                         aura_slow_pct: aura_slow,
                         ctc_decrep_pct: sum.ctc_decrep_pct,
+                        ctc_curse_overwrite_penalty: sum.ctc_curse_overwrite_penalty,
                         has_sanctuary: sum.has_sanctuary,
                         taunt_slvl,
                         battle_cry_slvl,
@@ -1611,6 +1623,7 @@ impl SearchMode {
                         slow_target_pct: ub_ch.slow_target_pct,
                         aura_slow_pct: aura_slow_ub,
                         ctc_decrep_pct: ub_ch.ctc_decrep_pct.max(0),
+                        ctc_curse_overwrite_penalty: ub_ch.ctc_curse_overwrite_penalty.min(0),
                         has_sanctuary: (ub_ch.aura_mask & crate::types::merc_aura::SANCTUARY) != 0,
                         taunt_slvl: taunt_ub,
                         battle_cry_slvl: bc_ub,
