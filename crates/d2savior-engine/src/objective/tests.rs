@@ -783,6 +783,181 @@ fn act5_merc_survival_models_decrep_sanctuary_cleansing_fade_and_sound_ub() {
 }
 
 #[test]
+fn merc_survival_overcap_hazard_and_true_chilled_eias() {
+    let c_a5 = BuildConstraints {
+        mode: SearchMode::Survival,
+        offense: OffenseProfile::Frenzy,
+        character: CharacterStats {
+            char_class: CharClass::Act5FrenzyMerc,
+            char_level: 90,
+            base_hell_res: 58,
+            ..CharacterStats::default()
+        },
+        target: TargetProfile {
+            target_lvl: 92,
+            target_ar: 7_020,
+            targets: 5,
+            target_type: TargetType::Champion,
+            ..TargetProfile::default()
+        },
+        ..BuildConstraints::default()
+    };
+
+    // Overcapped Treachery + Vamp Gaze (118@ raw, 75 cap, 32% PDR, 79% CLR) must outrank
+    // Guardian Angel + Arreat's (90@ cap, 88-103@ raw, 0% PDR, 0% CLR) on Lawbringer Frenzy.
+    let gaze_treach = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2130,
+            defense: 6870,
+            pdr_pct: 32,
+            clr_pct: 79,
+            res: [75, 75, 75, 75],
+            res_raw: Some([118, 118, 118, 118]),
+            leech_hps: 350.0,
+            fhr_frames: 6,
+            ctc_decrep_pct: 10,
+            has_sanctuary: true,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    let ga_arreat_bc = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2145,
+            defense: 7719,
+            pdr_pct: 0,
+            clr_pct: 0,
+            res: [90, 88, 90, 88],
+            res_raw: Some([103, 88, 103, 88]),
+            leech_hps: 131.0,
+            fhr_frames: 6,
+            ctc_decrep_pct: 10,
+            has_sanctuary: true,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    let ga_arreat_grief = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2130,
+            defense: 7719,
+            pdr_pct: 0,
+            clr_pct: 0,
+            res: [88, 88, 88, 88],
+            res_raw: Some([88, 88, 88, 88]),
+            leech_hps: 176.0,
+            fhr_frames: 6,
+            ctc_decrep_pct: 10,
+            has_sanctuary: true,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    assert!(
+        gaze_treach > ga_arreat_bc && gaze_treach > ga_arreat_grief,
+        "expected VGaze+Treach ({gaze_treach}) > GA+BloodC ({ga_arreat_bc}) and GA+Grief ({ga_arreat_grief})"
+    );
+
+    // Overcap monotonicity & negative-res Default fallback safety.
+    let no_overcap = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2000,
+            defense: 3000,
+            res: [75, 75, 75, 75],
+            res_raw: Some([75, 75, 75, 75]),
+            fhr_frames: 8,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    let with_overcap = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2000,
+            defense: 3000,
+            res: [75, 75, 75, 75],
+            res_raw: Some([130, 130, 130, 130]),
+            fhr_frames: 8,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    assert!(
+        with_overcap > no_overcap,
+        "overcap resists must improve survival under Conviction/LR ({with_overcap} vs {no_overcap})"
+    );
+
+    let neg_default = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2000,
+            defense: 3000,
+            res: [-50, -50, -50, -50],
+            res_raw: None,
+            fhr_frames: 8,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    let neg_explicit = merc_survival_score(
+        MercSurvivalInputs {
+            life_bo: 2000,
+            defense: 3000,
+            res: [-50, -50, -50, -50],
+            res_raw: Some([-50, -50, -50, -50]),
+            fhr_frames: 8,
+            ..MercSurvivalInputs::default()
+        },
+        &c_a5,
+        false,
+    );
+    assert_eq!(neg_default, neg_explicit);
+
+    // True chilled EIAS: dual-PB Frenzy + Treachery (high excess EIAS) loses < 3.5% vs ~14% on low-EIAS.
+    let pb = HandWeapon {
+        wclass: WeaponClass::OneHandSwing,
+        wsm: -30,
+        ..HandWeapon::default()
+    };
+    let (r_pb, _, _, _, _) = OffenseProfile::Frenzy.attack_rate_and_frames(pb, 76, 2, 40);
+    let r_pb_eff = OffenseProfile::Frenzy.effective_rate_with_chill(pb, 76, 2, 40, false, r_pb);
+    let pb_loss = 1.0 - r_pb_eff / r_pb;
+    assert!(
+        pb_loss > 0.01 && pb_loss < 0.035,
+        "high-EIAS Frenzy PB chill loss should be ~2.7%, got {:.2}%",
+        pb_loss * 100.0
+    );
+
+    let slow_wep = HandWeapon {
+        wclass: WeaponClass::TwoHandThrust,
+        wsm: -10,
+        ..HandWeapon::default()
+    };
+    let (r_jab, _, _, _, _) = OffenseProfile::Jab.attack_rate_and_frames(slow_wep, 0, 2, 0);
+    let r_jab_eff = OffenseProfile::Jab.effective_rate_with_chill(slow_wep, 0, 2, 0, false, r_jab);
+    let jab_loss = 1.0 - r_jab_eff / r_jab;
+    assert!(
+        jab_loss > 0.12 && jab_loss < 0.16,
+        "low-EIAS Jab chill loss should be ~13.8%, got {:.2}%",
+        jab_loss * 100.0
+    );
+
+    // Monotonicity of chilled effective rate in IAS, skill_eias, and CBF.
+    let mut prev = 0.0_f64;
+    for ias in [0, 10, 20, 35, 50, 75, 100, 150] {
+        let (r, _, _, _, _) = OffenseProfile::Frenzy.attack_rate_and_frames(pb, ias, 2, 40);
+        let eff = OffenseProfile::Frenzy.effective_rate_with_chill(pb, ias, 2, 40, false, r);
+        assert!(eff >= prev, "chilled rate must be monotone in IAS");
+        assert!(eff <= r, "unchilled/CBF rate must upper-bound chilled rate");
+        prev = eff;
+    }
+}
+
+#[test]
 fn power_mode_respects_lowered_min_pr_and_ignore_pr() {
     let base_c = BuildConstraints {
         mode: SearchMode::Power,

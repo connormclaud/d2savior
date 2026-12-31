@@ -3,23 +3,23 @@ Socket Quests (smite): Normal: Locked | Nightmare: Locked | Hell: Locked
 Socketables (owned + theoretical, lvl 99 unbound Str/Dex): 23 runes, 31 gem types, 34 jewels | Eligible items: 73
 
 --- Paladin Leveling (lvl 99, Normal) ---
-Baseline: DPS: 1094 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 200%) | MF: 43% | Normal Res: F:86 L:75 C:75 P:75 | Life: 543 | Def: 925
+Baseline: DPS: 1137 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 200%) | MF: 43% | Normal Res: F:86 L:75 C:75 P:75 | Life: 543 | Def: 925
   #1 Sacred Targe [Stash Tab 3] (shield, 4 sockets) -> Spirit (Tal+Thul+Ort+Amn)
-     Gain  : Skills +0->+5, DPS 1094->1839, IAS BP 39%->19%, MF 43%->22%, Normal Res F:86->76, Life 543->779, Def 925->1090
-     Result: DPS: 1839 | Skills: +5 | IAS: 30% (BP 19%) | CB: 60% | FHR: 201% (BP 200%) | MF: 22% | Normal Res: F:76 L:75 C:75 P:75 | Life: 779 | Def: 1090
+     Gain  : Skills +0->+5, DPS 1137->1895, IAS BP 39%->19%, MF 43%->22%, Normal Res F:86->76, Life 543->779, Def 925->1090
+     Result: DPS: 1895 | Skills: +5 | IAS: 30% (BP 19%) | CB: 60% | FHR: 201% (BP 200%) | MF: 22% | Normal Res: F:76 L:75 C:75 P:75 | Life: 779 | Def: 1090
      Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: replaces (empty); armor: Smoke (Mage Plate) -> Silks of the Victor (Ancient Armor); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
   #2 Guillaume's Face (Winged Helm) [mule_sets Inv] (helm, 1 socket) + Shael Rune [Stash Tab 6]
-     Gain  : Skills +0->+2, DPS 1094->1579, IAS BP 39%->0%, CBF gained, MF 43%->32%, Normal Res F:86->76, Life 543->739, Def 925->511
-     Result: DPS: 1579 | Skills: +2 | IAS: 0% (BP 0%) | CB: 60% | FHR: 201% (BP 200%) | MF: 32% | Normal Res: F:76 L:75 C:75 P:75 | Life: 739 | Def: 511
-     Gear changes: weapon: (empty) -> Spirit (Broad Sword); shield: (empty) -> Rhyme (Kite Shield); armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); boots: Storm Blazer (Rare Scarabshell Boots) -> Gore Rider (War Boots)
+     Gain  : DPS 1137->1638, IAS BP 39%->58%, MF 43%->7%, Normal Res F:86->76, Life 543->654, Def 925->598
+     Result: DPS: 1638 | Skills: +0 | IAS: 70% (BP 58%) | CB: 85% | FHR: 201% (BP 200%) | MF: 7% | Normal Res: F:76 L:75 C:75 P:75 | Life: 654 | Def: 598
+     Gear changes: armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet); gloves: Horazon's Hold (Demonhide Gloves) -> Laying of Hands (Bramble Mitts)
   #3 Rockstopper (Sallet) [Stash Tab 4] (helm, 1 socket) + Shael Rune [Stash Tab 6]
-     Gain  : DPS 1094->1441, MF 43%->14%, Normal Res F:86->76, Life 543->703, Def 925->518
-     Result: DPS: 1441 | Skills: +0 | IAS: 50% (BP 39%) | CB: 60% | FHR: 201% (BP 200%) | MF: 14% | Normal Res: F:76 L:75 C:75 P:75 | Life: 703 | Def: 518
+     Gain  : DPS 1137->1498, MF 43%->14%, Normal Res F:86->76, Life 543->703, Def 925->518
+     Result: DPS: 1498 | Skills: +0 | IAS: 50% (BP 39%) | CB: 60% | FHR: 201% (BP 200%) | MF: 14% | Normal Res: F:76 L:75 C:75 P:75 | Life: 703 | Def: 518
      Gear changes: helm: replaces Guillaume's Face (Winged Helm); armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet)
   #4 Rockstopper (Sallet) [mule_unique Stash] (helm, 1 socket) + Shael Rune [Stash Tab 6]
-     Gain  : DPS 1094->1437, MF 43%->14%, Normal Res F:86->76, Life 543->729, Def 925->512
-     Result: DPS: 1437 | Skills: +0 | IAS: 50% (BP 39%) | CB: 60% | FHR: 201% (BP 200%) | MF: 14% | Normal Res: F:76 L:75 C:75 P:75 | Life: 729 | Def: 512
+     Gain  : DPS 1137->1494, MF 43%->14%, Normal Res F:86->76, Life 543->729, Def 925->512
+     Result: DPS: 1494 | Skills: +0 | IAS: 50% (BP 39%) | CB: 60% | FHR: 201% (BP 200%) | MF: 14% | Normal Res: F:76 L:75 C:75 P:75 | Life: 729 | Def: 512
      Gear changes: helm: replaces Guillaume's Face (Winged Helm); armor: Smoke (Mage Plate) -> Stealth (Studded Leather); amulet: Nokozan Relic (Amulet) -> Angelic Wings (Amulet)
   #5 Ribcracker (Quarterstaff) [Stash Tab 2] (weapon2h, 1 socket) + Um Rune [Stash Tab 6]
-     Gain  : DPS 1094->1241, MF 43%->36%
-     Result: DPS: 1241 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 200%) | MF: 36% | Normal Res: F:86 L:75 C:75 P:75 | Life: 543 | Def: 925
+     Gain  : DPS 1137->1285, MF 43%->36%
+     Result: DPS: 1285 | Skills: +0 | IAS: 50% (BP 39%) | CB: 95% | FHR: 201% (BP 200%) | MF: 36% | Normal Res: F:86 L:75 C:75 P:75 | Life: 543 | Def: 925

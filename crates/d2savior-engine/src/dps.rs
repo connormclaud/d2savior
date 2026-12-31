@@ -786,6 +786,31 @@ impl OffenseProfile {
         }
     }
 
+    /// Effective attack rate (hits/sec) accounting for cold chill when lacking CBF.
+    ///
+    /// In D2R, cold chill applies `-50` EIAS before the `[-85, 75]` clamp, so builds with
+    /// excess uncapped EIAS (e.g. dual Phase Blades + Frenzy + Treachery) lose far less speed
+    /// than slow low-EIAS setups. Strictly monotone non-decreasing in `ias`, `skill_eias`, and `has_cbf`.
+    #[inline]
+    pub(crate) fn effective_rate_with_chill(
+        self,
+        hand: HandWeapon,
+        ias: i32,
+        zeal_hits: i32,
+        skill_eias: i32,
+        has_cbf: bool,
+        unchilled_rate: f64,
+    ) -> f64 {
+        if has_cbf {
+            unchilled_rate
+        } else {
+            let chilled_rate = self
+                .attack_rate_and_frames(hand, ias, zeal_hits, skill_eias - CHILL_EIAS_PENALTY)
+                .0;
+            (1.0 - NO_CBF_CHILL_UPTIME) * unchilled_rate + NO_CBF_CHILL_UPTIME * chilled_rate
+        }
+    }
+
     /// Convert continuous DPS to an exact strictly-monotone integer score.
     #[inline]
     pub(crate) fn dps_score(dps: f64) -> i32 {
@@ -1095,11 +1120,8 @@ impl OffenseProfile {
         };
 
         let psn_exp = (2.0 * rate).max(1.0);
-        let chill_mult = if leaf.cbf > 0 {
-            1.0
-        } else {
-            NO_CBF_CHILL_RATE_MULT
-        };
+        let chilled_eff_rate =
+            self.effective_rate_with_chill(hand, leaf.ias, hits, skill_eias, leaf.cbf > 0, rate);
         let fhr_uptime = if is_jab {
             let fhr_f = f64::from(act2_merc_fhr_frames(leaf.fhr));
             let extra_targets = f64::from((c.target.targets - 1).clamp(0, 4));
@@ -1117,7 +1139,7 @@ impl OffenseProfile {
         } else {
             1.0
         };
-        let eff_rate = rate * chill_mult * fhr_uptime;
+        let eff_rate = chilled_eff_rate * fhr_uptime;
         let mut fast = FastLeafDps {
             is_smite,
             rate,
@@ -1215,9 +1237,10 @@ impl OffenseProfile {
     }
 }
 
-/// Effective attack-rate multiplier when lacking Cannot Be Frozen (CBF).
-/// Models ~30% chill uptime in combat with ~50% attack-speed loss while chilled (~15% net loss).
-pub(crate) const NO_CBF_CHILL_RATE_MULT: f64 = 0.85;
+/// Fraction of combat time spent chilled when lacking Cannot Be Frozen (CBF).
+pub(crate) const NO_CBF_CHILL_UPTIME: f64 = 0.30;
+/// D2R standard cold chill EIAS penalty (`attackrate = -50`), applied before the `[-85, 75]` clamp.
+pub(crate) const CHILL_EIAS_PENALTY: i32 = 50;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct FastLeafDps {

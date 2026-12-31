@@ -420,7 +420,14 @@ fn test_ar_and_chance_to_hit_scaling() {
     assert_eq!(res_plain.cth, 63);
     assert!(res_plain.used_zeal);
     let zeal_rate = 25.0 * 2.0 / f64::from(res_plain.ias_frames + res_plain.ias_last_frames);
-    let zeal_eff_rate = zeal_rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
+    let zeal_eff_rate = OffenseProfile::Zeal.effective_rate_with_chill(
+        equipped_hand_weapon(&[&sword]),
+        0,
+        2,
+        0,
+        false,
+        zeal_rate,
+    );
     let expected_cth_plain = 518.0 / (518.0 + 300.0);
     let expected_dps_plain = 100.0 * expected_cth_plain * zeal_eff_rate;
     let expected_raw_dps_plain = 100.0 * zeal_rate;
@@ -543,10 +550,16 @@ fn test_ar_and_chance_to_hit_scaling() {
     assert_eq!(res_exp.ar, 85); // base_ar=85 without melee action_ar_pct +10%
     // base_ar = 85 vs target_def = 300 => cth = 85 / 385
     let bow_rate = 25.0 / f64::from(res_exp.ias_frames);
+    let bow_eff_rate = OffenseProfile::Melee.effective_rate_with_chill(
+        equipped_hand_weapon(&[&bow]),
+        0,
+        1,
+        0,
+        false,
+        bow_rate,
+    );
     let exp_cth = 85.0 / 385.0;
-    let expected_exp_eff =
-        (20.0 * exp_cth + (40.0 + 50.0) * 3.0) * bow_rate * crate::dps::NO_CBF_CHILL_RATE_MULT
-            + 10.0 * 3.0;
+    let expected_exp_eff = (20.0 * exp_cth + (40.0 + 50.0) * 3.0) * bow_eff_rate + 10.0 * 3.0;
     let expected_exp_raw = (20.0 + (40.0 + 50.0) * 3.0) * bow_rate + 10.0 * 3.0;
     assert!((res_exp.dps - expected_exp_eff).abs() < 1e-6);
     assert!((res_exp.raw_dps - expected_exp_raw).abs() < 1e-6);
@@ -707,7 +720,14 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
     };
     let res = eval_build_core(&[&wep, &armor], &[], &c_trash, 1);
     let rate = 25.0 / f64::from(res.ias_frames);
-    let eff_rate = rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
+    let eff_rate = OffenseProfile::Melee.effective_rate_with_chill(
+        equipped_hand_weapon(&[&wep]),
+        0,
+        1,
+        0,
+        false,
+        rate,
+    );
     let cth: f64 = 0.95;
     let cb_static_ttk_dps = |non_cb_dps: f64,
                              r: f64,
@@ -818,11 +838,15 @@ fn test_cb_ow_poison_venom_ctc_and_exploding_arrow_pierce() {
         pierce_eff += p_pow;
     }
     let auto_hit = (10.0 + 20.0) * 10.0;
-    assert!(
-        (res_kuko.dps - auto_hit * pierce_eff * kuko_rate * crate::dps::NO_CBF_CHILL_RATE_MULT)
-            .abs()
-            < 1e-6
+    let kuko_eff_rate = OffenseProfile::Melee.effective_rate_with_chill(
+        equipped_hand_weapon(&[&kuko]),
+        0,
+        1,
+        0,
+        false,
+        kuko_rate,
     );
+    assert!((res_kuko.dps - auto_hit * pierce_eff * kuko_eff_rate).abs() < 1e-6);
     assert!((res_kuko.raw_dps - auto_hit * 5.0 * kuko_rate).abs() < 1e-6);
 }
 
@@ -1116,7 +1140,14 @@ fn test_smite_dps_and_crushing_blow() {
         hp * r / ((r_eff * hp / d).ln_1p() / neg_ln)
     };
     let rate = 25.0 / 6.0;
-    let eff_rate = rate * crate::dps::NO_CBF_CHILL_RATE_MULT;
+    let eff_rate = OffenseProfile::Smite.effective_rate_with_chill(
+        equipped_hand_weapon(&[&grief]),
+        30,
+        1,
+        18,
+        false,
+        rate,
+    );
     let ow_raw_tick = 36.0 * 60.0 - 770.0;
     let ow_champ = (25.0 * ow_raw_tick / 256.0 * 0.5) * (1.0 - 0.5_f64.powf(8.0 * rate));
     let expected_champ_raw = cb_ttk(
@@ -1794,7 +1825,9 @@ fn test_prayer_cure_insight_triple_synergy_sustain() {
             base_dex: 119,
             base_ar: 884,
             base_defense: 780,
-            base_hell_res: 79,
+            // Overcapped base res so this test isolates Prayer+Cure+Insight sustain vs 15% PDR
+            // rather than Conviction/LR overcap between Duriel's (+20@) and Treachery (+60@).
+            base_hell_res: 135,
             ..CharacterStats::default()
         },
         target: TargetProfile {

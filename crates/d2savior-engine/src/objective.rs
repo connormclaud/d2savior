@@ -605,6 +605,9 @@ pub(crate) struct MercSurvivalInputs {
     pub dr_flat: i32,
     pub mdr: i32,
     pub res: [i32; 4],
+    /// Uncapped raw resists (`[fr_raw, lr_raw, cr_raw, pr_raw]`) used to model Conviction /
+    /// Lower Resist overcap. Defaults to `None` (falls back to `res`).
+    pub res_raw: Option<[i32; 4]>,
     pub leech_hps: f64,
     pub regen_hps: f64,
     pub fhr_frames: i32,
@@ -624,6 +627,10 @@ pub(crate) fn merc_survival_score(
 ) -> i32 {
     const CURSE_UPTIME: f64 = 0.25;
     const AVG_CURSE_PDR_PENALTY: f64 = 0.75; // average of Amp (-100%) and Decrep (-50%)
+    const CONV_UPTIME: f64 = 0.12;
+    const CONV_PENALTY: i32 = 80; // Hell Lv10-11 unique Conviction (-75..-80 F/L/C; 0 Poison)
+    const LR_UPTIME: f64 = 0.10;
+    const LR_PENALTY: i32 = 55; // Hell Oblivion Knight Lv10 Lower Resist (-55 all)
     const BASE_PHYS_DPS: f64 = 450.0;
     const BASE_ELE_DPS: f64 = 300.0;
 
@@ -636,7 +643,6 @@ pub(crate) fn merc_survival_score(
     let p_hit = enemy_hit_prob(inp.defense, eff_ar, eff_mlvl, c.character.char_level);
     let pdr = f64::from(inp.pdr_pct.clamp(0, HARD_MAX_PDR_PCT)) / 100.0;
     let clr = effective_clr_fraction(inp.clr_pct, inp.cleansing_lvl);
-    let m_pdr = (1.0 - pdr) + AVG_CURSE_PDR_PENALTY * CURSE_UPTIME * (1.0 - clr);
     let m_dr = (1.0 - f64::from(inp.dr_flat.max(0)) / 160.0).max(0.2);
 
     // Renewal-process steady-state Decrepify uptime: T_dur / (T_dur + 1 / (rate * p))
@@ -685,33 +691,60 @@ pub(crate) fn merc_survival_score(
     );
     let eff_slow = (base_slow + 50.0 * u_dec).clamp(0.0, 85.0);
     let m_slow = (1.0 - eff_slow / 100.0).max(0.15);
-    let d_phys = BASE_PHYS_DPS * p_hit * m_dr * m_pdr * m_curse_dmg * m_sanctuary * m_slow;
+    let d_phys_base = BASE_PHYS_DPS * p_hit * m_dr * m_curse_dmg * m_sanctuary * m_slow;
+    let d_phys_norm = d_phys_base * (1.0 - pdr);
+    let d_phys_amp = d_phys_base * (1.0 - pdr + AVG_CURSE_PDR_PENALTY);
 
     let weights = if c.ignore_pr {
         [0.40, 0.40, 0.20, 0.0]
     } else {
         [0.35, 0.35, 0.20, 0.10]
     };
-    let mut m_ele = 0.0f64;
-    for (r, w) in inp.res.into_iter().zip(weights) {
-        if w > 0.0 {
-            m_ele += w * (1.0 - f64::from(r.clamp(-100, 95)) / 100.0);
-        }
-    }
+    let raw_res = inp.res_raw.unwrap_or(inp.res);
     let m_mdr = (1.0 - f64::from(inp.mdr.max(0)) / 100.0).max(0.3);
-    let d_ele = BASE_ELE_DPS * m_ele * m_mdr;
+    let ele_dps = |pen: [i32; 4]| -> f64 {
+        let mut m_ele = 0.0f64;
+        for i in 0..4 {
+            if weights[i] > 0.0 {
+                // `min(raw - pen, min(raw, cap)) == min(raw - pen, cap)` for all `pen >= 0`.
+                let r_eff = raw_res[i]
+                    .saturating_sub(pen[i])
+                    .min(inp.res[i])
+                    .clamp(-100, 95);
+                m_ele += weights[i] * (1.0 - f64::from(r_eff) / 100.0);
+            }
+        }
+        BASE_ELE_DPS * m_ele * m_mdr
+    };
+    let d_ele_norm = ele_dps([0; 4]);
+    let d_ele_conv = ele_dps([CONV_PENALTY, CONV_PENALTY, CONV_PENALTY, 0]);
+    let d_ele_lr = ele_dps([LR_PENALTY; 4]);
 
-    let d_in = (d_phys + d_ele).max(1.0);
-    // Decrepify on the merc (~half of curse uptime) halves attack speed & leech while active.
-    let curse_leech_mult = 1.0 - 0.25 * CURSE_UPTIME * (1.0 - clr);
     let native_regen =
         c.character.char_class.extra_native_regen_per_sec() * f64::from(inp.life_bo.max(0));
-    let s_eff =
-        inp.leech_hps.max(0.0) * curse_leech_mult + 1.5 * (inp.regen_hps.max(0.0) + native_regen);
-    let m_sus = 1.0 + 2.0 * (s_eff / (s_eff + d_in));
+    let s_regen = 1.5 * (inp.regen_hps.max(0.0) + native_regen);
+    let s_norm = inp.leech_hps.max(0.0) + s_regen;
+    // Half of physical curse uptime is Decrepify halving attack speed & leech -> 0.75x avg leech.
+    let s_cursed = inp.leech_hps.max(0.0) * 0.75 + s_regen;
+
+    // 4-regime expected hazard rate (Normal, Amp/Decrep, Conviction aura, Lower Resist curse).
+    // Conviction is an aura (unreduced by CLR); Amp/Decrep and Lower Resist are curses (reduced by CLR).
+    let w_amp = CURSE_UPTIME * (1.0 - clr);
+    let w_conv = CONV_UPTIME;
+    let w_lr = LR_UPTIME * (1.0 - clr);
+    let w_norm = 1.0 - w_amp - w_conv - w_lr;
+    let hazard = |d_in: f64, s_eff: f64| -> f64 {
+        let d = d_in.max(1.0);
+        let m_sus = 1.0 + 2.0 * (s_eff / (s_eff + d));
+        d / m_sus
+    };
+    let h = w_norm * hazard(d_phys_norm + d_ele_norm, s_norm)
+        + w_amp * hazard(d_phys_amp + d_ele_norm, s_cursed)
+        + w_conv * hazard(d_phys_norm + d_ele_conv, s_norm)
+        + w_lr * hazard(d_phys_norm + d_ele_lr, s_norm);
     let fhr_f = f64::from(inp.fhr_frames.clamp(1, 20));
     let m_fhr = 1.0 / (1.0 + 0.015 * (fhr_f - 5.0));
-    let raw = (f64::from(inp.life_bo.max(0)) / d_in) * m_sus * m_fhr * 100.0;
+    let raw = (f64::from(inp.life_bo.max(0)) / h) * m_fhr * 100.0;
     if ceil {
         raw.ceil() as i32
     } else {
@@ -1339,6 +1372,7 @@ impl SearchMode {
                         dr_flat: sum.dr_flat,
                         mdr: sum.mdr,
                         res: [sum.fr, sum.lr, sum.cr, sum.pr],
+                        res_raw: Some([sum.fr_raw, sum.lr_raw, sum.cr_raw, sum.pr_raw]),
                         leech_hps: sum.leech_hps,
                         regen_hps: sum.regen_hps,
                         fhr_frames,
@@ -1570,6 +1604,7 @@ impl SearchMode {
                             ub_ch.cr.min(caps.2),
                             ub_ch.pr.min(caps.3),
                         ],
+                        res_raw: Some([ub_ch.fr, ub_ch.lr, ub_ch.cr, ub_ch.pr]),
                         leech_hps: ub_leech_hps,
                         regen_hps: regen_hps_ub,
                         fhr_frames: fhr_frames_ub,
